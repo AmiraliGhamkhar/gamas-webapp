@@ -32,6 +32,9 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations" / "v3"
 APPLICATION_TABLES: frozenset[str] = frozenset(
     {
         "users",
+        "internal_users",
+        "user_identities",
+        "blog_articles",
         "submissions",
         "transcriptions",
         "plans",

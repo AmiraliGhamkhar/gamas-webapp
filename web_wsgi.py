@@ -1,9 +1,9 @@
-"""WSGI entry point for the existing API without starting the Telegram bot.
+"""Root-mounted WSGI frontend and API without a bot or worker launcher.
 
-This does not change authentication: private API routes still require signed
-Telegram initData. It is not yet a standalone web authentication solution.
+Private API routes still require Telegram initData. This is not yet an
+independent web authentication solution.
 """
 
 from gamas_bot.webapp_api import make_wsgi_app
 
-application = make_wsgi_app()
+application = make_wsgi_app(root_spa=True)

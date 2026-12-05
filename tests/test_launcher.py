@@ -161,7 +161,7 @@ class LauncherLifecycleTests(unittest.TestCase):
             self.assertEqual(proc.stdout.strip(), "misconfigured")
             self.assertIn("TELEGRAM_BOT_TOKEN", proc.stderr)
 
-    def test_passenger_wsgi_reports_accurate_http_status_and_handles_head_and_404(self):
+    def test_passenger_does_not_launch_bot_and_exposes_api_health(self):
         import passenger_wsgi
 
         captured: dict[str, object] = {}
@@ -170,31 +170,13 @@ class LauncherLifecycleTests(unittest.TestCase):
             captured["status"] = status
             captured["headers"] = dict(headers)
 
-        with mock.patch.object(passenger_wsgi, "ensure_running", return_value="misconfigured"):
-            body = b"".join(
-                passenger_wsgi.application(
-                    {"PATH_INFO": "/health", "REQUEST_METHOD": "GET"}, start_response
-                )
-            )
-        self.assertEqual(captured["status"], "503 Service Unavailable")
-        self.assertEqual(json.loads(body), {"service": "gamas-bot", "status": "error"})
-
-        with mock.patch.object(passenger_wsgi, "ensure_running", return_value="running"):
-            head_body = b"".join(
-                passenger_wsgi.application(
-                    {"PATH_INFO": "/", "REQUEST_METHOD": "HEAD"}, start_response
-                )
-            )
+        with mock.patch("gamas_bot.launcher.ensure_running", side_effect=AssertionError("bot started")):
+            body = b"".join(passenger_wsgi.application(
+                {"PATH_INFO": "/api/health", "REQUEST_METHOD": "GET"}, start_response
+            ))
         self.assertEqual(captured["status"], "200 OK")
-        self.assertEqual(head_body, b"")
-
-        not_found = b"".join(
-            passenger_wsgi.application(
-                {"PATH_INFO": "/.env", "REQUEST_METHOD": "GET"}, start_response
-            )
-        )
-        self.assertEqual(captured["status"], "404 Not Found")
-        self.assertEqual(json.loads(not_found), {"error": "not found"})
+        self.assertEqual(json.loads(body), {"status": "ok"})
+        self.assertFalse(hasattr(passenger_wsgi, "ensure_running"))
 
 
 if __name__ == "__main__":

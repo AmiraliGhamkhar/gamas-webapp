@@ -45,11 +45,11 @@ as partial instead of being described as complete. See the canonical
 
 ## Telegram Mini App
 
-The Mini App is a React/TypeScript application built with Vite as a static SPA
-under `/app/`. Passenger serves it alongside the same-origin JSON API; the API
-validates Telegram `initData`, enforces user ownership and serves private assets.
-The visible tabs are **مرور · کتابخانه · اکسپلور · حساب من**. Purchases continue
-in the bot; the Mini App does not process payments in the browser. See
+The Vite build now mounts a public React website at `/` alongside the same-origin
+JSON API. The public blog uses real API data; independent login, the application
+and admin screens are not yet available. The legacy Telegram Mini App components
+remain in the repository but are not mounted by this build. The existing private
+API still validates Telegram `initData`. See
 [Architecture](ARCHITECTURE.md), the [API contract](API_CONTRACT.md) and
 [Mini App design](miniapp/DESIGN.md).
 

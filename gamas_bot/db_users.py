@@ -22,6 +22,28 @@ class UsersRepositoryMixin(DatabaseCore):
     FREE_USE_COLUMNS: dict[str, str] = {"quiz": "free_quiz_used"}
     FREE_CLAIM_COLUMNS: dict[str, str] = {"quiz": "quiz_claim"}
 
+    async def canonical_user_for_telegram(self, telegram_id: int) -> int | None:
+        """Resolve a *verified* Telegram identity to the additive internal key.
+
+        This lookup does not authenticate the caller and must never be used to
+        claim an account from an unverified client-supplied ID.
+        """
+        rows = await _rows(
+            self.read_db,
+            "SELECT user_id FROM user_identities WHERE provider = 'telegram' AND subject = ?",
+            (str(telegram_id),),
+        )
+        return int(rows[0][0]) if rows else None
+
+    async def legacy_user_for_canonical(self, user_id: int) -> int | None:
+        """Return the legacy ownership key, if this internal user has one."""
+        rows = await _rows(
+            self.read_db,
+            "SELECT legacy_user_id FROM internal_users WHERE id = ?",
+            (user_id,),
+        )
+        return int(rows[0][0]) if rows and rows[0][0] is not None else None
+
     async def user_exists(self, telegram_id: int) -> bool:
         """Whether this Telegram account has ever used the bot."""
         rows = await _rows(
