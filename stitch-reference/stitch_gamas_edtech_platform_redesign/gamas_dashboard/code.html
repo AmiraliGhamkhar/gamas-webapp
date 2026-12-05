@@ -1,0 +1,712 @@
+<!DOCTYPE html><html lang="fa" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>داشبورد کاربری — گاماس (GAMAS)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#0891B2',
+        'saffron': '#E8B04B',
+        'success': '#0F766E',
+        'warning': '#B45309',
+        'light-primary': '#0F1E36',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#223149',
+        'light-on-primary-container': '#D7E3FF',
+        'light-secondary': '#006780',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E0F2F7',
+        'light-on-secondary-container': '#003543',
+        'light-tertiary': '#394761',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#F3EEE3',
+        'light-on-tertiary-container': '#0F1E36',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FBF8F1',
+        'light-on-background': '#0F1E36',
+        'light-surface': '#FBF8F1',
+        'light-surface-dim': '#E4DBC7',
+        'light-surface-bright': '#FFFDF9',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3EEE3',
+        'light-surface-container': '#ECE5D5',
+        'light-surface-container-high': '#E4DBC7',
+        'light-surface-container-highest': '#DDD2BA',
+        'light-on-surface': '#0F1E36',
+        'light-surface-variant': '#E6DFD1',
+        'light-on-surface-variant': '#44474D',
+        'light-outline': '#75777E',
+        'light-outline-variant': '#DDD6C7',
+        'light-inverse-surface': '#233144',
+        'light-inverse-on-surface': '#FBF8F1',
+        'light-inverse-primary': '#B8C7E6',
+        'dark-primary': '#B8C7E6',
+        'dark-on-primary': '#0C1B33',
+        'dark-primary-container': '#223149',
+        'dark-on-primary-container': '#D7E3FF',
+        'dark-secondary': '#6CD3F7',
+        'dark-on-secondary': '#003543',
+        'dark-secondary-container': '#004E61',
+        'dark-on-secondary-container': '#B7EAFF',
+        'dark-tertiary': '#9DABCA',
+        'dark-on-tertiary': '#0C1B33',
+        'dark-tertiary-container': '#1D2B3D',
+        'dark-on-tertiary-container': '#D5E3FC',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#051425',
+        'dark-on-background': '#D5E3FC',
+        'dark-surface': '#051425',
+        'dark-surface-dim': '#010F20',
+        'dark-surface-bright': '#2C3A4D',
+        'dark-surface-container-lowest': '#010F20',
+        'dark-surface-container-low': '#0D1C2E',
+        'dark-surface-container': '#122032',
+        'dark-surface-container-high': '#1D2B3D',
+        'dark-surface-container-highest': '#283648',
+        'dark-on-surface': '#D5E3FC',
+        'dark-surface-variant': '#44474D',
+        'dark-on-surface-variant': '#C5C6CE',
+        'dark-outline': '#8F9098',
+        'dark-outline-variant': '#44474D',
+        'dark-inverse-surface': '#D5E3FC',
+        'dark-inverse-on-surface': '#233144',
+        'dark-inverse-primary': '#0F1E36',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '4px',
+        'lg': '4px',
+        'xl': '4px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Vazirmatn"', 'sans-serif'],
+        'headline': ['"Vazirmatn"', 'sans-serif'],
+        'title': ['"Vazirmatn"', 'sans-serif'],
+        'body': ['"Vazirmatn"', 'sans-serif'],
+        'label': ['"Vazirmatn"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-xl': ['72px', { lineHeight: '94px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-xl-mobile': ['40px', { lineHeight: '52px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-lg': ['48px', { lineHeight: '62px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-lg-mobile': ['30px', { lineHeight: '40px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-md': ['36px', { lineHeight: '48px', letterSpacing: '0px', fontWeight: '400' }],
+        'display-md-mobile': ['26px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '38px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'press': '90ms',
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'reveal': '480ms',
+      },
+      transitionDelay: {
+        'press': '0ms',
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'press': 'cubic-bezier(0.34, 1.4, 0.64, 1)',
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+
+  <style>
+  :root {
+    --dur-press: 90ms;
+    --dur-state: 120ms;
+    --dur-enter: 220ms;
+    --dur-reveal: 480ms;
+    --dur-story: 1100ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    --ease-soft-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+    --stagger: 40ms;
+  }
+  html, body { font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif; letter-spacing: 0; }
+  button, a[class*="px-"] { transition: transform var(--dur-press) var(--ease-soft-spring), background-color var(--dur-state) var(--ease-out), border-color var(--dur-state) var(--ease-out), color var(--dur-state) var(--ease-out); }
+  button:active, a[class*="px-"]:active { transform: scale(0.98); }
+  [hidden] { display: none !important; }
+  [data-motion="reveal"], [data-motion="stagger"] > * { opacity: 0; transform: translateY(10px); transition: opacity var(--dur-reveal) var(--ease-out), transform var(--dur-reveal) var(--ease-out); }
+  [data-motion="reveal"].is-visible, [data-motion="stagger"].is-visible > * { opacity: 1; transform: translateY(0); }
+  [data-motion="stagger"].is-visible > *:nth-child(1) { transition-delay: 0ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(2) { transition-delay: 40ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(3) { transition-delay: 80ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(4) { transition-delay: 120ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(5) { transition-delay: 160ms; }
+
+  /* Hero drop-target state */
+  #hero-dropzone .drop-outline-rect {
+    stroke-dasharray: 2800;
+    stroke-dashoffset: 2800;
+    opacity: 0;
+    transition: stroke-dashoffset 420ms var(--ease-out), opacity 180ms var(--ease-out);
+  }
+  #hero-dropzone.is-dragover .drop-outline-rect {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  #hero-dropzone .drop-icon {
+    transition: transform 200ms var(--ease-soft-spring);
+  }
+  #hero-dropzone.is-dragover .drop-icon {
+    transform: translateY(-4px);
+  }
+  #hero-dropzone .drop-hint {
+    display: none;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+  }
+  #hero-dropzone.is-dragover .drop-hint {
+    display: inline-block;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Recent jobs skeleton -> real crossfade with 40ms stagger */
+  .jobs-stage { position: relative; }
+  #jobs-skeleton {
+    transition: opacity 180ms var(--ease-out);
+  }
+  #jobs-skeleton.is-hidden {
+    opacity: 0;
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+  }
+  #jobs-real > article {
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), border-color var(--dur-state) var(--ease-out);
+  }
+  #jobs-real.is-loaded > article {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  #jobs-real.is-loaded > article:nth-child(1) { transition-delay: 0ms; }
+  #jobs-real.is-loaded > article:nth-child(2) { transition-delay: 40ms; }
+  #jobs-real.is-loaded > article:nth-child(3) { transition-delay: 80ms; }
+
+  /* Solar Hijri heatmap diagonal cell fade-in */
+  .heatmap-cell {
+    opacity: 0;
+    transform: scale(0.92);
+    transition: opacity 180ms var(--ease-out) var(--cell-delay, 0ms), transform 180ms var(--ease-out) var(--cell-delay, 0ms);
+  }
+  .heatmap-grid.is-visible .heatmap-cell {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 120ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; transform: none !important; }
+    [data-motion="reveal"], [data-motion="stagger"] > *, #jobs-real > article, .heatmap-cell { opacity: 1; transform: none; }
+    #hero-dropzone.is-dragover .drop-outline-rect { stroke-dashoffset: 0; opacity: 1; }
+  }
+</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent RTL App Sidebar (Shared Shell) -->
+    <aside aria-label="منوی اصلی برنامه" class="w-[260px] shrink-0 min-h-[1024px] bg-light-surface-container-lowest border-l border-light-outline-variant hidden lg:flex flex-col justify-between p-5" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-8">
+        <!-- Brand Mark -->
+        <a href="#dashboard" class="inline-flex items-center gap-3 px-2">
+          <svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true" class="shrink-0">
+            <rect width="36" height="36" rx="8" class="fill-light-primary"></rect>
+            <path d="M9 22V14" stroke="#6CD3F7" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M14.5 25V11" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M20 20V16" stroke="#6CD3F7" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M24 13.5H28M24 18H28M24 22.5H27" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"></path>
+          </svg>
+          <div class="flex items-baseline gap-2">
+            <span class="font-headline text-title-lg text-light-primary">گاماس</span>
+            <span dir="ltr" class="font-mono text-mono-sm text-light-on-surface-variant">GAMAS</span>
+          </div>
+        </a>
+
+        <!-- Navigation Links -->
+        <nav class="flex flex-col gap-1.5">
+          <a href="#dashboard" aria-current="page" class="flex items-center gap-3 px-3 py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="5" rx="1"></rect><rect x="14" y="12" width="7" height="9" rx="1"></rect><rect x="3" y="16" width="7" height="5" rx="1"></rect></svg>
+            <span>داشبورد</span>
+          </a>
+          <a href="#asr-workspace" class="flex items-center gap-3 px-3 py-2.5 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"></path></svg>
+            <span>فضای کار TinyASR</span>
+          </a>
+          <a href="#library" class="flex items-center gap-3 px-3 py-2.5 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><path d="M2 6s3-2 10 0v13s-7-2-10 0zM22 6s-3-2-10 0v13s7-2 10 0z"></path></svg>
+            <span>کتابخانه شخصی</span>
+          </a>
+          <a href="#quizzes" class="flex items-center gap-3 px-3 py-2.5 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5M12 16.5h.01"></path></svg>
+            <span>آزمون‌های مرور</span>
+          </a>
+          <a href="#explore" class="flex items-center gap-3 px-3 py-2.5 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><circle cx="12" cy="12" r="9"></circle><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"></polygon></svg>
+            <span>کاوشگر آموزشی</span>
+          </a>
+          <a href="#wallet" class="flex items-center gap-3 px-3 py-2.5 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18"></path><circle cx="16.5" cy="14.5" r="1"></circle></svg>
+            <span>کیف پول و اشتراک</span>
+          </a>
+          <a href="#settings" class="flex items-center gap-3 px-3 py-2.5 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .68.4 1.3 1.02 1.58H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span>تنظیمات حساب</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Bottom Local Engine Status & User -->
+      <div class="flex flex-col gap-4 pt-4 border-t border-light-outline-variant">
+        <div class="rounded bg-light-surface-container-low p-3 flex flex-col gap-1.5">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-sm text-light-on-surface-variant">موتور محلی</span>
+            <span class="inline-flex items-center gap-1 font-label text-label-sm text-success">
+              <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+              <span>آماده</span>
+            </span>
+          </div>
+          <span dir="ltr" class="font-mono text-mono-sm text-light-primary truncate">TinyASR-fa-v2.4.wasm</span>
+        </div>
+
+        <div class="flex items-center gap-3 px-1">
+          <div class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-label text-label-md shrink-0" aria-hidden="true">س‌ا</div>
+          <div class="flex flex-col min-w-0">
+            <span class="font-label text-label-lg text-light-on-surface truncate">سارا احمدی</span>
+            <span class="font-label text-label-sm text-light-on-surface-variant truncate">دانشجوی ارشد کامپیوتر</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Top Shell Bar -->
+      <header class="h-16 bg-light-surface-container-lowest border-b border-light-outline-variant px-4 lg:px-8 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" aria-label="باز کردن منوی برنامه" class="lg:hidden p-2 rounded border border-light-outline-variant text-light-primary hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary shrink-0">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+          </button>
+          <h1 class="font-headline text-title-md lg:text-title-lg text-light-primary truncate">داشبورد یادگیری</h1>
+          <span class="hidden sm:inline text-light-outline-variant">|</span>
+          <span class="hidden sm:inline font-label text-label-md text-light-on-surface-variant shrink-0">شنبه ۱۴ آذر ۱۴۰۵</span>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+          <a href="#notifications" aria-label="اعلان‌ها" class="relative p-2 rounded border border-light-outline-variant text-light-on-surface-variant hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[18px]"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+            <span class="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-light-secondary" aria-hidden="true"></span>
+          </a>
+          <div class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded bg-light-surface-container-low border border-light-outline-variant">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-light-secondary text-[18px]"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg>
+            <span class="font-label text-label-md text-light-on-surface tabular-nums whitespace-nowrap"><span data-motion="count" data-target="420">۴۲۰</span> دقیقه اعتبار</span>
+          </div>
+          <button type="button" aria-label="تغییر زبان به انگلیسی" class="px-2.5 py-1.5 rounded border border-light-outline-variant font-mono text-mono-sm text-light-on-surface-variant hover:text-light-primary">EN</button>
+        </div>
+      </header>
+
+      <!-- Workspace Body -->
+      <main class="p-4 sm:p-6 lg:p-8 max-w-[1160px] w-full mx-auto flex flex-col gap-8">
+
+        <!-- Hero Action Strip: Start Local Transcription with Drag-Over Drop-Target State -->
+        <section id="hero-dropzone" class="relative bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center transition-colors duration-state-change">
+          <!-- Dashed Drop-Target SVG Outline (draws in on page dragover) -->
+          <svg class="pointer-events-none absolute inset-0 w-full h-full" preserveAspectRatio="none" aria-hidden="true">
+            <rect class="drop-outline-rect" x="2" y="2" width="calc(100% - 4px)" height="calc(100% - 4px)" rx="4" fill="none" stroke="#0891B2" stroke-width="2" stroke-dasharray="8 6"></rect>
+          </svg>
+
+          <div class="lg:col-span-7 flex flex-col gap-3 relative z-10">
+            <!-- COMPONENT: badge-status -->
+            <div class="flex items-center gap-3">
+              <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-md whitespace-nowrap">
+                <span class="w-1.5 h-1.5 rounded-full bg-light-secondary" aria-hidden="true"></span>
+                <span data-design-text-token="label-md">پردازش محلی در مرورگر فعال است</span>
+              </span>
+              <span class="drop-hint font-label text-label-sm text-light-secondary">فایل را اینجا رها کنید تا پیاده‌سازی آغاز شود</span>
+            </div>
+            <h2 class="font-headline text-headline-md text-light-primary">تبدیل فایل صوتی یا ویدئویی جدید به جزوه</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant text-pretty">
+              فایل جلسه را انتخاب کنید یا روی صفحه بکشید تا موتور TinyASR بدون ارسال صدا به سرور، رونوشت دقیق آن را در مرورگر آماده کند.
+            </p>
+            <div class="flex flex-wrap items-center gap-3 pt-2">
+              <!-- COMPONENT: button-with-icon -->
+              <label data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" for="audio-file-input" class="cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg transition-colors duration-state-change hover:bg-light-primary-container">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="drop-icon inline-block shrink-0 text-[18px]"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6M12 17v-5m0 0l-2.5 2.5M12 12l2.5 2.5"></path></svg>
+                <span data-design-text-token="label-lg">انتخاب فایل صوتی</span>
+                <input id="audio-file-input" type="file" accept="audio/*,video/*" class="sr-only">
+              </label>
+              <button type="button" class="px-4 py-2.5 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-lg text-light-on-surface hover:bg-light-surface-container-low">
+                مدیریت مدل‌های محلی
+              </button>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 bg-light-surface-container-low rounded-sm p-5 border border-light-outline-variant/60 flex flex-col gap-4 relative z-10">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-light-on-surface-variant">وضعیت حافظه مدل‌ها</span>
+              <span dir="ltr" class="font-mono text-mono-sm text-light-secondary">IndexedDB · Cached</span>
+            </div>
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center justify-between text-body-md">
+                <span class="font-body text-light-on-surface">فارسی دقیق (TinyASR-fa)</span>
+                <span dir="ltr" class="font-mono text-mono-sm text-success">48.2 MB</span>
+              </div>
+              <div class="flex items-center justify-between text-body-md">
+                <span class="font-body text-light-on-surface">انگلیسی آکادمیک (TinyASR-en)</span>
+                <span class="font-label text-label-sm text-light-on-surface-variant">آماده دانلود</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Asymmetric Two-Column Dashboard Content -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+          <!-- Recent Booklets (8 cols) -->
+          <section class="lg:col-span-8 flex flex-col gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-headline text-title-lg text-light-primary whitespace-nowrap">جزوه‌های اخیر کتابخانه</h2>
+              <div class="flex items-center gap-3">
+                <button id="toggle-empty-btn" type="button" class="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-on-surface-variant hover:text-light-primary whitespace-nowrap">
+                  نمای بدون جزوه
+                </button>
+                <a href="#library" class="font-label text-label-md text-light-secondary hover:underline whitespace-nowrap">مشاهده همه (۱۴)</a>
+              </div>
+            </div>
+
+            <div class="jobs-stage">
+              <!-- Skeleton Rows (crossfade out on load) -->
+              <div id="jobs-skeleton" class="flex flex-col gap-4" aria-hidden="true">
+                <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-5 flex items-center justify-between gap-4">
+                  <div class="flex flex-col gap-2.5 w-2/3">
+                    <div class="h-4 w-32 bg-light-surface-container-low rounded-sm"></div>
+                    <div class="h-5 w-3/4 bg-light-surface-container-low rounded-sm"></div>
+                    <div class="h-4 w-1/2 bg-light-surface-container-low rounded-sm"></div>
+                  </div>
+                  <div class="h-9 w-24 bg-light-surface-container-low rounded-sm"></div>
+                </div>
+                <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-5 flex items-center justify-between gap-4">
+                  <div class="flex flex-col gap-2.5 w-2/3">
+                    <div class="h-4 w-28 bg-light-surface-container-low rounded-sm"></div>
+                    <div class="h-5 w-2/3 bg-light-surface-container-low rounded-sm"></div>
+                    <div class="h-4 w-1/2 bg-light-surface-container-low rounded-sm"></div>
+                  </div>
+                  <div class="h-9 w-24 bg-light-surface-container-low rounded-sm"></div>
+                </div>
+                <div class="bg-light-surface-container-low border border-light-outline-variant rounded-sm p-5 flex items-center justify-between gap-4">
+                  <div class="flex flex-col gap-2.5 w-2/3">
+                    <div class="h-4 w-36 bg-light-surface-container rounded-sm"></div>
+                    <div class="h-5 w-3/5 bg-light-surface-container rounded-sm"></div>
+                  </div>
+                  <div class="h-2 w-32 bg-light-surface-container rounded-full"></div>
+                </div>
+              </div>
+
+              <!-- Real Rows (crossfade in with 40ms stagger) -->
+              <div id="jobs-real" class="flex flex-col gap-4">
+                <!-- Booklet Card 1 -->
+                <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-light-secondary">
+                  <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">مهندسی کامپیوتر</span>
+                      <span class="font-label text-label-sm text-light-on-surface-variant">۱۲ آذر ۱۴۰۵</span>
+                    </div>
+                    <h3 class="font-title text-title-md text-light-on-surface">مبانی معماری سیستم‌های توزیع‌شده — جلسه ۴</h3>
+                    <p class="font-body text-body-md text-light-on-surface-variant">۱۸ صفحه ساختاریافته · ۱۲ پرسش مرور</p>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span dir="ltr" class="px-2.5 py-1 rounded-sm bg-light-surface-container-low font-mono text-mono-sm text-light-primary">PDF</span>
+                    <span dir="ltr" class="px-2.5 py-1 rounded-sm bg-light-surface-container-low font-mono text-mono-sm text-light-primary">DOCX</span>
+                    <a href="#viewer" class="px-3.5 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container">مطالعه</a>
+                  </div>
+                </article>
+
+                <!-- Booklet Card 2 -->
+                <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-light-secondary">
+                  <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm">روش‌شناسی پژوهش</span>
+                      <span class="font-label text-label-sm text-light-on-surface-variant">۹ آذر ۱۴۰۵</span>
+                    </div>
+                    <h3 class="font-title text-title-md text-light-on-surface">فلسفه علم و نقد نظریه‌های تجربی</h3>
+                    <p class="font-body text-body-md text-light-on-surface-variant">۱۱ صفحه ساختاریافته · ۸ پرسش مرور</p>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span dir="ltr" class="px-2.5 py-1 rounded-sm bg-light-surface-container-low font-mono text-mono-sm text-light-primary">PDF</span>
+                    <span dir="ltr" class="px-2.5 py-1 rounded-sm bg-light-surface-container-low font-mono text-mono-sm text-light-primary">HTML</span>
+                    <a href="#viewer" class="px-3.5 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container">مطالعه</a>
+                  </div>
+                </article>
+
+                <!-- Booklet Card 3 (In Progress Job) -->
+                <article class="bg-light-surface-container-low border border-light-outline-variant rounded-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center gap-2">
+                      <span class="font-label text-label-sm text-light-secondary">در حال تولید جزوه توسط سرور امن...</span>
+                    </div>
+                    <h3 class="font-title text-title-md text-light-on-surface">اقتصاد کلان و سیاست‌های پولی — جلسه هفتم</h3>
+                    <p class="font-body text-body-md text-light-on-surface-variant">تدوین سرفصل‌ها و استخراج پرسش‌های مرور (۶۸٪)</p>
+                  </div>
+                  <div class="w-32 h-2 bg-light-surface-container-high rounded-full overflow-hidden shrink-0">
+                    <div class="h-full w-2/3 bg-light-secondary rounded-full"></div>
+                  </div>
+                </article>
+              </div>
+
+              <!-- Empty State: Centered Surface Card with One Primary Action -->
+              <div id="jobs-empty" hidden class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-10 text-center flex flex-col items-center justify-center gap-4">
+                <div class="w-12 h-12 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center text-light-secondary">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><path d="M9 10h6M9 14h4"></path></svg>
+                </div>
+                <div class="flex flex-col gap-1.5 max-w-md">
+                  <h3 class="font-title text-title-md text-light-primary text-balance">هنوز جزوه‌ای در کتابخانه شما ثبت نشده است</h3>
+                  <p class="font-body text-body-md text-light-on-surface-variant">
+                    با انتخاب نخستین فایل صوتی کلاس، رونوشت دقیق به‌صورت محلی در مرورگر ساخته و به جزوه ساختاریافته تبدیل می‌شود.
+                  </p>
+                </div>
+                <label for="audio-file-input" class="cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+                  <span>انتخاب فایل صوتی</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- Quiz Review & Activity Sidebar (4 cols) -->
+          <section class="lg:col-span-4 flex flex-col gap-4">
+            <h2 class="font-headline text-title-lg text-light-primary">مرور و تمرین فعال</h2>
+
+            <!-- L2: Solar Hijri Study-Streak Heatmap (weeks start on Saturday, Persian months, diagonal fade-in) -->
+            <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="font-title text-title-md text-light-primary whitespace-nowrap">پیوستگی مطالعه</h3>
+                <span class="font-label text-label-sm text-light-secondary tabular-nums whitespace-nowrap">۱۲ روز متوالی</span>
+              </div>
+
+              <div class="flex items-center justify-between font-label text-label-sm text-light-on-surface-variant">
+                <span>آبان ۱۴۰۵</span>
+                <span>آذر ۱۴۰۵</span>
+              </div>
+
+              <!-- Weekday headers starting Saturday -->
+              <div class="grid grid-cols-7 gap-1.5 text-center font-label text-label-sm text-light-on-surface-variant" aria-hidden="true">
+                <span>ش</span>
+                <span>ی</span>
+                <span>د</span>
+                <span>س</span>
+                <span>چ</span>
+                <span>پ</span>
+                <span>ج</span>
+              </div>
+
+              <!-- 4x7 Solar Hijri Heatmap Cells (diagonal fade-in via JS-assigned --cell-delay) -->
+              <div id="hijri-heatmap" class="heatmap-grid grid grid-cols-7 gap-1.5" data-motion="reveal" aria-label="نقشه حرارتی مطالعه آبان و آذر ۱۴۰۵">
+                <div class="heatmap-cell h-4 rounded-none bg-light-surface-container-low" title="۲۶ آبان"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/30" title="۲۷ آبان"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/60" title="۲۸ آبان"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-surface-container-low" title="۲۹ آبان"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/60" title="۳۰ آبان"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary" title="۱ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-surface-container-low" title="۲ آذر"></div>
+
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/30" title="۳ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary" title="۴ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-primary/80" title="۵ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/60" title="۶ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary" title="۷ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-primary" title="۸ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-surface-container-low" title="۹ آذر"></div>
+
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/60" title="۱۰ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-primary/80" title="۱۱ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary" title="۱۲ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-primary" title="۱۳ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-saffron" title="اوج مرور: ۱۴ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary" title="۱۵ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/30" title="۱۶ آذر"></div>
+
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary" title="۱۷ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-primary/80" title="۱۸ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/60" title="۱۹ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-primary" title="۲۰ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary" title="۲۱ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-secondary/30" title="۲۲ آذر"></div>
+                <div class="heatmap-cell h-4 rounded-none bg-light-surface-container-low" title="۲۳ آذر"></div>
+              </div>
+
+              <div class="pt-3 border-t border-light-outline-variant flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface-variant">حالت شب‌مطالعه (پس از ۲۱:۰۰)</span>
+                <button type="button" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" class="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface-container-low font-label text-label-sm text-light-primary hover:bg-light-surface-container whitespace-nowrap shrink-0">تغییر به شب‌مطالعه</button>
+              </div>
+            </article>
+
+            <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-4">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-md text-light-secondary">نوبت مرور امروز</span>
+                <span class="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm tabular-nums">۱۶ پرسش</span>
+              </div>
+              <h3 class="font-title text-title-md text-light-on-surface">آزمون ترکیبی سیستم‌های توزیع‌شده</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant">
+                بر اساس رونوشت‌های جلسات ۳ و ۴ آماده شده است. میانگین تسلط فعلی شما: ۷۸٪.
+              </p>
+              <a href="#quiz-workspace" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-lg hover:bg-light-primary transition-colors duration-state-change">
+                <span>شروع جلسه مرور</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[18px]"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+              </a>
+            </article>
+
+            <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-3">
+              <h3 class="font-title text-title-md text-light-on-surface">دعوت از همکلاسی‌ها</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant">با معرفی گاماس به دانشجویان دیگر، ۶۰ دقیقه اعتبار تولید جزوه دریافت کنید.</p>
+              <a href="#referral" class="font-label text-label-lg text-light-secondary hover:underline inline-flex items-center gap-1">
+                <span>دریافت لینک دعوت اختصاصی</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[16px]"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+              </a>
+            </article>
+          </section>
+
+        </div>
+      </main>
+    </div>
+
+  </div>
+<script data-gamas-motion>
+(() => {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const nodes = document.querySelectorAll('[data-motion="reveal"],[data-motion="stagger"],[data-motion="draw"]');
+
+  // Assign diagonal delays to Solar Hijri heatmap cells (row + col) * 25ms
+  const heatmapCells = document.querySelectorAll('#hijri-heatmap .heatmap-cell');
+  heatmapCells.forEach((cell, idx) => {
+    const row = Math.floor(idx / 7);
+    const col = idx % 7;
+    cell.style.setProperty('--cell-delay', `${(row + col) * 25}ms`);
+  });
+
+  if (reduced || !('IntersectionObserver' in window)) {
+    nodes.forEach(n => n.classList.add('is-visible'));
+  } else {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('is-visible'); io.unobserve(e.target); } });
+    }, { threshold: 0.05 });
+    nodes.forEach(n => io.observe(n));
+    requestAnimationFrame(() => nodes.forEach(n => n.classList.add('is-visible')));
+  }
+
+  // Credit pill count-up once on load
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const toFa = (n) => String(n).replace(/\d/g, d => fa[d]);
+  if (!reduced) {
+    document.querySelectorAll('[data-motion="count"]').forEach(el => {
+      const target = parseInt(el.getAttribute('data-target') || '0', 10);
+      if (!target) return;
+      const start = performance.now();
+      const step = (now) => {
+        const p = Math.min(1, (now - start) / 300);
+        const eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = toFa(Math.round(target * eased));
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  // Skeleton rows crossfade into real rows with 40ms stagger
+  const skel = document.getElementById('jobs-skeleton');
+  const real = document.getElementById('jobs-real');
+  const empty = document.getElementById('jobs-empty');
+  const toggleEmptyBtn = document.getElementById('toggle-empty-btn');
+
+  const showRealJobs = () => {
+    if (skel) skel.classList.add('is-hidden');
+    if (real) real.classList.add('is-loaded');
+  };
+  if (reduced) {
+    showRealJobs();
+  } else {
+    setTimeout(showRealJobs, 120);
+  }
+
+  if (toggleEmptyBtn && real && empty && skel) {
+    let isEmpty = false;
+    toggleEmptyBtn.addEventListener('click', () => {
+      isEmpty = !isEmpty;
+      real.hidden = isEmpty;
+      skel.hidden = isEmpty;
+      empty.hidden = !isEmpty;
+      toggleEmptyBtn.textContent = isEmpty ? 'نمایش جزوه‌ها' : 'نمای بدون جزوه';
+    });
+  }
+
+  // Page-wide file drag-over -> hero drop-target state
+  const dropzone = document.getElementById('hero-dropzone');
+  let dragDepth = 0;
+  if (dropzone) {
+    window.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragDepth += 1;
+      dropzone.classList.add('is-dragover');
+    });
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('is-dragover');
+    });
+    window.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dropzone.classList.remove('is-dragover');
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      dropzone.classList.remove('is-dragover');
+    });
+  }
+})();
+</script>
+
+
+</body></html>

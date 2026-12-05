@@ -1,0 +1,271 @@
+<!DOCTYPE html><html lang="fa" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>پنل مدیریت گاماس — محتوا، تیکت‌ها و گزارش ممیزی</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#0891B2',
+        'saffron': '#E8B04B',
+        'success': '#0F766E',
+        'warning': '#B45309',
+        'light-primary': '#0F1E36',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#223149',
+        'light-on-primary-container': '#D7E3FF',
+        'light-secondary': '#006780',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E0F2F7',
+        'light-on-secondary-container': '#003543',
+        'light-tertiary': '#394761',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#F3EEE3',
+        'light-on-tertiary-container': '#0F1E36',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FBF8F1',
+        'light-on-background': '#0F1E36',
+        'light-surface': '#FBF8F1',
+        'light-surface-dim': '#E4DBC7',
+        'light-surface-bright': '#FFFDF9',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3EEE3',
+        'light-surface-container': '#ECE5D5',
+        'light-surface-container-high': '#E4DBC7',
+        'light-surface-container-highest': '#DDD2BA',
+        'light-on-surface': '#0F1E36',
+        'light-surface-variant': '#E6DFD1',
+        'light-on-surface-variant': '#44474D',
+        'light-outline': '#75777E',
+        'light-outline-variant': '#DDD6C7',
+        'light-inverse-surface': '#233144',
+        'light-inverse-on-surface': '#FBF8F1',
+        'light-inverse-primary': '#B8C7E6',
+        'dark-primary': '#B8C7E6',
+        'dark-on-primary': '#0C1B33',
+        'dark-primary-container': '#223149',
+        'dark-on-primary-container': '#D7E3FF',
+        'dark-secondary': '#6CD3F7',
+        'dark-on-secondary': '#003543',
+        'dark-secondary-container': '#004E61',
+        'dark-on-secondary-container': '#B7EAFF',
+        'dark-tertiary': '#9DABCA',
+        'dark-on-tertiary': '#0C1B33',
+        'dark-tertiary-container': '#1D2B3D',
+        'dark-on-tertiary-container': '#D5E3FC',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#051425',
+        'dark-on-background': '#D5E3FC',
+        'dark-surface': '#051425',
+        'dark-surface-dim': '#010F20',
+        'dark-surface-bright': '#2C3A4D',
+        'dark-surface-container-lowest': '#010F20',
+        'dark-surface-container-low': '#0D1C2E',
+        'dark-surface-container': '#122032',
+        'dark-surface-container-high': '#1D2B3D',
+        'dark-surface-container-highest': '#283648',
+        'dark-on-surface': '#D5E3FC',
+        'dark-surface-variant': '#44474D',
+        'dark-on-surface-variant': '#C5C6CE',
+        'dark-outline': '#8F9098',
+        'dark-outline-variant': '#44474D',
+        'dark-inverse-surface': '#D5E3FC',
+        'dark-inverse-on-surface': '#233144',
+        'dark-inverse-primary': '#0F1E36',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '4px',
+        'lg': '4px',
+        'xl': '4px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Vazirmatn"', 'sans-serif'],
+        'headline': ['"Vazirmatn"', 'sans-serif'],
+        'title': ['"Vazirmatn"', 'sans-serif'],
+        'body': ['"Vazirmatn"', 'sans-serif'],
+        'label': ['"Vazirmatn"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-xl': ['72px', { lineHeight: '94px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-xl-mobile': ['40px', { lineHeight: '52px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-lg': ['48px', { lineHeight: '62px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-lg-mobile': ['30px', { lineHeight: '40px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-md': ['36px', { lineHeight: '48px', letterSpacing: '0px', fontWeight: '400' }],
+        'display-md-mobile': ['26px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '38px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'press': '90ms',
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'reveal': '480ms',
+      },
+      transitionDelay: {
+        'press': '0ms',
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'press': 'cubic-bezier(0.34, 1.4, 0.64, 1)',
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+
+  <style>
+  :root {
+    --dur-press: 90ms;
+    --dur-state: 120ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    --ease-soft-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+  html, body { font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif; letter-spacing: 0; }
+  button, a { transition: transform var(--dur-press) var(--ease-soft-spring), background-color var(--dur-state) var(--ease-out), border-color var(--dur-state) var(--ease-out), color var(--dur-state) var(--ease-out); }
+  button:active, a:active { transform: scale(0.98); }
+  tbody tr { transition: background-color var(--dur-state) var(--ease-out); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 120ms !important; transform: none !important; }
+  }
+</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Distinct Admin Sidebar -->
+    <aside aria-label="منوی مدیریت سیستم" class="w-[260px] shrink-0 min-h-[1024px] bg-light-primary text-light-on-primary hidden lg:flex flex-col justify-between p-5" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-8">
+        <div class="flex items-center justify-between px-2">
+          <div class="flex items-center gap-2.5">
+            <span class="font-headline text-title-lg text-light-on-primary">گاماس</span>
+            <span dir="ltr" class="px-2 py-0.5 rounded-sm bg-light-secondary text-light-on-secondary font-mono text-mono-sm">ADMIN</span>
+          </div>
+        </div>
+        <nav class="flex flex-col gap-1.5">
+          <a href="#admin-overview" class="flex items-center gap-3 px-3 py-2.5 rounded text-light-on-primary-container hover:bg-light-primary-container hover:text-light-on-primary font-label text-label-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><path d="M3 3v18h18"></path><path d="M7 15l4-4 3 3 5-6"></path></svg><span>نمای کلی و پایش</span>
+          </a>
+          <a href="#admin-users" class="flex items-center gap-3 px-3 py-2.5 rounded text-light-on-primary-container hover:bg-light-primary-container hover:text-light-on-primary font-label text-label-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><circle cx="9" cy="8" r="3"></circle><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"></path><circle cx="17" cy="9" r="2.5"></circle><path d="M16 14.5c2.5.4 4.5 2 4.5 4.5"></path></svg><span>کاربران و اعتبار</span>
+          </a>
+          <a href="#admin-content" aria-current="page" class="flex items-center gap-3 px-3 py-2.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6M9 15l5-5 2 2-5 5H9z"></path></svg><span>محتوا، تیکت و ممیزی</span>
+          </a>
+        </nav>
+      </div>
+      <div class="pt-4 border-t border-light-primary-container flex flex-col gap-2">
+        <span class="font-label text-label-sm text-light-on-primary-container">دسترسی: مدیر ارشد سیستم</span>
+        <span dir="ltr" class="font-mono text-mono-sm text-accent">admin@gamas.ir</span>
+      </div>
+    </aside>
+
+    <!-- Main Admin Content -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="h-16 bg-light-surface-container-lowest border-b border-light-outline-variant px-4 lg:px-8 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" aria-label="باز کردن منوی مدیریت" class="lg:hidden p-2 rounded border border-light-outline-variant text-light-primary hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary shrink-0">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[20px]"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+          </button>
+          <h1 class="font-headline text-title-md lg:text-title-lg text-light-primary truncate">مدیریت محتوای علمی، پشتیبانی و گزارش ممیزی</h1>
+        </div>
+        <button type="button" class="px-3 sm:px-4 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary">انتشار مقاله جدید</button>
+      </header>
+
+      <main class="p-4 sm:p-6 lg:p-8 max-w-[1200px] w-full mx-auto flex flex-col gap-8">
+        <!-- Blog & Explore Content Management -->
+        <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm overflow-hidden">
+          <div class="px-6 py-4 border-b border-light-outline-variant flex items-center justify-between">
+            <h2 class="font-headline text-title-md text-light-primary">مقالات مجله و پرسش‌های کاوشگر علمی</h2>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[600px] text-right font-body text-body-md">
+              <thead class="bg-light-surface-container-low text-light-on-surface-variant font-label text-label-md border-b border-light-outline-variant">
+                <tr>
+                  <th class="px-6 py-3">عنوان محتوا</th>
+                  <th class="px-6 py-3">نوع</th>
+                  <th class="px-6 py-3">وضعیت</th>
+                  <th class="px-6 py-3">اقدام</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline-variant">
+                <tr class="hover:bg-light-surface-container-low">
+                  <td class="px-6 py-4 text-light-primary">راهنمای علمی یادآوری فعال و تکرار فاصله‌دار</td>
+                  <td class="px-6 py-4">مقاله مجله</td>
+                  <td class="px-6 py-4 font-label text-label-sm text-success">منتشرشده</td>
+                  <td class="px-6 py-4"><button type="button" class="px-1.5 py-0.5 rounded-sm font-label text-label-md text-light-secondary hover:underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary">ویرایش</button></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low">
+                  <td class="px-6 py-4 text-light-primary">اثر بتابلاکر غیراختصاصی در بیماران آسم</td>
+                  <td class="px-6 py-4">پرسش کاوشگر (فارماکولوژی)</td>
+                  <td class="px-6 py-4 font-label text-label-sm text-success">منتشرشده</td>
+                  <td class="px-6 py-4"><button type="button" class="px-1.5 py-0.5 rounded-sm font-label text-label-md text-light-secondary hover:underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary">ویرایش</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Support Tickets & System Audit Logs (2-col) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-4">
+            <h2 class="font-headline text-title-md text-light-primary">تیکت‌های پشتیبانی باز</h2>
+            <div class="p-4 rounded-sm bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+              <div class="flex flex-col"><span class="font-label text-label-lg text-light-primary">خطا در رندر فونت فرمول‌های ریاضی</span><span class="font-label text-label-sm text-light-on-surface-variant">از طرف: ali.karimi@tums.ac.ir</span></div>
+              <button type="button" class="px-1.5 py-0.5 rounded-sm font-label text-label-md text-light-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary">پاسخ</button>
+            </div>
+          </section>
+
+          <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-4">
+            <h2 class="font-headline text-title-md text-light-primary">گزارش ممیزی سیستم (Audit Log)</h2>
+            <div class="flex flex-col gap-2 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+              <div dir="ltr" class="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant">[1405/09/14 14:12] admin@gamas.ir -&gt; RETRY_JOB #GMS-8419</div>
+              <div dir="ltr" class="p-3 rounded-sm bg-light-surface-container-low border border-light-outline-variant">[1405/09/14 11:05] admin@gamas.ir -&gt; PUBLISH_ARTICLE #BLG-104</div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+  </div>
+
+
+</body></html>

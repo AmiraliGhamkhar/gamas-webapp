@@ -1,0 +1,323 @@
+<!DOCTYPE html><html lang="fa" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>پرسش‌های متداول و پشتیبانی — گاماس (GAMAS)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#0891B2',
+        'saffron': '#E8B04B',
+        'success': '#0F766E',
+        'warning': '#B45309',
+        'light-primary': '#0F1E36',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#223149',
+        'light-on-primary-container': '#D7E3FF',
+        'light-secondary': '#006780',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E0F2F7',
+        'light-on-secondary-container': '#003543',
+        'light-tertiary': '#394761',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#F3EEE3',
+        'light-on-tertiary-container': '#0F1E36',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FBF8F1',
+        'light-on-background': '#0F1E36',
+        'light-surface': '#FBF8F1',
+        'light-surface-dim': '#E4DBC7',
+        'light-surface-bright': '#FFFDF9',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3EEE3',
+        'light-surface-container': '#ECE5D5',
+        'light-surface-container-high': '#E4DBC7',
+        'light-surface-container-highest': '#DDD2BA',
+        'light-on-surface': '#0F1E36',
+        'light-surface-variant': '#E6DFD1',
+        'light-on-surface-variant': '#44474D',
+        'light-outline': '#75777E',
+        'light-outline-variant': '#DDD6C7',
+        'light-inverse-surface': '#233144',
+        'light-inverse-on-surface': '#FBF8F1',
+        'light-inverse-primary': '#B8C7E6',
+        'dark-primary': '#B8C7E6',
+        'dark-on-primary': '#0C1B33',
+        'dark-primary-container': '#223149',
+        'dark-on-primary-container': '#D7E3FF',
+        'dark-secondary': '#6CD3F7',
+        'dark-on-secondary': '#003543',
+        'dark-secondary-container': '#004E61',
+        'dark-on-secondary-container': '#B7EAFF',
+        'dark-tertiary': '#9DABCA',
+        'dark-on-tertiary': '#0C1B33',
+        'dark-tertiary-container': '#1D2B3D',
+        'dark-on-tertiary-container': '#D5E3FC',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#051425',
+        'dark-on-background': '#D5E3FC',
+        'dark-surface': '#051425',
+        'dark-surface-dim': '#010F20',
+        'dark-surface-bright': '#2C3A4D',
+        'dark-surface-container-lowest': '#010F20',
+        'dark-surface-container-low': '#0D1C2E',
+        'dark-surface-container': '#122032',
+        'dark-surface-container-high': '#1D2B3D',
+        'dark-surface-container-highest': '#283648',
+        'dark-on-surface': '#D5E3FC',
+        'dark-surface-variant': '#44474D',
+        'dark-on-surface-variant': '#C5C6CE',
+        'dark-outline': '#8F9098',
+        'dark-outline-variant': '#44474D',
+        'dark-inverse-surface': '#D5E3FC',
+        'dark-inverse-on-surface': '#233144',
+        'dark-inverse-primary': '#0F1E36',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '4px',
+        'lg': '4px',
+        'xl': '4px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Vazirmatn"', 'sans-serif'],
+        'headline': ['"Vazirmatn"', 'sans-serif'],
+        'title': ['"Vazirmatn"', 'sans-serif'],
+        'body': ['"Vazirmatn"', 'sans-serif'],
+        'label': ['"Vazirmatn"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-xl': ['72px', { lineHeight: '94px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-xl-mobile': ['40px', { lineHeight: '52px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-lg': ['48px', { lineHeight: '62px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-lg-mobile': ['30px', { lineHeight: '40px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-md': ['36px', { lineHeight: '48px', letterSpacing: '0px', fontWeight: '400' }],
+        'display-md-mobile': ['26px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '38px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'press': '90ms',
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'reveal': '480ms',
+      },
+      transitionDelay: {
+        'press': '0ms',
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'press': 'cubic-bezier(0.34, 1.4, 0.64, 1)',
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+
+  <style>
+  :root {
+    --dur-press: 90ms;
+    --dur-state: 120ms;
+    --dur-enter: 220ms;
+    --dur-reveal: 480ms;
+    --dur-story: 1100ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    --ease-soft-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+    --stagger: 40ms;
+  }
+  html, body { font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif; letter-spacing: 0; }
+  button, a[class*="px-"] { transition: transform var(--dur-press) var(--ease-soft-spring), background-color var(--dur-state) var(--ease-out), border-color var(--dur-state) var(--ease-out), color var(--dur-state) var(--ease-out); }
+  button:active, a[class*="px-"]:active { transform: scale(0.98); }
+  [data-motion="reveal"], [data-motion="stagger"] > * { opacity: 0; transform: translateY(12px); transition: opacity var(--dur-reveal) var(--ease-out), transform var(--dur-reveal) var(--ease-out); }
+  [data-motion="reveal"].is-visible, [data-motion="stagger"].is-visible > * { opacity: 1; transform: translateY(0); }
+  [data-motion="stagger"].is-visible > *:nth-child(1) { transition-delay: 0ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(2) { transition-delay: 40ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(3) { transition-delay: 80ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(4) { transition-delay: 120ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(5) { transition-delay: 160ms; }
+  [data-motion="draw"] { stroke-dasharray: 1000; stroke-dashoffset: 1000; transition: stroke-dashoffset var(--dur-story) var(--ease-out); }
+  [data-motion="draw"].is-visible { stroke-dashoffset: 0; }
+  @keyframes gamas-bar-pulse { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
+  [data-motion="loop"] .wave-bar { transform-origin: center; animation: gamas-bar-pulse 900ms var(--ease-out) infinite; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 120ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; transform: none !important; }
+    [data-motion="reveal"], [data-motion="stagger"] > * { opacity: 1; transform: none; }
+    [data-motion="draw"] { stroke-dashoffset: 0; }
+  }
+</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Navigation -->
+    <header class="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant">
+      <div class="max-w-[1320px] mx-auto px-6 lg:px-8 h-20 flex items-center justify-between gap-6">
+        <a href="#top" class="inline-flex items-center gap-3">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true" class="shrink-0">
+            <rect width="36" height="36" rx="8" class="fill-light-primary"></rect>
+            <path d="M9 22V14M14.5 25V11M20 20V16" stroke="#6CD3F7" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M24 13.5H28M24 18H28M24 22.5H27" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"></path>
+          </svg>
+          <div class="flex items-baseline gap-2">
+            <span class="font-headline text-title-lg text-light-primary">گاماس</span>
+            <span dir="ltr" class="font-mono text-mono-sm text-light-on-surface-variant tracking-wider">GAMAS</span>
+          </div>
+        </a>
+
+        <nav aria-label="ناوبری اصلی" class="hidden md:flex items-center gap-8">
+          <a href="#overview" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary">معماری محلی</a>
+          <a href="#features" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary">امکانات</a>
+          <a href="#pricing" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary">تعرفه‌ها</a>
+          <a href="#faq" aria-current="page" class="font-label text-label-lg text-light-secondary">پشتیبانی</a>
+        </nav>
+
+        <div class="flex items-center gap-3">
+          <a href="#login" class="px-4 py-2 rounded font-label text-label-lg text-light-primary hover:bg-light-surface-container-low">ورود</a>
+          <a href="#register" class="inline-flex items-center justify-center px-5 py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">ایجاد حساب رایگان</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="faq" class="flex-1 max-w-[1320px] mx-auto w-full px-6 lg:px-8 py-16 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+      <!-- FAQ List (8 cols) -->
+      <section class="lg:col-span-8 flex flex-col gap-6">
+        <div class="flex flex-col gap-2 pb-4 border-b border-light-outline-variant">
+          <span class="font-label text-label-md text-light-secondary">مرکز راهنما</span>
+          <h1 class="font-display text-display-md text-light-primary">پرسش‌های متداول</h1>
+        </div>
+
+        <div class="flex flex-col gap-4">
+          <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-2">
+            <h2 class="font-title text-title-md text-light-primary">آیا فایل‌های صوتی یا ویدئویی کلاس به سرور آپلود می‌شوند؟</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant">خیر. موتور TinyASR WebAssembly به صورت کامل در مرورگر خودتان اجرا می‌شود. فایل صوتی هرگز از دستگاه خارج نمی‌شود و تنها متن رونوشتِ ویرایش‌شده برای ساخت جزوه به سرور امن ارسال می‌گردد.</p>
+          </article>
+
+          <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-2">
+            <h2 class="font-title text-title-md text-light-primary">مدل فارسی TinyASR چقدر فضا اشغال می‌کند؟</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant">بسته مدل فارسی حدود ۴۸ مگابایت است که تنها یک‌بار دانلود و در حافظه محلی مرورگر (IndexedDB) ذخیره می‌شود. پس از آن می‌توانید حتی بدون اینترنت فایل‌ها را به متن تبدیل کنید.</p>
+          </article>
+
+          <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-2">
+            <h2 class="font-title text-title-md text-light-primary">جزوه‌ها با چه فرمت‌هایی قابل دریافت هستند؟</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant">تمام جزوه‌های ساختاریافته در قالب PDF آماده چاپ، DOCX قابل ویرایش در ورد، و نمای تعاملی HTML همراه با آزمون مرور در کتابخانه شخصی شما ذخیره می‌شوند.</p>
+          </article>
+
+          <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-2">
+            <h2 class="font-title text-title-md text-light-primary">آیا می‌توانم گاماس را روی موبایل یا دسکتاپ نصب کنم؟</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant text-pretty">بله. گاماس یک وب‌اپلیکیشن پیش‌رونده (PWA) است و می‌توانید آن را از مرورگر کروم، اج یا سافاری مستقیماً روی سیستم‌عامل خود نصب کنید.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Direct Support Form (4 cols) -->
+      <aside class="lg:col-span-4 bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col gap-5">
+        <div class="flex flex-col gap-1">
+          <h2 class="font-headline text-title-lg text-light-primary">ارتباط با پشتیبانی فنی</h2>
+          <p class="font-body text-body-md text-light-on-surface-variant">پاسخ‌گویی به سوالات فنی، دانشگاهی و پرداخت‌ها.</p>
+        </div>
+
+        <form class="flex flex-col gap-4">
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md text-light-on-surface">ایمیل شما</span>
+            <input type="email" dir="ltr" placeholder="name@university.ac.ir" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-2.5 font-body text-body-md focus:border-light-secondary focus:outline-none focus:ring-2 focus:ring-light-secondary/20">
+          </label>
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md text-light-on-surface">شرح پیام</span>
+            <textarea rows="4" placeholder="مسئله یا پرسش خود را بنویسید..." class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-2.5 font-body text-body-md focus:border-light-secondary focus:outline-none focus:ring-2 focus:ring-light-secondary/20"></textarea>
+          </label>
+          <button type="submit" class="w-full px-5 py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">ارسال پیام پشتیبانی</button>
+        </form>
+      </aside>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-light-primary text-light-on-primary py-14">
+      <div class="max-w-[1320px] mx-auto px-6 lg:px-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2.5">
+            <span class="font-headline text-title-lg text-light-on-primary">گاماس</span>
+            <span dir="ltr" class="font-mono text-mono-sm text-light-on-primary-container">GAMAS Platform</span>
+          </div>
+          <p class="font-body text-body-md text-light-on-primary-container">پلتفرم مستقل تبدیل صوت به جزوه ساختاریافته و یادگیری هوشمند</p>
+        </div>
+        <nav aria-label="پیوندهای فوتر" class="flex flex-wrap items-center gap-6 font-label text-label-md text-light-on-primary-container">
+          <a href="#overview" class="hover:text-light-on-primary">معماری TinyASR</a>
+          <a href="#features" class="hover:text-light-on-primary">امکانات</a>
+          <a href="#pricing" class="hover:text-light-on-primary">طرح‌ها و اعتبار</a>
+          <a href="#faq" class="hover:text-light-on-primary">پشتیبانی</a>
+        </nav>
+      </div>
+    </footer>
+
+  </div>
+<script data-gamas-motion>
+(() => {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const nodes = document.querySelectorAll('[data-motion="reveal"],[data-motion="stagger"],[data-motion="draw"]');
+  if (reduced || !('IntersectionObserver' in window)) {
+    nodes.forEach(n => n.classList.add('is-visible'));
+  } else {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('is-visible'); io.unobserve(e.target); } });
+    }, { threshold: 0.08 });
+    nodes.forEach(n => io.observe(n));
+  }
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const toFa = (n) => String(n).replace(/\d/g, d => fa[d]);
+  if (!reduced) {
+    document.querySelectorAll('[data-motion="count"]').forEach(el => {
+      const target = parseInt(el.getAttribute('data-target') || '0', 10);
+      if (!target) return;
+      const start = performance.now();
+      const step = (now) => {
+        const p = Math.min(1, (now - start) / 600);
+        const eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = toFa(Math.round(target * eased).toLocaleString('en-US')).replace(/,/g, '٬');
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+})();
+</script>
+
+
+</body></html>

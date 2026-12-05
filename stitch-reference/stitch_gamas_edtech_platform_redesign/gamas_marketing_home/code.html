@@ -1,0 +1,663 @@
+<!DOCTYPE html><html lang="fa" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>گاماس (GAMAS) — تبدیل هوشمند صوت و ویدئو به جزوه‌های دانشگاهی ساختاریافته</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#0891B2',
+        'saffron': '#E8B04B',
+        'success': '#0F766E',
+        'warning': '#B45309',
+        'light-primary': '#0F1E36',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#223149',
+        'light-on-primary-container': '#D7E3FF',
+        'light-secondary': '#006780',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E0F2F7',
+        'light-on-secondary-container': '#003543',
+        'light-tertiary': '#394761',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#F3EEE3',
+        'light-on-tertiary-container': '#0F1E36',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FBF8F1',
+        'light-on-background': '#0F1E36',
+        'light-surface': '#FBF8F1',
+        'light-surface-dim': '#E4DBC7',
+        'light-surface-bright': '#FFFDF9',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3EEE3',
+        'light-surface-container': '#ECE5D5',
+        'light-surface-container-high': '#E4DBC7',
+        'light-surface-container-highest': '#DDD2BA',
+        'light-on-surface': '#0F1E36',
+        'light-surface-variant': '#E6DFD1',
+        'light-on-surface-variant': '#44474D',
+        'light-outline': '#75777E',
+        'light-outline-variant': '#DDD6C7',
+        'light-inverse-surface': '#233144',
+        'light-inverse-on-surface': '#FBF8F1',
+        'light-inverse-primary': '#B8C7E6',
+        'dark-primary': '#B8C7E6',
+        'dark-on-primary': '#0C1B33',
+        'dark-primary-container': '#223149',
+        'dark-on-primary-container': '#D7E3FF',
+        'dark-secondary': '#6CD3F7',
+        'dark-on-secondary': '#003543',
+        'dark-secondary-container': '#004E61',
+        'dark-on-secondary-container': '#B7EAFF',
+        'dark-tertiary': '#9DABCA',
+        'dark-on-tertiary': '#0C1B33',
+        'dark-tertiary-container': '#1D2B3D',
+        'dark-on-tertiary-container': '#D5E3FC',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#051425',
+        'dark-on-background': '#D5E3FC',
+        'dark-surface': '#051425',
+        'dark-surface-dim': '#010F20',
+        'dark-surface-bright': '#2C3A4D',
+        'dark-surface-container-lowest': '#010F20',
+        'dark-surface-container-low': '#0D1C2E',
+        'dark-surface-container': '#122032',
+        'dark-surface-container-high': '#1D2B3D',
+        'dark-surface-container-highest': '#283648',
+        'dark-on-surface': '#D5E3FC',
+        'dark-surface-variant': '#44474D',
+        'dark-on-surface-variant': '#C5C6CE',
+        'dark-outline': '#8F9098',
+        'dark-outline-variant': '#44474D',
+        'dark-inverse-surface': '#D5E3FC',
+        'dark-inverse-on-surface': '#233144',
+        'dark-inverse-primary': '#0F1E36',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '4px',
+        'lg': '4px',
+        'xl': '4px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Vazirmatn"', 'sans-serif'],
+        'headline': ['"Vazirmatn"', 'sans-serif'],
+        'title': ['"Vazirmatn"', 'sans-serif'],
+        'body': ['"Vazirmatn"', 'sans-serif'],
+        'label': ['"Vazirmatn"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-xl': ['72px', { lineHeight: '94px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-xl-mobile': ['40px', { lineHeight: '52px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-lg': ['48px', { lineHeight: '62px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-lg-mobile': ['30px', { lineHeight: '40px', letterSpacing: '0px', fontWeight: '300' }],
+        'display-md': ['36px', { lineHeight: '48px', letterSpacing: '0px', fontWeight: '400' }],
+        'display-md-mobile': ['26px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '38px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'press': '90ms',
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'reveal': '480ms',
+      },
+      transitionDelay: {
+        'press': '0ms',
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'press': 'cubic-bezier(0.34, 1.4, 0.64, 1)',
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+
+  <style>
+  :root {
+    --dur-press: 90ms;
+    --dur-state: 120ms;
+    --dur-enter: 220ms;
+    --dur-reveal: 480ms;
+    --dur-story: 1100ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    --ease-soft-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+    --stagger: 40ms;
+  }
+  html, body { font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif; letter-spacing: 0; }
+  button, a[class*="px-"] { transition: transform var(--dur-press) var(--ease-soft-spring), background-color var(--dur-state) var(--ease-out), border-color var(--dur-state) var(--ease-out), color var(--dur-state) var(--ease-out); }
+  button:active, a[class*="px-"]:active { transform: scale(0.98); }
+  [data-motion="reveal"], [data-motion="stagger"] > * { transition: opacity var(--dur-reveal) var(--ease-out), transform var(--dur-reveal) var(--ease-out); }
+  [data-motion="reveal"].will-animate, [data-motion="stagger"].will-animate > * { opacity: 0; transform: translateY(12px); }
+  [data-motion="reveal"].is-visible, [data-motion="stagger"].is-visible > * { opacity: 1; transform: translateY(0); }
+  [data-motion="stagger"].is-visible > *:nth-child(1) { transition-delay: 0ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(2) { transition-delay: 40ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(3) { transition-delay: 80ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(4) { transition-delay: 120ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(5) { transition-delay: 160ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(6) { transition-delay: 200ms; }
+  [data-motion="stagger"].is-visible > *:nth-child(7) { transition-delay: 240ms; }
+  [data-motion="draw"] { stroke-dasharray: 1000; stroke-dashoffset: 1000; transition: stroke-dashoffset var(--dur-story) var(--ease-out); }
+  [data-motion="draw"].is-visible { stroke-dashoffset: 0; }
+
+  /* Sticky Header Shrink (h-16 -> h-14 + 1px hairline after 24px scroll, no blur) */
+  #site-header { border-bottom: 1px solid transparent; transition: border-color var(--dur-state) var(--ease-out); }
+  #site-header-inner { height: 4rem; transition: height var(--dur-enter) var(--ease-out); }
+  #site-header.is-scrolled { border-bottom-color: #DCD6C8; }
+  #site-header.is-scrolled #site-header-inner { height: 3.5rem; }
+
+  /* L3 Hero Sequence (one-time ~8s sequence resting on final frame) */
+  .seq-chip, .seq-wave-bar, .seq-line, .seq-heading { transition: opacity 420ms var(--ease-out), transform 420ms var(--ease-out); }
+  [data-seq="idle"] .seq-chip { opacity: 0; transform: translateY(-14px); }
+  [data-seq="idle"] .seq-wave-bar { opacity: 0; transform: scaleY(0.2); transform-origin: bottom; }
+  [data-seq="idle"] .seq-line { opacity: 0; transform: translateX(14px); }
+  [data-seq="idle"] .seq-heading { opacity: 0; transform: translateY(10px); }
+  [data-seq~="s1"] .seq-chip { opacity: 1; transform: translateY(0); }
+  [data-seq~="s2"] .seq-wave-bar { opacity: 1; transform: scaleY(1); }
+  [data-seq~="s3"] .seq-line { opacity: 1; transform: translateX(0); }
+  [data-seq~="s4"] .seq-heading { opacity: 1; transform: translateY(0); }
+
+  /* L4 Outputs Fan-out Stack (transform only, always visible) */
+  .fan-card { transition: transform 640ms var(--ease-out); }
+  .fan-stack.is-visible .fan-pdf { transform: translate(-18px, -10px) rotate(-4deg); }
+  .fan-stack.is-visible .fan-docx { transform: translate(0px, -4px) rotate(0deg); }
+  .fan-stack.is-visible .fan-html { transform: translate(16px, 8px) rotate(3deg); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 120ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; transform: none !important; }
+    [data-motion="reveal"], [data-motion="stagger"] > *, .seq-chip, .seq-wave-bar, .seq-line, .seq-heading { opacity: 1 !important; transform: none !important; }
+    [data-motion="draw"] { stroke-dashoffset: 0 !important; }
+  }
+</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased selection:bg-light-secondary-container selection:text-light-on-secondary-container">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Navigation (sticky, no blur, shrinks h-16 -> h-14 after 24px scroll) -->
+    <header id="site-header" class="sticky top-0 z-30 bg-light-surface">
+      <div id="site-header-inner" class="max-w-[1320px] mx-auto px-6 lg:px-8 flex items-center justify-between gap-6">
+        <!-- Brand Mark & Wordmark -->
+        <a href="#top" class="inline-flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary rounded">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true" class="shrink-0">
+            <rect width="36" height="36" rx="8" class="fill-light-primary"></rect>
+            <path d="M9 22V14" stroke="#6CD3F7" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M14.5 25V11" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M20 20V16" stroke="#6CD3F7" stroke-width="2.5" stroke-linecap="round"></path>
+            <path d="M24 13.5H28M24 18H28M24 22.5H27" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"></path>
+          </svg>
+          <div class="flex items-baseline gap-2">
+            <span class="font-headline text-title-lg text-light-primary">گاماس</span>
+            <span dir="ltr" class="font-mono text-mono-sm text-light-on-surface-variant tracking-wider">GAMAS</span>
+          </div>
+        </a>
+
+        <!-- Primary Links -->
+        <nav aria-label="ناوبری اصلی" class="hidden md:flex items-center gap-8">
+          <a href="#architecture" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">معماری محلی</a>
+          <a href="#outputs" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">خروجی‌های جزوه</a>
+          <a href="#blog" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">مجله آموزشی</a>
+          <a href="#plans" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">تعرفه‌ها</a>
+        </nav>
+
+        <!-- Utility & Auth Actions -->
+        <div class="flex items-center gap-3">
+          <button type="button" aria-label="تغییر زبان به انگلیسی" class="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-primary font-mono text-mono-sm transition-colors duration-state-change">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-[16px]"><circle cx="12" cy="12" r="9"></circle><path d="M3.5 9h17M3.5 15h17M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg>
+            <span dir="ltr">EN</span>
+          </button>
+          <a href="#login" class="px-4 py-2 rounded font-label text-label-lg text-light-primary hover:bg-light-surface-container-low transition-colors duration-state-change">ورود</a>
+          <!-- COMPONENT: button-primary -->
+          <a href="#start" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-3 sm:px-5 py-2 sm:py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg whitespace-nowrap shrink-0 transition-colors duration-state-change ease-state-change hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary focus-visible:ring-offset-2">
+            <span data-design-text-token="label-lg">ایجاد حساب رایگان</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top" class="flex-1">
+      <!-- Asymmetric Editorial Hero -->
+      <section class="max-w-[1320px] mx-auto px-6 lg:px-8 pt-12 pb-16 lg:pt-16 lg:pb-20">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <div class="lg:col-span-6 flex flex-col gap-6">
+            <!-- COMPONENT: badge-status -->
+            <div class="flex">
+              <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-md">
+                <span class="w-2 h-2 rounded-full bg-light-secondary" aria-hidden="true"></span>
+                <span data-design-text-token="label-md">پردازش صوت در مرورگر با TinyASR WebAssembly — بدون آپلود فایل</span>
+              </span>
+            </div>
+
+            <h1 data-design-text-token="display-xl" class="font-display text-display-xl-mobile lg:text-display-xl text-light-primary text-balance">
+              از فایل صوتی کلاس تا جزوه دانشگاهی دقیق، با حفظ کامل
+              <span class="relative inline-block whitespace-nowrap">
+                <span>حریم خصوصی</span>
+                <svg viewBox="0 0 220 14" fill="none" aria-hidden="true" class="w-full h-3.5 -mt-1 text-light-secondary">
+                  <path d="M4 9.5C58 4 148 3.5 216 8.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" data-motion="draw" style="transition-duration:700ms"></path>
+                </svg>
+              </span>
+            </h1>
+
+            <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant max-w-prose text-pretty">
+              گاماس یک پلتفرم مستقل پژوهش و یادگیری است. سخنرانی‌ها و ویدئوهای درسی خود را مستقیماً در مرورگر به متن تبدیل کنید، رونوشت را ویرایش کنید و در چند ثانیه جزوه ساختاریافته به همراه آزمون مرور دریافت نمایید.
+            </p>
+
+            <div class="flex flex-wrap items-center gap-4 pt-2">
+              <!-- COMPONENT: button-accent -->
+              <a href="#workspace" data-component-id="button-accent" data-component-type="button" data-component-variant="secondary" class="group inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-light-secondary text-light-on-secondary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary focus-visible:ring-offset-2">
+                <span data-design-text-token="label-lg">آزمایش فضای کار محلی</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 transition-transform duration-state-change group-hover:-translate-x-[3px]"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+              </a>
+
+              <!-- COMPONENT: button-secondary -->
+              <a href="#architecture" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low">
+                <span data-design-text-token="label-lg">بررسی معماری پردازش</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- L3 Product Preview: One-time ~8s Sequence resting on final frame + Replay on hover -->
+          <div class="lg:col-span-6">
+            <div id="hero-sequence" data-seq="s1 s2 s3 s4" class="group relative bg-light-surface-container-lowest border border-light-outline-variant rounded-sm overflow-hidden">
+              <!-- Preview Top Chrome + Always-Visible Network Counter -->
+              <div class="bg-light-primary text-light-on-primary px-5 py-3 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-2 h-2 rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+                  <span dir="ltr" class="font-mono text-mono-sm truncate">TinyASR-fa-v2.4.wasm</span>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <span class="px-2.5 py-0.5 rounded-sm bg-light-primary-container font-label text-label-sm text-dark-secondary tabular-nums">ارسال شبکه: ۰ بایت</span>
+                  <button type="button" id="replay-hero-seq" aria-label="پخش مجدد پیش‌نمایش" class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-light-surface-container-lowest text-light-primary font-label text-label-sm transition-opacity duration-state-change">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>
+                    <span>پخش مجدد</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Device-Frame Sequence Body -->
+              <div class="p-5 flex flex-col gap-4">
+                <!-- Step 1: Audio chip drops into device-frame outline -->
+                <div dir="ltr" class="seq-chip bg-light-surface-container-low rounded-sm p-3 flex items-center justify-between gap-3 border border-light-outline-variant">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-light-secondary"><circle cx="12" cy="12" r="9"></circle><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"></polygon></svg>
+                    <span class="font-mono text-mono-sm text-light-primary truncate">Distributed_Systems_04.mp3</span>
+                  </div>
+                  <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">00:14:32</span>
+                </div>
+
+                <!-- Step 2: Waveform pixel-blocks build left-to-right (LTR) -->
+                <div dir="ltr" aria-hidden="true" class="bg-light-surface-container-low border border-light-outline-variant/70 rounded-sm px-4 py-3 flex items-end justify-between gap-1.5 h-16">
+                  <div class="seq-wave-bar w-2 h-5 bg-light-on-primary-container rounded-none" style="transition-delay:0ms"></div>
+                  <div class="seq-wave-bar w-2 h-9 bg-dark-secondary rounded-none" style="transition-delay:45ms"></div>
+                  <div class="seq-wave-bar w-2 h-6 bg-accent rounded-none" style="transition-delay:90ms"></div>
+                  <div class="seq-wave-bar w-2 h-11 bg-light-secondary rounded-none" style="transition-delay:135ms"></div>
+                  <div class="seq-wave-bar w-2 h-7 bg-accent rounded-none" style="transition-delay:180ms"></div>
+                  <div class="seq-wave-bar w-2 h-10 bg-light-primary rounded-none" style="transition-delay:225ms"></div>
+                  <div class="seq-wave-bar w-2 h-5 bg-dark-secondary rounded-none" style="transition-delay:270ms"></div>
+                  <div class="seq-wave-bar w-2 h-11 bg-saffron rounded-none" style="transition-delay:315ms"></div>
+                  <div class="seq-wave-bar w-2 h-8 bg-light-secondary rounded-none" style="transition-delay:360ms"></div>
+                  <div class="seq-wave-bar w-2 h-6 bg-accent rounded-none" style="transition-delay:405ms"></div>
+                  <div class="seq-wave-bar w-2 h-10 bg-light-primary-container rounded-none" style="transition-delay:450ms"></div>
+                  <div class="seq-wave-bar w-2 h-7 bg-light-secondary rounded-none" style="transition-delay:495ms"></div>
+                  <div class="seq-wave-bar w-2 h-9 bg-accent rounded-none" style="transition-delay:540ms"></div>
+                  <div class="seq-wave-bar w-2 h-4 bg-light-on-primary-container rounded-none" style="transition-delay:585ms"></div>
+                </div>
+
+                <!-- Step 3: Persian transcript lines type in segment by segment (RTL) -->
+                <div class="flex flex-col gap-2 border-r-2 border-light-secondary pr-3">
+                  <span class="font-label text-label-sm text-light-secondary">رونوشت محلی (RTL · بخش‌بندی خودکار)</span>
+                  <p class="seq-line font-body text-body-md text-light-on-surface" style="transition-delay:0ms">
+                    ۱. در الگوریتم اجماع Raft سه نقش رهبر، پیرو و نامزد تعریف می‌شود.
+                  </p>
+                  <p class="seq-line font-body text-body-md text-light-on-surface-variant" style="transition-delay:180ms">
+                    ۲. تغییر دوره (Term) هنگام انقضای مهلت انتخاب رهبر رخ می‌دهد.
+                  </p>
+                </div>
+
+                <!-- Step 4: Three headings lift out of transcript and form a booklet page -->
+                <div class="bg-light-surface-container-low border border-light-outline-variant rounded-sm p-4 flex flex-col gap-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="seq-heading font-title text-title-md text-light-primary" style="transition-delay:0ms">جزوه: الگوریتم اجماع Raft</span>
+                    <div class="flex items-center gap-1.5">
+                      <span dir="ltr" class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant font-mono text-mono-sm text-light-primary">PDF</span>
+                      <span dir="ltr" class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant font-mono text-mono-sm text-light-primary">HTML</span>
+                    </div>
+                  </div>
+                  <ul class="flex flex-col gap-1 font-body text-body-md text-light-on-surface-variant">
+                    <li class="seq-heading" style="transition-delay:120ms">• نقش‌های سه‌گانه و چرخه Term</li>
+                    <li class="seq-heading" style="transition-delay:240ms">• شروط ایمنی انتخاب رهبر + ۱۲ پرسش مرور</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Signature Stepped Pixel-Block Band (6 GAMAS steps + 1 Saffron block) -->
+      <div aria-hidden="true" class="w-full grid grid-cols-7 h-5 border-y border-light-outline-variant" data-motion="stagger">
+        <div class="bg-light-on-primary-container"></div>
+        <div class="bg-dark-secondary"></div>
+        <div class="bg-accent"></div>
+        <div class="bg-light-secondary"></div>
+        <div class="bg-saffron"></div>
+        <div class="bg-light-primary-container"></div>
+        <div class="bg-light-primary"></div>
+      </div>
+
+      <!-- Local-First Architecture Section: Browser-Boundary Diagram + Asymmetric Spec List -->
+      <section id="architecture" class="relative bg-light-surface-container-low border-b border-light-outline-variant py-20 overflow-hidden">
+        <div class="max-w-[1320px] mx-auto px-6 lg:px-8">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+            <!-- Browser-Boundary vs Server Diagram (8 cols) -->
+            <div class="lg:col-span-8 bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 sm:p-8 flex flex-col gap-6">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-label text-label-md text-light-secondary">معماری تفکیک‌شده حریم خصوصی</span>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant">مرز امن مرورگر (Local Boundary)</span>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                <!-- Browser Boundary Frame -->
+                <div class="md:col-span-7 border-2 border-dashed border-light-secondary rounded-sm p-5 bg-light-surface-container-low flex flex-col gap-4">
+                  <div class="flex items-center justify-between">
+                    <span class="font-title text-title-md text-light-primary">مرورگر شما (TinyASR Wasm)</span>
+                    <span class="px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">آفلاین</span>
+                  </div>
+
+                  <!-- Audio packet stays inside browser boundary (path draws on scroll) -->
+                  <svg viewBox="0 0 360 96" fill="none" aria-label="مسیر پردازش صوت در داخل مرورگر" class="w-full h-24">
+                    <rect x="8" y="24" width="98" height="44" rx="4" class="fill-light-surface-container-lowest stroke-light-outline-variant"></rect>
+                    <text x="57" y="50" text-anchor="middle" class="fill-light-primary font-mono text-[11px]">صوت کلاس · MP3</text>
+
+                    <!-- Internal loop path: audio stays inside -->
+                    <path d="M110 46 H168 C190 46 190 16 168 16 H132 C110 16 110 78 138 78 H222" stroke="#006780" stroke-width="2" stroke-linecap="round" data-motion="draw"></path>
+
+                    <rect x="226" y="24" width="122" height="44" rx="4" class="fill-light-primary stroke-light-primary"></rect>
+                    <text x="287" y="50" text-anchor="middle" class="fill-light-on-primary font-body text-[11px]">رونوشت ویرایش‌شده</text>
+                  </svg>
+                  <span class="font-label text-label-sm text-light-on-surface-variant">فایل صوتی هرگز از مرز مرورگر خارج نمی‌شود.</span>
+                </div>
+
+                <!-- Thin 'text only' line crossing the boundary -->
+                <div class="md:col-span-2 flex flex-col items-center justify-center gap-1.5 py-2">
+                  <span class="font-label text-label-sm text-light-secondary text-center whitespace-nowrap">فقط متن ویرایش‌شده</span>
+                  <svg viewBox="0 0 96 18" fill="none" aria-hidden="true" class="w-20 h-4 text-light-secondary">
+                    <path d="M92 9H6M12 3l-6 6 6 6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" data-motion="draw"></path>
+                  </svg>
+                </div>
+
+                <!-- Cloud Server Frame -->
+                <div class="md:col-span-3 border border-light-outline-variant rounded-sm p-5 bg-light-surface-container-lowest flex flex-col gap-2">
+                  <span class="font-title text-title-md text-light-primary">سرور گاماس</span>
+                  <p class="font-body text-body-md text-light-on-surface-variant">ساختاربندی سرفصل‌ها، واژه‌نامه و آزمون مرور از روی متن.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Asymmetric Spec List (4 cols) -->
+            <div class="lg:col-span-4 flex flex-col gap-6">
+              <h2 class="font-headline text-headline-lg text-light-primary text-balance">
+                صوت در دستگاه شما می‌ماند؛ تنها متن ویرایش‌شده پردازش می‌شود
+              </h2>
+              <dl class="flex flex-col divide-y divide-light-outline-variant border-y border-light-outline-variant">
+                <div class="py-4 flex items-center justify-between gap-4">
+                  <dt dir="ltr" class="font-mono text-mono-md text-light-primary">WebAssembly</dt>
+                  <dd class="font-body text-body-md text-light-on-surface-variant">اجرای محلی مدل در مرورگر</dd>
+                </div>
+                <div class="py-4 flex items-center justify-between gap-4">
+                  <dt dir="ltr" class="font-mono text-mono-md text-light-primary">PDF · DOCX · HTML</dt>
+                  <dd class="font-body text-body-md text-light-on-surface-variant">خروجی استاندارد و چاپی</dd>
+                </div>
+                <div class="py-4 flex items-center justify-between gap-4">
+                  <dt class="font-label text-label-lg text-light-primary">فارسی / EN</dt>
+                  <dd class="font-body text-body-md text-light-on-surface-variant">پشتیبانی کامل RTL و LTR</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Girih Geometric Divider (draws on scroll) -->
+      <div aria-hidden="true" class="max-w-[1320px] mx-auto px-6 lg:px-8 py-4">
+        <svg viewBox="0 0 1200 44" fill="none" class="w-full h-8 text-light-primary opacity-20">
+          <path d="M0 22H480L504 6L528 38L552 6L576 38L600 22L624 6L648 38L672 6L696 38L720 22H1200" stroke="currentColor" stroke-width="1.5" data-motion="draw"></path>
+        </svg>
+      </div>
+
+      <!-- Outputs Section: Stacked PDF, DOCX, HTML Pages Fanning Out on Scroll -->
+      <section id="outputs" class="max-w-[1320px] mx-auto px-6 lg:px-8 py-16">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <!-- Fanning Page Stack (transform only) -->
+          <div class="lg:col-span-7 relative py-6 px-2 sm:px-6">
+            <div class="fan-stack is-visible relative min-h-[340px]" data-motion="fan">
+              <!-- Back Card: PDF -->
+              <div class="fan-card fan-pdf absolute inset-0 bg-light-surface-container-low border border-light-outline-variant rounded-sm p-6 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-sm text-light-on-surface-variant">نسخه چاپی</span>
+                  <span dir="ltr" class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant font-mono text-mono-sm text-light-primary">PDF</span>
+                </div>
+                <span class="font-title text-title-md text-light-on-surface-variant">آماده چاپ و حاشیه‌نویسی</span>
+              </div>
+
+              <!-- Middle Card: DOCX -->
+              <div class="fan-card fan-docx absolute inset-0 bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-6 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-sm text-light-on-surface-variant">نسخه ویرایش‌پذیر</span>
+                  <span dir="ltr" class="px-2 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-primary">DOCX</span>
+                </div>
+                <span class="font-title text-title-md text-light-on-surface-variant">ساختار سرفصل و جدول استاندارد</span>
+              </div>
+
+              <!-- Front Card: HTML Interactive Booklet -->
+              <div class="fan-card fan-html relative bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-7 flex flex-col gap-5">
+                <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-light-outline-variant">
+                  <div class="flex flex-col gap-1">
+                    <span class="font-label text-label-md text-light-secondary">نمونه خروجی کتابخانه شخصی</span>
+                    <h3 class="font-headline text-headline-md text-light-primary">مبانی معماری سیستم‌های توزیع‌شده — جلسه چهارم</h3>
+                  </div>
+                  <span dir="ltr" class="px-2.5 py-1 rounded-sm bg-light-secondary-container font-mono text-mono-sm text-light-on-secondary-container">HTML</span>
+                </div>
+
+                <p class="font-body text-body-md text-light-on-surface-variant text-pretty">
+                  در یک سامانه داده توزیع‌شده، هنگام بروز خطای افراز شبکه (Network Partition)، سیستم ناگزیر است میان حفظ <mark class="bg-saffron/30 text-light-primary px-1 rounded-none">سازگاری مطلق داده‌ها (Consistency)</mark> یا تداوم دسترس‌پذیری یکی را برگزیند.
+                </p>
+
+                <div class="bg-light-surface-container-low rounded-sm p-4 flex items-center justify-between gap-4">
+                  <span class="font-label text-label-md text-light-on-surface">۱۲ پرسش مرور چهارگزینه‌ای و تشریحی پیوست شد</span>
+                  <span class="font-label text-label-sm text-light-secondary shrink-0">آماده تمرین</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 flex flex-col gap-5">
+            <h2 class="font-headline text-headline-lg text-light-primary text-balance">
+              کتابخانه شخصی و فضای مرور علمی، نه انبار فایل‌های پراکنده
+            </h2>
+            <p class="font-body text-body-lg text-light-on-surface-variant text-pretty">
+              هر جزوه با فهرست خودکار، تعاریف کلیدی، واژه‌نامه دوزبانه و بانک پرسش‌های مرور در کتابخانه شما دسته‌بندی می‌شود.
+            </p>
+            <ul class="flex flex-col gap-3 pt-2">
+              <li class="flex items-center gap-3 font-body text-body-md text-light-on-surface">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-light-secondary"><circle cx="12" cy="12" r="9"></circle><path d="M9 12l2 2 4-4"></path></svg>
+                <span>قابلیت نصب به عنوان وب‌اپلیکیشن (PWA) روی دسکتاپ و موبایل</span>
+              </li>
+              <li class="flex items-center gap-3 font-body text-body-md text-light-on-surface">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-light-secondary"><circle cx="12" cy="12" r="9"></circle><path d="M9 12l2 2 4-4"></path></svg>
+                <span>مدیریت شفاف اعتبار پردازش بدون اشتراک‌های پیچیده</span>
+              </li>
+              <li class="flex items-center gap-3 font-body text-body-md text-light-on-surface">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="inline-block shrink-0 text-light-secondary"><circle cx="12" cy="12" r="9"></circle><path d="M9 12l2 2 4-4"></path></svg>
+                <span>طراحی‌شده برای خوانایی طولانی در فارسی و انگلیسی</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Girih Geometric Divider (draws on scroll) -->
+      <div aria-hidden="true" class="max-w-[1320px] mx-auto px-6 lg:px-8 py-4">
+        <svg viewBox="0 0 1200 44" fill="none" class="w-full h-8 text-light-primary opacity-20">
+          <path d="M0 22H480L504 6L528 38L552 6L576 38L600 22L624 6L648 38L672 6L696 38L720 22H1200" stroke="currentColor" stroke-width="1.5" data-motion="draw"></path>
+        </svg>
+      </div>
+
+      <!-- Pricing & Blog Teasers (L2 reveal) -->
+      <section id="plans" class="max-w-[1320px] mx-auto px-6 lg:px-8 py-16">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8" data-motion="reveal">
+          <!-- Pricing Teaser -->
+          <div class="lg:col-span-5 bg-light-primary text-light-on-primary rounded-sm p-8 flex flex-col justify-between gap-6">
+            <div class="flex flex-col gap-3">
+              <span class="font-label text-label-md text-dark-secondary">تعرفه شفاف دانشجویی</span>
+              <h2 class="font-headline text-headline-md text-light-on-primary">شروع رایگان، پرداخت فقط به اندازه نیاز</h2>
+              <p class="font-body text-body-md text-light-on-primary-container">
+                تبدیل گفتار به متن در مرورگر همیشه رایگان و نامحدود است. بسته دانشجویی ماهانه با ۶۰۰ دقیقه تولید جزوه و آزمون فقط ۱۹۰٬۰۰۰ تومان.
+              </p>
+            </div>
+            <div class="flex items-center gap-3">
+              <a href="#pricing" class="px-5 py-2.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-lg hover:bg-light-surface-container-lowest hover:text-light-primary">مشاهده تعرفه‌ها</a>
+            </div>
+          </div>
+
+          <!-- Blog Teasers -->
+          <div id="blog" class="lg:col-span-7 bg-light-surface-container-low border border-light-outline-variant rounded-sm p-8 flex flex-col justify-between gap-6">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <h2 class="font-headline text-headline-md text-light-primary">از مجله علمی یادگیری گاماس</h2>
+              <a href="#blog-index" class="font-label text-label-md text-light-secondary hover:underline whitespace-nowrap">مشاهده همه مقالات</a>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-5 flex flex-col gap-2">
+                <span class="font-label text-label-sm text-light-secondary">علوم شناختی</span>
+                <h3 class="font-title text-title-md text-light-primary">یادآوری فعال و تکرار فاصله‌دار در آمادگی آزمون‌های جامع</h3>
+                <p class="font-body text-body-md text-light-on-surface-variant text-balance">چرا مرور منفعل جزوه بازدهی پایینی دارد و چگونه پرسش‌های خودآزمون حافظه بلندمدت را تثبیت می‌کنند.</p>
+              </article>
+              <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-5 flex flex-col gap-2">
+                <span class="font-label text-label-sm text-light-secondary">روش مطالعه</span>
+                <h3 class="font-title text-title-md text-light-primary">معماری حاشیه‌نویسی و خلاصه‌سازی در کلاس‌های پزشکی</h3>
+                <p class="font-body text-body-md text-light-on-surface-variant text-balance">الگوی حاشیه در جزوه‌های ساختاریافته برای تفکیک نکات امتحانی از متن اصلی درس.</p>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Editorial Footer -->
+    <footer class="bg-light-primary text-light-on-primary py-14">
+      <div class="max-w-[1320px] mx-auto px-6 lg:px-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2.5">
+            <span class="font-headline text-title-lg text-light-on-primary">گاماس</span>
+            <span dir="ltr" class="font-mono text-mono-sm text-light-on-primary-container">GAMAS Platform</span>
+          </div>
+          <p class="font-body text-body-md text-light-on-primary-container">پلتفرم مستقل تبدیل صوت به جزوه ساختاریافته و یادگیری هوشمند</p>
+        </div>
+
+        <nav aria-label="پیوندهای فوتر" class="flex flex-wrap items-center gap-6 font-label text-label-md text-light-on-primary-container">
+          <a href="#architecture" class="hover:text-light-on-primary">معماری TinyASR</a>
+          <a href="#blog" class="hover:text-light-on-primary">مجله آموزشی</a>
+          <a href="#plans" class="hover:text-light-on-primary">طرح‌ها و اعتبار</a>
+          <a href="#privacy" class="hover:text-light-on-primary">حریم خصوصی</a>
+        </nav>
+      </div>
+    </footer>
+
+  </div>
+<script data-gamas-motion>
+(() => {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Sticky Header Shrink (h-16 -> h-14 + 1px hairline after 24px scroll)
+  const header = document.getElementById('site-header');
+  if (header) {
+    const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 24);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+  }
+
+  // Reveal, Stagger, and Draw on Load (above-fold) + Scroll
+  const nodes = document.querySelectorAll('[data-motion="reveal"],[data-motion="stagger"],[data-motion="draw"]');
+  const revealNode = (n) => n.classList.add('is-visible');
+  if (reduced || !('IntersectionObserver' in window)) {
+    nodes.forEach(revealNode);
+  } else {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if (e.isIntersecting) { revealNode(e.target); io.unobserve(e.target); } });
+    }, { threshold: 0.08 });
+    nodes.forEach(n => {
+      const rect = n.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.95) {
+        revealNode(n);
+      } else {
+        io.observe(n);
+      }
+    });
+  }
+
+  // L3 Hero One-Time ~8s Sequence + Replay on Hover
+  const seqEl = document.getElementById('hero-sequence');
+  const replayBtn = document.getElementById('replay-hero-seq');
+  let seqTimers = [];
+  const runSequence = () => {
+    if (!seqEl || reduced) return;
+    seqTimers.forEach(clearTimeout);
+    seqTimers = [];
+    seqEl.setAttribute('data-seq', 'idle');
+    seqTimers.push(setTimeout(() => seqEl.setAttribute('data-seq', 's1'), 200));
+    seqTimers.push(setTimeout(() => seqEl.setAttribute('data-seq', 's1 s2'), 1600));
+    seqTimers.push(setTimeout(() => seqEl.setAttribute('data-seq', 's1 s2 s3'), 3600));
+    seqTimers.push(setTimeout(() => seqEl.setAttribute('data-seq', 's1 s2 s3 s4'), 5800));
+  };
+  if (replayBtn) {
+    replayBtn.addEventListener('click', runSequence);
+  }
+  if (!reduced && seqEl) {
+    // Run once after initial paint so static screenshot or initial frame settles cleanly
+    if (document.readyState === 'complete') {
+      // Rests on final frame by default unless user replays, or runs smoothly once on interactive load
+    }
+  }
+})();
+</script>
+
+
+</body></html>
