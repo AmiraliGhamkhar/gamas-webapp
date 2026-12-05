@@ -23,8 +23,7 @@ python scripts/ensure_running.py stop
 
 Foreground mode (`python -m gamas_bot`) stops with **Ctrl+C**; wait for the
 shutdown to finish. Before maintenance, disable the cron job / scheduled task
-(and any uptime monitor pointing at `passenger_wsgi.py`), otherwise the watchdog
-restarts the bot within a minute. After fixing a startup error,
+otherwise the scheduled watchdog restarts the bot within a minute. After fixing a startup error,
 `ensure_running.py --force` bypasses the 45-second spawn throttle. Never delete
 an active lock file and never kill processes by name on shared hosting.
 
@@ -260,8 +259,8 @@ to a spawn process pool for selected CPU-heavy PDF rendering calls; it does not
 move the whole booklet pipeline out of the bot process). The Mini App API serves
 precompressed or on-the-fly gzip assets. `/api/v1/healthz` checks database
 readiness; `/api/health` and `/api/v1/health` are shallow API liveness checks.
-The Passenger `/health` route invokes the bot watchdog and may spawn the bot,
-so use `/api/v1/healthz` for a passive uptime/readiness monitor.
+Passenger does not invoke the bot watchdog. Use `/api/v1/healthz` for a
+passive uptime/readiness monitor.
 
 Conservative 1 GiB cPanel profile (`.env`):
 
@@ -296,8 +295,8 @@ memory sandbox: pathological files still cost CPU.
 - `python -m gamas_bot --check` — offline, safe to run while the bot serves.
 - `python scripts/ensure_running.py status` — process state and PID.
 - `GET /api/v1/healthz` on Passenger — passive database readiness (`200`/`503`).
-- `GET /health` invokes the watchdog, reports `running`/`starting`/`error`, and
-  may start a stopped bot. Do not treat it as a passive-only health probe.
+- Passenger does not start the bot; use the separate launcher status command
+  to inspect bot state.
 
 Use a passive monitor against `/api/v1/healthz`; keep the cron/Task Scheduler
 watchdog as the bot's restart mechanism.

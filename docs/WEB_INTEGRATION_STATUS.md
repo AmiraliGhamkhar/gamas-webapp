@@ -7,14 +7,15 @@ It contains sample content, nonfunctional controls and externally loaded assets;
 **do not deploy it as an operational application**. It is not a React project,
 contains no TinyASR implementation and has no API integration.
 
-The existing `miniapp/` is a Vite/React/TypeScript SPA with a typed API client,
-React state/hooks and an RTL design. It is a Telegram Mini App, not the supplied
-Stitch UI. Its current build and tests do not establish that the requested new
-application works. The backend is a Python stdlib WSGI application with SQLite
+The `miniapp/` Vite/React/TypeScript build now mounts a public website based on
+the Stitch reference, with Persian and English homepages and public blog reads.
+Login, application and admin routes are explicitly unavailable. The older
+Telegram Mini App components remain in source but are not mounted by this build.
+The build and tests do not establish that the requested full application works. The backend is a Python stdlib WSGI application with SQLite
 and numbered migrations. Private API authentication validates Telegram
 `initData` using the bot token; database users are keyed by `telegram_id`.
 The existing booklet pipeline and queue are bot-oriented, not exposed as a web
-job API. Passenger's existing root/health handler starts the bot.
+job API. Passenger now serves the frontend at root without starting the bot.
 
 ## Work in this change
 
@@ -23,8 +24,9 @@ job API. Passenger's existing root/health handler starts the bot.
   bot launcher. It intentionally preserves existing Telegram authentication;
   it is **not** independent web login and does not start job workers.
 - Add tests for its health endpoint and rejection of unauthenticated API calls.
-- No API endpoints, database schema, migrations, business logic or existing
-  user records have been changed.
+- Subsequent work added public read-only blog endpoints and additive identity
+  mapping groundwork. Independent web sessions and account linking remain absent;
+  see [Identity transition](IDENTITY_TRANSITION.md).
 
 ## Feature map and remaining blockers
 
@@ -63,9 +65,15 @@ npm ci
 npm run dev
 ```
 
-Vite proxies `/api` to port 8000. Existing API configuration is described by
-`.env.example` and `docs/CONFIGURATION.md`; authenticated requests still require
-`BOT_TOKEN` and valid Telegram initData. Configure the existing database and
+Vite proxies `/api` to port 8000. The public website's typed client uses
+`VITE_API_BASE_URL` from `miniapp/.env.example`: leave it empty for same-origin
+requests, or configure an explicit HTTP(S) origin (HTTPS in production). The
+current backend does not implement cross-origin CORS or web sessions. The client
+uses browser credentials and refuses mutations without a caller-supplied CSRF
+header/token; no server CSRF protocol exists yet and no private web operations
+are enabled. Existing API configuration is described by `.env.example` and
+`docs/CONFIGURATION.md`; authenticated backend requests still require
+`TELEGRAM_BOT_TOKEN` and valid Telegram initData. Configure the existing database and
 private assets paths as documented there. No new environment variable is added.
 Use an isolated test database, never a production database, during development.
 For production, a WSGI server and same-origin HTTPS reverse proxy are required;

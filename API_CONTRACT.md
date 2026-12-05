@@ -2,12 +2,15 @@
 
 The JSON API is served by `gamas_bot/webapp_api.py` (stdlib WSGI, no framework)
 from the same origin as the bot's Passenger app, and is consumed by the Mini App
-in `miniapp/`. This page lists exactly the routes the code answers; anything not
-listed returns `404`.
+in `miniapp/`. Unrecognized API paths return `404`, rather than the SPA shell.
 
 ## Authentication
 
-Every `/api/*` route except `/api/health`, `/api/v1/health`, and `/api/v1/healthz` requires
+Migration 045 adds an internal identity mapping, but it does not change API
+authentication or add registration, web sessions, recovery or linking routes.
+The independent web authentication work remains incomplete.
+
+Every `/api/*` route except the health routes and the public blog GET routes below requires
 `X-Telegram-Init-Data`, validated server-side with HMAC-SHA256 against
 `TELEGRAM_BOT_TOKEN` (`gamas_bot/telegram_auth.py`): sorted payload, constant-time
 compare, `auth_date` freshness, `user.id` required. Missing, expired or tampered
@@ -24,6 +27,29 @@ otherwise `403 Forbidden`.
 | `GET`/`HEAD /api/health` | `200 {"status": "ok"}` |
 | `GET`/`HEAD /api/v1/health` | `200 {"status": "ok"}` |
 | `GET`/`HEAD /api/v1/healthz` | `200 {"status": "ok", "db": "ok", "time": "<UTC ISO-8601>"}`; `503 {"status":"error","db":"down"}` when the database check fails |
+
+## Public blog
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/blog?limit=&offset=` | `{articles, limit, offset, total}`; limit defaults to 20 and clamps to 1–50; offset clamps to 0–1,000,000. Only published articles whose publication time is not in the future appear. Listing omits the body. |
+| `GET /api/v1/blog/{slug}` | `{article}` including `body_text`, or 404 for absent, draft, future or invalid slugs. Slugs consist of lowercase ASCII letters/digits separated by single hyphens, at most 120 characters. |
+
+Articles include `slug`, `title`, `excerpt`, `category`, `tags`, `cover_url`,
+`reading_minutes`, `seo_title`, `seo_description`, `author_name`,
+`published_at`, and `updated_at`. `body_text` and other text fields are plain
+text, not trusted HTML; clients must escape them. These endpoints are public and
+read-only. Admin blog authoring, publishing, media handling and validation are
+not implemented. The new table must not be populated with untrusted content
+without a properly authorized and audited management workflow.
+
+## Booklet jobs
+
+There are currently **no** `/api/v1/jobs` endpoints. The transcript booklet
+pipeline has a transport-neutral generation boundary in `booklet_service.py`,
+but job admission, durable processing, web authentication, billing and output
+delivery have not been integrated. No API should call the service synchronously
+from a request or claim that web generation is available.
 
 ## Account
 

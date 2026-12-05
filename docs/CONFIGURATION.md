@@ -27,6 +27,13 @@ location, and include that path in backups.
   [Booklet pipeline](BOOKLET_PIPELINE.md#4-the-limit-taxonomy) and
   [Providers](PROVIDERS.md).
 
+## Independent web identity
+
+The additive identity foundation has no new settings. Independent web login,
+email/OTP delivery and account recovery are not implemented or configurable;
+see [Identity transition](IDENTITY_TRANSITION.md). The existing API still
+requires Telegram authentication.
+
 ## Mini App URL and Telegram settings
 
 Configure the Mini App launch URL in BotFather's **Menu Button** settings; the
@@ -36,8 +43,8 @@ bot does not create an inline Mini App button.
   does not add a button to bot messages.
 - `BOT_USERNAME` is the bot username without `@` (default `Gamas_bot`). The
   Mini App uses it to build invite, share, support and credit-purchase deep links.
-- Passenger serves the Mini App under `/app/`; same-origin API requests use
-  relative `/api/v1/*` paths.
+- Passenger serves the public site under `/`; same-origin API requests use
+  relative `/api/v1/*` paths. The legacy Mini App is not mounted by this build.
 
 See [Deployment](DEPLOYMENT.md#telegram-botfather-configuration-mini-app) for
 BotFather and build instructions.

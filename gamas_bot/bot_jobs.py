@@ -26,6 +26,7 @@ from . import texts
 from .artifact_validation import validate_docx_artifact, validate_pdf_artifact
 from .bot_deps import deps_for
 from .booklet.telemetry import enter_job_scope, exit_job_scope
+from .booklet_service import generate_transcript_booklet
 from .bot_ui import ACTIVE_LIMIT_MESSAGE, BOOKLET_BUILD_CREDIT_SECONDS
 from .db import InsufficientBalanceError, TooManyActiveJobsError
 from .db_study_packs import (
@@ -1410,37 +1411,17 @@ class JobPipelineMixin:
         job_meta = getattr(job, "meta", None)
         if not isinstance(job_meta, dict):
             job_meta = None
-        job_scope = enter_job_scope(job.submission_id)
         try:
-            try:
-                # The booklet pipeline owns generation; the job layer only
-                # coordinates input acquisition, processing and delivery.
-                notes = await self.deps.booklet_generate(
-                    document_text,
-                    self.settings,
-                    self._http_session(),  # type: ignore[attr-defined]
-                    mode=self.settings.note_mode,
-                    on_merged=None,
-                    on_stage=self._note_stage_callback(job, progress),
-                    on_incomplete=self._note_incomplete_callback(job),
-                    structure_transcript_fn=self.deps.structure_transcript,
-                )
-            finally:
-                exit_job_scope(job_scope)
-            source = document_text.text if isinstance(document_text, NormalizedDocument) else document_text
-            finalized = finalize_booklet(
-                notes,
-                source,
-                settings=self.settings,
-                mode=self.settings.note_mode,
-                stage="generation_boundary",
-                verify=False,
+            finalized = await generate_transcript_booklet(
+                document_text,
+                self.settings,
+                self._http_session(),  # type: ignore[attr-defined]
+                submission_id=job.submission_id,
+                on_stage=self._note_stage_callback(job, progress),
+                on_incomplete=self._note_incomplete_callback(job),
+                generate_fn=self.deps.booklet_generate,
+                structure_transcript_fn=self.deps.structure_transcript,
             )
-            if finalized.notes is None:
-                # Normalization failed, which is a generation failure at this
-                # stage; the render boundary is the only place that classifies
-                # an unusable booklet as ``note_failure="structure"``.
-                raise StructuringError("booklet structure is invalid")
             notes = finalized.notes
             quality_state = finalized.quality_state or "VERIFIED"
             if job_meta is not None:

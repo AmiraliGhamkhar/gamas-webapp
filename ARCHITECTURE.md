@@ -11,7 +11,7 @@ linked guides hold the detailed API, schema and booklet contracts.
 | `python -m gamas_bot` / `gamas-bot` | The long-running Telethon bot. It loads settings, validates them, configures logging, acquires the per-session instance lock, constructs `GamasBot`, and starts its workers. |
 | `python -m gamas_bot --check` | Offline configuration, dependency, lock-status and media-worker checks; it does not contact Telegram or AI providers and does not open/migrate the database. |
 | `scripts/ensure_running.py` | Start/status/stop/restart watchdog used by cron or Task Scheduler. It starts the bot as a child and uses the same configuration and session lock. |
-| `passenger_wsgi.application` | WSGI application: `/app/*` serves the built SPA, `/api/*` serves the JSON API, and `/` plus `/health` query/start the bot watchdog. |
+| `passenger_wsgi.application` | WSGI application: `/` serves the built SPA and `/api/*` serves the JSON API; it never launches the bot or a worker. |
 
 The bot and Passenger are separate processes. They share the configured SQLite
 database and files under the private project data directory; Passenger does not
@@ -60,8 +60,10 @@ run the Telethon event loop. Deployment and health-check behavior are in
   A standard-library WSGI handler validates Telegram `initData`, scopes reads
   and mutations to that user, and serves private assets. The route contract is
   in [API_CONTRACT.md](API_CONTRACT.md).
-- **Mini App — `miniapp/`.** React/TypeScript/Vite builds a static bundle under
-  `/app/`. `miniapp/src/App.tsx` owns local tab state (there is no URL router):
+- **Frontend — `miniapp/`.** React/TypeScript/Vite builds a root-mounted public
+  site with client-side routing and public blog reads. Independent application,
+  authentication and admin pages are not yet implemented. The legacy Telegram
+  `miniapp/src/App.tsx` is retained but not mounted; it owns local tab state:
   it opens on **مرور**, then exposes **مرور · کتابخانه · اکسپلور · حساب من**
   in the bottom navigation. Tabs mount on first visit and remain hidden when
   inactive. A Study Pack's Review action switches to Review with that pack
@@ -83,9 +85,8 @@ they are not unauthenticated direct links. The API contract documents the exact
 account, library, Review, Explore and reward routes and payloads
 ([API_CONTRACT.md](API_CONTRACT.md)).
 
-`miniapp/index.html` loads Telegram's Web App SDK from `telegram.org`; an
-optional self-hosted `/app/telegram-web-app.js` copy is used if the remote script
-fails. `miniapp/src/lib/telegram.ts` calls supported Web App lifecycle, theme,
+The current public website entry point does not load the Telegram SDK. The
+unmounted legacy Mini App's `miniapp/src/lib/telegram.ts` calls Web App lifecycle, theme,
 link and haptic APIs defensively. Without usable Telegram `initData`, the app
 never collects credentials: a normal browser is directed to open it in Telegram,
 while an in-Telegram SDK-loading failure gets a retry message. In development,

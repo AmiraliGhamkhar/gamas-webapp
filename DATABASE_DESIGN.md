@@ -12,7 +12,7 @@ inventory.
 The table groups below cover `APPLICATION_TABLES` (historical compatibility
 tables are marked):
 
-- **Identity and credit:** `users`, `user_balances`, `balance_dirty`,
+- **Identity and credit:** `users`, `internal_users`, `user_identities`, `user_balances`, `balance_dirty`,
   `balance_backfill_state`, `ledger`, `holds`, `retired_holds`,
   `debit_allocations`, `hold_allocations`, `billing_migrations`, `free_uses`
   (quiz gift only).
@@ -24,6 +24,7 @@ tables are marked):
 - **Learning and public Explore:** `quiz_sessions`, `quiz_questions`,
   `quiz_answers`, `explore_questions`, `explore_impressions`,
   `user_topic_preferences`, `reward_points_ledger`, `reward_redemptions`.
+- **Public content:** `blog_articles` (draft and published article metadata and plain-text body).
 - **Support and operations:** `support_tickets`, `support_messages`,
   `support_ticket_seq`, `pending_gate_actions`, `learning_charges`, `audit`,
   `broadcast_runs`, `runtime_metric_totals`, `speaker_names`,
@@ -32,6 +33,34 @@ tables are marked):
   The user-facing flashcard feature is retired; existing rows are preserved and
   counted under the library's other/legacy content rather than offered as a
   current workflow.
+
+## Identity transition (migration 045)
+
+`internal_users.id` is an independently allocated internal identity key.
+`internal_users.legacy_user_id` is a nullable, unique bridge to the existing
+`users.telegram_id`, and `user_identities` maps a unique `(provider, subject)`
+to an internal user. Migration 045 backfills existing Telegram identities and
+an insert trigger maps subsequent legacy users atomically. It does not alter
+existing ownership keys, balances or historical records. No fake Telegram IDs
+are allocated for internal-only rows. Resolution helpers are internal lookups,
+not authentication or proof of account ownership.
+
+This is **preparatory infrastructure only**: existing business operations and
+foreign keys still use `users.telegram_id`; independent registration, sessions,
+account linking and web-only access to these records do not yet exist. Do not
+consider an internal-only row a functional account. The transition inventory
+and remaining cutover requirements are in [Identity transition](docs/IDENTITY_TRANSITION.md).
+Back up the database before migration; rolling back migration 045 requires
+restoring a matching database backup, not merely rolling back application code.
+
+## Blog articles (migration 046)
+
+`blog_articles` stores unique slugs, text, category, JSON tags, cover URL,
+reading time, SEO metadata, author, status and publication timestamps. Public
+queries only return published articles with a valid non-future publication
+instant. There is no web authoring or admin publication API yet; content and
+cover URLs must not be treated as trusted HTML. This migration does not change
+any financial or user-owned tables.
 
 ## 2. Study Packs (migration 037)
 

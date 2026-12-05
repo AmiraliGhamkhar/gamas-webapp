@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 
 from .db_billing import BillingRepositoryMixin
+from .db_blog import BlogRepository
 from .db_core import (
     ADD_COLUMN_RE,
     APPLICATION_TABLES,
@@ -131,6 +132,11 @@ class Database(
     def review(self) -> ReviewRepository:
         """Study Pack-owned questions, answers, and publication state."""
         return ReviewRepository(self)
+
+    @property
+    def blog(self) -> BlogRepository:
+        """Published blog content."""
+        return BlogRepository(self)
 
     @property
     def rewards(self) -> RewardRepository:

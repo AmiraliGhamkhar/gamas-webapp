@@ -36,6 +36,31 @@ _V1_LIB_ASSETS_RE = re.compile(r"^/api/v1/library/(\d+)/assets$")
 _V1_LIB_DL_RE = re.compile(r"^/api/v1/library/(\d+)/download/(\d+)$")
 _V1_REVIEW_Q_RE = re.compile(r"^/api/v1/review/questions/(\d+)$")
 
+# Match paths before authentication so an unknown API path never falls through
+# to the SPA and is consistently 404. Keep in sync with the handlers below.
+_API_PATHS = frozenset({
+    "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/me", "/api/v1/me",
+    "/api/v1/me/subscription", "/api/v1/me/plan", "/api/v1/plans",
+    "/api/v1/me/credits", "/api/v1/me/referrals", "/api/v1/me/payments",
+    "/api/packs", "/api/v1/library", "/api/v1/review/groups",
+    "/api/v1/review/questions", "/api/v1/review/answers", "/api/v1/review/share",
+    "/api/v1/admin/explore/pending", "/api/v1/admin/explore/moderate",
+    "/api/v1/explore/feed", "/api/v1/explore/impressions",
+    "/api/v1/explore/engagement", "/api/v1/explore/answers",
+    "/api/v1/rewards/balance", "/api/v1/rewards/catalog", "/api/v1/rewards/redeem",
+    "/api/v1/blog",
+})
+_API_PATH_PATTERNS = (_PACK_RE, _ASSET_DL_RE, _V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
+                      _V1_LIB_DL_RE, _V1_REVIEW_Q_RE)
+
+
+def _known_api_path(path: str) -> bool:
+    return (
+        path in _API_PATHS
+        or any(pattern.fullmatch(path) for pattern in _API_PATH_PATTERNS)
+        or path.startswith("/api/v1/blog/")
+    )
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -199,6 +224,7 @@ def make_wsgi_app(
     *,
     miniapp_dist: Path | None = None,
     private_assets_dir: Path | None = None,
+    root_spa: bool = False,
 ) -> Callable:
     """Create a WSGI callable for ``/api/*``, ``/api/v1/*``, and ``/app/*``."""
     dist_dir = (
@@ -359,7 +385,25 @@ def make_wsgi_app(
                     method=method,
                 )
 
+        # Public blog reads are the only unauthenticated content routes. Drafts
+        # and scheduled articles are filtered in the repository on both paths.
+        if method == "GET" and (path == "/api/v1/blog" or path.startswith("/api/v1/blog/")):
+            cfg = _get_settings()
+            if path == "/api/v1/blog":
+                limit, offset = _paging(_query_params(environ), default=20, maximum=50)
+                payload = asyncio.run(_with_db(cfg, lambda db: db.blog.list_published(limit=limit, offset=offset)))
+                return _json_response(start_response, "200 OK", payload)
+            slug = path[len("/api/v1/blog/"):]
+            if len(slug) > 120 or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug) is None:
+                return _json_response(start_response, "404 Not Found", {"error": "not found"})
+            article = asyncio.run(_with_db(cfg, lambda db: db.blog.published_by_slug(slug)))
+            if article is None:
+                return _json_response(start_response, "404 Not Found", {"error": "not found"})
+            return _json_response(start_response, "200 OK", {"article": article})
+
         if path.startswith("/api/"):
+            if not _known_api_path(path):
+                return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
             cfg = _get_settings()
             try:
                 user_id = _authenticate(environ, cfg)
@@ -1207,9 +1251,16 @@ def make_wsgi_app(
                 start_response, "404 Not Found", {"error": "not found"}, method=method
             )
 
-        # Static Mini App serving at /app and /app/*
-        if path == "/app" or path.startswith("/app/"):
-            rel = path[len("/app"):].lstrip("/")
+        # Keep the legacy /app mount by default. Production may mount the
+        # built frontend at the domain root, outside the API namespace.
+        if root_spa or path == "/app" or path.startswith("/app/"):
+            if method not in {"GET", "HEAD"} or path == "/api" or path.startswith("/api/"):
+                return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
+            rel = path.lstrip("/") if root_spa else path[len("/app"):].lstrip("/")
+            parts = rel.split("/") if rel else []
+            # Never serve dotfiles, path traversal or Windows-style separators.
+            if any(part.startswith(".") for part in parts) or "\\" in rel or "\x00" in rel:
+                return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
             if dist_dir.is_dir():
                 candidate = (
                     (dist_dir / rel).resolve()
@@ -1217,10 +1268,9 @@ def make_wsgi_app(
                     else (dist_dir / "index.html").resolve()
                 )
                 spa_fallback = False
-                if (
-                    not candidate.is_relative_to(dist_dir.resolve())
-                    or not candidate.is_file()
-                ):
+                if not candidate.is_relative_to(dist_dir.resolve()):
+                    return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
+                if not candidate.is_file():
                     # A missing *file* request must 404 — a <script> or <img>
                     # request must never receive the HTML shell (and the
                     # Telegram SDK loader needs a real failure to trigger its
@@ -1236,8 +1286,17 @@ def make_wsgi_app(
                     candidate = (dist_dir / "index.html").resolve()
                     spa_fallback = True
                 if candidate.is_file():
+                    # Only expected frontend file types may be published, even
+                    # if a database, log or receipt is accidentally in dist.
+                    allowed = {".html", ".js", ".mjs", ".css", ".json", ".webmanifest",
+                               ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico",
+                               ".woff", ".woff2", ".ttf", ".txt", ".xml", ".map"}
+                    if candidate.suffix.lower() not in allowed or (candidate.suffix.lower() == ".txt" and rel != "robots.txt"):
+                        return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
                     data = candidate.read_bytes()
                     ctype, _ = mimetypes.guess_type(str(candidate))
+                    if candidate.suffix.lower() == ".webmanifest":
+                        ctype = "application/manifest+json"
                     if not ctype:
                         ctype = {
                             ".js": "text/javascript; charset=utf-8",
@@ -1258,9 +1317,9 @@ def make_wsgi_app(
                         }.get(candidate.suffix.lower())
                     # index.html must be revalidated so deploys take effect;
                     # Vite-hashed assets under /assets/ are immutable.
-                    if spa_fallback or candidate.name == "index.html":
+                    if spa_fallback or candidate.name in {"index.html", "sw.js", "service-worker.js", "manifest.webmanifest"}:
                         cache_control = "no-store"
-                    elif rel.startswith("assets/"):
+                    elif rel.startswith("assets/") and re.search(r"-[A-Za-z0-9_-]{8,}\.", candidate.name):
                         cache_control = "public, max-age=31536000, immutable"
                     else:
                         cache_control = "public, max-age=3600"
@@ -1270,7 +1329,7 @@ def make_wsgi_app(
                     encoding: str | None = None
                     if _accepts_gzip(str(environ.get("HTTP_ACCEPT_ENCODING") or "")):
                         gz_sibling = candidate.with_name(candidate.name + ".gz")
-                        if gz_sibling.is_file():
+                        if gz_sibling.is_file() and gz_sibling.resolve().is_relative_to(dist_dir.resolve()):
                             data = gz_sibling.read_bytes()
                             encoding = "gzip"
                         elif (

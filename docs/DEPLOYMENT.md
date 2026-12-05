@@ -5,6 +5,14 @@ WSGI app (Mini App + API) on the same host. Supported platforms: **shared Linux
 hosting (cPanel)** and **Windows (PowerShell)**. There is no separate Node.js
 production server, no web framework, and no external database.
 
+## Web booklet worker status
+
+An independent durable web booklet worker and jobs API do not yet exist.
+`web_wsgi.py` serves the existing API without starting the Telegram bot, but it
+cannot process web jobs. Do not run the booklet pipeline inside a WSGI request
+or deploy a job-accepting endpoint without durable admission, authorization,
+recovery and billing. See [Web integration status](WEB_INTEGRATION_STATUS.md).
+
 ## Platform requirements
 
 - Python 3.11–3.13
@@ -78,13 +86,21 @@ defers the spawn while free memory is below 64 MiB. Use the absolute
 interpreter path: cron has no activated virtualenv and no `PATH` from your
 shell.
 
-### cPanel Python App (Mini App + API + bot watchdog)
+### cPanel Python App (root frontend and API)
 
-The repository ships a single Passenger WSGI application in
-`passenger_wsgi.py` (entry point `application`). It serves the built Mini App at
-`/app/` and the same-origin API at `/api/v1/*`. The API route and health-response
-contracts are in [API Contract](../API_CONTRACT.md); the root watchdog route and
-passive monitoring guidance are in [Operations](OPERATIONS.md#monitoring).
+`passenger_wsgi.py` exports `application` from `web_wsgi.py`. It serves the
+built frontend at `/`, static assets from `miniapp/dist/`, and the API at
+`/api/`. It does not start the Telegram bot or a worker. Extensionless frontend
+routes return the SPA shell; unknown API paths and missing assets return 404.
+The shallow health check is `GET /api/health` (deep DB check `/api/v1/healthz`).
+
+**Important limitation:** the current build serves the new public React website;
+independent login and the application/admin screens are not implemented. Private
+API authentication still uses Telegram initData. Root mounting does not provide
+web sessions, CSRF or a durable web job worker. No web session cookies are issued
+by this implementation. Do not represent this deployment as the completed
+standalone product. The legacy bot can still be run separately when required;
+the cron watchdog above is for that bot, not for Passenger.
 
 **cPanel “Setup Python App” configuration**
 
@@ -92,39 +108,34 @@ passive monitoring guidance are in [Operations](OPERATIONS.md#monitoring).
 | --- | --- |
 | Python version | 3.11–3.13 |
 | Application root | `/home/USER/gamas_bot` (repository root, outside `public_html`) |
-| Application URL | the domain/subdomain serving Gamas |
+| Application URL | HTTPS domain/subdomain root |
 | Application startup file | `passenger_wsgi.py` |
-| Application Entry point | `application` |
+| Application entry point | `application` |
 
-Install dependencies in the app virtualenv, then restart the Python App from
-cPanel after every code, dependency, `.env`, or `miniapp/dist/` change.
-
-The cron watchdog from the previous section is still required to keep the
-long-running Telegram bot process alive.
-
-### Mini App build and upload
-
-Build the production bundle from `miniapp/` with `npm ci && npm run build`.
-The independent frontend test gate is documented in [Testing](TESTING.md#offline-gates).
-
-Build output: `miniapp/dist/` containing `index.html` and hashed files under
-`assets/`. Vite base is `/app/`.
-
-**Self-host the Telegram WebApp SDK (recommended).** `index.html` loads
-`https://telegram.org/js/telegram-web-app.js` and falls back to a self-hosted
-copy at `/app/telegram-web-app.js` when that host is unreachable. Provide the
-fallback **before** building — it must be the official file:
+Install dependencies in the app virtualenv and build the frontend:
 
 ```bash
-mkdir -p miniapp/public
-curl -fsSL https://telegram.org/js/telegram-web-app.js \
-  -o miniapp/public/telegram-web-app.js
+cd /home/USER/gamas_bot
+.venv/bin/pip install -r requirements.txt
+cd miniapp
+npm ci
+npm run build
 ```
 
-Upload the **contents** of the built `miniapp/dist/` directory to
-`/home/USER/gamas_bot/miniapp/dist/`. Do not place the dist inside
-`public_html` as a separate static site.
+Place the resulting `miniapp/dist/` at that exact path outside `public_html`;
+its Vite base is `/`. Restart the Python App with cPanel's **Restart** control
+after each code, dependency, environment or frontend build update. Passenger
+only serves the dist directory; keep `.env`, databases, private assets, logs,
+sessions and receipts outside it and outside the public web root. Terminate
+TLS at the configured HTTPS host and configure the hosting proxy securely.
+The server can serve a manifest, service worker, icons and an offline shell if
+provided by a future frontend build; none is implemented here. A future service
+worker must not cache authenticated API responses or private downloads. There
+is no web job worker launcher yet; never start long-running work inside a
+Passenger request.
 
+The public website no longer loads the Telegram SDK. Legacy Mini App source
+remains in the repository but is not mounted by this frontend entry point.
 For updates and rollback, use [Operations](OPERATIONS.md#updates).
 
 ### Permissions and disk
@@ -185,10 +196,10 @@ For safe updates and rollback, use [Operations](OPERATIONS.md#updates).
 
 ## Telegram BotFather configuration (Mini App)
 
-1. Open `@BotFather` → `/mybots` → select your bot.
-2. **Bot Settings** → **Menu Button** (or **Configure Mini App** / **Main Mini App**).
-3. Set Menu Button URL to: `https://<host>/app/`
-4. If configuring a Main Mini App, use the same URL.
+The current public website build does not mount the legacy Telegram Mini App.
+Do not point a BotFather Mini App menu at this build expecting the former
+Review, Library, Explore or Account tabs. A separately maintained legacy
+frontend deployment is required until independent web features are available.
 
 For API health routes and responses, see [API contract](../API_CONTRACT.md#health).
 For passive monitoring, see [Operations](OPERATIONS.md#monitoring).
@@ -197,9 +208,9 @@ For passive monitoring, see [Operations](OPERATIONS.md#monitoring).
 
 1. `python -m gamas_bot --check` passes and the bot starts without startup errors.
 2. `/start` responds and a supported short audio upload completes transcription.
-3. The Mini App opens at `/app/`; protected API requests require authentication.
-4. A user can review a Study Pack and submit an Explore answer.
-5. Payment, admin and referral workflows remain available.
+3. The public website opens at `/`; the blog reads from the public API.
+4. Protected API requests require authentication; independent login is not yet available.
+5. Payment, admin and referral bot workflows must be tested separately.
 
 For supported features and tab behavior, see [Features](FEATURES.md).
 
