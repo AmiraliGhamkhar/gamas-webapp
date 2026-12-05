@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../../api";
+import { api } from "../../services/api";
 import { toFa } from "../../lib/format";
-import { haptic } from "../../lib/telegram";
 import { Icon } from "../../ui/Icon";
 import { Button, ScreenHeader } from "../../ui/primitives";
 import { EcgLoader } from "../../ui/Ecg";
@@ -19,7 +18,7 @@ import { PREFETCH_MARGIN, useExploreFeed } from "./useExploreFeed";
  *
  * Everything else is chosen for the WebView it runs in:
  *  * `overscroll-contain` keeps a hard flick at the end from bouncing the
- *    Telegram sheet;
+ *    the browser's own share sheet;
  *  * the snap container is the scroll parent, so `position: sticky` headers and
  *    `IntersectionObserver` both work without manual scroll math;
  *  * the next page is requested when the reader is three cards from the end, so
@@ -100,7 +99,6 @@ export function ExploreTab({ onReward }: { onReward: () => void }) {
   }, []);
 
   const restart = () => {
-    haptic("tap");
     reported.current = new Set();
     setAnsweredCount(0);
     setActiveIndex(0);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ExploreItem } from "../../api";
+import { api, ExploreItem } from "../../services/api";
 
 /**
  * The state machine behind the continuous Explore feed.
@@ -17,7 +17,7 @@ import { api, ExploreItem } from "../../api";
  * * **session end** — once the server says `has_more: false` the hook exposes
  *   `exhausted`, so the tail can offer a fresh session instead of an endless
  *   spinner;
- * * **image-free, dependency-free** — this is a Telegram WebView on a phone.
+ * * **image-free, dependency-free** — it renders on a phone browser.
  */
 
 /** Cards left below the viewport that trigger the next page. */

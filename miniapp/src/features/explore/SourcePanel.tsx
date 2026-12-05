@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { ExploreSource } from "../../api";
-import { openTelegramLink } from "../../lib/telegram";
-import { haptic } from "../../lib/telegram";
+import { ExploreSource } from "../../services/api";
+import { openExternal } from "../../lib/share";
 import { Icon } from "../../ui/Icon";
 import { toFa } from "../../lib/format";
 
@@ -16,7 +15,7 @@ import { toFa } from "../../lib/format";
  *    only when it carries a title, an institution, an https URL and a known
  *    evidence tier; anything less arrives as `null`.
  * 2. **Never hand the WebView an arbitrary link.** Only an `https:` URL is
- *    opened, and it opens through Telegram's own link handler so the Mini App
+ *    opened, and it opens in a new browser tab like any web citation,
  *    keeps its viewport and back behaviour.
  */
 
@@ -67,7 +66,6 @@ export function SourcePanel({
 
   const toggle = () => {
     if (!open) onOpen?.();
-    haptic("tap");
     setOpen((prev) => !prev);
   };
 
@@ -110,8 +108,7 @@ export function SourcePanel({
             <button
               type="button"
               onClick={() => {
-                haptic("tap");
-                openTelegramLink(verifiedUrl);
+                openExternal(verifiedUrl);
               }}
               className="pressable mt-0.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-pill border border-trace/40 px-3 text-[11px] font-medium text-trace"
             >

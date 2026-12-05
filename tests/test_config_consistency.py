@@ -35,9 +35,14 @@ ENV_LINE = re.compile(r"^#?\s*([A-Z0-9_]+)=(.*)$", re.M)
 #: Keep this list minimal: each entry must be a real ``os.environ`` read in the
 #: codebase (checked by hand in review). ``GAMAS_DB_REUSE`` is read by
 #: ``gamas_bot.db_broker``; ``GAMAS_BUILD_POOL``/``GAMAS_BUILD_POOL_SIZE`` by
-#: ``gamas_bot.cpu_pool``.
+#: ``gamas_bot.cpu_pool``; ``GAMAS_OTP_OUTBOX_DIR`` by ``gamas_bot.web_auth``.
 EXTRA_DOCUMENTED: frozenset[str] = frozenset(
-    {"GAMAS_DB_REUSE", "GAMAS_BUILD_POOL", "GAMAS_BUILD_POOL_SIZE"}
+    {
+        "GAMAS_DB_REUSE",
+        "GAMAS_BUILD_POOL",
+        "GAMAS_BUILD_POOL_SIZE",
+        "GAMAS_OTP_OUTBOX_DIR",
+    }
 )
 
 #: ``(variable, Settings attribute, kind)`` for the values an operator reads as

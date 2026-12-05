@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import hmac
 import json
 import logging
 import mimetypes
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, quote
 
+from . import web_auth
 from .config import PROJECT_DIR, Settings, from_env
 from .db import Database
 from .db_broker import db_reuse_enabled, get_broker
@@ -49,6 +53,11 @@ _API_PATHS = frozenset({
     "/api/v1/explore/engagement", "/api/v1/explore/answers",
     "/api/v1/rewards/balance", "/api/v1/rewards/catalog", "/api/v1/rewards/redeem",
     "/api/v1/blog",
+    "/api/v1/auth/session", "/api/v1/auth/register", "/api/v1/auth/login",
+    "/api/v1/auth/logout", "/api/v1/auth/password/recovery",
+    "/api/v1/auth/password/recovery/verify", "/api/v1/auth/password/reset",
+    "/api/v1/auth/password/change", "/api/v1/auth/verify/email",
+    "/api/v1/auth/verify/email/resend",
 })
 _API_PATH_PATTERNS = (_PACK_RE, _ASSET_DL_RE, _V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
                       _V1_LIB_DL_RE, _V1_REVIEW_Q_RE)
@@ -85,17 +94,61 @@ def _json_response(
     payload: Any,
     *,
     method: str = "GET",
+    extra_headers: list[tuple[str, str]] | None = None,
 ) -> list[bytes]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    start_response(
-        status,
-        [
-            ("Content-Type", "application/json; charset=utf-8"),
-            ("Content-Length", str(len(body))),
-            ("Cache-Control", "no-store"),
-        ],
-    )
+    headers = [
+        ("Content-Type", "application/json; charset=utf-8"),
+        ("Content-Length", str(len(body))),
+        ("Cache-Control", "no-store"),
+    ]
+    if extra_headers:
+        headers.extend(extra_headers)
+    start_response(status, headers)
     return [b"" if method == "HEAD" else body]
+
+
+def _request_cookies(environ: dict[str, Any]) -> SimpleCookie:
+    jar: SimpleCookie = SimpleCookie()
+    try:
+        jar.load(str(environ.get("HTTP_COOKIE") or ""))
+    except Exception:  # noqa: BLE001 - a malformed Cookie header is just empty
+        jar = SimpleCookie()
+    return jar
+
+
+def _cookie_value(environ: dict[str, Any], name: str) -> str:
+    morsel = _request_cookies(environ).get(name)
+    return morsel.value if morsel is not None else ""
+
+
+def _session_cookie_flags(environ: dict[str, Any]) -> tuple[bool, str]:
+    """``(secure, samesite)`` for cookies on this request's scheme."""
+    forwarded = str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0]
+    secure = (
+        forwarded.strip().lower() == "https"
+        or environ.get("wsgi.url_scheme") == "https"
+    )
+    return secure, "Lax"
+
+
+def _set_cookie(
+    environ: dict[str, Any],
+    name: str,
+    value: str,
+    *,
+    http_only: bool,
+    max_age: int | None,
+) -> tuple[str, str]:
+    secure, samesite = _session_cookie_flags(environ)
+    parts = [f"{name}={value}", f"Path=/", f"SameSite={samesite}"]
+    if http_only:
+        parts.append("HttpOnly")
+    if secure:
+        parts.append("Secure")
+    if max_age is not None:
+        parts.append(f"Max-Age={max_age}")
+    return ("Set-Cookie", "; ".join(parts))
 
 
 def _query_params(environ: dict[str, Any]) -> dict[str, str]:
@@ -219,18 +272,89 @@ def _authenticate(environ: dict[str, Any], settings: Settings) -> int:
     return int(auth["user_id"])
 
 
+class _AuthRequired(Exception):
+    """No usable credential on the request; carries a stable client code."""
+
+    def __init__(self, code: str, *, clear_session_cookie: bool = False) -> None:
+        super().__init__(code)
+        self.code = code
+        self.clear_session_cookie = clear_session_cookie
+
+
+@dataclass
+class _Identity:
+    user_id: int
+    #: ``"telegram"`` (validated initData header) or ``"session"`` (web cookie).
+    via: str
+    session: web_auth.Session | None = None
+
+
+def _resolve_identity(
+    environ: dict[str, Any], settings: Settings
+) -> _Identity:
+    """Authenticate one request via Telegram initData or a web session cookie.
+
+    The two mechanisms are independent: the bot/Mini App keeps sending signed
+    ``initData`` (an explicit header, immune to CSRF), while browsers hold an
+    opaque session cookie. A browser never sends a ``user_id``; ownership
+    always comes from the validated credential. Session lookup needs the
+    database and happens in :meth:`make_wsgi_app`; this helper only validates
+    the header credential and reports which credential the request carries.
+    """
+    init_data = environ.get("HTTP_X_TELEGRAM_INIT_DATA", "")
+    if init_data:
+        auth = validate_init_data(init_data, settings.bot_token)
+        return _Identity(int(auth["user_id"]), "telegram")
+    if _cookie_value(environ, web_auth.SESSION_COOKIE):
+        # Resolved against the database inside make_wsgi_app; the placeholder
+        # session is replaced there before any handler sees the identity.
+        return _Identity(-1, "session")
+    raise _AuthRequired("authentication_required")
+
+
+def _csrf_error(
+    environ: dict[str, Any], session: web_auth.Session | None
+) -> str | None:
+    """Double-submit CSRF check for cookie-authenticated mutations.
+
+    The ``X-CSRF-Token`` header must equal the readable ``gamas_csrf`` cookie
+    and, when a session is present, hash to the session's stored ``csrf_hash``.
+    Requests authenticated by Telegram ``initData`` carry an explicit header
+    (never sent automatically by a browser) and skip this check entirely.
+    """
+    token = str(environ.get("HTTP_X_CSRF_TOKEN") or "")
+    cookie = _cookie_value(environ, web_auth.CSRF_COOKIE)
+    if not token or not cookie or not hmac.compare_digest(token, cookie):
+        return "csrf"
+    if session is not None and not hmac.compare_digest(
+        web_auth.token_digest(token), session.csrf_hash
+    ):
+        return "csrf"
+    return None
+
+
 def make_wsgi_app(
     settings: Settings | None = None,
     *,
     miniapp_dist: Path | None = None,
     private_assets_dir: Path | None = None,
     root_spa: bool = False,
+    otp_sender: web_auth.OtpSender | None = None,
 ) -> Callable:
-    """Create a WSGI callable for ``/api/*``, ``/api/v1/*``, and ``/app/*``."""
+    """Create a WSGI callable for ``/api/*``, ``/api/v1/*``, and ``/app/*``.
+
+    ``otp_sender`` is the one-time-code delivery channel for web verification
+    and recovery. ``None`` defers to :func:`web_auth.otp_sender_from_env`; with
+    nothing configured, the dependent flows are refused honestly (``503``)
+    instead of pretending a message was sent.
+    """
     dist_dir = (
         Path(miniapp_dist)
         if miniapp_dist is not None
         else Path(__file__).resolve().parent.parent / "miniapp" / "dist"
+    )
+    otp_delivery = (
+        otp_sender if otp_sender is not None else web_auth.otp_sender_from_env()
     )
 
     def _get_settings() -> Settings:
@@ -351,6 +475,422 @@ def make_wsgi_app(
         )
         return [data]
 
+    # ------------------------------------------------------------ web sessions
+    AUTH_PREFIX = "/api/v1/auth/"
+    _MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+    _AUTH_STATUS = {
+        400: "400 Bad Request",
+        401: "401 Unauthorized",
+        403: "403 Forbidden",
+        409: "409 Conflict",
+        429: "429 Too Many Requests",
+    }
+
+    def _session_cookies(
+        environ: dict[str, Any], cookie_token: str, csrf_token: str
+    ) -> list[tuple[str, str]]:
+        max_age = web_auth.SESSION_TTL_DAYS * 86_400
+        return [
+            _set_cookie(
+                environ,
+                web_auth.SESSION_COOKIE,
+                cookie_token,
+                http_only=True,
+                max_age=max_age,
+            ),
+            _set_cookie(
+                environ,
+                web_auth.CSRF_COOKIE,
+                csrf_token,
+                http_only=False,
+                max_age=max_age,
+            ),
+        ]
+
+    def _auth_routes(
+        environ: dict[str, Any],
+        start_response: Callable,
+        cfg: Settings,
+        method: str,
+        path: str,
+    ) -> list[bytes] | None:
+        """The independent web session endpoints; ``None`` when not one of them."""
+        if not path.startswith(AUTH_PREFIX):
+            return None
+        sub = path[len(AUTH_PREFIX):]
+
+        # --- session restoration (public) --------------------------------
+        if sub == "session" and method in {"GET", "HEAD"}:
+            headers: list[tuple[str, str]] = []
+            raw = _cookie_value(environ, web_auth.SESSION_COOKIE)
+            session = (
+                asyncio.run(_with_db(cfg, lambda db: web_auth.load_session(db, raw)))
+                if raw
+                else None
+            )
+            user = None
+            if session is not None:
+                user = asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: web_auth.web_user_payload(
+                            db, session.user_id, admin_ids=cfg.admin_ids
+                        ),
+                    )
+                )
+                if user is None:
+                    session = None
+            csrf_token = _cookie_value(environ, web_auth.CSRF_COOKIE)
+            if not csrf_token:
+                csrf_token = web_auth.new_token()
+                headers.append(
+                    _set_cookie(
+                        environ,
+                        web_auth.CSRF_COOKIE,
+                        csrf_token,
+                        http_only=False,
+                        max_age=web_auth.SESSION_TTL_DAYS * 86_400,
+                    )
+                )
+            if raw and session is None:
+                # A dead or expired cookie is cleared so the browser stops
+                # sending it; the client is told the session expired.
+                headers.append(
+                    _set_cookie(
+                        environ, web_auth.SESSION_COOKIE, "", http_only=True, max_age=0
+                    )
+                )
+            return _json_response(
+                start_response,
+                "200 OK",
+                {
+                    "authenticated": session is not None,
+                    "user": user,
+                    "csrf_token": csrf_token,
+                    "session_expired": bool(raw) and session is None,
+                },
+                method=method,
+                extra_headers=headers,
+            )
+
+        if method != "POST":
+            return _json_response(
+                start_response, "404 Not Found", {"error": "not found"}, method=method
+            )
+
+        # Every state-changing auth call needs the double-submit CSRF pair, so
+        # a third-party page can never post a login or recovery form on behalf
+        # of a visiting browser.
+        csrf_err = _csrf_error(environ, None)
+        if csrf_err:
+            return _json_response(
+                start_response, "403 Forbidden", {"error": csrf_err}
+            )
+        body = _read_json_body(environ)
+
+        def _auth_error(exc: web_auth.AuthError) -> list[bytes]:
+            status = _AUTH_STATUS.get(exc.status, "400 Bad Request")
+            return _json_response(start_response, status, {"error": exc.code})
+
+        def _issue_session(user: dict[str, Any]) -> list[bytes]:
+            cookie_token, csrf_token, _session = asyncio.run(
+                _with_db(cfg, lambda db: web_auth.create_session(db, user["user_id"]))
+            )
+            user["admin"] = int(user["user_id"]) in cfg.admin_ids
+            return _json_response(
+                start_response,
+                "200 OK",
+                {"user": user, "csrf_token": csrf_token},
+                extra_headers=_session_cookies(environ, cookie_token, csrf_token),
+            )
+
+        # --- registration ------------------------------------------------
+        if sub == "register":
+            try:
+                user = asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: web_auth.create_web_account(
+                            db,
+                            email=body.get("email"),
+                            password=body.get("password"),
+                            display_name=body.get("display_name"),
+                        ),
+                    )
+                )
+            except web_auth.AuthError as exc:
+                return _auth_error(exc)
+            # Verification is best-effort and never blocks registration: when
+            # no delivery provider is configured the account simply stays
+            # unverified (the session response reports exactly that).
+            if otp_delivery is not None:
+                asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: web_auth.issue_otp(
+                            db,
+                            purpose=web_auth.PURPOSE_EMAIL_VERIFICATION,
+                            identifier=user["email"],
+                            sender=otp_delivery,
+                        ),
+                    )
+                )
+            cookie_token, csrf_token, _session = asyncio.run(
+                _with_db(cfg, lambda db: web_auth.create_session(db, user["user_id"]))
+            )
+            user["admin"] = int(user["user_id"]) in cfg.admin_ids
+            return _json_response(
+                start_response,
+                "201 Created",
+                {"user": user, "csrf_token": csrf_token},
+                extra_headers=_session_cookies(environ, cookie_token, csrf_token),
+            )
+
+        # --- login -------------------------------------------------------
+        if sub == "login":
+            try:
+                user = asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: web_auth.authenticate_password(
+                            db, email=body.get("email"), password=body.get("password")
+                        ),
+                    )
+                )
+            except web_auth.AuthError as exc:
+                return _auth_error(exc)
+            return _issue_session(user)
+
+        # --- logout ------------------------------------------------------
+        if sub == "logout":
+            raw = _cookie_value(environ, web_auth.SESSION_COOKIE)
+            if raw:
+                asyncio.run(_with_db(cfg, lambda db: web_auth.revoke_session(db, raw)))
+            return _json_response(
+                start_response,
+                "200 OK",
+                {"ok": True},
+                extra_headers=[
+                    _set_cookie(
+                        environ, web_auth.SESSION_COOKIE, "", http_only=True, max_age=0
+                    ),
+                    _set_cookie(
+                        environ, web_auth.CSRF_COOKIE, "", http_only=False, max_age=0
+                    ),
+                ],
+            )
+
+        # --- email verification -----------------------------------------
+        if sub == "verify/email":
+            email = str(body.get("email") or "").strip().lower()
+            if not asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: web_auth.verify_otp(
+                        db,
+                        purpose=web_auth.PURPOSE_EMAIL_VERIFICATION,
+                        identifier=email,
+                        code=body.get("code"),
+                    ),
+                )
+            ):
+                return _json_response(
+                    start_response, "400 Bad Request", {"error": "invalid_code"}
+                )
+            user_id = asyncio.run(
+                _with_db(cfg, lambda db: web_auth.user_id_for_email(db, email))
+            )
+            if user_id is not None:
+                asyncio.run(
+                    _with_db(cfg, lambda db: web_auth.mark_email_verified(db, user_id))
+                )
+            return _json_response(start_response, "200 OK", {"ok": True})
+
+        if sub == "verify/email/resend":
+            if otp_delivery is None:
+                return _json_response(
+                    start_response,
+                    "503 Service Unavailable",
+                    {"error": "delivery_unavailable"},
+                )
+            try:
+                email = web_auth.normalize_email(body.get("email"))
+            except web_auth.AuthError as exc:
+                return _auth_error(exc)
+            user_id = asyncio.run(
+                _with_db(cfg, lambda db: web_auth.user_id_for_email(db, email))
+            )
+            if user_id is not None:
+                asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: web_auth.issue_otp(
+                            db,
+                            purpose=web_auth.PURPOSE_EMAIL_VERIFICATION,
+                            identifier=email,
+                            sender=otp_delivery,
+                        ),
+                    )
+                )
+            return _json_response(start_response, "202 Accepted", {"status": "accepted"})
+
+        # --- password recovery ------------------------------------------
+        if sub == "password/recovery":
+            if otp_delivery is None:
+                # Honest refusal: nothing was or will be sent. This answer is
+                # independent of whether the email has an account.
+                return _json_response(
+                    start_response,
+                    "503 Service Unavailable",
+                    {"error": "delivery_unavailable"},
+                )
+            try:
+                email = web_auth.normalize_email(body.get("email"))
+            except web_auth.AuthError as exc:
+                return _auth_error(exc)
+            user_id = asyncio.run(
+                _with_db(cfg, lambda db: web_auth.user_id_for_email(db, email))
+            )
+            if user_id is not None:
+                asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: web_auth.issue_otp(
+                            db,
+                            purpose=web_auth.PURPOSE_PASSWORD_RESET,
+                            identifier=email,
+                            sender=otp_delivery,
+                        ),
+                    )
+                )
+            # Enumeration-resistant: identical answer for unknown emails.
+            return _json_response(
+                start_response, "202 Accepted", {"status": "accepted"}
+            )
+
+        if sub == "password/recovery/verify":
+            email = str(body.get("email") or "").strip().lower()
+            ok = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: web_auth.verify_otp(
+                        db,
+                        purpose=web_auth.PURPOSE_PASSWORD_RESET,
+                        identifier=email,
+                        code=body.get("code"),
+                    ),
+                )
+            )
+            if not ok:
+                return _json_response(
+                    start_response, "400 Bad Request", {"error": "invalid_code"}
+                )
+            grant = asyncio.run(
+                _with_db(cfg, lambda db: web_auth.issue_reset_grant(db, email=email))
+            )
+            return _json_response(start_response, "200 OK", {"reset_token": grant})
+
+        if sub == "password/reset":
+            email = asyncio.run(
+                _with_db(
+                    cfg, lambda db: web_auth.consume_reset_grant(db, body.get("reset_token"))
+                )
+            )
+            if email is None:
+                return _json_response(
+                    start_response, "400 Bad Request", {"error": "invalid_token"}
+                )
+            user_id = asyncio.run(
+                _with_db(cfg, lambda db: web_auth.user_id_for_email(db, email))
+            )
+            try:
+                web_auth.validate_password(body.get("password"))
+            except web_auth.AuthError as exc:
+                return _auth_error(exc)
+            if user_id is None:
+                return _json_response(
+                    start_response, "400 Bad Request", {"error": "invalid_token"}
+                )
+            asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: web_auth.update_password(db, user_id, body.get("password")),
+                )
+            )
+            # A recovered account must not leave old sessions behind.
+            asyncio.run(
+                _with_db(cfg, lambda db: web_auth.revoke_user_sessions(db, user_id))
+            )
+            return _json_response(start_response, "200 OK", {"ok": True})
+
+        # --- password change (authenticated) -----------------------------
+        if sub == "password/change":
+            raw = _cookie_value(environ, web_auth.SESSION_COOKIE)
+            session = (
+                asyncio.run(_with_db(cfg, lambda db: web_auth.load_session(db, raw)))
+                if raw
+                else None
+            )
+            if session is None:
+                return _json_response(
+                    start_response,
+                    "401 Unauthorized",
+                    {"error": "session_expired" if raw else "authentication_required"},
+                )
+            bound_err = _csrf_error(environ, session)
+            if bound_err:
+                return _json_response(
+                    start_response, "403 Forbidden", {"error": bound_err}
+                )
+            user = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: web_auth.web_user_payload(
+                        db, session.user_id, admin_ids=cfg.admin_ids
+                    ),
+                )
+            )
+            if user is None:
+                return _json_response(
+                    start_response, "401 Unauthorized", {"error": "authentication_required"}
+                )
+            ok = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: web_auth.verify_user_password(
+                        db, session.user_id, body.get("current_password")
+                    ),
+                )
+            )
+            if not ok:
+                return _json_response(
+                    start_response, "400 Bad Request", {"error": "invalid_credentials"}
+                )
+            try:
+                asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: web_auth.update_password(
+                            db, session.user_id, body.get("new_password")
+                        ),
+                    )
+                )
+            except web_auth.AuthError as exc:
+                return _auth_error(exc)
+            asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: web_auth.revoke_user_sessions(
+                        db, session.user_id, keep_token=raw
+                    ),
+                )
+            )
+            return _json_response(start_response, "200 OK", {"ok": True})
+
+        return _json_response(
+            start_response, "404 Not Found", {"error": "not found"}, method=method
+        )
+
     def app(environ: dict[str, Any], start_response: Callable) -> list[bytes]:
         path = environ.get("PATH_INFO", "/") or "/"
         method = (environ.get("REQUEST_METHOD") or "GET").upper()
@@ -401,19 +941,99 @@ def make_wsgi_app(
                 return _json_response(start_response, "404 Not Found", {"error": "not found"})
             return _json_response(start_response, "200 OK", {"article": article})
 
+        # ``GET /api/v1/plans`` is a public catalog (API_CONTRACT.md): the web
+        # pricing page shows real server prices without any credential.
+        if method == "GET" and path == "/api/v1/plans":
+            cfg = _get_settings()
+
+            async def _plans(db: Database) -> dict[str, Any]:
+                rows = await db.plans()
+                return {
+                    "plans": [
+                        {
+                            "code": row["code"],
+                            "hours": row["hours"],
+                            "price": int(row["price"]),
+                            "original_price": (
+                                int(row["original_price"])
+                                if row.get("original_price") is not None
+                                else None
+                            ),
+                            "validity_days": row.get("validity_days"),
+                        }
+                        for row in rows
+                        if int(row["price"]) > 0
+                    ]
+                }
+
+            return _json_response(
+                start_response, "200 OK", asyncio.run(_with_db(cfg, _plans))
+            )
+
         if path.startswith("/api/"):
             if not _known_api_path(path):
                 return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
             cfg = _get_settings()
-            try:
-                user_id = _authenticate(environ, cfg)
-            except InitDataError as exc:
-                return _json_response(
-                    start_response,
-                    "401 Unauthorized",
-                    {"error": str(exc)},
-                    method=method,
+
+            auth_result = _auth_routes(environ, start_response, cfg, method, path)
+            if auth_result is not None:
+                return auth_result
+
+            # Two independent credentials: Telegram initData (explicit header)
+            # or an opaque web session cookie. A browser never sends a
+            # ``user_id``; ownership always comes from the validated credential.
+            session: web_auth.Session | None = None
+            init_data = environ.get("HTTP_X_TELEGRAM_INIT_DATA", "")
+            if init_data:
+                try:
+                    user_id = _authenticate(environ, cfg)
+                except InitDataError as exc:
+                    return _json_response(
+                        start_response,
+                        "401 Unauthorized",
+                        {"error": str(exc)},
+                        method=method,
+                    )
+            else:
+                raw_session = _cookie_value(environ, web_auth.SESSION_COOKIE)
+                if not raw_session:
+                    return _json_response(
+                        start_response,
+                        "401 Unauthorized",
+                        {"error": "authentication_required"},
+                        method=method,
+                    )
+                session = asyncio.run(
+                    _with_db(cfg, lambda db: web_auth.load_session(db, raw_session))
                 )
+                if session is None:
+                    return _json_response(
+                        start_response,
+                        "401 Unauthorized",
+                        {"error": "session_expired"},
+                        method=method,
+                        extra_headers=[
+                            _set_cookie(
+                                environ,
+                                web_auth.SESSION_COOKIE,
+                                "",
+                                http_only=True,
+                                max_age=0,
+                            )
+                        ],
+                    )
+                user_id = session.user_id
+                # Cookie-authenticated mutations need the double-submit CSRF
+                # pair; initData requests carry an explicit header and skip it.
+                if method in _MUTATING_METHODS:
+                    csrf_err = _csrf_error(environ, session)
+                    if csrf_err:
+                        return _json_response(
+                            start_response,
+                            "403 Forbidden",
+                            {"error": csrf_err},
+                            method=method,
+                        )
 
             # ------------------------------------------------ Account APIs
             if path in {"/api/me", "/api/v1/me"} and method == "GET":
@@ -535,37 +1155,6 @@ def make_wsgi_app(
 
                 return _json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _plan))
-                )
-
-            if path == "/api/v1/plans" and method == "GET":
-                """Purchase options, exactly as the billing table defines them.
-
-                Prices come from ``plans`` (the same rows the bot's wallet
-                renders), so the Mini App can never show a different price.
-                """
-
-                async def _plans(db: Database) -> dict[str, Any]:
-                    rows = await db.plans()
-                    return {
-                        "plans": [
-                            {
-                                "code": row["code"],
-                                "hours": row["hours"],
-                                "price": int(row["price"]),
-                                "original_price": (
-                                    int(row["original_price"])
-                                    if row.get("original_price") is not None
-                                    else None
-                                ),
-                                "validity_days": row.get("validity_days"),
-                            }
-                            for row in rows
-                            if int(row["price"]) > 0
-                        ]
-                    }
-
-                return _json_response(
-                    start_response, "200 OK", asyncio.run(_with_db(cfg, _plans))
                 )
 
             if path == "/api/v1/me/credits" and method == "GET":

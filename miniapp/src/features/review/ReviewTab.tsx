@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, PublicationStatus, ReviewQuestion } from "../../api";
+import { api, PublicationStatus, ReviewQuestion } from "../../services/api";
 import { formatRelative, toFa } from "../../lib/format";
-import { haptic } from "../../lib/telegram";
 import { describeError, useAsync } from "../../lib/useAsync";
 import { Icon } from "../../ui/Icon";
 import {
@@ -81,12 +80,9 @@ function QuestionView({
   const pick = async (index: number) => {
     if (answered || busy) return;
     setBusy(true);
-    haptic("tap");
     try {
       await onAnswer(index);
-      haptic("success");
     } catch (error) {
-      haptic("error");
       setShareError(describeError(error) || "ثبت پاسخ انجام نشد؛ دوباره تلاش کنید.");
     } finally {
       setBusy(false);
@@ -96,13 +92,10 @@ function QuestionView({
   const share = async () => {
     setShareBusy(true);
     setShareError(null);
-    haptic("tap");
     try {
       const res = await api.shareReviewQuestion(question.question_id);
       onShared(res.status);
-      haptic("success");
     } catch (error) {
-      haptic("error");
       setShareError(describeError(error) || "ارسال این سؤال انجام نشد.");
     } finally {
       setShareBusy(false);
@@ -309,7 +302,6 @@ function GroupView({
           icon="back"
           disabled={index === 0}
           onClick={() => {
-            haptic("select");
             setIndex((i) => Math.max(0, i - 1));
           }}
           className="flex-1"
@@ -320,7 +312,6 @@ function GroupView({
           variant="primary"
           disabled={index >= list.length - 1}
           onClick={() => {
-            haptic("select");
             setIndex((i) => Math.min(list.length - 1, i + 1));
           }}
           className="flex-1"
@@ -435,7 +426,6 @@ export function ReviewTab({
                   type="button"
                   style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
                   onClick={() => {
-                    haptic("tap");
                     setActiveKey(group.group_key);
                     setActiveTitle(group.title);
                   }}

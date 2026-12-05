@@ -29,10 +29,21 @@ location, and include that path in backups.
 
 ## Independent web identity
 
-The additive identity foundation has no new settings. Independent web login,
-email/OTP delivery and account recovery are not implemented or configurable;
-see [Identity transition](IDENTITY_TRANSITION.md). The existing API still
-requires Telegram authentication.
+Web registration, login, sessions and password recovery are served by
+`gamas_bot/webapp_api.py` over opaque, HttpOnly session cookies with
+double-submit CSRF (see [API contract](../API_CONTRACT.md#web-sessions)); the
+Telegram `initData` path remains supported for the bot's Mini App. Web
+accounts join the existing ownership keys and never rewrite historical
+Telegram identity records; see [Identity transition](IDENTITY_TRANSITION.md).
+
+- `GAMAS_OTP_OUTBOX_DIR` selects the one-time-code delivery channel for web
+  email verification and password recovery. Empty (the default) means no
+  delivery provider is configured: `password/recovery`, `verify/email/resend`
+  and friends answer `503 delivery_unavailable` instead of pretending a
+  message was sent, and registration simply leaves the account unverified.
+  Setting a directory enables the development outbox: each delivered code is
+  written as a `0600` file that must never be web-reachable. Production must
+  integrate a real email provider (`OtpSender` in `gamas_bot/web_auth.py`).
 
 ## Mini App URL and Telegram settings
 

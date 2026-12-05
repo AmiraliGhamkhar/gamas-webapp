@@ -32,6 +32,8 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         ("documents", "user_id"),
         ("learning_charges", "user_id"),
         ("support_tickets", "user_id"),
+        ("web_accounts", "user_id"),
+        ("web_sessions", "user_id"),
     )
     REFERENCE_LINKS: tuple[tuple[str, str, str, str], ...] = (
         ("quiz_sessions", "item_id", "library_items", "item_id"),

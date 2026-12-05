@@ -1,7 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { api, ExploreAnswerResult, ExploreItem } from "../../api";
+import { api, ExploreAnswerResult, ExploreItem } from "../../services/api";
 import { toFa } from "../../lib/format";
-import { haptic } from "../../lib/telegram";
 import { EcgLoader } from "../../ui/Ecg";
 import { Icon } from "../../ui/Icon";
 import {
@@ -97,7 +96,6 @@ function ExploreCardInner({
     try {
       const res = await api.submitExploreAnswer(item.question_id, optionIndex, dwell);
       setResult(res);
-      haptic(res.is_correct ? "success" : "error");
       if (res.points_awarded > 0) {
         setEarned(res.points_awarded);
         onReward();
@@ -105,7 +103,6 @@ function ExploreCardInner({
       onAnswered(item.question_id);
     } catch {
       // The choice stays visible; the card is unlocked so it can be retried.
-      haptic("error");
       setPicked(null);
       setError("ثبت پاسخ انجام نشد؛ دوباره تلاش کنید.");
     } finally {

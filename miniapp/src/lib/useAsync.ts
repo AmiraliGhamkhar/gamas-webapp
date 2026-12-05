@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError } from "../api";
+import { ApiError } from "../services/apiClient";
 
 export interface AsyncState<T> {
   data: T | null;
@@ -68,15 +68,30 @@ const API_MESSAGES: Record<string, string> = {
   "invalid payload": "درخواست معتبر نبود؛ دوباره تلاش کنید.",
   "not found": "این مورد دیگر در دسترس نیست.",
   forbidden: "دسترسی به این بخش برای حساب شما باز نیست.",
+  // Web session authentication (API_CONTRACT.md § Web sessions).
+  invalid_credentials: "ایمیل یا گذرواژه درست نیست.",
+  invalid_email: "ایمیل واردشده معتبر نیست.",
+  weak_password: "گذرواژه باید حداقل ۸ نویسه باشد.",
+  email_taken: "با این ایمیل قبلاً حسابی ساخته شده است.",
+  locked: "به دلیل تلاش‌های ناموفق، ورود موقتاً قفل شده است؛ کمی بعد دوباره تلاش کنید.",
+  invalid_code: "کد واردشده درست یا معتبر نیست.",
+  invalid_token: "پیوند بازیابی معتبر نیست یا منقضی شده است.",
+  delivery_unavailable: "ارسال کد تأیید اکنون در دسترس نیست؛ بعداً تلاش کنید.",
+  csrf: "درخواست تأیید نشد؛ صفحه را تازه کنید و دوباره تلاش کنید.",
 };
 
 export function describeError(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 401) return "نشست تلگرام شما معتبر نیست؛ مینی‌اپ را دوباره باز کنید.";
+    // The server's machine code speaks first: a wrong password is not a dead
+    // session, and a delivery outage is not a generic server error.
+    const byCode = err.code ? API_MESSAGES[err.code] : undefined;
+    if (byCode) return byCode;
+    if (err.status === 401) return "نشست شما به پایان رسیده است؛ دوباره وارد شوید.";
     if (err.status === 403) return "دسترسی به این بخش برای حساب شما باز نیست.";
     if (err.status === 404) return "این مورد دیگر در دسترس نیست.";
-    if (err.status >= 500) return "سرور گاماس پاسخ نداد؛ کمی بعد دوباره تلاش کنید.";
-    return API_MESSAGES[err.message] ?? err.message;
+    if (err.status === 429) return API_MESSAGES.locked;
+    if (err.status !== null && err.status >= 500) return "سرور گاماس پاسخ نداد؛ کمی بعد دوباره تلاش کنید.";
+    return API_MESSAGES[err.message] ?? err.message ?? "";
   }
   // A fetch that never reached the server throws TypeError with a browser-
   // specific English message; the user reads Persian, never "Failed to fetch".

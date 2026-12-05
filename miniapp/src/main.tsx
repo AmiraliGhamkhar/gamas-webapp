@@ -3,8 +3,8 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/vazirmatn";
 import "./index.css";
 import "./styles/website.css";
-import { WebApp } from "./app/WebApp";
+import App from "./App";
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode><WebApp /></StrictMode>,
+  <StrictMode><App /></StrictMode>,
 );
