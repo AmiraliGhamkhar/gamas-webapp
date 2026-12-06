@@ -16,6 +16,7 @@ import type {
   Article,
   AuthSessionResponse,
   BlogPage,
+  CreatePaymentOrderResponse,
   CreditsResponse,
   ExploreAnswerResult,
   ExploreEngagementResponse,
@@ -26,7 +27,10 @@ import type {
   PackDeleteResponse,
   PackDetailResponse,
   PackListResponse,
+  PaymentDetailResponse,
   PaymentItem,
+  PaymentsListResponse,
+  PaymentVerifyResponse,
   PlanSummaryResponse,
   PlansResponse,
   ReferralsResponse,
@@ -126,7 +130,27 @@ export const api = {
   getReferrals: (signal?: AbortSignal) =>
     apiClient.json<ReferralsResponse>("/api/v1/me/referrals", { signal }),
   getPayments: (signal?: AbortSignal) =>
-    apiClient.json<{ payments: PaymentItem[] }>("/api/v1/me/payments", { signal }),
+    apiClient.json<PaymentsListResponse>("/api/v1/me/payments", { signal }),
+  getPayment: (paymentId: number, signal?: AbortSignal) =>
+    apiClient.json<PaymentDetailResponse>(`/api/v1/me/payments/${paymentId}`, {
+      signal,
+    }),
+  /** Create or replay a server-priced online payment order (only plan_code is sent). */
+  createPaymentOrder: (plan_code: string, idempotency_key?: string) =>
+    apiClient.json<CreatePaymentOrderResponse>("/api/v1/me/payments", {
+      method: "POST",
+      body: { plan_code, idempotency_key },
+    }),
+  cancelPaymentOrder: (paymentId: number) =>
+    apiClient.json<{ payment: PaymentItem }>(
+      `/api/v1/me/payments/${paymentId}/cancel`,
+      { method: "POST", body: {} },
+    ),
+  verifyPaymentOrder: (paymentId: number) =>
+    apiClient.json<PaymentVerifyResponse>(
+      `/api/v1/me/payments/${paymentId}/verify`,
+      { method: "POST", body: {} },
+    ),
 
   // ---------------------------------------------------------------- rewards
   getRewardsBalance: (signal?: AbortSignal) =>

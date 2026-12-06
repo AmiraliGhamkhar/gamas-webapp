@@ -165,11 +165,10 @@ class BillingStoreProtocol(Protocol):
     async def refund_seconds(
         self,
         user_id: int,
-        debit_id: int,
         seconds: int,
         note: str,
         *,
-        admin_id: int | None = None,
+        debit_id: int | None = None,
     ) -> int | None: ...
 
     async def ensure_submission_hold(
@@ -222,11 +221,13 @@ class PaymentStoreProtocol(Protocol):
 
     async def other_payment_with_receipt_hash(self, payment_id: int, receipt_hash: str) -> int | None: ...
     async def payment(self, payment_id: int) -> dict[str, Any] | None: ...
+    async def user_payment(self, user_id: int, payment_id: int) -> dict[str, Any] | None: ...
     async def open_awaiting_payment_for_user(
         self, user_id: int
     ) -> dict[str, Any] | None: ...
 
     async def open_payment_for_user(self, user_id: int) -> dict[str, Any] | None: ...
+    async def open_any_payment_for_user(self, user_id: int) -> dict[str, Any] | None: ...
     async def count_user_payments(self, user_id: int) -> int: ...
 
     async def review_payment(

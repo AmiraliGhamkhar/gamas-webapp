@@ -1,9 +1,11 @@
-"""Tariff catalog and manual card-to-card payment repository (SRP / B7)."""
+"""Tariff catalog, manual card-to-card payments, and online gateway orders (SRP / B7)."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import logging
+import secrets
+import sqlite3
 from typing import Any
 
 from .db_core import (
@@ -16,6 +18,21 @@ from .db_core import (
 
 logger = logging.getLogger("gamas_bot.db.payments")
 
+#: Default TTL for an unpaid online gateway session before it auto-expires.
+GATEWAY_ORDER_TTL_MINUTES = 20
+
+
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
 
 class PaymentsRepositoryMixin(DatabaseCore):
     async def _credit_referral_for_payment(
@@ -24,13 +41,16 @@ class PaymentsRepositoryMixin(DatabaseCore):
         """Provided by the referrals slice; overridden by the composed database."""
         raise NotImplementedError
 
-    """Single-responsibility persistence slice for plans and manual payments."""
-
+    """Single-responsibility persistence slice for plans, manual receipts, and web payments."""
 
     _PAYMENT_COLUMNS = (
         "payment_id, user_id, plan_code, status, receipt_path, created_at, "
         "reviewed_at, reviewed_by, purchased_seconds, purchased_price, "
         "purchased_validity_days, review_reason, receipt_hash, "
+        "payment_channel, gateway_provider, gateway_authority, gateway_ref_id, "
+        "gateway_card_pan, gateway_card_hash, gateway_fee_rial, amount_rial, "
+        "currency, idempotency_key, callback_token, expires_at, verified_at, "
+        "gateway_status_code, "
         "(SELECT l.id FROM ledger l WHERE l.payment_id = payments.payment_id "
         "AND l.kind = 'credit') AS credit_ledger_id"
     )
@@ -101,17 +121,44 @@ class PaymentsRepositoryMixin(DatabaseCore):
         )
         return dict(rows[0]) if rows else None
 
+    async def _expire_stale_gateway_orders_tx(
+        self, now_dt: datetime, *, user_id: int | None = None
+    ) -> int:
+        """Mark expired unpaid gateway orders as ``expired`` inside a write transaction."""
+        now_iso = iso(now_dt)
+        user_clause = "AND user_id = ? " if user_id is not None else ""
+        params: tuple[Any, ...] = (now_iso, now_iso)
+        if user_id is not None:
+            params += (int(user_id),)
+        cursor = await self.db.execute(
+            "UPDATE payments SET status = 'expired', reviewed_at = ?, "
+            "review_reason = COALESCE(review_reason, 'gateway session expired') "
+            "WHERE payment_channel = 'gateway' "
+            "AND status IN ('pending', 'processing') "
+            "AND expires_at IS NOT NULL AND julianday(expires_at) <= julianday(?) "
+            f"{user_clause}",
+            params,
+        )
+        return max(0, int(cursor.rowcount or 0))
+
+    async def expire_stale_gateway_payments(self, *, user_id: int | None = None) -> int:
+        """Expire unpaid gateway sessions whose ``expires_at`` has passed."""
+        async with self._transaction():
+            return await self._expire_stale_gateway_orders_tx(self._now(), user_id=user_id)
+
     async def create_payment(self, user_id: int, plan_code: str) -> int:
         async with self._transaction():
+            now_dt = self._now()
+            await self._expire_stale_gateway_orders_tx(now_dt, user_id=user_id)
             open_rows = await _rows(
                 self.db,
-                "SELECT payment_id, plan_code FROM payments "
-                "WHERE user_id = ? AND status IN ('pending','awaiting_payment','pending_review') "
+                "SELECT payment_id, plan_code, payment_channel FROM payments "
+                "WHERE user_id = ? AND status IN ('pending','awaiting_payment','pending_review','processing') "
                 "ORDER BY payment_id LIMIT 1",
                 (user_id,),
             )
             if open_rows:
-                if str(open_rows[0][1]) == plan_code:
+                if str(open_rows[0][2]) == "manual" and str(open_rows[0][1]) == plan_code:
                     return int(open_rows[0][0])
                 raise OpenPaymentError(str(open_rows[0][1]))
             plan = await _rows(
@@ -126,12 +173,12 @@ class PaymentsRepositoryMixin(DatabaseCore):
             seconds = int(round(float(hours) * 3600))
             cursor = await self.db.execute(
                 "INSERT INTO payments(user_id, plan_code, status, created_at, "
-                "purchased_seconds, purchased_price, purchased_validity_days) "
-                "VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?)",
+                "purchased_seconds, purchased_price, purchased_validity_days, payment_channel) "
+                "VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, 'manual')",
                 (
                     user_id,
                     plan_code,
-                    iso(self._now()),
+                    iso(now_dt),
                     seconds,
                     int(price),
                     validity_days,
@@ -145,12 +192,444 @@ class PaymentsRepositoryMixin(DatabaseCore):
         )
         return payment_id
 
+    # ------------------------------------------------- Web Gateway Order Lifecycle
+    async def create_gateway_order(
+        self,
+        user_id: int,
+        plan_code: str,
+        *,
+        provider: str,
+        idempotency_key: str | None = None,
+        ttl_minutes: int = GATEWAY_ORDER_TTL_MINUTES,
+    ) -> tuple[dict[str, Any], bool]:
+        """Create or replay an authoritative ``gateway`` order before calling the provider.
+
+        Returns ``(payment_row, reused)`` where ``reused`` is ``True`` when an
+        existing order matched ``idempotency_key`` or an active ``processing``
+        order for the same ``plan_code`` is still valid.
+        Raises :class:`OpenPaymentError` if the user has an open order for a
+        different plan or a manual receipt review in progress.
+        """
+        clean_key = (idempotency_key or "").strip()[:128] or None
+        now_dt = self._now()
+        now_iso = iso(now_dt)
+        expires_iso = iso(now_dt + timedelta(minutes=max(5, int(ttl_minutes))))
+
+        async with self._transaction():
+            await self._expire_stale_gateway_orders_tx(now_dt, user_id=user_id)
+
+            if clean_key is not None:
+                idem_rows = await _rows(
+                    self.db,
+                    f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
+                    "WHERE user_id = ? AND idempotency_key = ?",
+                    (int(user_id), clean_key),
+                )
+                if idem_rows:
+                    existing = dict(idem_rows[0])
+                    if str(existing["plan_code"]) != str(plan_code):
+                        raise ValueError("idempotency_key_plan_mismatch")
+                    return existing, True
+
+            open_rows = await _rows(
+                self.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
+                "WHERE user_id = ? AND status IN ('pending','awaiting_payment','pending_review','processing') "
+                "ORDER BY payment_id DESC LIMIT 1",
+                (int(user_id),),
+            )
+            if open_rows:
+                open_order = dict(open_rows[0])
+                if (
+                    open_order.get("payment_channel") == "gateway"
+                    and str(open_order.get("plan_code")) == str(plan_code)
+                    and str(open_order.get("gateway_provider") or provider) == str(provider)
+                    and open_order.get("status") in {"pending", "processing"}
+                ):
+                    return open_order, True
+                raise OpenPaymentError(str(open_order["plan_code"]))
+
+            plan_rows = await _rows(
+                self.db,
+                "SELECT hours, price, validity_days FROM plans "
+                "WHERE code = ? AND active = 1 AND price > 0",
+                (plan_code,),
+            )
+            if not plan_rows:
+                raise ValueError(f"plan {plan_code} is not on sale")
+
+            hours, price_toman, validity_days = plan_rows[0]
+            price_int = int(price_toman)
+            amount_rial = price_int * 10
+            seconds = int(round(float(hours) * 3600))
+            if seconds <= 0 or price_int <= 0 or amount_rial <= 0:
+                raise ValueError(f"invalid plan pricing for {plan_code}")
+
+            callback_token = secrets.token_urlsafe(24)
+            cursor = await self.db.execute(
+                "INSERT INTO payments("
+                "user_id, plan_code, status, created_at, "
+                "purchased_seconds, purchased_price, purchased_validity_days, "
+                "payment_channel, gateway_provider, amount_rial, currency, "
+                "idempotency_key, callback_token, expires_at"
+                ") VALUES (?, ?, 'pending', ?, ?, ?, ?, 'gateway', ?, ?, 'IRR', ?, ?, ?)",
+                (
+                    int(user_id),
+                    str(plan_code),
+                    now_iso,
+                    seconds,
+                    price_int,
+                    validity_days,
+                    str(provider),
+                    amount_rial,
+                    clean_key,
+                    callback_token,
+                    expires_iso,
+                ),
+            )
+            payment_id = int(cursor.lastrowid or 0)
+            created_rows = await _rows(
+                self.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (payment_id,),
+            )
+            created = dict(created_rows[0])
+
+        logger.info(
+            "gateway order created payment_id=%s user_id=%s plan_code=%s amount_toman=%s provider=%s",
+            created["payment_id"],
+            user_id,
+            plan_code,
+            created["purchased_price"],
+            provider,
+        )
+        return created, False
+
+    async def attach_gateway_session(
+        self,
+        payment_id: int,
+        *,
+        provider: str,
+        authority: str,
+        fee_rial: int | None = None,
+    ) -> dict[str, Any]:
+        """Persist the gateway's session authority and move ``pending`` -> ``processing``."""
+        async with self._transaction():
+            rows = await _rows(
+                self.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (int(payment_id),),
+            )
+            if not rows:
+                raise ValueError("payment not found")
+            current = dict(rows[0])
+            if current.get("payment_channel") != "gateway":
+                raise ValueError("not a gateway payment")
+            if (
+                current["status"] == "processing"
+                and current.get("gateway_authority") == authority
+                and current.get("gateway_provider") == provider
+            ):
+                return current
+            if current["status"] != "pending":
+                raise ValueError(f"cannot attach gateway session in status {current['status']}")
+            await self.db.execute(
+                "UPDATE payments SET status = 'processing', gateway_provider = ?, "
+                "gateway_authority = ?, gateway_fee_rial = ? "
+                "WHERE payment_id = ? AND payment_channel = 'gateway' AND status = 'pending'",
+                (str(provider), str(authority), fee_rial, int(payment_id)),
+            )
+            updated = await _rows(
+                self.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (int(payment_id),),
+            )
+            result = dict(updated[0])
+        logger.info(
+            "gateway session attached payment_id=%s provider=%s status=processing",
+            payment_id,
+            provider,
+        )
+        return result
+
+    async def fail_gateway_order_init(
+        self,
+        payment_id: int,
+        *,
+        reason: str,
+        status_code: str | None = None,
+    ) -> None:
+        """Close a ``pending`` gateway order as ``failed`` when session request fails."""
+        now_iso = iso(self._now())
+        async with self._transaction():
+            await self.db.execute(
+                "UPDATE payments SET status = 'failed', reviewed_at = ?, "
+                "review_reason = ?, gateway_status_code = ? "
+                "WHERE payment_id = ? AND payment_channel = 'gateway' AND status = 'pending'",
+                (now_iso, reason[:300], (status_code or "")[:64] or None, int(payment_id)),
+            )
+        logger.info("gateway order init failed payment_id=%s code=%s", payment_id, status_code)
+
+    async def cancel_gateway_payment(self, payment_id: int, user_id: int) -> bool:
+        """Allow the owner to cancel an unverified ``pending`` or ``processing`` web order."""
+        now_iso = iso(self._now())
+        async with self._transaction():
+            cursor = await self.db.execute(
+                "UPDATE payments SET status = 'cancelled', reviewed_at = ?, "
+                "reviewed_by = ?, review_reason = 'cancelled by user' "
+                "WHERE payment_id = ? AND user_id = ? AND payment_channel = 'gateway' "
+                "AND status IN ('pending', 'processing') AND verified_at IS NULL",
+                (now_iso, int(user_id), int(payment_id), int(user_id)),
+            )
+            changed = bool(cursor.rowcount)
+        if changed:
+            logger.info("gateway payment cancelled payment_id=%s user_id=%s", payment_id, user_id)
+        return changed
+
+    async def gateway_payment_by_authority(
+        self, provider: str, authority: str
+    ) -> dict[str, Any] | None:
+        rows = await _rows(
+            self.read_db,
+            f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
+            "WHERE payment_channel = 'gateway' AND gateway_provider = ? AND gateway_authority = ?",
+            (str(provider), str(authority)),
+        )
+        return dict(rows[0]) if rows else None
+
+    async def gateway_payment_by_callback_token(
+        self, callback_token: str
+    ) -> dict[str, Any] | None:
+        clean = str(callback_token or "").strip()
+        if not clean:
+            return None
+        rows = await _rows(
+            self.read_db,
+            f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
+            "WHERE payment_channel = 'gateway' AND callback_token = ?",
+            (clean,),
+        )
+        return dict(rows[0]) if rows else None
+
+    async def settle_gateway_payment_verified(
+        self,
+        payment_id: int,
+        *,
+        provider: str,
+        authority: str,
+        ref_id: str,
+        expected_amount_rial: int,
+        card_pan: str | None = None,
+        card_hash: str | None = None,
+        fee_rial: int | None = None,
+        status_code: str = "100",
+    ) -> tuple[dict[str, Any], bool]:
+        """Atomically mark a verified gateway payment ``approved`` and issue ledger credits once.
+
+        Returns ``(payment_row, newly_credited)``.
+        Idempotency & safety guarantees:
+        * If the order is already ``approved`` with the same ``authority``, returns
+          ``(existing_row, False)`` without inserting a second ledger credit.
+        * Validates ``payment_channel == 'gateway'``, ``gateway_provider``,
+          ``gateway_authority``, ``amount_rial == expected_amount_rial``, and
+          positive ``purchased_seconds`` / ``purchased_price`` inside ``BEGIN IMMEDIATE``.
+        * Enforces ``idx_ledger_one_credit_per_payment`` and ``idx_payments_gateway_ref``
+          at the SQLite level; commits payment status, credit lot, referral bonus,
+          and audit entry in one atomic transaction.
+        """
+        async with self._transaction():
+            rows = await _rows(
+                self.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (int(payment_id),),
+            )
+            if not rows:
+                raise ValueError("payment_not_found")
+            order = dict(rows[0])
+            if order.get("payment_channel") != "gateway":
+                raise ValueError("invalid_payment_channel")
+            if str(order.get("gateway_provider") or "") != str(provider):
+                raise ValueError("gateway_provider_mismatch")
+            if str(order.get("gateway_authority") or "") != str(authority):
+                raise ValueError("gateway_authority_mismatch")
+
+            stored_rial = int(order.get("amount_rial") or 0)
+            price_toman = int(order.get("purchased_price") or 0)
+            seconds = int(order.get("purchased_seconds") or 0)
+            validity_days = order.get("purchased_validity_days")
+            user_id = int(order["user_id"])
+            plan_code = str(order["plan_code"])
+
+            if (
+                stored_rial <= 0
+                or price_toman <= 0
+                or stored_rial != price_toman * 10
+                or stored_rial != int(expected_amount_rial)
+                or seconds <= 0
+            ):
+                raise ValueError("payment_amount_mismatch")
+
+            current_status = str(order["status"])
+            if current_status == "approved":
+                existing_ref = str(order.get("gateway_ref_id") or "")
+                if existing_ref and existing_ref != str(ref_id):
+                    raise ValueError("gateway_ref_conflict")
+                return order, False
+
+            if current_status not in {"processing", "verification_failed"}:
+                raise ValueError(f"invalid_order_status:{current_status}")
+
+            now_dt = self._now()
+            now_iso = iso(now_dt)
+            try:
+                cursor = await self.db.execute(
+                    "UPDATE payments SET "
+                    "status = 'approved', "
+                    "verified_at = ?, "
+                    "reviewed_at = ?, "
+                    "gateway_ref_id = ?, "
+                    "gateway_card_pan = COALESCE(?, gateway_card_pan), "
+                    "gateway_card_hash = COALESCE(?, gateway_card_hash), "
+                    "gateway_fee_rial = COALESCE(?, gateway_fee_rial), "
+                    "gateway_status_code = ?, "
+                    "review_reason = NULL "
+                    "WHERE payment_id = ? AND payment_channel = 'gateway' "
+                    "AND status IN ('processing', 'verification_failed')",
+                    (
+                        now_iso,
+                        now_iso,
+                        str(ref_id),
+                        card_pan,
+                        card_hash,
+                        fee_rial,
+                        str(status_code)[:64],
+                        int(payment_id),
+                    ),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("duplicate_gateway_reference") from exc
+
+            if cursor.rowcount != 1:
+                refreshed = await _rows(
+                    self.db,
+                    f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                    (int(payment_id),),
+                )
+                if refreshed and str(refreshed[0]["status"]) == "approved":
+                    return dict(refreshed[0]), False
+                raise ValueError("payment_transition_rejected")
+
+            expires_credit = (
+                iso(now_dt + timedelta(days=int(validity_days)))
+                if validity_days
+                else None
+            )
+            await self.db.execute(
+                "INSERT INTO ledger(user_id, seconds, kind, note, expires_at, created_at, payment_id) "
+                "VALUES (?, ?, 'credit', ?, ?, ?, ?)",
+                (
+                    user_id,
+                    seconds,
+                    f"plan:{plan_code}",
+                    expires_credit,
+                    now_iso,
+                    int(payment_id),
+                ),
+            )
+            await self._credit_referral_for_payment(user_id, int(payment_id))
+            await self.db.execute(
+                "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
+                "VALUES (0, 'gateway_payment_verified', ?, ?, ?)",
+                (
+                    f"payment:{payment_id} plan:{plan_code} provider:{provider} ref:{ref_id}",
+                    user_id,
+                    now_iso,
+                ),
+            )
+            final_rows = await _rows(
+                self.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (int(payment_id),),
+            )
+            settled = dict(final_rows[0])
+
+        logger.info(
+            "gateway payment settled payment_id=%s user_id=%s provider=%s ref_id=%s seconds=%s",
+            payment_id,
+            user_id,
+            provider,
+            ref_id,
+            seconds,
+        )
+        return settled, True
+
+    async def record_gateway_verification_outcome(
+        self,
+        payment_id: int,
+        *,
+        new_status: str,
+        reason: str,
+        status_code: str | None = None,
+    ) -> dict[str, Any]:
+        """Record a non-paid gateway verification result (``failed``, ``cancelled``, ``verification_failed``).
+
+        Never overwrites a terminal ``approved`` order.
+        """
+        if new_status not in {"failed", "cancelled", "verification_failed", "expired"}:
+            raise ValueError(f"unsupported non-paid gateway status: {new_status}")
+        now_iso = iso(self._now())
+        async with self._transaction():
+            rows = await _rows(
+                self.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (int(payment_id),),
+            )
+            if not rows:
+                raise ValueError("payment_not_found")
+            current = dict(rows[0])
+            if current.get("payment_channel") != "gateway":
+                raise ValueError("invalid_payment_channel")
+            if current["status"] in {"approved", "failed", "cancelled", "expired"}:
+                return current
+            if current["status"] == "verification_failed" and new_status == "cancelled":
+                # Once verification reached an ambiguous gateway error, do not let
+                # an unverified browser NOK downgrade it to cancelled; only failed/expired/approved.
+                return current
+            await self.db.execute(
+                "UPDATE payments SET status = ?, reviewed_at = ?, review_reason = ?, "
+                "gateway_status_code = COALESCE(?, gateway_status_code) "
+                "WHERE payment_id = ? AND payment_channel = 'gateway' "
+                "AND status IN ('pending', 'processing', 'verification_failed')",
+                (
+                    new_status,
+                    now_iso,
+                    reason[:300],
+                    (status_code or "")[:64] or None,
+                    int(payment_id),
+                ),
+            )
+            updated = await _rows(
+                self.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (int(payment_id),),
+            )
+            result = dict(updated[0])
+        logger.info(
+            "gateway payment outcome payment_id=%s status=%s code=%s",
+            payment_id,
+            result["status"],
+            status_code,
+        )
+        return result
+
+    # ------------------------------------------------- Manual Card-to-Card Flow
     async def cancel_payment(self, payment_id: int, user_id: int) -> bool:
         async with self._transaction():
             cursor = await self.db.execute(
                 "UPDATE payments SET status = 'cancelled', reviewed_at = ?, reviewed_by = ?, "
                 "review_reason = 'cancelled by owner before receipt' "
-                "WHERE payment_id = ? AND user_id = ? AND status IN ('pending','awaiting_payment') "
+                "WHERE payment_id = ? AND user_id = ? AND payment_channel = 'manual' "
+                "AND status IN ('pending','awaiting_payment') "
                 "AND receipt_path IS NULL",
                 (iso(self._now()), user_id, payment_id, user_id),
             )
@@ -174,6 +653,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
             cursor = await self.db.execute(
                 "UPDATE payments SET receipt_path = ?, receipt_hash = ?, status = 'pending_review' "
                 f"WHERE payment_id = ? {ownership}"
+                "AND payment_channel = 'manual' "
                 "AND status IN ('pending','awaiting_payment')",
                 params,
             )
@@ -222,24 +702,45 @@ class PaymentsRepositoryMixin(DatabaseCore):
         )
         return dict(rows[0]) if rows else None
 
+    async def user_payment(self, user_id: int, payment_id: int) -> dict[str, Any] | None:
+        rows = await _rows(
+            self.read_db,
+            f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ? AND user_id = ?",
+            (int(payment_id), int(user_id)),
+        )
+        return dict(rows[0]) if rows else None
+
     async def open_awaiting_payment_for_user(
         self, user_id: int
     ) -> dict[str, Any] | None:
         rows = await _rows(
             self.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
-            "WHERE user_id = ? AND status IN ('awaiting_payment', 'pending') "
+            "WHERE user_id = ? AND payment_channel = 'manual' "
+            "AND status IN ('awaiting_payment', 'pending') "
             "AND receipt_path IS NULL ORDER BY payment_id DESC LIMIT 1",
             (user_id,),
         )
         return dict(rows[0]) if rows else None
 
     async def open_payment_for_user(self, user_id: int) -> dict[str, Any] | None:
-        """Find an open order regardless of newer terminal history."""
+        """Find an open manual order regardless of newer terminal history."""
         rows = await _rows(
             self.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
-            "WHERE user_id = ? AND status IN ('awaiting_payment', 'pending', 'pending_review') "
+            "WHERE user_id = ? AND payment_channel = 'manual' "
+            "AND status IN ('awaiting_payment', 'pending', 'pending_review') "
+            "ORDER BY payment_id DESC LIMIT 1",
+            (int(user_id),),
+        )
+        return dict(rows[0]) if rows else None
+
+    async def open_any_payment_for_user(self, user_id: int) -> dict[str, Any] | None:
+        """Find any open manual or gateway order for ``user_id``."""
+        rows = await _rows(
+            self.read_db,
+            f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
+            "WHERE user_id = ? AND status IN ('awaiting_payment', 'pending', 'pending_review', 'processing') "
             "ORDER BY payment_id DESC LIMIT 1",
             (int(user_id),),
         )
@@ -253,7 +754,8 @@ class PaymentsRepositoryMixin(DatabaseCore):
         rows = await _rows(
             self.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
-            "WHERE status IN ('pending','awaiting_payment','pending_review') "
+            "WHERE payment_channel = 'manual' "
+            "AND status IN ('pending','awaiting_payment','pending_review') "
             "ORDER BY payment_id",
         )
         return [dict(row) for row in rows]
@@ -262,7 +764,8 @@ class PaymentsRepositoryMixin(DatabaseCore):
         rows = await _rows(
             self.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
-            "WHERE status = 'awaiting_payment' ORDER BY payment_id",
+            "WHERE payment_channel = 'manual' AND status = 'awaiting_payment' "
+            "ORDER BY payment_id",
         )
         return [dict(row) for row in rows]
 
@@ -271,7 +774,8 @@ class PaymentsRepositoryMixin(DatabaseCore):
     ) -> list[dict[str, Any]]:
         query = (
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
-            "WHERE status IN ('pending_review','pending') AND receipt_path IS NOT NULL "
+            "WHERE payment_channel = 'manual' "
+            "AND status IN ('pending_review','pending') AND receipt_path IS NOT NULL "
             "ORDER BY payment_id"
         )
         params: tuple[Any, ...] = ()
@@ -285,7 +789,8 @@ class PaymentsRepositoryMixin(DatabaseCore):
         rows = await _rows(
             self.read_db,
             "SELECT COUNT(*) FROM payments "
-            "WHERE status IN ('pending_review','pending') AND receipt_path IS NOT NULL",
+            "WHERE payment_channel = 'manual' "
+            "AND status IN ('pending_review','pending') AND receipt_path IS NOT NULL",
         )
         return int(rows[0][0]) if rows else 0
 
@@ -330,7 +835,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
             rows = await _rows(
                 self.db,
                 "SELECT status, user_id, plan_code, purchased_seconds, "
-                "purchased_validity_days, receipt_path, purchased_price "
+                "purchased_validity_days, receipt_path, purchased_price, payment_channel "
                 "FROM payments WHERE payment_id = ?",
                 (payment_id,),
             )
@@ -338,7 +843,8 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 return False
             status = str(rows[0][0])
             receipt_path = rows[0][5]
-            if status not in ("pending_review", "pending") or not receipt_path:
+            channel = str(rows[0][7] or "manual")
+            if channel != "manual" or status not in ("pending_review", "pending") or not receipt_path:
                 return False
             user_id, plan_code = int(rows[0][1]), str(rows[0][2])
             seconds = int(rows[0][3] or 0)
@@ -350,7 +856,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
             now = iso(now_dt)
             cursor = await self.db.execute(
                 "UPDATE payments SET status = ?, reviewed_at = ?, reviewed_by = ?, "
-                "review_reason = ? WHERE payment_id = ? "
+                "review_reason = ? WHERE payment_id = ? AND payment_channel = 'manual' "
                 "AND status IN ('pending_review','pending') AND receipt_path IS NOT NULL",
                 (
                     "approved" if approved else "rejected",

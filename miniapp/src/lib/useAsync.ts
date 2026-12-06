@@ -85,6 +85,19 @@ const API_MESSAGES: Record<string, string> = {
   rate_limited:
     "تعداد درخواست‌ها بیش از حد مجاز است؛ کمی صبر کنید و دوباره تلاش کنید.",
   csrf: "درخواست تأیید نشد؛ صفحه را تازه کنید و دوباره تلاش کنید.",
+  // Web payment gateway (API_CONTRACT.md § Web payments).
+  payment_gateway_unavailable:
+    "درگاه پرداخت آنلاین در حال حاضر فعال نیست؛ لطفاً بعداً دوباره تلاش کنید.",
+  invalid_plan: "بستهٔ انتخاب‌شده معتبر یا فعال نیست.",
+  open_payment_exists:
+    "یک سفارش باز در حساب شما وجود دارد؛ ابتدا وضعیت آن را تعیین تکلیف یا لغو کنید.",
+  gateway_request_failed:
+    "اتصال به درگاه بانکی برقرار نشد؛ مبلغی کسر نشده است، دوباره تلاش کنید.",
+  payment_not_cancellable: "این سفارش دیگر قابل لغو نیست.",
+  verification_failed:
+    "استعلام وضعیت پرداخت از درگاه موقتاً ناموفق بود؛ کمی بعد دوباره استعلام بگیرید.",
+  idempotency_conflict: "کلید یکتای درخواست با بستهٔ دیگری استفاده شده است؛ دوباره تلاش کنید.",
+  client_price_forbidden: "مبلغ و اعتبار فقط توسط سرور تعیین می‌شود.",
 };
 
 export function describeError(err: unknown): string {

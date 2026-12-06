@@ -69,9 +69,48 @@ export interface PaymentItem {
   payment_id: number;
   plan_code: string;
   amount_toman: number;
+  amount_rial?: number | null;
+  currency?: string | null;
   status: string;
   created_at: string;
   purchased_seconds: number | null;
+  purchased_validity_days?: number | null;
+  payment_channel?: "manual" | "gateway" | string;
+  gateway_provider?: string | null;
+  gateway_ref_id?: string | null;
+  gateway_card_pan?: string | null;
+  verified_at?: string | null;
+  reviewed_at?: string | null;
+  review_reason?: string | null;
+  expires_at?: string | null;
+  is_open?: boolean;
+  can_cancel?: boolean;
+  can_verify?: boolean;
+}
+
+export interface PaymentsListResponse {
+  payments: PaymentItem[];
+  gateway_enabled?: boolean;
+  gateway_provider?: string | null;
+  gateway_sandbox?: boolean;
+}
+
+export interface CreatePaymentOrderResponse {
+  payment: PaymentItem;
+  redirect_url: string | null;
+  reused: boolean;
+}
+
+export interface PaymentDetailResponse {
+  payment: PaymentItem;
+  credit_seconds: number;
+}
+
+export interface PaymentVerifyResponse {
+  payment: PaymentItem;
+  result: string;
+  credited: boolean;
+  credit_seconds: number;
 }
 
 export interface PlanOption {

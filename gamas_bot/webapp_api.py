@@ -17,13 +17,13 @@ from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qs, quote
+from urllib.parse import parse_qs, quote, urlencode
 
-from . import web_auth
+from . import payment_gateway, web_auth
 from .config import PROJECT_DIR, Settings, from_env
 from .db import Database
 from .db_broker import db_reuse_enabled, get_broker
-from .db_core import InsufficientBalanceError, UserBannedError
+from .db_core import InsufficientBalanceError, OpenPaymentError, UserBannedError
 from .db_jobs import (
     ACTIVE_DURABLE_STATUSES,
     JobNotFoundError,
@@ -53,6 +53,8 @@ _V1_LIB_DL_RE = re.compile(r"^/api/v1/library/(\d+)/download/(\d+)$")
 _V1_REVIEW_Q_RE = re.compile(r"^/api/v1/review/questions/(\d+)$")
 _V1_JOB_ACTION_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})/(cancel|retry)$")
 _V1_JOB_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})$")
+_V1_PAYMENT_ITEM_RE = re.compile(r"^/api/v1/me/payments/(\d+)$")
+_V1_PAYMENT_ACTION_RE = re.compile(r"^/api/v1/me/payments/(\d+)/(cancel|verify)$")
 
 # Match paths before authentication so an unknown API path never falls through
 # to the SPA and is consistently 404. Keep in sync with the handlers below.
@@ -60,7 +62,8 @@ _API_PATHS = frozenset({
     "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/me", "/api/v1/me",
     "/api/v1/me/subscription", "/api/v1/me/plan", "/api/v1/plans",
     "/api/v1/me/credits", "/api/v1/me/referrals", "/api/v1/me/payments",
-    "/api/v1/me/credits/events", "/api/v1/jobs", "/api/v1/jobs/cancel",
+    "/api/v1/me/credits/events", "/api/v1/payments/callback",
+    "/api/v1/jobs", "/api/v1/jobs/cancel",
     "/api/packs", "/api/v1/library", "/api/v1/review/groups",
     "/api/v1/review/questions", "/api/v1/review/answers", "/api/v1/review/share",
     "/api/v1/admin/explore/pending", "/api/v1/admin/explore/moderate",
@@ -75,7 +78,8 @@ _API_PATHS = frozenset({
     "/api/v1/auth/verify/email/resend",
 })
 _API_PATH_PATTERNS = (_PACK_RE, _ASSET_DL_RE, _V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
-                      _V1_LIB_DL_RE, _V1_REVIEW_Q_RE, _V1_JOB_RE, _V1_JOB_ACTION_RE)
+                      _V1_LIB_DL_RE, _V1_REVIEW_Q_RE, _V1_JOB_RE, _V1_JOB_ACTION_RE,
+                      _V1_PAYMENT_ITEM_RE, _V1_PAYMENT_ACTION_RE)
 
 
 def _known_api_path(path: str) -> bool:
@@ -137,6 +141,58 @@ def _sanitize_asset(asset: dict[str, Any]) -> dict[str, Any]:
         "sha256": asset["sha256"],
         "created_at": asset["created_at"],
     }
+
+
+def _sanitize_payment(row: dict[str, Any]) -> dict[str, Any]:
+    """Client-safe payment record; callback tokens and raw hashes stay server-only."""
+    return {
+        "payment_id": int(row["payment_id"]),
+        "plan_code": str(row["plan_code"]),
+        "status": str(row["status"]),
+        "created_at": row["created_at"],
+        "amount_toman": int(row.get("amount_toman") if "amount_toman" in row else (row.get("purchased_price") or 0)),
+        "purchased_seconds": row.get("purchased_seconds"),
+        "purchased_validity_days": row.get("purchased_validity_days"),
+        "payment_channel": str(row.get("payment_channel") or "manual"),
+        "gateway_provider": row.get("gateway_provider"),
+        "gateway_ref_id": row.get("gateway_ref_id"),
+        "verified_at": row.get("verified_at"),
+        "expires_at": row.get("expires_at"),
+        "can_cancel": (
+            str(row.get("payment_channel") or "manual") == "gateway"
+            and str(row.get("status")) in {"pending", "processing"}
+        ),
+        "can_verify": (
+            str(row.get("payment_channel") or "manual") == "gateway"
+            and str(row.get("status")) in {"processing", "verification_failed"}
+            and bool(row.get("gateway_authority"))
+        ),
+    }
+
+
+def _redirect_response(start_response: Callable, location: str) -> list[bytes]:
+    headers = [
+        ("Location", location),
+        ("Content-Type", "text/plain; charset=utf-8"),
+        ("Content-Length", "0"),
+        ("Cache-Control", "no-store"),
+    ]
+    start_response("303 See Other", headers)
+    return [b""]
+
+
+def _public_origin(environ: dict[str, Any]) -> str:
+    configured = payment_gateway.payment_callback_base_url()
+    if configured:
+        return configured
+    forwarded_proto = str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0].strip().lower()
+    scheme = forwarded_proto if forwarded_proto in {"http", "https"} else str(environ.get("wsgi.url_scheme") or "http")
+    host = str(environ.get("HTTP_HOST") or "").strip()
+    if not host or any(ch in host for ch in "/\\ \r\n\t@"):
+        server_name = str(environ.get("SERVER_NAME") or "localhost")
+        server_port = str(environ.get("SERVER_PORT") or "")
+        host = f"{server_name}:{server_port}" if server_port and server_port not in {"80", "443"} else server_name
+    return f"{scheme}://{host}"
 
 
 def _json_response(
@@ -431,6 +487,7 @@ def make_wsgi_app(
     private_assets_dir: Path | None = None,
     root_spa: bool = False,
     otp_sender: web_auth.OtpSender | None = None,
+    gateway: payment_gateway.PaymentGateway | None = None,
 ) -> Callable:
     """Create a WSGI callable for ``/api/*``, ``/api/v1/*``, and ``/app/*``.
 
@@ -438,6 +495,8 @@ def make_wsgi_app(
     and recovery. ``None`` defers to :func:`web_auth.otp_sender_from_env`; with
     nothing configured, the dependent flows are refused honestly (``503``)
     instead of pretending a message was sent.
+    ``gateway`` is the online payment gateway adapter; ``None`` defers to
+    :func:`payment_gateway.payment_gateway_from_env`.
     """
     dist_dir = (
         Path(miniapp_dist)
@@ -447,11 +506,17 @@ def make_wsgi_app(
     otp_delivery = (
         otp_sender if otp_sender is not None else web_auth.otp_sender_from_env()
     )
-    # Per-app (per-worker) IP budgets for auth POSTs; see the constants above.
+    pay_gateway = (
+        gateway
+        if gateway is not None
+        else payment_gateway.payment_gateway_from_env()
+    )
+    # Per-app (per-worker) IP budgets for auth & payment POSTs.
     _credential_limiter = _SlidingWindowLimiter(
         AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE, 60.0
     )
     _otp_limiter = _SlidingWindowLimiter(AUTH_OTP_POSTS_PER_IP_PER_MINUTE, 60.0)
+    _payment_limiter = _SlidingWindowLimiter(20, 60.0)
 
     def _get_settings() -> Settings:
         return settings if settings is not None else _cached_env_settings()
@@ -570,6 +635,178 @@ def make_wsgi_app(
             ],
         )
         return [data]
+
+    def _wallet_return_url(payment_id: int | None, result_code: str) -> str:
+        params: dict[str, str] = {"payment_result": result_code}
+        if payment_id is not None and payment_id > 0:
+            params["payment_id"] = str(int(payment_id))
+        return f"/app/wallet?{urlencode(params)}"
+
+    def _verify_and_settle_gateway_order(
+        cfg: Settings,
+        order: dict[str, Any],
+        *,
+        callback_params: dict[str, str] | None = None,
+    ) -> tuple[dict[str, Any], bool, str]:
+        """Verify ``order`` server-to-server with ``pay_gateway`` and persist the result.
+
+        Returns ``(updated_order, newly_credited, result_code)`` where
+        ``result_code`` is one of ``paid``, ``already_paid``, ``cancelled``,
+        ``failed``, ``amount_mismatch``, ``verification_failed``, or ``expired``.
+        Browser callback parameters are never trusted as proof of payment.
+        """
+        payment_id = int(order["payment_id"])
+        current_status = str(order.get("status") or "")
+        if current_status == "approved":
+            return order, False, "already_paid"
+        if current_status in {"failed", "cancelled", "expired"}:
+            return order, False, current_status
+
+        if pay_gateway is None or str(order.get("gateway_provider") or "") != pay_gateway.slug:
+            return order, False, "verification_failed"
+
+        authority = str(order.get("gateway_authority") or "").strip()
+        expected_rial = int(order.get("amount_rial") or 0)
+        if not authority or expected_rial <= 0:
+            if callback_params is None:
+                # Never mutate an un-attached pending order on a plain status/verify poll.
+                return order, False, str(order.get("status") or "pending")
+            updated = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: db.record_gateway_verification_outcome(
+                        payment_id,
+                        new_status="failed",
+                        reason="missing gateway authority or amount",
+                        status_code="missing_authority",
+                    ),
+                )
+            )
+            return updated, False, "failed"
+
+        if callback_params is not None:
+            parsed_cb = pay_gateway.parse_callback(callback_params)
+            if not hmac.compare_digest(parsed_cb.authority, authority):
+                raise payment_gateway.PaymentGatewayError(
+                    "authority_mismatch", "callback authority does not match order"
+                )
+            if parsed_cb.order_id is not None and parsed_cb.order_id != str(payment_id):
+                raise payment_gateway.PaymentGatewayError(
+                    "order_mismatch", "callback orderId does not match order"
+                )
+            if parsed_cb.cancelled and not parsed_cb.claimed_ok:
+                updated = asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: db.record_gateway_verification_outcome(
+                            payment_id,
+                            new_status="cancelled",
+                            reason="cancelled or declined at gateway callback",
+                            status_code=parsed_cb.raw_status,
+                        ),
+                    )
+                )
+                result_code = (
+                    "already_paid"
+                    if updated["status"] == "approved"
+                    else str(updated["status"])
+                )
+                return updated, False, result_code
+
+        verification = pay_gateway.verify_payment(
+            order_id=payment_id,
+            authority=authority,
+            expected_amount_rial=expected_rial,
+        )
+        if verification.is_paid and verification.ref_id:
+            if (
+                verification.verified_amount_rial is not None
+                and int(verification.verified_amount_rial) != expected_rial
+            ):
+                updated = asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: db.record_gateway_verification_outcome(
+                            payment_id,
+                            new_status="failed",
+                            reason="gateway verified amount mismatch",
+                            status_code="amount_mismatch",
+                        ),
+                    )
+                )
+                return updated, False, "amount_mismatch"
+            settled, newly_credited = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: db.settle_gateway_payment_verified(
+                        payment_id,
+                        provider=pay_gateway.slug,
+                        authority=authority,
+                        ref_id=str(verification.ref_id),
+                        expected_amount_rial=expected_rial,
+                        card_pan=verification.card_pan,
+                        card_hash=verification.card_hash,
+                        fee_rial=verification.fee_rial,
+                        status_code=verification.provider_code or "100",
+                    ),
+                )
+            )
+            return settled, newly_credited, ("paid" if newly_credited else "already_paid")
+
+        if verification.outcome == payment_gateway.VERIFIED_TRANSIENT_ERROR:
+            updated = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: db.record_gateway_verification_outcome(
+                        payment_id,
+                        new_status="verification_failed",
+                        reason=verification.detail or "gateway verification timeout",
+                        status_code=verification.provider_code or "timeout",
+                    ),
+                )
+            )
+            return updated, False, "verification_failed"
+
+        if verification.outcome == payment_gateway.VERIFIED_AMOUNT_MISMATCH:
+            updated = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: db.record_gateway_verification_outcome(
+                        payment_id,
+                        new_status="failed",
+                        reason="gateway amount mismatch",
+                        status_code=verification.provider_code or "amount_mismatch",
+                    ),
+                )
+            )
+            return updated, False, "amount_mismatch"
+
+        if verification.outcome == payment_gateway.VERIFIED_CANCELLED:
+            updated = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: db.record_gateway_verification_outcome(
+                        payment_id,
+                        new_status="cancelled",
+                        reason=verification.detail or "payment cancelled",
+                        status_code=verification.provider_code or "cancelled",
+                    ),
+                )
+            )
+            return updated, False, str(updated["status"])
+
+        updated = asyncio.run(
+            _with_db(
+                cfg,
+                lambda db: db.record_gateway_verification_outcome(
+                    payment_id,
+                    new_status="failed",
+                    reason=verification.detail or "gateway verification rejected",
+                    status_code=verification.provider_code or "failed",
+                ),
+            )
+        )
+        return updated, False, str(updated["status"])
 
     # ------------------------------------------------------------ web sessions
     AUTH_PREFIX = "/api/v1/auth/"
@@ -1098,6 +1335,54 @@ def make_wsgi_app(
                 start_response, "200 OK", asyncio.run(_with_db(cfg, _plans))
             )
 
+        # Payment gateway browser callback (GET redirect from IPG).
+        # Authenticated via the per-order ``token`` + gateway ``Authority``/``trackId``
+        # and verified server-to-server; never returns sensitive account/order
+        # fields directly to unauthenticated callers — redirects to /app/wallet.
+        if method == "GET" and path == "/api/v1/payments/callback":
+            cfg = _get_settings()
+            params = _query_params(environ)
+            token = str(params.get("token") or "").strip()
+            wants_json = str(params.get("format") or "").strip().lower() == "json"
+
+            def _cb_finish(payment_id: int | None, result_code: str, http_status: str = "200 OK") -> list[bytes]:
+                if wants_json:
+                    return _json_response(
+                        start_response,
+                        http_status,
+                        {"ok": result_code in {"paid", "already_paid"}, "result": result_code},
+                    )
+                return _redirect_response(
+                    start_response, _wallet_return_url(payment_id, result_code)
+                )
+
+            if pay_gateway is None or not token or len(token) > 128:
+                return _cb_finish(None, "invalid_callback", "400 Bad Request")
+
+            order = asyncio.run(
+                _with_db(cfg, lambda db: db.gateway_payment_by_callback_token(token))
+            )
+            if order is None:
+                return _cb_finish(None, "invalid_callback", "400 Bad Request")
+
+            payment_id = int(order["payment_id"])
+            try:
+                _, _, result_code = _verify_and_settle_gateway_order(
+                    cfg, order, callback_params=params
+                )
+            except (payment_gateway.PaymentGatewayError, ValueError) as exc:
+                logger.warning(
+                    "gateway callback rejected payment_id=%s err=%s", payment_id, exc
+                )
+                return _cb_finish(payment_id, "invalid_callback", "400 Bad Request")
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "unexpected error verifying gateway callback payment_id=%s",
+                    payment_id,
+                )
+                return _cb_finish(payment_id, "verification_failed", "502 Bad Gateway")
+            return _cb_finish(payment_id, result_code)
+
         if path.startswith("/api/"):
             if not _known_api_path(path):
                 return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
@@ -1568,23 +1853,278 @@ def make_wsgi_app(
 
             if path == "/api/v1/me/payments" and method == "GET":
                 async def _pays(db: Database) -> dict[str, Any]:
-                    # ``payments`` has no ``amount_toman`` column: the price is
-                    # snapshotted at order time in ``purchased_price``. Selecting
-                    # the missing column made this endpoint fail for every user.
-                    rows = await db.db.execute_fetchall(
-                        """
-                        SELECT payment_id, plan_code, status, created_at,
-                               COALESCE(purchased_price, 0) AS amount_toman,
-                               purchased_seconds
-                        FROM payments WHERE user_id = ?
-                        ORDER BY payment_id DESC LIMIT 50
-                        """,
-                        (user_id,),
+                    await db.expire_stale_gateway_payments(user_id=int(user_id))
+                    rows = await db.payment_history_paginated(
+                        int(user_id), limit=50, offset=0
                     )
-                    return {"payments": [dict(r) for r in rows]}
+                    return {
+                        "payments": [_sanitize_payment(dict(r)) for r in rows],
+                        "gateway_enabled": pay_gateway is not None,
+                        "gateway_provider": pay_gateway.slug if pay_gateway is not None else None,
+                        "gateway_sandbox": bool(pay_gateway.is_sandbox) if pay_gateway is not None else False,
+                    }
 
                 return _json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _pays))
+                )
+
+            if path == "/api/v1/me/payments" and method == "POST":
+                body = _read_json_body(environ)
+                # Strict anti-tampering guard: browser must NEVER send amount,
+                # price, credits, or hours; only plan_code (+ idempotency_key).
+                forbidden = {"price", "amount", "amount_toman", "amount_rial", "seconds", "hours", "credits"}
+                if any(field in body for field in forbidden):
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": "client_price_forbidden"},
+                    )
+                plan_code = str(body.get("plan_code") or "").strip()
+                if not plan_code or len(plan_code) > 64 or not re.fullmatch(r"[A-Za-z0-9_.-]+", plan_code):
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": "invalid_plan"},
+                    )
+                idem_key = body.get("idempotency_key")
+                if idem_key is not None and (not isinstance(idem_key, str) or len(idem_key.strip()) > 128):
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": "invalid_idempotency_key"},
+                    )
+                if pay_gateway is None:
+                    return _json_response(
+                        start_response,
+                        "503 Service Unavailable",
+                        {"error": "payment_gateway_unavailable"},
+                    )
+                if not _payment_limiter.allow(f"pay:{user_id}"):
+                    return _json_response(
+                        start_response,
+                        "429 Too Many Requests",
+                        {"error": "rate_limited"},
+                    )
+
+                async def _open_gateway_order(db: Database) -> tuple[dict[str, Any], bool, str]:
+                    await db.ensure_user(int(user_id), "")
+                    ident = await db.user_identity(int(user_id)) or {}
+                    if ident.get("banned"):
+                        raise UserBannedError("account is banned")
+                    order_row, reused = await db.create_gateway_order(
+                        int(user_id),
+                        plan_code,
+                        provider=pay_gateway.slug,
+                        idempotency_key=idem_key,
+                    )
+                    web_user = await web_auth.web_user_payload(
+                        db, int(user_id), admin_ids=cfg.admin_ids
+                    )
+                    email = str(web_user["email"]) if web_user and web_user.get("email") else ""
+                    return order_row, reused, email
+
+                try:
+                    order_row, reused, buyer_email = asyncio.run(
+                        _with_db(cfg, _open_gateway_order)
+                    )
+                except UserBannedError:
+                    return _json_response(
+                        start_response, "403 Forbidden", {"error": "forbidden"}
+                    )
+                except OpenPaymentError as exc:
+                    return _json_response(
+                        start_response,
+                        "409 Conflict",
+                        {"error": "open_payment_exists", "open_plan_code": str(exc)},
+                    )
+                except ValueError as exc:
+                    msg = str(exc)
+                    code = "idempotency_conflict" if msg == "idempotency_key_plan_mismatch" else "invalid_plan"
+                    status_str = "409 Conflict" if code == "idempotency_conflict" else "400 Bad Request"
+                    return _json_response(start_response, status_str, {"error": code})
+
+                def _session_redirect_url(row: dict[str, Any]) -> str | None:
+                    auth = str(row.get("gateway_authority") or "").strip()
+                    if not auth or row.get("status") != "processing":
+                        return None
+                    if isinstance(pay_gateway, payment_gateway.ZarinpalPaymentGateway):
+                        return f"{pay_gateway.startpay_base_url}/{auth}"
+                    if isinstance(pay_gateway, payment_gateway.ZibalPaymentGateway):
+                        return f"{pay_gateway.base_url}/start/{auth}"
+                    if isinstance(pay_gateway, payment_gateway.SandboxMockPaymentGateway):
+                        return pay_gateway.redirect_url_for(auth)
+                    return None
+
+                existing_redirect = _session_redirect_url(order_row)
+                if reused and (existing_redirect is not None or order_row["status"] != "pending"):
+                    return _json_response(
+                        start_response,
+                        "200 OK",
+                        {
+                            "payment": _sanitize_payment(order_row),
+                            "redirect_url": existing_redirect,
+                            "reused": True,
+                        },
+                    )
+
+                payment_id = int(order_row["payment_id"])
+                amount_rial = int(order_row["amount_rial"])
+                cb_token = str(order_row["callback_token"])
+                callback_url = (
+                    f"{_public_origin(environ)}/api/v1/payments/callback?"
+                    f"{urlencode({'token': cb_token})}"
+                )
+                hours_num = round(int(order_row["purchased_seconds"]) / 3600)
+                description = f"خرید بسته {hours_num} ساعته گاماس — سفارش #{payment_id}"
+
+                try:
+                    gw_session = pay_gateway.request_payment(
+                        order_id=payment_id,
+                        amount_rial=amount_rial,
+                        callback_url=callback_url,
+                        description=description,
+                        email=buyer_email or None,
+                    )
+                except payment_gateway.PaymentGatewayError as exc:
+                    err_reason = str(exc)
+                    err_code = exc.provider_code or exc.code
+                    is_transient = exc.transient
+                    asyncio.run(
+                        _with_db(
+                            cfg,
+                            lambda db: db.fail_gateway_order_init(
+                                payment_id,
+                                reason=err_reason,
+                                status_code=err_code,
+                            ),
+                        )
+                    )
+                    http_status = "502 Bad Gateway" if is_transient else "400 Bad Request"
+                    return _json_response(
+                        start_response,
+                        http_status,
+                        {"error": "gateway_request_failed"},
+                    )
+
+                attached = asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: db.attach_gateway_session(
+                            payment_id,
+                            provider=gw_session.provider,
+                            authority=gw_session.authority,
+                            fee_rial=gw_session.fee_rial,
+                        ),
+                    )
+                )
+                return _json_response(
+                    start_response,
+                    "201 Created" if not reused else "200 OK",
+                    {
+                        "payment": _sanitize_payment(attached),
+                        "redirect_url": gw_session.redirect_url,
+                        "reused": bool(reused),
+                    },
+                )
+
+            m_pay_item = _V1_PAYMENT_ITEM_RE.match(path)
+            if m_pay_item and method == "GET":
+                requested_pid = int(m_pay_item.group(1))
+
+                async def _get_pay(db: Database) -> tuple[dict[str, Any] | None, int]:
+                    await db.expire_stale_gateway_payments(user_id=int(user_id))
+                    row = await db.user_payment(int(user_id), requested_pid)
+                    bal = int(await db.available_seconds(int(user_id)))
+                    return row, bal
+
+                pay_row, credit_bal = asyncio.run(_with_db(cfg, _get_pay))
+                if pay_row is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+                return _json_response(
+                    start_response,
+                    "200 OK",
+                    {
+                        "payment": _sanitize_payment(pay_row),
+                        "credit_seconds": credit_bal,
+                    },
+                )
+
+            m_pay_action = _V1_PAYMENT_ACTION_RE.match(path)
+            if m_pay_action and method == "POST":
+                requested_pid = int(m_pay_action.group(1))
+                action = m_pay_action.group(2)
+
+                pay_row = asyncio.run(
+                    _with_db(cfg, lambda db: db.user_payment(int(user_id), requested_pid))
+                )
+                if pay_row is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+
+                if action == "cancel":
+                    cancelled = asyncio.run(
+                        _with_db(
+                            cfg,
+                            lambda db: db.cancel_gateway_payment(
+                                requested_pid, int(user_id)
+                            ),
+                        )
+                    )
+                    if not cancelled:
+                        return _json_response(
+                            start_response,
+                            "409 Conflict",
+                            {"error": "payment_not_cancellable"},
+                        )
+                    refreshed = asyncio.run(
+                        _with_db(
+                            cfg, lambda db: db.user_payment(int(user_id), requested_pid)
+                        )
+                    )
+                    return _json_response(
+                        start_response,
+                        "200 OK",
+                        {"payment": _sanitize_payment(refreshed or pay_row)},
+                    )
+
+                # action == "verify" (delayed callback / manual inquiry recovery)
+                if str(pay_row.get("payment_channel") or "manual") != "gateway":
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": "not_gateway_payment"},
+                    )
+                if pay_gateway is None:
+                    return _json_response(
+                        start_response,
+                        "503 Service Unavailable",
+                        {"error": "payment_gateway_unavailable"},
+                    )
+                try:
+                    settled_row, newly_credited, result_code = _verify_and_settle_gateway_order(
+                        cfg, pay_row, callback_params=None
+                    )
+                except (payment_gateway.PaymentGatewayError, ValueError):
+                    return _json_response(
+                        start_response,
+                        "502 Bad Gateway",
+                        {"error": "verification_failed"},
+                    )
+                credit_bal = asyncio.run(
+                    _with_db(cfg, lambda db: db.available_seconds(int(user_id)))
+                )
+                return _json_response(
+                    start_response,
+                    "200 OK",
+                    {
+                        "payment": _sanitize_payment(settled_row),
+                        "result": result_code,
+                        "credited": newly_credited,
+                        "credit_seconds": int(credit_bal),
+                    },
                 )
 
             # ------------------------------------------------ Library APIs

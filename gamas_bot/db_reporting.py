@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 import sqlite3
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .db_core import _rows, iso
 from .db_users import UsersRepositoryMixin
@@ -18,6 +18,9 @@ logger = logging.getLogger("gamas_bot.db.reporting")
 
 class ReportingRepositoryMixin(UsersRepositoryMixin):
     """Single-responsibility persistence slice for reporting, integrity, audit, and recovery."""
+
+    if TYPE_CHECKING:
+        async def reconcile_orphaned_reservations(self, *, limit: int = 500) -> int: ...
 
     USER_REFERENCE_COLUMNS: tuple[tuple[str, str], ...] = (
         ("submissions", "user_id"),
