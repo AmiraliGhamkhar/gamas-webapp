@@ -55,7 +55,7 @@ integrity and worker-failure paths only.
 | Web payments | Connected end to end: server-priced plan catalog → `POST /api/v1/me/payments` (cookie+CSRF, idempotent, anti-tamper guard) → ZarinPal v4 / Zibal v1 / non-prod `sandbox_mock` redirect → `GET /api/v1/payments/callback` server-to-server verification → atomic `BEGIN IMMEDIATE` `ledger` credit + referral bonus → `/app/wallet` receipt banner, open-order cancel/verify recovery, and filtered transaction history. Live merchant credentials (`ZARINPAL_MERCHANT_ID` or `ZIBAL_MERCHANT`) and public `GAMAS_PAYMENT_CALLBACK_BASE_URL` require staging/production deployment verification. |
 | Blog authoring | Public published-only listing/detail only; authenticated authoring, publishing and media handling are not implemented. |
 | Admin | Explore moderation only; broader admin surfaces are not exposed. |
-| PWA | No manifest or service worker. |
+| PWA | Implemented — [PWA](PWA.md): manifest, icons, offline shell, versioned caches, safe update flow. |
 
 ## Local commands
 

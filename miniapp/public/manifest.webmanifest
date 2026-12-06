@@ -1,0 +1,42 @@
+{
+  "id": "/",
+  "name": "گاماس — فضایی برای یادگیری آگاهانه",
+  "short_name": "گاماس",
+  "description": "گاماس فضایی برای یادگیری و مطالعه آگاهانه است: کتابخانه شخصی، مرور درس‌ها، مجله آموزشی و دستیار صوتی هوش مصنوعی.",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "theme_color": "#FBF8F1",
+  "background_color": "#FBF8F1",
+  "categories": ["education", "books", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

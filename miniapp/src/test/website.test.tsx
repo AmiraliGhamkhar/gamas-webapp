@@ -41,7 +41,7 @@ describe("standalone public website", () => {
     visit("/");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("یادگیری عمیق‌تر");
     await user.click(screen.getByRole("link", { name: /آشنایی با امکانات/ }));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("ابزارهایی برای مطالعه");
+    expect(await screen.findByRole("heading", { level: 1, name: /ابزارهایی برای مطالعه/ })).toBeTruthy();
     expect(screen.getAllByText(/کتابخانهٔ مطالعاتی/).length).toBeGreaterThan(0);
   });
 

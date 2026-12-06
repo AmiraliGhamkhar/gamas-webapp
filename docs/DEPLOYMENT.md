@@ -38,7 +38,8 @@ python3 scripts/fetch_tinyasr_assets.py   # writes miniapp/public/tinyasr/
 
 The miniapp then serves them at `/tinyasr/models/...` and `/tinyasr/wasm/...`,
 which is what `miniapp/src/tinyasr/manifest.ts` expects by default. For
-production, copy `miniapp/public/tinyasr/` to the static root or set
+production, copy `miniapp/public/tinyasr/` to `miniapp/dist/tinyasr/` (the SPA
+layer publishes `.wasm`/`.tzf`/`.gz`) or set
 `VITE_TINYASR_MODEL_BASE_URL` / `VITE_TINYASR_WASM_BASE_URL` to an HTTPS origin
 and rebuild. Redistributing those files triggers GPL-3.0-or-later obligations.
 
@@ -165,9 +166,11 @@ after each code, dependency, environment or frontend build update. Passenger
 only serves the dist directory; keep `.env`, databases, private assets, logs,
 sessions and receipts outside it and outside the public web root. Terminate
 TLS at the configured HTTPS host and configure the hosting proxy securely.
-The server can serve a manifest, service worker, icons and an offline shell if
-provided by a future frontend build; none is implemented here. A future service
-worker must not cache authenticated API responses or private downloads. There
+The frontend ships an installable PWA: `miniapp/dist/` carries `manifest.webmanifest`,
+the service worker (`sw.js`), icons and `offline.html`, and the Python layer
+publishes them with the types and `no-store` caching described in [PWA](PWA.md).
+The worker never caches authenticated API responses, private downloads or
+TinyASR model artifacts. There
 is a separate durable job worker launcher as documented above; never start
 long-running work inside a Passenger request.
 
