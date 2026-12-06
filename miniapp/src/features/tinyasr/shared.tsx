@@ -19,11 +19,15 @@ export function modelSize(def: ModelDefinition): number {
 export function statusChip(status: ModelStatus): { tone: "ok" | "brand" | "bad" | "neutral"; label: string } {
   switch (status) {
     case "installed":
-      return { tone: "ok", label: "نصب‌شده و فعال" };
+      return { tone: "ok", label: "ذخیره‌شده (نیاز به بارگذاری)" };
+    case "ready": return { tone: "ok", label: "مدل آماده است" };
+    case "initializing": return { tone: "brand", label: "در حال راه‌اندازی مدل…" };
+    case "error": return { tone: "bad", label: "خطای دریافت یا بارگذاری" };
+    case "unsupported": return { tone: "bad", label: "مرورگر پشتیبانی نمی‌شود" };
     case "downloading":
       return { tone: "brand", label: "در حال دریافت…" };
     case "partial":
-      return { tone: "brand", label: "دریافت ناتمام" };
+      return { tone: "brand", label: "دریافت متوقف‌شده؛ قابل ادامه" };
     case "corrupt":
       return { tone: "bad", label: "خراب یا ناقص" };
     default:
@@ -74,7 +78,7 @@ export function DownloadProgress({
 export function modelMetaLine(view: ModelView): string {
   const version = builtinManifest().apiVersion;
   const parts = [`نسخهٔ ${toFa(version)}-wasm`, `${megabytes(modelSize(view.def))} مگابایت`];
-  if (view.meta) parts.push("SHA-256 تایید شد");
+  if (view.meta && ["installed", "ready"].includes(view.status)) parts.push("SHA-256 تایید شد");
   return parts.join(" · ");
 }
 

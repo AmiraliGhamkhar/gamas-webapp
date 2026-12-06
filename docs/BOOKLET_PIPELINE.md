@@ -714,3 +714,57 @@ python -m pytest tests/test_booklet_coverage_invariant.py \
 * [PROVIDERS.md](PROVIDERS.md) — the model routes and their budgets.
 * [FEATURES.md](FEATURES.md) — what the user sees.
 * `archive/` — historical audits and superseded reports. **Not** the current source of truth.
+
+## Web transcript boundary
+
+The Web path reuses the same engine as Telegram; it is not a second generator:
+
+```
+webapp_api → JobSubmissionService → durable jobs → TextBookletProcessor
+  → BookletInput / NormalizedDocument
+  → booklet_service.generate_transcript_booklet
+  → booklet.pipeline.generate → finalize
+  → booklet_output.persist_booklet_outputs
+  → notes_pdf / docx_export → artifact_validation
+  → submission_binary_artifacts → study_assets (owner-scoped references)
+  → settle existing hold → ready Library pack → done submission → completed job
+```
+
+`BookletInput.from_job` validates the loaded transcript before LLM work. Identity
+and job ID come from the durable job, never a client-supplied identity in metadata.
+The contract includes transcript, source title, language, requested formats, full
+note mode and bounded scalar metadata (`external_ref`). There are no Telegram
+message/event requirements. The full input is saved before generation; normalization
+is used for the model, not as a substitute for the original stored transcript.
+Stored-input reads are bounded, off the event loop and check a supplied SHA-256.
+
+Text jobs support `output_formats: ["pdf", "docx"]` (either or both; default PDF).
+The former accepted-but-unimplemented `md`, `html`, `txt` requests now fail
+validation instead of silently succeeding with no file. This does not change the
+separate Telegram review-HTML/export flows. Output language accepts `auto`, `fa`,
+`fa-IR`: the existing prompts produce Persian, not an arbitrary requested output
+language. Full is the sole supported mode; unsupported modes fail admission.
+Web rendering uses the existing stored `StructuredNotes` JSON, not HTML generated
+by a second model. Unknown payload fields cannot override provider settings.
+
+The output adapter uses the existing configured PDF engine/fallback and DOCX
+renderer. Files are parsed before storage: PDF envelope/pages/readable text;
+DOCX ZIP integrity, required parts, actual Word opening and readable text (tables
+included). Filenames use existing safe naming helpers. SQLite BLOBs avoid temporary
+output paths and remain valid after worker scratch cleanup. No new migration,
+provider configuration, pricing rule, dependency or infrastructure is required.
+
+Library linkage is `jobs.submission_id → study_packs.submission_id → study_assets`
+with `source_kind=artifact` and `source_ref=<submission>:booklet|docx`. Original
+source title/filename, generated file title/type, owner, timestamps and status stay
+in the existing stores. Downloads re-check both asset ownership and BLOB ownership.
+Result references now additionally contain `pack_id` and `asset_ids`.
+
+Upserts and stable asset references make replay idempotent. A required render or
+persistence failure propagates: no settlement or successful job completion occurs.
+A failed output attempt marks its pack failed; retry returns it to processing.
+Interruptions after persistence leave a non-ready pack until replay completes.
+Recovery currently reruns generation, rather than checkpoint-resuming an LLM
+section; holds still settle at most once. BLOBs/assets are separate transactions,
+so failed attempts can retain private intermediate artifacts; they are not a
+completed-job claim. Existing recovery/admission policies remain authoritative.

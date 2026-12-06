@@ -51,27 +51,24 @@ function partNameFor(key: string): string {
 
 function openDatabase(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
-    if (typeof indexedDB === "undefined") {
-      resolve(null);
-      return;
-    }
+    let finished = false;
+    const done = (db: IDBDatabase | null) => {
+      if (finished) { db?.close(); return; }
+      finished = true; clearTimeout(timer); resolve(db);
+    };
+    const timer = setTimeout(() => done(null), 3000);
+    if (typeof indexedDB === "undefined") { done(null); return; }
     let request: IDBOpenDBRequest;
-    try {
-      request = indexedDB.open(DB_NAME, DB_VERSION);
-    } catch {
-      resolve(null);
-      return;
-    }
+    try { request = indexedDB.open(DB_NAME, DB_VERSION); }
+    catch { done(null); return; }
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(BLOB_STORE)) db.createObjectStore(BLOB_STORE);
-      if (!db.objectStoreNames.contains(META_STORE)) {
-        db.createObjectStore(META_STORE, { keyPath: "key" });
-      }
+      if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE, { keyPath: "key" });
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => resolve(null);
-    request.onblocked = () => resolve(null);
+    request.onsuccess = () => done(request.result);
+    request.onerror = () => done(null);
+    request.onblocked = () => done(null);
   });
 }
 
@@ -85,22 +82,23 @@ function idbGet<T>(db: IDBDatabase, store: string, key: string): Promise<T | nul
 }
 
 function idbPut(db: IDBDatabase, store: string, value: unknown, key?: string): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const tx = db.transaction(store, "readwrite");
     if (key === undefined) tx.objectStore(store).put(value);
     else tx.objectStore(store).put(value, key);
     tx.oncomplete = () => resolve();
-    tx.onerror = () => resolve();
-    tx.onabort = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Browser storage write failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("Browser storage write aborted"));
   });
 }
 
 function idbDelete(db: IDBDatabase, store: string, key: string): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const tx = db.transaction(store, "readwrite");
     tx.objectStore(store).delete(key);
     tx.oncomplete = () => resolve();
-    tx.onerror = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Browser storage delete failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("Browser storage delete aborted"));
   });
 }
 
@@ -120,7 +118,17 @@ async function openOpfsDirectory(): Promise<FileSystemDirectoryHandle | null> {
       | undefined;
     if (!storage || typeof storage.getDirectory !== "function") return null;
     const root = await storage.getDirectory();
-    return await root.getDirectoryHandle(MODEL_DIR, { create: true });
+    const directory = await root.getDirectoryHandle(MODEL_DIR, { create: true });
+    // Some browsers expose OPFS handles but no main-thread writable stream.
+    // Probe the operation we actually use before choosing it over IndexedDB.
+    const probe = `.write-probe-${Math.random().toString(16).slice(2)}`;
+    try {
+      const handle = await directory.getFileHandle(probe, { create: true });
+      if (typeof handle.createWritable !== "function") return null;
+      const writer = await handle.createWritable();
+      await writer.close();
+    } finally { await directory.removeEntry(probe).catch(() => undefined); }
+    return directory;
   } catch {
     return null;
   }
@@ -149,6 +157,8 @@ export class TinyAsrRepository {
     return new TinyAsrRepository(opfsDir, db, backend);
   }
 
+  close(): void { this.db?.close(); }
+
   /** A human-readable label for the settings screen. */
   backendLabel(): string {
     if (this.backend === "opfs") return "OPFS";
@@ -175,8 +185,13 @@ export class TinyAsrRepository {
     if (this.opfsDir) {
       const handle = await this.opfsDir.getFileHandle(fileNameFor(key), { create: true });
       const writable = await handle.createWritable();
-      await writable.write(bytes as unknown as BufferSource);
-      await writable.close();
+      try {
+        await writable.write(bytes as unknown as BufferSource);
+        await writable.close();
+      } catch (error) {
+        await writable.abort().catch(() => undefined);
+        throw error;
+      }
       return;
     }
     if (this.db) {
@@ -222,8 +237,13 @@ export class TinyAsrRepository {
     if (this.opfsDir) {
       const handle = await this.opfsDir.getFileHandle(partNameFor(key), { create: true });
       const writable = await handle.createWritable();
-      await writable.write(bytes as unknown as BufferSource);
-      await writable.close();
+      try {
+        await writable.write(bytes as unknown as BufferSource);
+        await writable.close();
+      } catch (error) {
+        await writable.abort().catch(() => undefined);
+        throw error;
+      }
       return;
     }
     if (this.db) {
@@ -255,7 +275,7 @@ export class TinyAsrRepository {
   async setMetadata(meta: ModelMetadata): Promise<void> {
     const row: MetadataRow = { ...meta };
     if (this.db) {
-      await idbPut(this.db, META_STORE, row, row.key);
+      await idbPut(this.db, META_STORE, row);
       return;
     }
     this.memoryMeta.set(row.key, row);
@@ -285,22 +305,32 @@ export class TinyAsrRepository {
   }
 
   // ------------------------------------------------------------- persistence
+  async availableBytes(): Promise<number | null> {
+    try {
+      const estimate = await navigator.storage?.estimate?.();
+      return estimate?.quota === undefined || estimate.usage === undefined
+        ? null : Math.max(0, estimate.quota - estimate.usage);
+    } catch { return null; }
+  }
+
   async persisted(): Promise<boolean> {
+    if (this.backend === "memory") return false;
     try {
       if (navigator.storage?.persisted) return await navigator.storage.persisted();
     } catch {
       /* ignore */
     }
-    return this.backend !== "memory";
+    return false;
   }
 
   async requestPersistence(): Promise<boolean> {
+    if (this.backend === "memory") return false;
     try {
       if (navigator.storage?.persist) return await navigator.storage.persist();
     } catch {
       /* ignore */
     }
-    return this.backend !== "memory";
+    return false;
   }
 }
 

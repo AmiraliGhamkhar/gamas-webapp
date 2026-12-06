@@ -191,7 +191,7 @@ describe("resumable model download", () => {
       expect(init?.headers).toEqual({ Range: "bytes=400-" });
       return new Response(full.slice(400) as unknown as BodyInit, {
         status: 206,
-        headers: { "content-length": String(full.byteLength - 400) },
+        headers: { "content-length": String(full.byteLength - 400), "content-range": `bytes 400-${full.byteLength - 1}/${full.byteLength}` },
       });
     });
     const downloader = new ModelDownloader(repo, fetchImpl as unknown as typeof fetch);
@@ -454,5 +454,80 @@ describe("AsrSession without a browser", () => {
       fakeFetchFor(files),
     );
     await expect(failing.installModel("en-fa")).rejects.toThrow("wasm failed");
+  });
+});
+
+// Regression coverage for lifecycle defects; no WASM/device benchmark implied.
+describe("runtime recovery and single-flight", () => {
+  beforeEach(() => vi.stubGlobal("Worker", class {}));
+
+  it("reuses the loaded worker and model without reinitializing or downloading", async () => {
+    const files = manifestBytes();
+    const fetcher = vi.fn(fakeFetchFor(files));
+    const { session, worker } = await installBytes(files, fetcher);
+    const a = session.installModel("en-fa"), b = session.installModel("en-fa");
+    expect(a).toBe(b);
+    await a;
+    const requests = fetcher.mock.calls.length;
+    await session.installModel("en-fa");
+    expect(fetcher.mock.calls.length).toBe(requests);
+    expect(worker.messages.filter(m => (m.message as { type: string }).type === "init")).toHaveLength(1);
+    session.dispose();
+  });
+
+  it("rejects pending inference on crash and reloads verified disk bytes", async () => {
+    const files = manifestBytes();
+    const workers: FakeWorker[] = [];
+    const repo = await TinyAsrRepository.create();
+    const fetcher = vi.fn(fakeFetchFor(files));
+    const session = new AsrSession(repo, testManifest(files), () => {
+      const worker = new FakeWorker(); workers.push(worker); return worker;
+    }, fetcher);
+    await session.installModel("en-fa");
+    const count = fetcher.mock.calls.length;
+    // Keep this file pending rather than letting the fake infer it.
+    const active = workers[0] as FakeWorker & { onerror?: () => void };
+    const original = active.postMessage.bind(active);
+    active.postMessage = message => { if ((message as { type: string }).type !== "file") original(message); };
+    const pending = session.transcribePcm({ pcm: new Float32Array(16000), sampleRate: 16000, durationSec: 1 }, ["fa"]);
+    const rejected = expect(pending).rejects.toThrow("متوقف");
+    active.onerror?.();
+    await rejected;
+    expect(session.loadedModelKey).toBeNull();
+    await session.installModel("en-fa");
+    expect(workers).toHaveLength(2);
+    expect(fetcher.mock.calls.length).toBe(count);
+    session.dispose();
+  });
+
+  it("cancels synchronous inference without returning partial success and refuses concurrency", async () => {
+    const files = manifestBytes();
+    const { session, worker } = await installBytes(files, fakeFetchFor(files));
+    await session.installModel("en-fa");
+    worker.postMessage = () => {};
+    const pcm = () => ({ pcm: new Float32Array(16000), sampleRate: 16000 as const, durationSec: 1 });
+    const pending = session.transcribePcm(pcm(), ["fa"]);
+    const rejected = expect(pending).rejects.toThrow("لغو");
+    await expect(session.transcribePcm(pcm(), ["fa"])).rejects.toThrow("مشغول");
+    expect(() => session.startLiveSession(["fa"])).toThrow("مشغول");
+    session.cancel();
+    await rejected;
+    expect(session.isBusy()).toBe(false);
+  });
+
+  it("times out a silent worker initialization instead of waiting forever", async () => {
+    vi.useFakeTimers();
+    try {
+      const files = manifestBytes();
+      const worker = new FakeWorker(); worker.postMessage = vi.fn();
+      const session = new AsrSession(await TinyAsrRepository.create(), testManifest(files), () => worker, fakeFetchFor(files));
+      vi.spyOn(session, "variantOrder").mockReturnValue(["single"]);
+      const pending = session.installModel("en-fa");
+      const rejected = expect(pending).rejects.toThrow("زمان پاسخ");
+      await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(120001);
+      await rejected;
+      session.dispose();
+    } finally { vi.useRealTimers(); }
   });
 });

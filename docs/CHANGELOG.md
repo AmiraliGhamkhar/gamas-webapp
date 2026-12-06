@@ -39,3 +39,48 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
   retention and host sizing. Provider routing and settings are explained in
   their respective canonical guides, with `.env.example` as the environment
   variable inventory.
+
+### Web booklet output integration
+
+- Web text-booklet jobs now render, validate and persist required PDF/DOCX files
+  through the existing renderers before settlement/completion, and attach stable
+  owner-scoped Library references. No database migration is required.
+- Added a validated Telegram-free worker input model and early rejection of
+  unimplemented text-job formats/modes/languages; see the Web transcript boundary
+  in `BOOKLET_PIPELINE.md` for the changed service contract.
+- Added bounded asynchronous stored-input reads/checksums and stronger document
+  opening/content checks. Retry tests cover provider failure and interruption
+  after artifact persistence, without duplicate assets or charges.
+
+### Web Job API and transcript panel
+
+- Connected the TinyASR booklet panel to cookie/CSRF-authenticated durable jobs;
+  only edited transcript text and allowlisted settings leave the browser.
+- Added job start timestamps, whitelisted Library result references and explicit
+  manual-retry eligibility. Manual retries create idempotent, freshly reserved
+  successor jobs without changing terminal history. Added resource cancel routes
+  while preserving the established legacy cancel endpoint.
+- Added owner-scoped refresh recovery, stable request idempotency, sequential
+  polling/backoff/cleanup, bounded job request deadlines, meaningful credit/queue
+  errors and Library output downloads. Removed unsupported HTML/automatic-quiz
+  controls and the misleading audio-duration-based booklet price estimate.
+- Large Web transcripts now use private source storage rather than exceeding
+  the compact queue JSON limit. Deployment instructions now describe the
+  existing standalone worker. No schema migration or provider/tariff change.
+
+### TinyASR browser execution hardening
+
+- Added per-tab runtime leases, warm model reuse, idle cleanup, single-flight
+  installation, concurrency guards, Worker crash/message-error/timeout recovery
+  and cancellation that cannot advertise partial file inference as complete.
+- Fixed the real IndexedDB inline metadata-key write, surfaced failed storage
+  transactions, probed actual OPFS writable support, validated resume ranges,
+  recovered verified cached bytes and bounded download chunks to manifest size.
+- Fixed WASM error-buffer lifetime/model-upload cleanup, paragraph setup failure
+  reporting and NULL-next file completion in the existing Worker.
+- Added 64 MiB source and 256 MiB decoded guards, native duration preflight,
+  consistent one-hour file/PCM/live limits and microphone/worklet URL cleanup.
+  Removed unlimited-size and permanent-storage claims from the UI.
+- Added test-only fake-indexeddb and browser-API/ABI regression tests. Real-device
+  codec support, WASM execution and benchmarks remain explicitly unverified;
+  see `TINYASR.md` for the qualification matrix and measurement procedure.

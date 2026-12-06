@@ -7,7 +7,7 @@
 import { builtinManifest, resolveAsset, STORAGE_KEYS, type TinyAsrManifest } from "./manifest";
 import { TinyAsrRepository, type ModelMetadata } from "./storage";
 import { ModelDownloader, type DownloadOutcome } from "./download";
-import { decodeToMono16k, inspectMedia, MediaDecodeError, type DecodedMedia } from "./media";
+import { decodeToMono16k, MediaDecodeError, validatePcm, MAX_MEDIA_SECONDS, type DecodedMedia } from "./media";
 import {
   eventsToTranscript,
   partialWords,
@@ -21,6 +21,8 @@ import { sha256Hex } from "./integrity";
 export interface WorkerLike {
   postMessage(message: unknown, transfer?: Transferable[]): void;
   terminate(): void;
+  onerror?: ((event: ErrorEvent) => void) | null;
+  onmessageerror?: ((event: MessageEvent) => void) | null;
   set onmessage(handler: ((event: MessageEvent) => void) | null);
   addEventListener?(type: "message", listener: (event: MessageEvent) => void): void;
 }
@@ -35,12 +37,14 @@ export interface AsrCapabilities {
   /** True when a multi-thread wasm build may be used. */
   multithread: boolean;
   threads: number;
+  audioDecode: boolean;
+  microphone: boolean;
 }
 
 export type RuntimeVariant = "mt-relaxed" | "mt" | "relaxed" | "single";
 
 export interface InstallProgress {
-  phase: "wasm" | "model" | "vad" | "para";
+  phase: "wasm" | "model" | "vad" | "para" | "initializing";
   label: string;
   loaded: number;
   total: number;
@@ -72,7 +76,44 @@ export class AsrSession {
   private ready = false;
   private loadedKey: string | null = null;
   private variant: RuntimeVariant = "single";
-  private readonly fetchImpl: typeof fetch;
+  private operation: "install" | "file" | "live" | null = null;
+  private initFlight: Promise<RuntimeVariant> | null = null;
+  private installFlight: { id: string; promise: Promise<ModelMetadata | null> } | null = null;
+  private installAbort: AbortController | null = null;
+  private rejectPending: ((error: Error) => void) | null = null;
+  private liveSamples = 0;
+  readonly timings = { downloadAndVerificationMs: 0, initializationMs: 0, modelLoadMs: 0,
+    inferenceMs: 0, coldStartMs: 0, warmReuseMs: 0, completedFiles: 0, failedFiles: 0 };
+
+  private workerRequest<T>(work: (resolve: (value: T) => void, reject: (error: Error) => void) => void,
+                           signal?: AbortSignal, timeoutMs = 120000): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      const finish = (error?: Error, value?: T) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        this.rejectPending = null;
+        if (error) reject(error); else resolve(value as T);
+      };
+      const abort = () => finish(new Error("دانلود لغو شد"));
+      const timer = setTimeout(() => {
+        finish(new Error("زمان پاسخ موتور محلی پایان یافت؛ دوباره بارگذاری کنید."));
+        this.teardownWorker();
+      }, timeoutMs);
+      this.rejectPending = (error) => finish(error);
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) { abort(); return; }
+      try { work(value => finish(undefined, value), error => finish(error)); }
+      catch (error) { finish(error instanceof Error ? error : new Error(String(error))); }
+    });
+  }
+
+  private assertIdle(): void {
+    if (this.operation) throw new Error("موتور محلی مشغول است؛ تا پایان عملیات صبر کنید.");
+  }
+
 
   constructor(
     repo: TinyAsrRepository,
@@ -83,7 +124,6 @@ export class AsrSession {
     this.repo = repo;
     this.manifest = manifest;
     this.downloader = new ModelDownloader(repo, fetchImpl);
-    this.fetchImpl = fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
     this.workerFactory =
       workerFactory ??
       (() => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }) as unknown as WorkerLike);
@@ -105,6 +145,10 @@ export class AsrSession {
       wasm,
       multithread,
       threads: multithread ? Math.min(4, cores) : 1,
+      audioDecode: typeof window !== "undefined" &&
+        !!(window.AudioContext || (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext) &&
+        typeof OfflineAudioContext !== "undefined",
+      microphone: typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof AudioWorkletNode !== "undefined",
     };
   }
 
@@ -126,7 +170,18 @@ export class AsrSession {
   }
 
   // ---------------------------------------------------------------- lifecycle
-  async init(
+  init(onProgress?: (progress: InstallProgress) => void, signal?: AbortSignal): Promise<RuntimeVariant> {
+    if (this.ready && this.worker) return Promise.resolve(this.variant);
+    if (this.initFlight) return this.initFlight;
+    const started = performance.now();
+    this.initFlight = this.initialize(onProgress, signal).finally(() => {
+      this.timings.initializationMs = performance.now() - started;
+      this.initFlight = null;
+    });
+    return this.initFlight;
+  }
+
+  private async initialize(
     onProgress?: (progress: InstallProgress) => void,
     signal?: AbortSignal,
   ): Promise<RuntimeVariant> {
@@ -144,7 +199,8 @@ export class AsrSession {
         return variant;
       } catch (error) {
         lastError = error;
-        this.teardownWorker();
+        this.teardownWorker(false);
+        if (signal?.aborted) throw error;
       }
     }
     throw lastError instanceof Error
@@ -159,20 +215,28 @@ export class AsrSession {
   ): Promise<void> {
     const asset = this.variantAsset(variant);
     const key = STORAGE_KEYS.wasm(asset.file);
-    await this.ensureAsset(asset, key, "wasm", "موتور WASM", onProgress, signal);
-    const bytes = await this.repo.getBytes(key);
+    const bytes = await this.ensureAsset(asset, key, "wasm", "موتور WASM", onProgress, signal);
     if (!bytes) throw new Error("موتور WASM در حافظه یافت نشد");
     const caps = this.capabilities();
     const worker = this.workerFactory();
     this.worker = worker;
+    const crash = () => {
+      const error = new Error("موتور محلی متوقف شد؛ مدل را دوباره بارگذاری کنید.");
+      this.rejectPending?.(error);
+      this.callbacks.onError?.(error.message);
+      this.teardownWorker();
+    };
+    worker.onerror = crash;
+    worker.onmessageerror = crash;
     const shared = variant.startsWith("mt");
-    await new Promise<void>((resolve, reject) => {
+    await this.workerRequest<void>((resolve, reject) => {
       let settled = false;
       worker.onmessage = (event: MessageEvent) => {
         const data = event.data as { type?: string; text?: string; version?: number };
         if (data?.type === "ready") {
           settled = true;
-          resolve();
+          if (data.version !== this.manifest.apiVersion) reject(new Error("نسخهٔ موتور WASM با مدل سازگار نیست."));
+          else resolve();
         } else if (data?.type === "error") {
           if (!settled) {
             settled = true;
@@ -180,18 +244,19 @@ export class AsrSession {
           }
         }
       };
-      worker.postMessage({
-        type: "init",
-        wasm: toArrayBuffer(bytes),
-        threads: shared ? caps.threads : 1,
-        shared,
-      });
-    });
+      const wasm = toArrayBuffer(bytes);
+      worker.postMessage({ type: "init", wasm, threads: shared ? caps.threads : 1, shared }, [wasm]);
+    }, signal);
   }
 
-  private teardownWorker(): void {
+  private teardownWorker(releaseOperation = true): void {
+    this.rejectPending?.(new Error("عملیات محلی لغو شد"));
+    this.rejectPending = null;
     const worker = this.worker;
     this.worker = null;
+    this.currentJobId = null;
+    if (releaseOperation) this.operation = null;
+    this.callbacks = {};
     this.ready = false;
     this.loadedKey = null;
     if (!worker) return;
@@ -212,7 +277,11 @@ export class AsrSession {
   }
 
   dispose(): void {
+    this.installAbort?.abort();
     this.teardownWorker();
+    const pending = this.installFlight?.promise;
+    if (pending) void pending.finally(() => this.repo.close()).catch(() => undefined);
+    else this.repo.close();
   }
 
   private send(message: unknown, transfer?: Transferable[]): void {
@@ -230,13 +299,15 @@ export class AsrSession {
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
     const url = asset.url ?? resolveAsset("", asset.file);
+    const started = performance.now();
     const outcome = await this.downloader.download(
       { key, version: this.manifest.apiVersion, url, sha256: asset.sha256, size: asset.size },
       {
-        signal,
+        signal, verifyExisting: true,
         onProgress: (p) => onProgress?.({ phase, label, loaded: p.loaded, total: p.total }),
       },
     );
+    this.timings.downloadAndVerificationMs += performance.now() - started;
     if (outcome.status === "cancelled") throw new Error("دانلود لغو شد");
     if (outcome.status === "error") throw new Error(`${label}: ${outcome.message}`);
     if (outcome.status === "corrupt") {
@@ -248,7 +319,40 @@ export class AsrSession {
   }
 
   /** Download (or reuse) every file a model needs, then load it in the worker. */
-  async installModel(
+  installModel(modelId: string, onProgress?: (progress: InstallProgress) => void,
+               signal?: AbortSignal): Promise<ModelMetadata | null> {
+    if (signal?.aborted) return Promise.reject(new Error("دانلود لغو شد"));
+    if (this.installFlight?.id === modelId) return this.installFlight.promise;
+    this.assertIdle();
+    if (this.loadedKey === STORAGE_KEYS.asr(modelId) && this.ready) {
+      const started = performance.now();
+      return this.repo.getMetadata(this.loadedKey).then(meta => {
+        this.timings.warmReuseMs = performance.now() - started;
+        return meta;
+      });
+    }
+    this.operation = "install";
+    const controller = new AbortController();
+    this.installAbort = controller;
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+    const started = performance.now();
+    this.timings.downloadAndVerificationMs = 0;
+    const promise = this.install(modelId, onProgress, controller.signal).then(meta => {
+      this.timings.coldStartMs = performance.now() - started;
+      return meta;
+    }).finally(() => {
+      signal?.removeEventListener("abort", abort);
+      this.installFlight = null;
+      this.installAbort = null;
+      this.operation = null;
+    });
+    this.installFlight = { id: modelId, promise };
+    return promise;
+  }
+
+  private async install(
     modelId: string,
     onProgress?: (progress: InstallProgress) => void,
     signal?: AbortSignal,
@@ -257,15 +361,13 @@ export class AsrSession {
     if (!model) throw new Error(`مدل ${modelId} در فهرست پشتیبانی‌شده نیست`);
     await this.init(onProgress, signal);
     const asrKey = STORAGE_KEYS.asr(model.id);
-    await this.ensureAsset(model.asr, asrKey, "model", "مدل تشخیص گفتار", onProgress, signal);
-    await this.ensureAsset(model.vad, STORAGE_KEYS.vad, "vad", "مدل VAD", onProgress, signal);
-    await this.ensureAsset(model.para, STORAGE_KEYS.para, "para", "مدل پاراگراف‌بندی", onProgress, signal);
-
-    const asr = await this.repo.getBytes(asrKey);
-    if (!asr) throw new Error("مدل تشخیص گفتار ذخیره نشد");
-    const vad = await this.repo.getBytes(STORAGE_KEYS.vad);
-    const para = await this.repo.getBytes(STORAGE_KEYS.para);
-    const loaded = await this.loadModelInWorker(model.id, asrKey, asr, model.langs, vad, para);
+    const asr = await this.ensureAsset(model.asr, asrKey, "model", "مدل تشخیص گفتار", onProgress, signal);
+    const vad = await this.ensureAsset(model.vad, STORAGE_KEYS.vad, "vad", "مدل VAD", onProgress, signal);
+    const para = await this.ensureAsset(model.para, STORAGE_KEYS.para, "para", "مدل پاراگراف‌بندی", onProgress, signal);
+    onProgress?.({ phase: "initializing", label: "بارگذاری مدل", loaded: 0, total: 1 });
+    const started = performance.now();
+    const loaded = await this.loadModelInWorker(model.id, asrKey, asr, model.langs, vad, para, signal);
+    this.timings.modelLoadMs = performance.now() - started;
     return loaded;
   }
 
@@ -276,9 +378,10 @@ export class AsrSession {
     langs: string[],
     vad?: Uint8Array | null,
     para?: Uint8Array | null,
+    signal?: AbortSignal,
   ): Promise<ModelMetadata | null> {
     this.events = [];
-    return new Promise((resolve, reject) => {
+    return this.workerRequest<ModelMetadata | null>((resolve, reject) => {
       const worker = this.worker;
       if (!worker) {
         reject(new Error("worker در دسترس نیست"));
@@ -290,7 +393,7 @@ export class AsrSession {
         if (data?.type === "loaded" && data.key === key) {
           settled = true;
           this.loadedKey = key;
-          void this.repo.getMetadata(key).then(resolve);
+          void this.repo.getMetadata(key).then(resolve, reject);
         } else if (data?.type === "error") {
           if (!settled) {
             settled = true;
@@ -298,16 +401,11 @@ export class AsrSession {
           }
         }
       };
-      worker.postMessage({
-        type: "model",
-        id: modelId,
-        key,
-        bytes: toArrayBuffer(bytes),
-        langs,
-        vad: vad ? toArrayBuffer(vad) : undefined,
-        para: para ? toArrayBuffer(para) : undefined,
-      });
-    });
+      const asr = toArrayBuffer(bytes), vadBuffer = vad ? toArrayBuffer(vad) : undefined;
+      const paraBuffer = para ? toArrayBuffer(para) : undefined;
+      worker.postMessage({ type: "model", id: modelId, key, bytes: asr, langs,
+        vad: vadBuffer, para: paraBuffer }, [asr, ...(vadBuffer ? [vadBuffer] : []), ...(paraBuffer ? [paraBuffer] : [])]);
+    }, signal);
   }
 
   get loadedModelKey(): string | null {
@@ -318,17 +416,36 @@ export class AsrSession {
     return this.ready;
   }
 
+  isBusy(): boolean { return this.operation !== null; }
+
   // -------------------------------------------------------------- file job
   async transcribeFile(
     source: Blob,
     langs: string[],
     callbacks: SessionCallbacks = {},
   ): Promise<FileJobResult> {
-    const decoded = await decodeToMono16k(source);
-    return this.transcribePcm(decoded, langs, callbacks);
+    this.assertIdle();
+    this.operation = "file";
+    try {
+      const decoded = await decodeToMono16k(source);
+      validatePcm(decoded);
+      return await this.runPcm(decoded, langs, callbacks);
+    } finally { this.operation = null; this.currentJobId = null; }
   }
 
-  async transcribePcm(
+  async transcribePcm(decoded: DecodedMedia, langs: string[], callbacks: SessionCallbacks = {}): Promise<FileJobResult> {
+    this.assertIdle();
+    validatePcm(decoded);
+    this.operation = "file";
+    try {
+      const result = await this.runPcm(decoded, langs, callbacks);
+      this.timings.completedFiles += 1;
+      return result;
+    } catch (error) { this.timings.failedFiles += 1; this.teardownWorker(); throw error; }
+    finally { this.operation = null; this.currentJobId = null; this.callbacks = {}; }
+  }
+
+  private async runPcm(
     decoded: DecodedMedia,
     langs: string[],
     callbacks: SessionCallbacks = {},
@@ -345,7 +462,7 @@ export class AsrSession {
     let done = 0;
     let failed: string | null = null;
 
-    await new Promise<void>((resolve, reject) => {
+    await this.workerRequest<void>((resolve, reject) => {
       const worker = this.worker;
       if (!worker) {
         reject(new Error("worker در دسترس نیست"));
@@ -367,7 +484,7 @@ export class AsrSession {
           return;
         }
         if (data?.type === "stopped") {
-          if (failed === null) resolve();
+          reject(new Error("عملیات محلی پیش از تکمیل متوقف شد"));
           return;
         }
         if (!data || data.id !== id) return;
@@ -387,13 +504,6 @@ export class AsrSession {
           case "filedone":
             resolve();
             break;
-          case "error":
-            failed = data.text || "خطای تشخیص گفتار";
-            resolve();
-            break;
-          case "stopped":
-            if (failed === null) resolve();
-            break;
         }
       };
       try {
@@ -402,11 +512,12 @@ export class AsrSession {
           [pcm.buffer],
         );
       } catch (error) {
-        reject(error);
+        reject(error instanceof Error ? error : new Error(String(error)));
       }
-    });
+    }, undefined, 2 * 60 * 60 * 1000);
 
-    if (failed) throw new Error(failed);
+    if (failed) { this.teardownWorker(); throw new Error(failed); }
+    this.timings.inferenceMs = performance.now() - startedAt;
     const transcript = eventsToTranscript(events);
     const elapsed = (performance.now() - startedAt) / 1000;
     return {
@@ -419,7 +530,10 @@ export class AsrSession {
 
   // ----------------------------------------------------------- live session
   startLiveSession(langs: string[], startLang?: string, callbacks: SessionCallbacks = {}): void {
+    this.assertIdle();
     if (!this.loadedKey) throw new Error("مدلی بارگذاری نشده است");
+    this.operation = "live";
+    this.liveSamples = 0;
     this.callbacks = callbacks;
     this.events = [];
     const id = `live-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -434,26 +548,38 @@ export class AsrSession {
         this.emitTranscript(this.events, true);
       } else if (data.type === "error") {
         callbacks.onError?.(data.text || "خطای تشخیص گفتار");
+        this.teardownWorker();
+      } else if (data.type === "stopped") {
+        this.currentJobId = null;
+        this.operation = null;
+        this.emitTranscript(this.events, false);
       }
     };
     this.send({ type: "start", id, key: this.loadedKey, langs: langs.join(","), startLang });
   }
 
   pushAudio(pcm: Float32Array): void {
-    if (!this.currentJobId) return;
+    if (!this.currentJobId || this.operation !== "live") return;
+    this.liveSamples += pcm.length;
+    if (this.liveSamples > MAX_MEDIA_SECONDS * 16000) {
+      this.stopLiveSession();
+      this.callbacks.onError?.("ضبط به محدودیت یک ساعت رسید.");
+      return;
+    }
     const copy = new Float32Array(pcm);
     this.send({ type: "audio", id: this.currentJobId, pcm: copy }, [copy.buffer]);
   }
 
   stopLiveSession(): void {
+    if (this.operation !== "live" || !this.currentJobId) return;
     this.send({ type: "stop" });
-    this.currentJobId = null;
-    this.emitTranscript(this.events, false);
   }
 
   cancel(): void {
-    if (this.currentJobId) this.send({ type: "cancel", id: this.currentJobId });
-    this.currentJobId = null;
+    this.installAbort?.abort();
+    // File inference is synchronous WASM: a queued cancel cannot interrupt it.
+    // Termination rejects the waiter; verified disk bytes survive for reload.
+    this.teardownWorker();
   }
 
   private emitTranscript(events: TinyAsrEvent[], live: boolean): void {
@@ -477,10 +603,12 @@ export class AsrSession {
     metadata: ModelMetadata | null;
   }> {
     const key = STORAGE_KEYS.asr(modelId);
+    const definition = this.manifest.models.find(model => model.id === modelId);
     const meta = await this.repo.getMetadata(key);
     if (!meta) return { installed: false, corrupted: false, metadata: null };
     const bytes = await this.repo.getBytes(key);
-    if (!bytes || bytes.byteLength !== meta.size) {
+    if (!definition || meta.partSize || meta.version !== this.manifest.apiVersion ||
+        meta.sha256 !== definition.asr.sha256 || !bytes || bytes.byteLength !== definition.asr.size) {
       return { installed: false, corrupted: true, metadata: meta };
     }
     const digest = await sha256Hex(bytes);
@@ -493,6 +621,8 @@ export class AsrSession {
 
   /** Delete every cached artifact (models, VAD, paragraph model, wasm). */
   async clearCache(): Promise<void> {
+    this.assertIdle();
+    this.teardownWorker();
     const keys: string[] = [
       STORAGE_KEYS.vad,
       STORAGE_KEYS.para,
@@ -512,6 +642,8 @@ export class AsrSession {
   }
 
   async deleteModel(modelId: string): Promise<void> {
+    this.assertIdle();
+    if (this.loadedKey === STORAGE_KEYS.asr(modelId)) this.teardownWorker();
     await this.repo.deleteBytes(STORAGE_KEYS.asr(modelId));
     await this.repo.deleteMetadata(STORAGE_KEYS.asr(modelId));
     if (this.loadedKey === STORAGE_KEYS.asr(modelId)) this.loadedKey = null;

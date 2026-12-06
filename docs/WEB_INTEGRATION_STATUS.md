@@ -51,7 +51,7 @@ integrity and worker-failure paths only.
 
 | Feature | Status |
 | --- | --- |
-| Web jobs / booklet generation | Admission and lifecycle are now integrated: `POST /api/v1/jobs` prices the request server-side, reserves the credits and inserts the submission + job in one transaction; `GET /api/v1/jobs`, `GET /api/v1/jobs/<id>`, `POST /api/v1/jobs/cancel` and `GET /api/v1/me/credits/events` expose owner-scoped state. The TinyASR editor still saves drafts locally until the frontend is wired to these routes; cloud generation *output delivery* (booklet artifact download for a web job) remains a follow-up. |
+| Web jobs / booklet generation | Connected end to end: TinyASR edited text → cookie/CSRF jobs API → durable queue → existing booklet core → validated PDF/DOCX → private Library downloads. Owner-scoped create/list/get/cancel and policy-limited retry are typed in the frontend; the panel restores jobs and polls actual stages. Run `python -m gamas_bot.job_worker` separately; WSGI never runs LLM work. Tested offline with deterministic structuring and real files; live provider and real WASM recognition still require deployment verification. |
 | Web payments | Plan catalog, current plan, credits and payment history are read-only. There is no web payment creation or gateway callback; the wallet never fabricates a purchase. |
 | Blog authoring | Public published-only listing/detail only; authenticated authoring, publishing and media handling are not implemented. |
 | Admin | Explore moderation only; broader admin surfaces are not exposed. |

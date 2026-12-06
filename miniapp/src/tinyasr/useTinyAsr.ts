@@ -12,6 +12,7 @@ import {
   type InstallProgress,
   type WorkerFactory,
 } from "./session";
+import { tinyAsrRuntime } from "./runtimeManager";
 import { builtinManifest, type ModelDefinition } from "./manifest";
 import type { ModelMetadata } from "./storage";
 import type { SessionCallbacks } from "./session";
@@ -27,11 +28,10 @@ import {
   decodeToMono16k,
   inspectMedia,
   MediaDecodeError,
-  UnsupportedMediaError,
   type DecodedMedia,
 } from "./media";
 
-export type ModelStatus = "not-installed" | "partial" | "downloading" | "installed" | "corrupt";
+export type ModelStatus = "not-installed" | "partial" | "downloading" | "installed" | "corrupt" | "initializing" | "ready" | "error" | "unsupported";
 
 export interface ModelView {
   def: ModelDefinition;
@@ -70,6 +70,8 @@ export interface UseTinyAsr {
 export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
   const manifest = useMemo(() => builtinManifest(), []);
   const sessionRef = useRef<AsrSession | null>(null);
+  const transcribing = useRef(false);
+  const decodeAbort = useRef<AbortController | null>(null);
   const installControllers = useRef(new Map<string, AbortController>());
   const [session, setSession] = useState<AsrSession | null>(null);
   const [capabilities, setCapabilities] = useState<AsrCapabilities | null>(null);
@@ -81,16 +83,19 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
 
   useEffect(() => {
     let cancelled = false;
+    const acquired = workerFactory ? createSession(workerFactory) : tinyAsrRuntime.acquire();
     void (async () => {
       try {
-        const created = await createSession(workerFactory);
+        const created = await acquired;
         if (cancelled) {
-          created.dispose();
+          if (workerFactory) created.dispose();
           return;
         }
         sessionRef.current = created;
         setSession(created);
-        setCapabilities(created.capabilities());
+        const caps = created.capabilities();
+        setCapabilities(caps);
+        if (!caps.worker || !caps.wasm) setError("مرورگر از WebAssembly یا Web Worker پشتیبانی نمی‌کند؛ از مرورگر به‌روز یا رونوشت متنی استفاده کنید.");
         await refreshModels(created, manifest.models, setModels);
       } catch (error) {
         if (!cancelled) {
@@ -101,7 +106,12 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
     void refreshDraftList(setDrafts);
     return () => {
       cancelled = true;
-      sessionRef.current?.dispose();
+      for (const controller of installControllers.current.values()) controller.abort();
+      decodeAbort.current?.abort();
+      // Navigation cancels active work but retains an idle loaded model briefly.
+      if (transcribing.current) sessionRef.current?.cancel();
+      if (workerFactory) sessionRef.current?.dispose();
+      else tinyAsrRuntime.release();
       sessionRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -110,7 +120,7 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
   const install = useCallback(
     async (modelId: string) => {
       const current = sessionRef.current;
-      if (!current) return;
+      if (!current || installControllers.current.size) return;
       const controller = new AbortController();
       installControllers.current.set(modelId, controller);
       setModels((rows) =>
@@ -125,7 +135,7 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
           setModels((rows) =>
             rows.map((row) =>
               row.def.id === modelId
-                ? { ...row, progress: { loaded: progress.loaded, total: progress.total } }
+                ? { ...row, status: progress.phase === "initializing" ? "initializing" : "downloading", progress: { loaded: progress.loaded, total: progress.total } }
                 : row,
             ),
           );
@@ -134,7 +144,7 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
       } catch (installError) {
         const message = installError instanceof Error ? installError.message : String(installError);
         setModels((rows) =>
-          rows.map((row) => (row.def.id === modelId ? { ...row, status: "partial", error: message } : row)),
+          rows.map((row) => (row.def.id === modelId ? { ...row, status: controller.signal.aborted ? "partial" : "error", error: message } : row)),
         );
       } finally {
         installControllers.current.delete(modelId);
@@ -145,7 +155,7 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
 
   const cancelInstall = useCallback(() => {
     for (const controller of installControllers.current.values()) controller.abort();
-    installControllers.current.clear();
+    // Keep admission closed until each aborted operation settles in finally.
   }, []);
 
   const removeModel = useCallback(
@@ -162,7 +172,7 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
     async (modelId: string) => {
       const current = sessionRef.current;
       if (!current) return;
-      await refreshModels(current, manifest.models, setModels, new Set([modelId]));
+      await refreshModels(current, manifest.models, setModels);
     },
     [manifest.models],
   );
@@ -178,22 +188,27 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
     async (source: Blob, langs: string[], callbacks?: SessionCallbacks) => {
       const current = sessionRef.current;
       if (!current) throw new Error("موتور محلی آماده نیست");
+      if (transcribing.current) throw new Error("پردازش دیگری در حال اجرا است.");
+      transcribing.current = true;
+      const controller = new AbortController();
+      decodeAbort.current = controller;
       setPhase("decoding");
       setError(null);
       setMediaError(null);
       try {
         inspectMedia(source);
       } catch (error) {
-        const message = error instanceof UnsupportedMediaError ? error.message : "فرمت فایل پشتیبانی نمی‌شود.";
+        const message = error instanceof Error ? error.message : "فرمت فایل پشتیبانی نمی‌شود.";
         setMediaError(message);
         setPhase("error");
+        transcribing.current = false;
         throw error;
       }
       // Warm the decoder before reporting progress: a decode failure must be
       // retryable and must never reach the recognizer.
       let decoded: DecodedMedia;
       try {
-        decoded = await decodeToMono16k(source);
+        decoded = await decodeToMono16k(source, controller.signal);
       } catch (error) {
         const message =
           error instanceof MediaDecodeError
@@ -201,6 +216,7 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
             : "رمزگشایی فایل ممکن نشد. فرمت را بررسی کنید و دوباره تلاش کنید.";
         setMediaError(message);
         setPhase("error");
+        transcribing.current = false;
         throw error instanceof Error ? error : new Error(message);
       }
       setPhase("running");
@@ -211,9 +227,10 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         setError(message);
+        setModels(rows => rows.map(row => row.status === "ready" ? { ...row, status: "installed" } : row));
         setPhase("error");
         throw error;
-      }
+      } finally { transcribing.current = false; decodeAbort.current = null; }
     },
     [],
   );
@@ -277,28 +294,17 @@ async function refreshModels(
   session: AsrSession,
   defs: ModelDefinition[],
   setModels: (rows: ModelView[]) => void,
-  verify: Set<string> = new Set(),
 ): Promise<void> {
   const rows = await Promise.all(
     defs.map(async (def): Promise<ModelView> => {
       const meta = await session.repo.getMetadata(`asr:${def.id}`);
-      if (verify.has(def.id)) {
-        const verified = await session.verifyInstalled(def.id);
-        const status: ModelStatus = verified.installed
-          ? "installed"
-          : verified.corrupted
-            ? "corrupt"
-            : "not-installed";
-        return { def, meta: verified.metadata, status, progress: null, error: null };
-      }
-      // Trust the metadata written after a verified download; hashing a 30 MB
-      // model on every list render would be wasteful on mobile.
-      const status: ModelStatus = meta
-        ? meta.partSize
-          ? "partial"
-          : "installed"
-        : "not-installed";
-      return { def, meta, status, progress: null, error: null };
+      const verified = await session.verifyInstalled(def.id);
+      const caps = session.capabilities();
+      const status: ModelStatus = !caps.worker || !caps.wasm ? "unsupported"
+        : meta?.partSize ? "partial"
+        : verified.installed ? (session.loadedModelKey === `asr:${def.id}` && session.isReady() ? "ready" : "installed")
+        : verified.corrupted ? "corrupt" : "not-installed";
+      return { def, meta: verified.metadata, status, progress: null, error: null };
     }),
   );
   setModels(rows);

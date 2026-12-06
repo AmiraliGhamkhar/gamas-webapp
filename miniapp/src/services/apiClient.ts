@@ -44,6 +44,8 @@ export interface ApiOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  /** Optional response-header deadline; mutations remain safe to replay by idempotency key. */
+  timeoutMs?: number;
   /** Explicit override; otherwise the managed CSRF token is attached. */
   csrf?: CsrfToken;
 }
@@ -150,17 +152,25 @@ export class ApiClient {
       headers.set(header, token);
     }
     let response: Response;
+    const deadline = options.timeoutMs ? new AbortController() : null;
+    const forwardAbort = () => deadline?.abort();
+    if (options.signal?.aborted) forwardAbort();
+    options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    const timer = deadline ? setTimeout(() => deadline.abort(), options.timeoutMs) : undefined;
     try {
       response = await fetch(`${this.base}${path}`, {
         method,
         headers,
         body,
-        signal: options.signal,
+        signal: deadline?.signal ?? options.signal,
         credentials: "include",
       });
     } catch (error) {
       if (options.signal?.aborted) throw error;
       throw new ApiError("network");
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", forwardAbort);
     }
     if (!response.ok) {
       const code = await readErrorPayload(response);
