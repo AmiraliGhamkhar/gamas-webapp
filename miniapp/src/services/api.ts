@@ -7,8 +7,10 @@
  * nothing in this file derives a balance, a price, a reward or a ranking.
  */
 import { ApiError, apiClient } from "./apiClient";
+import { jobResponse, jobListResponse } from "./jobContract";
 import type {
   AcceptedResponse,
+  CreateBookletRequest, JobResponse, JobAdmissionResponse, JobListResponse,
   AdminModerateResponse,
   AdminPendingResponse,
   Article,
@@ -53,6 +55,15 @@ function packListPath(limit?: number, offset?: number): string {
 }
 
 export const api = {
+  createBookletJob: (body: CreateBookletRequest, signal?: AbortSignal) =>
+    apiClient.json<JobAdmissionResponse>("/api/v1/jobs", { method: "POST", body, signal, timeoutMs: 30000 }).then(jobResponse),
+  getJob: (jobId: string, signal?: AbortSignal) =>
+    apiClient.json<JobResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { signal, timeoutMs: 30000 }).then(jobResponse),
+  listJobs: (signal?: AbortSignal) => apiClient.json<JobListResponse>("/api/v1/jobs", { signal, timeoutMs: 30000 }).then(jobListResponse),
+  cancelJob: (jobId: string, signal?: AbortSignal) =>
+    apiClient.json<JobResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {}, signal, timeoutMs: 30000 }).then(jobResponse),
+  retryJob: (jobId: string, signal?: AbortSignal) =>
+    apiClient.json<JobAdmissionResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}/retry`, { method: "POST", body: {}, signal, timeoutMs: 30000 }).then(jobResponse),
   // ------------------------------------------------------------ web session
   auth: {
     /** Session restoration: answers 200 with `authenticated: false` when anonymous. */

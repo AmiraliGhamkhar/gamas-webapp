@@ -6,7 +6,7 @@
  * contacts the backend.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTinyAsr } from "../../tinyasr/useTinyAsr";
 import { builtinManifest, TINYASR_COMMIT } from "../../tinyasr/manifest";
@@ -25,13 +25,15 @@ export function TinyAsrModelsPage() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const backend = tiny.session?.repo.backendLabel() ?? "در حال بررسی…";
-  const persisted = tiny.session ? "درخواست حفظ‌سازی دائمی ارسال شد" : "—";
+  const [persistent, setPersistent] = useState(false);
+  useEffect(() => { let alive = true; void tiny.session?.repo.persisted().then(value => { if (alive) setPersistent(value); }); return () => { alive = false; }; }, [tiny.session]);
+  const persisted = persistent ? "مرورگر حفظ‌سازی پایدار را تأیید کرده است؛ پاک‌سازی دستی همچنان ممکن است." : "حفظ‌سازی تضمین نشده است؛ مرورگر ممکن است کش را پاک کند.";
 
   return (
     <div className="space-y-5">
       <ScreenHeader
         title="مدیریت مدل‌های محلی TinyASR"
-        subtitle="مدل یک بار دریافت می‌شود و برای اجرای آفلاین در مرورگر شما ذخیره می‌ماند."
+        subtitle="مدل محلی ذخیره می‌شود؛ تا زمانی که کش مرورگر پاک نشود، قابل استفادهٔ دوباره است."
       />
 
       <Banner>
@@ -43,6 +45,8 @@ export function TinyAsrModelsPage() {
               دستگاه می‌مانند و هیچ فایل صوتی به سرور ارسال نمی‌شود.
             </p>
             <p className="mt-1 text-[11px] text-faint">{persisted}</p>
+            <Button onClick={() => void tiny.session?.repo.requestPersistence().then(setPersistent)}>درخواست حفظ مدل در مرورگر</Button>
+            {tiny.error && <p role="alert">{tiny.error}</p>}
           </div>
         </div>
       </Banner>
@@ -80,7 +84,7 @@ export function TinyAsrModelsPage() {
                 </div>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2 px-1">
-                {(view.status === "not-installed" ||
+                {(view.status === "error" || view.status === "not-installed" ||
                   view.status === "partial" ||
                   view.status === "corrupt" ||
                   outdated) && (
@@ -106,7 +110,7 @@ export function TinyAsrModelsPage() {
                           : "دریافت مدل"}
                   </Button>
                 )}
-                {view.status === "installed" && (
+                {(view.status === "installed" || view.status === "ready") && (
                   <>
                     <Button
                       variant="ghost"

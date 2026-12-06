@@ -372,3 +372,38 @@ export interface BlogPage {
 export interface BlogArticleResponse {
   article: Article;
 }
+
+// ----------------------------------------------------------- durable booklets
+export type JobStatus = "queued" | "running" | "retry_wait" | "completed" | "failed" | "cancelled";
+export interface BookletJob {
+  job_id: string;
+  job_type: string;
+  status: JobStatus;
+  stage: string;
+  progress: number;
+  progress_message: string;
+  attempts: number;
+  max_attempts: number;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error_code: string | null;
+  safe_error_message: string | null;
+  submission_id: number | null;
+  reserved_seconds: number;
+  billing_status: string;
+  can_retry: boolean;
+  result_reference: { pack_id?: number; asset_ids?: number[]; submission_id?: number; title?: string } | null;
+}
+export interface CreateBookletRequest {
+  raw_text: string;
+  title: string;
+  language: "auto" | "fa" | "fa-IR";
+  note_mode: "full";
+  output_formats: ("pdf" | "docx")[];
+  idempotency_key: string;
+}
+export interface JobResponse { job: BookletJob }
+export interface JobAdmissionResponse extends JobResponse { deduplicated: boolean; price_seconds: number }
+export interface JobListResponse { jobs: BookletJob[]; limit: number; offset: number }

@@ -7,11 +7,25 @@ production server, no web framework, and no external database.
 
 ## Web booklet worker status
 
-An independent durable web booklet worker and jobs API do not yet exist.
-`web_wsgi.py` serves the existing API without starting the Telegram bot, but it
-cannot process web jobs. Do not run the booklet pipeline inside a WSGI request
-or deploy a job-accepting endpoint without durable admission, authorization,
-recovery and billing. See [Web integration status](WEB_INTEGRATION_STATUS.md).
+The Web API durably admits transcript-only jobs; a separate process executes
+those jobs through the existing booklet core:
+
+```sh
+python -m gamas_bot.job_worker          # long-running service
+python -m gamas_bot.job_worker --once   # one claim, suitable for a scheduled runner
+```
+
+Use the same environment, private database and provider configuration as the
+WSGI app. Supervise the long-running command independently (or schedule `--once`
+with an execution window sufficient for document generation). The worker claims
+Web/system jobs, maintains leases/heartbeats, and recovers expired leases; it does
+not start Telethon. WSGI/Passenger never launches a worker or executes LLM work in
+a request. Without a running/scheduled worker, accepted jobs remain queued.
+Back up private `job_inputs/` beside the database together with SQLite: these are
+full transcript sources for long queued jobs and retries, not disposable scratch
+files. Keep that directory outside the public static root and retain it until
+associated jobs can no longer be retried. No new database migration is required.
+See [Web integration status](WEB_INTEGRATION_STATUS.md) for external prerequisites.
 
 ## Local TinyASR assets
 
@@ -120,9 +134,9 @@ The shallow health check is `GET /api/health` (deep DB check `/api/v1/healthz`).
 **Scope:** the build serves the public React website, the independent web
 session screens (register, login, recovery, logout) and the authenticated
 workspace/admin screens, all against the typed `/api/v1/*` web API with
-cookie sessions and CSRF. There is still no durable web job worker and no web
-payment gateway, so booklet generation and online purchase are not available on
-this entry point. The legacy bot can still be run separately when required; the
+cookie sessions and CSRF. Booklet submission/status/Library downloads are wired;
+the separate worker above must be running for generation. There is no Web payment
+gateway, so online purchase remains unavailable. The legacy bot can still be run separately when required; the
 cron watchdog above is for that bot, not for Passenger.
 
 **cPanel “Setup Python App” configuration**
@@ -154,8 +168,8 @@ TLS at the configured HTTPS host and configure the hosting proxy securely.
 The server can serve a manifest, service worker, icons and an offline shell if
 provided by a future frontend build; none is implemented here. A future service
 worker must not cache authenticated API responses or private downloads. There
-is no web job worker launcher yet; never start long-running work inside a
-Passenger request.
+is a separate durable job worker launcher as documented above; never start
+long-running work inside a Passenger request.
 
 The public website does not load the Telegram SDK, and the legacy Mini App
 source is not mounted by this frontend entry point.

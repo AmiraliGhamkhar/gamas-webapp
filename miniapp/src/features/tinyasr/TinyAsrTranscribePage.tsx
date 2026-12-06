@@ -3,7 +3,7 @@
  *
  * The source file is decoded and recognized entirely in this browser; the
  * transcript is edited, previewed and stored as a local draft. Only the edited
- * text could ever be sent to a backend, and no backend job route exists today.
+ * text is sent to the booklet API only after explicit submission.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -67,8 +67,10 @@ export function TinyAsrTranscribePage() {
     };
   }, []);
 
-  const installed = view?.status === "installed";
-  const busy = !!(view?.status === "downloading");
+  const installed = view?.status === "installed" || view?.status === "ready";
+  const busy = ["downloading", "initializing"].includes(view?.status ?? "") || tiny.phase === "decoding" || tiny.phase === "running";
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
   const requiredMb = megabytes(modelSize(model));
 
   const onTranscript = useCallback((next: Transcript, isLive: boolean) => {
@@ -101,12 +103,14 @@ export function TinyAsrTranscribePage() {
   }, [installed, model.id, tiny]);
 
   const runFile = useCallback(async () => {
-    if (!source) return;
+    if (!source || startingRef.current || micOn) return;
+    startingRef.current = true; setStarting(true);
     setNotice(null);
     try {
       await ensureModel();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "دریافت یا بارگذاری مدل ممکن نشد.");
+      startingRef.current = false; setStarting(false);
       return;
     }
     setProgress(0);
@@ -121,16 +125,19 @@ export function TinyAsrTranscribePage() {
       setLive(false);
     } catch {
       // The hook surfaces mediaError/error; nothing else to do here.
-    }
-  }, [source, ensureModel, tiny, lang, onTranscript]);
+    } finally { startingRef.current = false; setStarting(false); }
+  }, [source, ensureModel, tiny, lang, onTranscript, micOn]);
 
   const startMic = useCallback(async () => {
+    if (startingRef.current || micOn) return;
+    startingRef.current = true; setStarting(true);
     setMicError(null);
     setNotice(null);
     try {
       await ensureModel();
     } catch (error) {
       setMicError(error instanceof Error ? error.message : "مدل آماده نیست.");
+      startingRef.current = false; setStarting(false);
       return;
     }
     const controller = new AbortController();
@@ -139,18 +146,22 @@ export function TinyAsrTranscribePage() {
       const capture = await openMicrophone(
         (chunk) => tiny.session?.pushAudio(chunk),
         controller.signal,
+        () => { setMicOn(false); setLive(false); tiny.session?.stopLiveSession(); },
       );
+      if (controller.signal.aborted) { capture.stop(); throw new DOMException("Cancelled", "AbortError"); }
       micRef.current = capture;
       setMicOn(true);
       setLive(true);
-      tiny.session?.startLiveSession([lang], lang, { onTranscript });
+      tiny.session?.startLiveSession([lang], lang, { onTranscript, onError: message => {
+        controller.abort(); setMicOn(false); setLive(false); setMicError(message);
+      } });
     } catch (error) {
       controller.abort();
       setMicError(
         error instanceof Error ? error.message : "دسترسی به میکروفون ممکن نشد.",
       );
-    }
-  }, [ensureModel, tiny, lang, onTranscript]);
+    } finally { startingRef.current = false; setStarting(false); }
+  }, [ensureModel, tiny, lang, onTranscript, micOn]);
 
   const stopMic = useCallback(() => {
     abortRef.current?.abort();
@@ -258,7 +269,7 @@ export function TinyAsrTranscribePage() {
               <Button
                 variant="primary"
                 icon="download"
-                disabled={busy}
+                disabled={busy || view?.status === "unsupported"}
                 onClick={() => void tiny.install(model.id)}
               >
                 {view?.status === "partial" ? "تلاش مجدد دریافت" : "دریافت مدل"}
@@ -271,7 +282,7 @@ export function TinyAsrTranscribePage() {
         )}
         {installed && (
           <p className="px-1 text-[11px] text-ok">
-            مدل نصب‌شده و فعال است؛ اجرای آفلاین در دسترس است.
+            مدل در مرورگر ذخیره شده است؛ در صورت نیاز پیش از پردازش در حافظه بارگذاری می‌شود.
           </p>
         )}
       </Card>
@@ -292,7 +303,7 @@ export function TinyAsrTranscribePage() {
       <Card className={`space-y-3 ${dragOver ? "border-brand" : ""}`}>
         <SectionTitle
           title="ورودی"
-          hint="MP3 · WAV · M4A · MP4 · WebM — بدون محدودیت حجم آپلود، چون چیزی آپلود نمی‌شود."
+          hint="حداکثر ۶۴ مگابایت و یک ساعت؛ پذیرش MP3، WAV، M4A، MP4 یا WebM به کدک مرورگر بستگی دارد."
         />
         <div className="rounded-field border border-dashed border-line bg-bg p-4 text-center">
           <p className="text-sm text-muted">فایل صوتی یا ویدیو را اینجا رها کنید</p>
@@ -350,7 +361,7 @@ export function TinyAsrTranscribePage() {
           <Button
             variant="primary"
             icon="spark"
-            disabled={!source || busy || !installed || tiny.phase === "running"}
+            disabled={!source || busy || starting || micOn || !installed || !tiny.capabilities?.audioDecode}
             onClick={() => void runFile()}
           >
             {tiny.phase === "running" ? "در حال پردازش…" : "پردازش محلی"}
@@ -359,7 +370,7 @@ export function TinyAsrTranscribePage() {
             <Button
               variant="secondary"
               icon="audio"
-              disabled={busy || !installed}
+              disabled={busy || starting || !installed || !tiny.capabilities?.microphone}
               onClick={() => void startMic()}
             >
               ضبط از میکروفون
@@ -370,9 +381,7 @@ export function TinyAsrTranscribePage() {
             </Button>
           )}
           {tiny.phase === "running" && !micOn && (
-            <span className="self-center text-[11px] text-faint">
-              لغو در میانهٔ پردازش فایل پشتیبانی نمی‌شود؛ پایان ضبط برای تشخیص زنده در دسترس است.
-            </span>
+            <Button variant="danger" onClick={() => tiny.session?.cancel()}>لغو پردازش محلی</Button>
           )}
         </div>
 
@@ -381,6 +390,7 @@ export function TinyAsrTranscribePage() {
         )}
         {micError && <p className="px-1 text-[11px] text-bad">{micError}</p>}
         {tiny.mediaError && <p className="px-1 text-[11px] text-bad">{tiny.mediaError}</p>}
+        {!tiny.capabilities?.audioDecode && <p className="text-sm">رمزگشای لازم در دسترس نیست؛ مرورگر را به‌روز کنید یا از رونوشت متنی استفاده کنید.</p>}
         {tiny.error && <p className="px-1 text-[11px] text-bad">{tiny.error}</p>}
         {notice && <p className="px-1 text-[11px] text-faint">{notice}</p>}
 
@@ -433,15 +443,6 @@ export function TinyAsrTranscribePage() {
               </p>
             )}
           </Card>
-          <BookletPanel
-            durationSec={
-              transcript?.segments.length
-                ? transcript.segments[transcript.segments.length - 1].end
-                : 0
-            }
-            wordCount={wordCount(edited)}
-            disabled={!edited.trim()}
-          />
           <DraftsList
             drafts={tiny.drafts}
             onOpen={openDraft}
@@ -449,6 +450,9 @@ export function TinyAsrTranscribePage() {
           />
         </>
       )}
+
+      <BookletPanel transcript={edited} title={draftTitle || source?.name || "رونوشت"}
+        wordCount={wordCount(edited)} disabled={live || !edited.trim()} />
 
       {!transcript && !live && (
         <Card className="px-4 py-3 text-[11px] leading-5 text-faint">

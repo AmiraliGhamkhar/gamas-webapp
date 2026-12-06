@@ -12,6 +12,7 @@ import type {
   WorkerRequest,
   WorkerResponse,
 } from "./protocol";
+import { MAX_MEDIA_SECONDS } from "./media";
 import { instantiateGlue, type TinyAsrGlue } from "./glue";
 
 const ERR_BUFFER = 512;
@@ -27,6 +28,7 @@ interface FileJob {
 }
 
 interface SessionJob {
+  samples: number;
   id: string;
   key: string;
   handle: number;
@@ -62,6 +64,7 @@ function upload(bytes: ArrayBuffer | Uint8Array | Float32Array): { ptr: number; 
         ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
         : new Uint8Array(bytes);
   const ptr = glue!.alloc(data.byteLength);
+  if (!ptr && data.byteLength) throw new Error("حافظهٔ موتور برای این ورودی کافی نیست.");
   glue!.heapU8().set(data, ptr);
   return { ptr, size: data.byteLength };
 }
@@ -178,11 +181,16 @@ async function loadModel(
   para?: ArrayBuffer,
 ): Promise<void> {
   if (!glue) throw new Error("worker is not initialized");
-  const data = upload(bytes);
-  const vadData = vad?.byteLength ? upload(vad) : null;
-  const paraData = para?.byteLength ? upload(para) : null;
+  freeModel();
+  errPtr = glue.alloc(ERR_BUFFER);
+  if (!errPtr) throw new Error("حافظهٔ موتور برای بارگذاری مدل کافی نیست.");
+  let data: { ptr: number; size: number } | null = null;
+  let vadData: { ptr: number; size: number } | null = null;
+  let paraData: { ptr: number; size: number } | null = null;
   try {
-    freeModel();
+    data = upload(bytes);
+    vadData = vad?.byteLength ? upload(vad) : null;
+    paraData = para?.byteLength ? upload(para) : null;
     const handle = glue.exports.tinyasr_load(
       data.ptr,
       data.size,
@@ -203,13 +211,16 @@ async function loadModel(
         errPtr,
         ERR_BUFFER,
       );
-      if (!ok && readError()) post({ type: "error", text: readError() });
+      if (!ok) throw new Error(readError() || "مدل پاراگراف‌بندی بارگذاری نشد");
     }
     if (threads > 1 && glue.exports.tinyasr_set_threads) {
       glue.exports.tinyasr_set_threads(handle, threads);
     }
+  } catch (error) {
+    freeModel();
+    throw error;
   } finally {
-    glue.dealloc(data.ptr, data.size);
+    if (data) glue.dealloc(data.ptr, data.size);
     if (vadData) glue.dealloc(vadData.ptr, vadData.size);
     if (paraData) glue.dealloc(paraData.ptr, paraData.size);
   }
@@ -219,7 +230,7 @@ function drainFile(job: FileJob): void {
   if (!glue) return;
   for (;;) {
     const ptr = glue.exports.tinyasr_file_next(job.handle);
-    if (!ptr) return;
+    if (!ptr) break;
     // The returned string is owned by the file object and valid until its next
     // call; the library's own demo never frees it.
     const raw = glue.utf8ToString(ptr);
@@ -276,6 +287,8 @@ async function handleMessage(message: WorkerRequest): Promise<void> {
       post({ type: "loaded", id: message.id, key: message.key, ms: 0 });
       return;
     case "file": {
+      if (!modelHandle || message.key !== modelKey) throw new Error("مدل آماده نیست.");
+      if (!message.pcm.length || message.pcm.length > MAX_MEDIA_SECONDS * 16000) throw new Error("صدای خالی یا طولانی‌تر از یک ساعت پذیرفته نمی‌شود.");
       finishJobs();
       const pcm = upload(message.pcm);
       const langs = writeString(message.langs);
@@ -309,6 +322,7 @@ async function handleMessage(message: WorkerRequest): Promise<void> {
       return;
     }
     case "start": {
+      if (!modelHandle || message.key !== modelKey) throw new Error("مدل آماده نیست.");
       finishJobs();
       const langs = writeString(message.langs);
       const start = message.startLang ? writeString(message.startLang) : null;
@@ -325,6 +339,7 @@ async function handleMessage(message: WorkerRequest): Promise<void> {
         );
         if (!handle) throw new Error("tinyasr_session_new ناموفق بود");
         sessionJob = {
+          samples: 0,
           id: message.id,
           key: message.key,
           handle,
@@ -338,7 +353,9 @@ async function handleMessage(message: WorkerRequest): Promise<void> {
       return;
     }
     case "audio": {
-      if (!sessionJob) return;
+      if (!sessionJob || sessionJob.id !== message.id) return;
+      sessionJob.samples += message.pcm.length;
+      if (sessionJob.samples > MAX_MEDIA_SECONDS * 16000) throw new Error("ضبط به محدودیت یک ساعت رسید.");
       const pcm = upload(message.pcm);
       try {
         // session_push returns this chunk's JSON events; finish() would end the
@@ -370,18 +387,23 @@ async function handleMessage(message: WorkerRequest): Promise<void> {
       post({ type: "stopped" });
       return;
     case "dispose":
+      finishJobs();
+      freeModel();
       if (glue) glue.dispose();
+      glue = null;
       return;
   }
 }
 
-self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-  try {
-    await handleMessage(event.data);
-  } catch (error) {
-    finishJobs();
-    post({ type: "error", text: error instanceof Error ? error.message : String(error) });
-  }
+let messages = Promise.resolve();
+self.onmessage = (event: MessageEvent<WorkerRequest>) => {
+  messages = messages.then(async () => {
+    try { await handleMessage(event.data); }
+    catch (error) {
+      finishJobs();
+      post({ type: "error", text: error instanceof Error ? error.message : String(error) });
+    }
+  });
 };
 
 export { nextId, nextId as makeRequestId };

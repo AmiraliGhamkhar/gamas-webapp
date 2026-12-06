@@ -103,3 +103,16 @@ describe("browser API client", () => {
     expect(new ApiError("http", 500).status).toBe(500);
   });
 });
+
+it("bounds job-style requests with a deadline without confusing caller cancellation", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn((_url, options: RequestInit) => new Promise((_resolve, reject) => {
+    options.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+  })));
+  try {
+    const request = new ApiClient().json("/api/v1/jobs/job-test", { timeoutMs: 100 });
+    const failed = expect(request).rejects.toMatchObject({ kind: "network" });
+    await vi.advanceTimersByTimeAsync(100);
+    await failed;
+  } finally { vi.useRealTimers(); }
+});

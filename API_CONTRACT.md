@@ -103,12 +103,47 @@ mutations require the double-submit CSRF pair.
 | `POST /api/v1/jobs` | body `{raw_text, title?, file_name?, language?, note_mode?, output_formats?, idempotency_key?}`. `201` `{job, deduplicated: false, price_seconds}`; a replay of the same `(user, idempotency_key)` returns `200` with `deduplicated: true` and the same job. `402` `{error: "insufficient_balance", required_seconds, available_seconds, price_seconds}` when the balance is short (nothing is created); `403 user_banned`; `429 queue_capacity`; `400` for a malformed body. `user_id`, `billed_seconds` and any price in the body are ignored. |
 | `GET /api/v1/jobs` | `{jobs: [...], limit, offset}` for the caller; optional `status` (comma-separated `queued,running,retry_wait,completed,failed,cancelled`) and `limit`/`offset` paging. |
 | `GET /api/v1/jobs/<job_id>` | `{job}` or `404 job_not_found` (another account's job is also `404`). |
-| `POST /api/v1/jobs/cancel` | body `{job_id}`; cancels a non-running job, closes its submission and releases its reservation exactly once. `404`/`409` on unknown or non-cancellable jobs. |
+| `POST /api/v1/jobs/<job_id>/cancel` (legacy `/api/v1/jobs/cancel` with `{job_id}` also supported) | cancels a non-running job, closes its submission and releases its reservation exactly once. `404`/`409` on unknown or non-cancellable jobs. |
+| `POST /api/v1/jobs/<job_id>/retry` | Empty body. A policy-eligible failed text job gets a **new** server-priced admission; `201 {job, deduplicated, price_seconds}`. Replays/concurrent retries return `200` with the same successor. `404` for non-owner/missing job, `409 job_not_retryable`, `402 insufficient_balance`, `429 queue_capacity`, `403 user_banned`. No terminal row or ledger history is reset. |
 
 A `job` object is `{job_id, job_type, status, stage, progress, progress_message,
 attempts, max_attempts, error_code, safe_error_message, submission_id,
-created_at, updated_at, finished_at, reserved_seconds, billing_status}`; the
-stored payload (which may contain inline document text) is never returned.
+created_at, updated_at, started_at, finished_at, reserved_seconds, billing_status,
+can_retry, result_reference}`. Timestamps are UTC strings; start/completion/error
+fields are nullable. `result_reference` is null until completion, then a
+whitelisted object with `pack_id`, `asset_ids`, `submission_id`, `title` where
+available. No payload, private filesystem path, provider details or credentials
+are returned. Progress/stage/message come from the worker; the UI displays stage
+text rather than inventing a percentage or ETA.
+
+Input rules: UTF-8 JSON object, nonblank `raw_text`, no NUL or invalid Unicode;
+HTTP body at most 1 MiB (`413 payload_too_large` above that). Transcript validation
+also enforces the 2 MiB service cap without truncation. Large inputs spill into
+private `job_inputs/` beside the database rather than exceeding the compact job
+JSON limit. Title is a string of at most 200 characters; filename is sanitized to
+a basename. `language` is `auto`, `fa`, or `fa-IR`; `note_mode` is empty/default or
+`full`; `output_formats` is a nonempty list containing `pdf` and/or `docx` (default
+PDF). HTML, automatic quiz settings and provider overrides are not supported by
+this operation. Unknown body fields cannot change identity, price or permissions.
+Idempotency keys are at most 160 characters with no control characters; the
+`retry:` namespace is reserved for server-generated manual retry admissions.
+
+Manual retry eligibility: failed text booklet, reservation released (or none),
+and a transient failure code (`timeout`, `connection_error`, `database_busy`,
+`http_transport`, `llm_transient`, `io_error`, `lease_expired`). Permanent quality,
+input and credential errors, running/completed/cancelled jobs, and already
+settled jobs are not eligible. Automatic retries remain the existing worker policy.
+
+The browser sends only edited transcript and allowlisted settings, never raw
+media. Its SHA-256 idempotency key covers the exact normalized request fields,
+so a lost response can be safely replayed. Same user + same request recovers the
+original job, including after refresh. Changing the request creates a different
+key. The panel stores only the latest job ID under an owner-scoped browser key,
+restores it through an authorized API read (or discovers a recent text job), and
+polls sequentially at 2 seconds, backing off to 15 seconds on network errors.
+Job requests have a 30-second response-header timeout. Timers and requests are
+cancelled on unmount; polling stops at terminal state or 401/403/404. Downloads
+use the Library asset routes below, not a second job-output endpoint.
 
 ## Account
 

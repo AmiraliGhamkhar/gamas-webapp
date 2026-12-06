@@ -76,25 +76,34 @@ export class ModelDownloader {
 
     try {
       const meta = await this.repo.getMetadata(target.key);
+      if (controller.signal.aborted) {
+        const saved = await this.repo.getPart(target.key);
+        return this.cancelled(target, saved, saved?.byteLength ?? 0, report);
+      }
       const existing = await this.repo.getBytes(target.key);
-      if (
-        meta &&
-        !meta.partSize &&
-        meta.sha256 === target.sha256 &&
-        existing &&
-        existing.byteLength === target.size &&
-        existing.byteLength > 0
-      ) {
-        if (!options.verifyExisting || (await sha256Hex(existing)) === target.sha256) {
+      if (existing && existing.byteLength === target.size && existing.byteLength > 0) {
+        const exactMetadata = meta && !meta.partSize && meta.version === target.version && meta.sha256 === target.sha256;
+        if ((options.verifyExisting === false && exactMetadata) || (await sha256Hex(existing)) === target.sha256) {
+          // Recover metadata after eviction/version changes without downloading
+          // bytes that already match the current pinned manifest exactly.
+          if (!exactMetadata) {
+            await this.repo.deletePart(target.key);
+            await this.repo.setMetadata({ key: target.key, version: target.version,
+              sha256: target.sha256, size: target.size, downloadedAt: Date.now(), storage: this.repo.backend });
+          }
           report(target.size, target.size);
           return { status: "present", loaded: target.size, total: target.size };
         }
-        // Metadata lied or the bytes rotted: drop both and download again.
         await this.repo.deleteBytes(target.key);
         await this.repo.deleteMetadata(target.key);
       }
 
-      let part = resume ? await this.repo.getPart(target.key) : null;
+      const compatible = meta?.version === target.version && meta.sha256 === target.sha256 && meta.size === target.size;
+      if (!compatible) await this.repo.deletePart(target.key);
+      const available = await this.repo.availableBytes();
+      // Partial and final copies coexist while committing a verified download.
+      if (available !== null && available < target.size * 2) throw new Error("فضای ذخیره‌سازی مرورگر کافی نیست.");
+      let part = resume && compatible ? await this.repo.getPart(target.key) : null;
       let startAt = part?.byteLength ?? 0;
       if (startAt >= target.size) {
         await this.repo.deletePart(target.key);
@@ -143,18 +152,23 @@ export class ModelDownloader {
         startAt = 0;
       }
 
-      const contentLength = Number(response.headers.get("content-length") ?? 0);
-      const total =
-        response.status === 206 && contentLength > 0
-          ? startAt + contentLength
-          : response.status === 206
-            ? target.size
-            : contentLength || target.size;
+      if (response.status === 206) {
+        const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
+        if (!range || Number(range[1]) !== startAt || Number(range[3]) !== target.size ||
+            Number(range[2]) < startAt || Number(range[2]) >= target.size) {
+          await response.body?.cancel().catch(() => undefined);
+          await this.repo.deletePart(target.key);
+          return { status: "error", loaded: 0, total: target.size, message: "invalid Content-Range; retry download" };
+        }
+      }
+      // The pinned manifest, not a possibly encoded HTTP Content-Length,
+      // defines the final byte budget and honest download progress.
+      const total = target.size;
 
       report(startAt, total);
       const chunks: Uint8Array[] = part ? [part] : [];
       let loaded = startAt;
-      let lastPersist = startAt;
+      let nextPersist = Math.max(PERSIST_EVERY_BYTES, startAt * 2);
       const reader = response.body?.getReader();
       if (!reader) {
         const buffer = new Uint8Array(await response.arrayBuffer());
@@ -162,36 +176,49 @@ export class ModelDownloader {
         loaded += buffer.byteLength;
         report(loaded, total);
       } else {
-        for (;;) {
-          let read: ReadableStreamReadResult<Uint8Array>;
-          try {
-            read = await reader.read();
-          } catch (error) {
+        const abortReader = () => { void reader.cancel().catch(() => undefined); };
+        controller.signal.addEventListener("abort", abortReader, { once: true });
+        try {
+          for (;;) {
+            let read: ReadableStreamReadResult<Uint8Array>;
+            try {
+              read = await reader.read();
+            } catch (error) {
+              if (controller.signal.aborted) {
+                return this.persistCancelled(target, chunks, loaded, report);
+              }
+              await this.persistPart(target, chunks, loaded);
+              return {
+                status: "error",
+                loaded,
+                total,
+                message: error instanceof Error ? error.message : String(error),
+              };
+            }
             if (controller.signal.aborted) {
+              await reader.cancel().catch(() => undefined);
               return this.persistCancelled(target, chunks, loaded, report);
             }
-            await this.persistPart(target, chunks, loaded);
-            return {
-              status: "error",
-              loaded,
-              total,
-              message: error instanceof Error ? error.message : String(error),
-            };
+            if (read.done) break;
+            const value = read.value;
+            if (value && loaded + value.byteLength > target.size) {
+              await reader.cancel().catch(() => undefined);
+              await this.repo.deletePart(target.key);
+              return { status: "error", loaded, total: target.size, message: "download exceeds manifest size" };
+            }
+            if (value && value.byteLength > 0) {
+              chunks.push(value);
+              loaded += value.byteLength;
+              report(loaded, total);
+            }
+            if (loaded >= nextPersist) {
+              await this.persistPart(target, chunks, loaded);
+              nextPersist = Math.max(nextPersist * 2, loaded + PERSIST_EVERY_BYTES);
+            }
           }
-          if (read.done) break;
-          if (controller.signal.aborted) {
-            return this.persistCancelled(target, chunks, loaded, report);
-          }
-          const value = read.value;
-          if (value && value.byteLength > 0) {
-            chunks.push(value);
-            loaded += value.byteLength;
-            report(loaded, total);
-          }
-          if (loaded - lastPersist >= PERSIST_EVERY_BYTES) {
-            await this.persistPart(target, chunks, loaded);
-            lastPersist = loaded;
-          }
+        } finally {
+          controller.signal.removeEventListener("abort", abortReader);
+          reader.releaseLock();
         }
       }
 
@@ -219,6 +246,7 @@ export class ModelDownloader {
         };
       }
 
+      if (controller.signal.aborted) return this.persistCancelled(target, chunks, loaded, report);
       await this.repo.putBytes(target.key, bytes);
       await this.repo.deletePart(target.key);
       await this.repo.setMetadata({
@@ -231,6 +259,9 @@ export class ModelDownloader {
       });
       report(bytes.byteLength, target.size);
       return { status: "completed", loaded: bytes.byteLength, total: target.size };
+    } catch (error) {
+      return { status: "error", loaded: 0, total: target.size,
+        message: error instanceof Error ? error.message : "browser storage or network failed" };
     } finally {
       signal?.removeEventListener("abort", onAbort);
     }

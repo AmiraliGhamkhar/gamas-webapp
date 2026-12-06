@@ -20,6 +20,8 @@ def validate_pdf_artifact(content: bytes) -> None:
         reader = PdfReader(BytesIO(content), strict=True)
         if not reader.pages:
             raise ValueError("renderer returned a PDF with no pages")
+        if not any((page.extract_text() or "").strip() for page in reader.pages):
+            raise ValueError("renderer returned a PDF with no readable text")
     except Exception as exc:
         raise ValueError("renderer returned an invalid PDF document") from exc
 
@@ -33,6 +35,17 @@ def validate_docx_artifact(content: bytes) -> None:
                 raise ValueError("renderer returned an invalid DOCX package")
     except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
         raise ValueError("renderer returned an invalid DOCX package") from exc
+    from docx import Document
+
+    try:
+        document = Document(BytesIO(content))
+        # Include table text: a useful complete document need not contain prose.
+        text = " ".join(p.text for p in document.paragraphs)
+        text += " ".join(c.text for t in document.tables for r in t.rows for c in r.cells)
+        if not text.strip():
+            raise ValueError("DOCX contains no readable text")
+    except Exception as exc:
+        raise ValueError("renderer returned an unreadable or empty DOCX document") from exc
 
 
 #: Upper bound for one review sheet. The two embedded faces are about 0.35 MB in

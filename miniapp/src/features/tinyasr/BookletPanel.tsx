@@ -1,102 +1,137 @@
-/**
- * Booklet settings for a finished transcript.
- *
- * Cloud generation is a durable backend job. The backend now exposes
- * `POST /api/v1/jobs` (server-priced, atomically reserved; see
- * `API_CONTRACT.md` § Booklet jobs), but this panel is not wired to it yet and
- * there is no artifact download route for a web job. So it collects settings
- * and states the truth: the local transcript is saved, and generation has not
- * been requested. It never claims a job was created and never uploads media.
- */
-
-import { useState } from "react";
-import { api } from "../../services/api";
+/** Transcript-only submission. Audio/Blob/ASR state never crosses this boundary. */
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { api, ApiError, saveBlob, type BookletJob, type StudyAsset } from "../../services/api";
 import { useAsync } from "../../lib/useAsync";
 import { toFa, formatCredit } from "../../lib/format";
 import { Button, Card, SectionTitle, Segmented } from "../../ui/primitives";
 
-type Format = "pdf" | "docx" | "html";
+const terminal = (job: BookletJob) => ["completed", "failed", "cancelled"].includes(job.status);
+const labels: Record<string, string> = { queued: "در صف", running: "در حال پردازش", retry_wait: "انتظار تلاش خودکار", completed: "تکمیل شد", failed: "ناموفق", cancelled: "لغو شد" };
+function errorText(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "insufficient_balance") return "اعتبار کافی نیست. لطفاً اعتبار حساب را افزایش دهید.";
+    if (error.code === "queue_capacity") return "ظرفیت صف تکمیل است؛ کمی بعد دوباره تلاش کنید.";
+    if (error.kind === "network") return "ارتباط قطع شد. با همان متن دوباره تلاش کنید؛ شناسهٔ ثابت از ثبت تکراری جلوگیری می‌کند.";
+    if (error.status === 401) return "برای ادامه وارد حساب شوید.";
+  }
+  return "دریافت یا ثبت وضعیت انجام نشد. دوباره تلاش کنید.";
+}
+function remember(key: string, id: string) { try { localStorage.setItem(key, id); } catch { /* storage unavailable */ } }
+function recalled(key: string) { try { return localStorage.getItem(key); } catch { return null; } }
 
-export function BookletPanel({
-  durationSec,
-  wordCount,
-  disabled,
-}: {
-  durationSec: number;
-  wordCount: number;
-  disabled: boolean;
+export function BookletPanel({ transcript, title, wordCount, disabled }: {
+  transcript: string; title: string; wordCount: number; disabled: boolean;
 }) {
-  const [format, setFormat] = useState<Format>("pdf");
-  const [quiz, setQuiz] = useState(true);
+  const [format, setFormat] = useState<"pdf" | "docx">("pdf");
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [job, setJob] = useState<BookletJob | null>(null);
+  const [assets, setAssets] = useState<StudyAsset[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const credits = useAsync(() => api.getMe(), []);
-  const available = credits.data?.credit_seconds ?? null;
-  const requiredMinutes = Math.max(1, Math.ceil(durationSec / 60));
-  const availableMinutes = available === null ? null : Math.floor(available / 60);
+  const userId = credits.data?.user_id;
+  const key = userId === undefined ? null : `gamas:booklet:${userId}`;
+  const operation = useRef<AbortController | null>(null);
+  const locked = useRef(false);
+  const revision = useRef(0);
+  useEffect(() => () => operation.current?.abort(), []);
 
-  return (
-    <Card className="space-y-3">
-      <SectionTitle
-        title="تولید کتابچه از رونوشت"
-        hint="فقط متن رونوشت و این تنظیمات قابل ارسال هستند؛ فایل صوتی یا ویدیو هرگز ارسال نمی‌شود."
-      />
-      <div className="flex flex-wrap items-center gap-2 px-1">
-        <Segmented<Format>
-          ariaLabel="قالب کتابچه"
-          value={format}
-          onChange={setFormat}
-          options={[
-            { value: "pdf", label: "PDF" },
-            { value: "docx", label: "DOCX" },
-            { value: "html", label: "HTML" },
-          ]}
-        />
-        <Button
-          variant={quiz ? "primary" : "secondary"}
-          icon={quiz ? "check" : "cards"}
-          onClick={() => setQuiz((value) => !value)}
-        >
-          تولید خودکار آزمون مرور (۱۲ پرسش)
-        </Button>
-      </div>
+  // Restore by owner-scoped server lookup, even when no transcript draft is open.
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const version = revision.current;
+    const saved = recalled(key);
+    if (saved) setJobId(saved);
+    else void api.listJobs(controller.signal).then(({ jobs }) => {
+      if (controller.signal.aborted || revision.current !== version) return;
+      const recent = jobs.find((row) => row.job_type === "text_booklet");
+      if (recent) { remember(key, recent.job_id); setJobId(recent.job_id); }
+    }).catch(() => { /* no job is also a valid initial state */ });
+    return () => controller.abort();
+  }, [key]);
 
-      <div className="grid grid-cols-2 gap-3 px-1 text-[11px] text-faint">
-        <div>
-          اعتبار مورد نیاز:{" "}
-          <span className="nums text-text">{toFa(requiredMinutes)} دقیقه</span>
-        </div>
-        <div>
-          اعتبار موجود:{" "}
-          <span className="nums text-text">
-            {availableMinutes === null ? "—" : `${toFa(availableMinutes)} دقیقه`}
-          </span>
-          {credits.loading && " · در حال خواندن…"}
-        </div>
-        <div className="col-span-2">
-          واژه‌ها: <span className="nums text-text">{toFa(wordCount)}</span>
-          {available !== null && (
-            <span className="mr-2 nums">({formatCredit(available)})</span>
-          )}
-        </div>
-      </div>
+  useEffect(() => {
+    if (!jobId || !key) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let delay = 2000;
+    async function poll() {
+      try {
+        const { job: current } = await api.getJob(jobId!, controller.signal);
+        if (controller.signal.aborted) return;
+        setJob(current); setError(""); delay = 2000;
+        if (current.status === "completed" && current.result_reference?.pack_id) {
+          const pack = await api.getPack(current.result_reference.pack_id, controller.signal);
+          if (!controller.signal.aborted) setAssets(pack.assets);
+        }
+        if (!terminal(current)) timer = setTimeout(poll, delay);
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        setError(errorText(failure));
+        if (failure instanceof ApiError && [401, 403, 404].includes(failure.status ?? 0)) return;
+        delay = Math.min(delay * 2, 15000);
+        timer = setTimeout(poll, delay);
+      }
+    }
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [jobId, key, refresh]);
 
-      <div className="rounded-field border border-line bg-bg p-3 text-[11px] leading-5 text-faint">
-        تولید کتابچهٔ ابری به اینترنت نیاز دارد. نقطهٔ ثبت کار در سرور آماده است
-        (<span className="nums" dir="ltr">POST /api/v1/jobs</span>، مستند در{" "}
-        <span className="nums" dir="ltr">API_CONTRACT.md</span> § Booklet jobs)، اما این صفحه هنوز به
-        آن وصل نشده و درخواستی ثبت نمی‌شود. رونوشت به‌صورت محلی ذخیره می‌ماند و می‌توانید آن را کپی یا
-        دریافت کنید.
-      </div>
-
-      <div className="px-1">
-        <Button variant="primary" icon="spark" disabled>
-          تولید کتابچهٔ ابری (در دسترس نیست)
-        </Button>
-      </div>
-      {disabled && (
-        <p className="px-1 text-[11px] text-faint">
-          برای مشاهدهٔ تنظیمات، ابتدا یک رونوشت محلی تکمیل کنید.
-        </p>
-      )}
-    </Card>
-  );
+  async function act(action: "create" | "retry" | "cancel") {
+    if (!key || locked.current) return;
+    locked.current = true; revision.current += 1; setBusy(true); setError("");
+    const controller = new AbortController(); operation.current = controller;
+    try {
+      let response;
+      if (action === "create") {
+        const body = { raw_text: transcript.trim(), title: title.trim(), language: "auto" as const,
+          note_mode: "full" as const, output_formats: [format] };
+        const bytes = new TextEncoder().encode(JSON.stringify(body));
+        if (!body.raw_text || bytes.length > 1_000_000 || body.title.length > 200) {
+          setError("متن خالی، عنوان بیش از ۲۰۰ نویسه یا حجم درخواست بیش از حد مجاز است."); return;
+        }
+        const digest = await crypto.subtle.digest("SHA-256", bytes);
+        const idempotency_key = "web:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+        response = await api.createBookletJob({ ...body, idempotency_key }, controller.signal);
+      } else if (action === "retry" && job) response = await api.retryJob(job.job_id, controller.signal);
+      else if (job) response = await api.cancelJob(job.job_id, controller.signal);
+      if (!response || controller.signal.aborted) return;
+      remember(key, response.job.job_id); setAssets([]); setJob(response.job);
+      setJobId(response.job.job_id); setRefresh(v => v + 1);
+    } catch (failure) { if (!controller.signal.aborted) setError(errorText(failure)); }
+    finally { locked.current = false; if (!controller.signal.aborted) setBusy(false); }
+  }
+  async function download(asset: StudyAsset) {
+    const packId = job?.result_reference?.pack_id;
+    if (!packId) return;
+    try { const file = await api.downloadAsset(packId, asset.asset_id); saveBlob(file.blob, file.filename ?? asset.title); }
+    catch (failure) { setError(errorText(failure)); }
+  }
+  return <Card className="space-y-3">
+    <SectionTitle title="تولید کتابچه از رونوشت" hint="فقط متن ارسال می‌شود؛ صوت و ویدیو در مرورگر می‌مانند." />
+    <Segmented<"pdf" | "docx"> ariaLabel="قالب کتابچه" value={format} onChange={setFormat}
+      options={[{ value: "pdf", label: "PDF" }, { value: "docx", label: "DOCX" }]} />
+    <p>واژه‌ها: {toFa(wordCount)} · اعتبار: {credits.data ? formatCredit(credits.data.credit_seconds) : "—"}</p>
+    <p className="text-sm">هزینه در سرور تعیین و هنگام ثبت رزرو می‌شود. آزمون جداگانه است.</p>
+    <Button variant="primary" disabled={disabled || busy || !key || (!!job && !terminal(job))} onClick={() => void act("create")}>
+      {busy ? "در حال ثبت…" : "تولید کتابچهٔ ابری"}
+    </Button>
+    {credits.error && <p role="alert">{credits.error}<Button onClick={credits.reload}>بررسی حساب</Button></p>}
+    {error && <p role="alert">{error}</p>}
+    {job && <div role="status" className="space-y-2">
+      <p>{labels[job.status]} · <span dir="ltr">{job.job_id}</span></p>
+      {job.progress_message && <p>{job.progress_message}</p>}
+      <p dir="ltr">{job.stage}</p>
+      {job.reserved_seconds > 0 && <p>اعتبار رزروشده: {formatCredit(job.reserved_seconds)}</p>}
+      {job.safe_error_message && <p>{job.safe_error_message}</p>}
+      {job.error_code && <p dir="ltr">{job.error_code}</p>}
+      {["queued", "retry_wait"].includes(job.status) && <Button disabled={busy} onClick={() => void act("cancel")}>لغو کار</Button>}
+      {job.can_retry && <Button disabled={busy} onClick={() => void act("retry")}>تلاش دوباره با رزرو اعتبار</Button>}
+      {assets.map(asset => <Button key={asset.asset_id} onClick={() => void download(asset)}>دریافت {asset.kind.toUpperCase()}</Button>)}
+      {job.status === "completed" && <Link to="/app/library">مشاهده در کتابخانه</Link>}
+    </div>}
+  </Card>;
 }

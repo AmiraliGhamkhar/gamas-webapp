@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection
 import copy
+from dataclasses import dataclass
 from datetime import datetime
 import hashlib
 import logging
@@ -257,6 +258,12 @@ def validate_text_booklet_payload(
         maximum=86_400,
     )
     out["output_formats"] = _clean_output_formats(payload.get("output_formats"))
+    if out["language"] not in {"auto", "fa", "fa-IR"}:
+        raise InvalidJobPayloadError("booklet output currently supports Persian only")
+    if out["note_mode"] not in {"", "full"}:
+        raise InvalidJobPayloadError("only full booklet generation is supported")
+    if set(out["output_formats"]) - {"pdf", "docx"}:
+        raise InvalidJobPayloadError("text booklet exports support PDF and DOCX only")
     if payload.get("external_ref") is not None:
         out["external_ref"] = _clean_plain_ref(
             payload.get("external_ref"), field_name="external_ref"
@@ -467,6 +474,33 @@ def _resolve_safe_path(raw_path: str, storage_root: Path | None) -> Path:
     return candidate.resolve()
 
 
+@dataclass(frozen=True)
+class BookletInput:
+    """Validated worker input; identity comes from the durable job, not its body.
+
+    The current engine writes formal Persian, and only full notes are supported.
+    Structured Web content remains available as the stored notes_json model.
+    """
+
+    user_id: int
+    job_id: str
+    transcript: str
+    source_title: str
+    language: str
+    output_formats: tuple[str, ...]
+    note_mode: str
+    metadata: dict[str, Any]
+
+    @classmethod
+    def from_job(cls, ctx: JobContext, transcript: str, *, max_text_bytes: int) -> BookletInput:
+        payload = validate_text_booklet_payload(
+            {**ctx.payload, "raw_text": transcript}, max_text_bytes=max_text_bytes
+        )
+        formats = tuple(payload["output_formats"])
+        return cls(ctx.user_id, ctx.job_id, transcript, payload["title"],
+                   payload["language"], formats, "full", payload.get("external_ref", {}))
+
+
 class TextBookletProcessor:
     """Transport-neutral durable processor for ``text_booklet`` jobs.
 
@@ -518,7 +552,14 @@ class TextBookletProcessor:
                 error_code="input_too_large",
                 safe_message="حجم متن ورودی بیش از حد مجاز است.",
             )
-        text = path.read_text(encoding="utf-8").strip()
+        with path.open("rb") as stream:
+            content = stream.read(self._max_text_bytes + 1)
+        if len(content) > self._max_text_bytes:
+            raise InvalidJobPayloadError("stored transcript exceeds size limit")
+        expected_hash = payload.get("text_sha256")
+        if expected_hash and hashlib.sha256(content).hexdigest() != expected_hash:
+            raise InvalidJobPayloadError("stored transcript checksum mismatch")
+        text = content.decode("utf-8").strip()
         if not text:
             raise PermanentJobError(
                 "text_booklet storage file is empty",
@@ -538,7 +579,10 @@ class TextBookletProcessor:
         billed_seconds = booklet_price_seconds(ctx.payload)
 
         await ctx.report_progress(10, stage="loading_input", message="خواندن متن ورودی")
-        raw_text = self._load_text(ctx.payload)
+        from .fileio import run_file_io
+
+        raw_text = await run_file_io(self._load_text, ctx.payload)
+        request = BookletInput.from_job(ctx, raw_text, max_text_bytes=self._max_text_bytes)
         normalized = NormalizedDocument.from_source_text(
             raw_text, source_type="txt", title=title
         )
@@ -554,13 +598,16 @@ class TextBookletProcessor:
             submission_id = await ctx.db.create_submission(
                 ctx.user_id, "text_booklet", file_name
             )
+        owner = await ctx.db.submission(submission_id)
+        if owner is None or owner.user_id != ctx.user_id:
+            raise InvalidJobPayloadError("submission ownership mismatch")
         await ctx.db.set_submission_status(submission_id, "processing")
 
-        # Save normalized input transcript early so diagnostics/partial recovery work.
+        # Save the complete input transcript before any model operation.
         await ctx.db.save_transcription(
             submission_id,
             engine="direct_text",
-            text=normalized.text,
+            text=raw_text,
             notes_json="",
         )
 
@@ -621,17 +668,29 @@ class TextBookletProcessor:
         await ctx.db.save_transcription(
             submission_id,
             engine="direct_text",
-            text=normalized.text,
+            text=raw_text,
             notes_json=notes_json,
             speaker_turns_json=None,
             diarization_attempted=False,
             overlap_count=0,
         )
+        from .booklet_output import persist_booklet_outputs
+
+        outputs = await persist_booklet_outputs(
+            ctx, notes, submission_id=submission_id, title=title,
+            file_name=file_name, output_formats=request.output_formats,
+            pdf_engine=getattr(self._settings, "note_pdf_engine", "typst"),
+        )
+        ctx.ensure_active()
         if billed_seconds > 0 and hold_state in {"reserved", "held"}:
             await ctx.db.settle_hold(submission_id, billed_seconds)
+        await ctx.db.study_packs.study_pack_finalize(
+            ctx.user_id, outputs["pack_id"], status="ready",
+        )
         await ctx.db.set_submission_status(submission_id, "done")
 
         return {
+            **outputs,
             "kind": JOB_TYPE_TEXT_BOOKLET,
             "submission_id": submission_id,
             "title": getattr(notes, "title", "") or title or file_name,
@@ -688,7 +747,7 @@ def register_default_handlers(
 
 
 def _write_private_text(directory: Path, job_id: str, text: str) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     target = directory / f"{job_id}.txt"
     tmp = directory / f".{job_id}.{uuid.uuid4().hex[:6]}.tmp"
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
@@ -704,6 +763,15 @@ def _write_private_text(directory: Path, job_id: str, text: str) -> Path:
             pass
         raise
     return target
+
+
+def can_retry_booklet(job: JobRecord) -> bool:
+    return (
+        job.job_type == JOB_TYPE_TEXT_BOOKLET and job.status == "failed"
+        and job.error_code in {"timeout", "connection_error", "database_busy",
+                               "http_transport", "llm_transient", "io_error", "lease_expired"}
+        and job.billing_status in {"released", "none"}
+    )
 
 
 class JobSubmissionService:
@@ -926,7 +994,7 @@ class JobSubmissionService:
             "language": language,
             "note_mode": note_mode,
             "billed_seconds": billed_seconds,
-            "output_formats": output_formats or ["pdf"],
+            "output_formats": ["pdf"] if output_formats is None else output_formats,
         }
         if external_ref is not None:
             payload["external_ref"] = external_ref
@@ -935,8 +1003,11 @@ class JobSubmissionService:
             self.text_storage_dir is not None
             and len(text_bytes) > self.inline_text_limit_bytes
         ):
-            written_path = _write_private_text(
-                self.text_storage_dir, assigned_job_id, cleaned_text
+            from .fileio import run_file_io_resource
+
+            written_path = await run_file_io_resource(
+                _write_private_text, lambda path: path.unlink(missing_ok=True),
+                self.text_storage_dir, assigned_job_id, cleaned_text,
             )
             payload["storage_path"] = str(written_path)
             payload["text_bytes"] = len(text_bytes)
@@ -1126,6 +1197,27 @@ class JobSubmissionService:
             create_study_pack=create_study_pack,
             study_pack_source_type="document",
             on_duplicate=on_duplicate,
+        )
+
+    async def retry_text_booklet(self, job_id: str, *, user_id: int) -> EnqueueResult:
+        """A manual retry is a fresh admission, never a reset of ledger history.
+
+        One successor per failed job; concurrent/replayed retries deduplicate.
+        Permanent input/quality/auth failures and cancelled jobs are ineligible.
+        """
+        from .db_jobs import JobNotFoundError
+
+        job = await self._db.jobs.get(job_id, user_id=user_id)
+        if job is None:
+            raise JobNotFoundError(job_id)
+        if not can_retry_booklet(job):
+            raise InvalidJobPayloadError("job_not_retryable")
+        return await self.submit_job(
+            user_id=user_id, job_type=JOB_TYPE_TEXT_BOOKLET,
+            payload=job.payload, source="web", create_submission=True,
+            submission_kind="text_booklet",
+            submission_filename=job.payload.get("file_name"),
+            idempotency_key=f"retry:{job.job_id}",
         )
 
     async def get_job(

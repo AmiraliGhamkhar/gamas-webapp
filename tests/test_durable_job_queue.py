@@ -104,6 +104,8 @@ class TelegramDecouplingTests(unittest.TestCase):
         "gamas_bot/db_jobs.py",
         "gamas_bot/job_worker.py",
         "gamas_bot/job_service.py",
+        "gamas_bot/booklet_output.py",
+        "gamas_bot/booklet_service.py",
     )
 
     def test_ast_has_no_telethon_imports(self) -> None:
@@ -1100,11 +1102,18 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
             raw_text="مقدمه ای بر الگوریتم ها و ساختمان داده ها برای دانشجویان مهندسی.",
             title="الگوریتم ۱",
             billed_seconds=600,
+            output_formats=["pdf", "docx"],
             source="web",
             idempotency_key="web-booklet-1",
             max_attempts=3,
         )
         sub_id = int(enq.job.submission_id or 0)
+        from gamas_bot.notes import StructuredNotes, NoteSection
+        real_notes = StructuredNotes(
+            title="الگوریتم ۱", summary="مقدمهٔ الگوریتم‌ها",
+            sections=(NoteSection(heading="مقدمه", paragraphs=("الگوریتم مجموعه‌ای از گام‌های دقیق برای حل مسئله است.",)),),
+            key_points=("گام‌های دقیق",),
+        )
         attempts = 0
 
         async def _fake_generate(source, _settings, _session, **kwargs):
@@ -1117,7 +1126,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
                 raise LLMTransientError("provider 503 retry please")
             if on_stage is not None:
                 await on_stage("merging")
-            return _DummyNotes("الگوریتم ۱")
+            return real_notes
 
         processor = TextBookletProcessor(
             settings,
@@ -1134,8 +1143,23 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
                 retry_policy=RetryPolicy(base_delay_seconds=5.0, max_delay_seconds=30.0, jitter_ratio=0.0),
             ),
         )
-        fake_finalized = SimpleNamespace(notes=_DummyNotes("الگوریتم ۱"))
-        with patch("gamas_bot.booklet_service.finalize", return_value=fake_finalized):
+        fake_finalized = SimpleNamespace(notes=real_notes)
+        from gamas_bot.booklet_output import persist_booklet_outputs
+        output_attempts = 0
+
+        async def interrupted_output(*args, **kwargs):
+            nonlocal output_attempts
+            result = await persist_booklet_outputs(*args, **kwargs)
+            output_attempts += 1
+            if output_attempts == 1:
+                # Simulate worker interruption after file persistence, before completion.
+                raise TimeoutError("output worker interrupted")
+            return result
+
+        with (
+            patch("gamas_bot.booklet_service.finalize", return_value=fake_finalized),
+            patch("gamas_bot.booklet_output.persist_booklet_outputs", side_effect=interrupted_output),
+        ):
             # Attempt 1 fails transiently AFTER reserving hold (600s).
             self.assertTrue(await worker.run_once())
             mid = await self.db.jobs.get(enq.job.job_id)
@@ -1145,6 +1169,13 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
 
             # Attempt 2 reuses the open hold (no UNIQUE error, no double reserve!) and settles ONCE.
             self.clock.advance(6.0)
+            self.assertTrue(await worker.run_once())
+            interrupted = await self.db.jobs.get(enq.job.job_id)
+            self.assertEqual(interrupted.status, "retry_wait")
+            self.assertEqual(await self.db.ensure_submission_hold(-5001, sub_id, 600), "held")
+            pack = await self.db.study_packs.study_pack_get_for_submission(-5001, sub_id)
+            self.assertEqual(pack["status"], "processing")
+            self.clock.advance(11.0)
             self.assertTrue(await worker.run_once())
 
         done = await self.db.jobs.get(enq.job.job_id)
@@ -1165,6 +1196,14 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         sub = await self.db.submission(sub_id)
         assert sub is not None
         self.assertEqual(sub.status, "done")
+        pack_id = result_ref["pack_id"]
+        assets = await self.db.study_packs.study_pack_assets(-5001, pack_id)
+        self.assertEqual({a["kind"] for a in assets}, {"pdf", "docx"})
+        self.assertEqual(await self.db.study_packs.study_pack_assets(1002, pack_id), [])
+        for kind in ("booklet", "docx"):
+            artifact = await self.db.binary_artifact(sub_id, -5001, kind)
+            self.assertTrue(artifact["content"])
+            self.assertIsNone(await self.db.binary_artifact(sub_id, 1002, kind))
 
     async def test_unlimited_user_hold_helper(self) -> None:
         await self.db.set_unlimited(1002, True, admin_id=1)

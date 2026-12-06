@@ -48,6 +48,7 @@ _V1_LIB_PACK_RE = re.compile(r"^/api/v1/library/(\d+)$")
 _V1_LIB_ASSETS_RE = re.compile(r"^/api/v1/library/(\d+)/assets$")
 _V1_LIB_DL_RE = re.compile(r"^/api/v1/library/(\d+)/download/(\d+)$")
 _V1_REVIEW_Q_RE = re.compile(r"^/api/v1/review/questions/(\d+)$")
+_V1_JOB_ACTION_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})/(cancel|retry)$")
 _V1_JOB_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})$")
 
 # Match paths before authentication so an unknown API path never falls through
@@ -71,7 +72,7 @@ _API_PATHS = frozenset({
     "/api/v1/auth/verify/email/resend",
 })
 _API_PATH_PATTERNS = (_PACK_RE, _ASSET_DL_RE, _V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
-                      _V1_LIB_DL_RE, _V1_REVIEW_Q_RE, _V1_JOB_RE)
+                      _V1_LIB_DL_RE, _V1_REVIEW_Q_RE, _V1_JOB_RE, _V1_JOB_ACTION_RE)
 
 
 def _known_api_path(path: str) -> bool:
@@ -93,7 +94,16 @@ def _job_payload(record: Any) -> dict[str, Any]:
     UI needs are exposed. Billing state is included because it is what makes a
     charge explainable to its owner.
     """
+    from .job_service import can_retry_booklet
+
+    result = record.parsed_result_reference() if record.status == "completed" else None
+    # Whitelist Web navigation references; never return provider/path internals.
+    result = ({k: result[k] for k in ("pack_id", "asset_ids", "submission_id", "title")
+               if k in result} if isinstance(result, dict) else None)
     return {
+        "result_reference": result,
+        "can_retry": can_retry_booklet(record),
+        "started_at": record.started_at,
         "job_id": record.job_id,
         "job_type": record.job_type,
         "status": record.status,
@@ -1264,7 +1274,7 @@ def make_wsgi_app(
                         start_response, "200 OK", asyncio.run(_with_db(cfg, _jobs))
                     )
 
-                if method not in _MUTATING_METHODS:
+                if method != "POST":
                     return _json_response(
                         start_response,
                         "405 Method Not Allowed",
@@ -1273,6 +1283,12 @@ def make_wsgi_app(
                     )
 
                 # ------------------------- atomic, server-priced job admission
+                try:
+                    body_size = int(environ.get("CONTENT_LENGTH") or 0)
+                except (TypeError, ValueError):
+                    body_size = 0
+                if body_size > 1_048_576:
+                    return _json_response(start_response, "413 Payload Too Large", {"error": "payload_too_large"})
                 body = _read_json_body(environ)
                 raw_text = body.get("raw_text")
                 if not isinstance(raw_text, str) or not raw_text.strip():
@@ -1292,7 +1308,13 @@ def make_wsgi_app(
                         {"error": "idempotency_key must be a string"},
                         method=method,
                     )
-                output_formats = body.get("output_formats") or ["pdf"]
+                for field in ("title", "file_name", "language", "note_mode"):
+                    if field in body and not isinstance(body[field], str):
+                        return _json_response(start_response, "400 Bad Request",
+                                              {"error": f"{field} must be a string"})
+                if isinstance(idem_raw, str) and idem_raw.strip().startswith("retry:"):
+                    return _json_response(start_response, "400 Bad Request", {"error": "reserved_idempotency_key"})
+                output_formats = body.get("output_formats", ["pdf"])
                 if not isinstance(output_formats, list) or not all(
                     isinstance(item, str) for item in output_formats
                 ):
@@ -1305,7 +1327,9 @@ def make_wsgi_app(
 
                 async def _admit(db: Database) -> Any:
                     await db.ensure_user(int(user_id), "")
-                    service = JobSubmissionService.from_settings(db, cfg)
+                    service = JobSubmissionService.from_settings(
+                        db, cfg, text_storage_dir=cfg.db_path.parent / "job_inputs",
+                    )
                     return await service.submit_text_booklet(
                         user_id=int(user_id),
                         raw_text=raw_text,
@@ -1338,7 +1362,7 @@ def make_wsgi_app(
                     return _json_response(
                         start_response, "403 Forbidden", {"error": "user_banned"}, method=method
                     )
-                except (QueueCapacityError, JobQueueError) as exc:
+                except QueueCapacityError as exc:
                     METRICS.record_job_rejected()
                     return _json_response(
                         start_response,
@@ -1368,9 +1392,32 @@ def make_wsgi_app(
                     method=method,
                 )
 
-            if path == "/api/v1/jobs/cancel" and method in _MUTATING_METHODS:
+            action_match = _V1_JOB_ACTION_RE.match(path)
+            if action_match and action_match.group(2) == "retry" and method == "POST":
+                async def _retry(db: Database) -> Any:
+                    return await JobSubmissionService.from_settings(db, cfg).retry_text_booklet(
+                        action_match.group(1), user_id=int(user_id),
+                    )
+                try:
+                    result = asyncio.run(_with_db(cfg, _retry))
+                except JobNotFoundError:
+                    return _json_response(start_response, "404 Not Found", {"error": "job_not_found"})
+                except InsufficientBalanceError:
+                    return _json_response(start_response, "402 Payment Required", {"error": "insufficient_balance"})
+                except UserBannedError:
+                    return _json_response(start_response, "403 Forbidden", {"error": "user_banned"})
+                except ValueError:
+                    return _json_response(start_response, "409 Conflict", {"error": "job_not_retryable"})
+                except (QueueCapacityError, JobQueueError):
+                    return _json_response(start_response, "429 Too Many Requests", {"error": "queue_capacity"})
+                return _json_response(start_response, "200 OK" if result.deduplicated else "201 Created",
+                                      {"job": _job_payload(result.job), "deduplicated": result.deduplicated,
+                                       "price_seconds": booklet_price_seconds()})
+
+            if (path == "/api/v1/jobs/cancel" or
+                (action_match and action_match.group(2) == "cancel")) and method == "POST":
                 body = _read_json_body(environ)
-                job_id = str(body.get("job_id") or "").strip()
+                job_id = action_match.group(1) if action_match else str(body.get("job_id") or "").strip()
                 if not job_id:
                     return _json_response(
                         start_response,

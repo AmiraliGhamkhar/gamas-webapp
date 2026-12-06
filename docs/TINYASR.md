@@ -25,6 +25,7 @@ header comment still says 8. The manifest therefore pins `apiVersion: 9`.
 | Media | `miniapp/src/tinyasr/media.ts` | Browser-side decode to mono f32 16 kHz, format inspection, AudioWorklet microphone resampler. |
 | Worker | `miniapp/src/tinyasr/worker.ts` + `glue.ts` | WASM instantiation, model load, `tinyasr_file_*` and `tinyasr_session_*` calls, event streaming. |
 | Protocol | `miniapp/src/tinyasr/protocol.ts` | The real worker messages and the library's JSON events; transcript assembly. |
+| Runtime manager | `miniapp/src/tinyasr/runtimeManager.ts` | One leased runtime per tab, navigation reuse, idle/page-hide resource release. |
 | Session | `miniapp/src/tinyasr/session.ts` | Orchestration: capabilities, variant choice, install, file/live jobs, drafts. |
 | UI | `miniapp/src/features/tinyasr/*` | Model manager, transcription workspace, transcript editor, booklet settings. |
 
@@ -63,12 +64,16 @@ path is the default. See `docs/DEPLOYMENT.md`.
 
 ### Persistence
 
-Bytes are written to OPFS when `navigator.storage.getDirectory()` exists, to
+Bytes are written to OPFS only after a real writable-stream probe succeeds, to
 IndexedDB blobs otherwise, and to memory as a last resort (the UI labels the
 backend honestly). A completed file's metadata is written only after the full
 SHA-256 matches, so an interrupted write can never be reported as installed.
 Partial downloads keep their bytes plus a `partSize` metadata row; a retry
-sends `Range: bytes=<partSize>-` and appends on `206`, or starts over on `200`.
+sends `Range: bytes=<partSize>-` and appends only after validating the `206`
+`Content-Range` against the pinned file size and stored offset, or starts over
+on `200`. Incompatible-version partials are discarded. Oversized streamed
+responses are refused. Checkpoints grow geometrically to avoid repeatedly
+copying/writing the full growing buffer every megabyte.
 The browser HTTP cache is never treated as permanent storage.
 
 Transcript drafts live in a separate IndexedDB database and are never uploaded.
@@ -84,37 +89,130 @@ redistribution of the fetched files must comply with GPL-3.0-or-later, including
 source-release obligations. The upstream model also attributes YODAS v3
 (CC BY 3.0) and Silero VAD (MIT).
 
-## Booklet generation
+## Runtime lifecycle and UI states
 
-`API_CONTRACT.md` § *Booklet jobs* is explicit: there are **no** `/api/v1/jobs`
-endpoints, and no API may call the generation boundary synchronously or claim
-web generation is available. The transcript editor therefore saves drafts
-locally, offers copy/plain-text export, and the booklet panel states this
-truth. Cloud generation would require internet plus a backend job endpoint that
-does not exist yet. No endpoint was invented.
+The application-level manager shares one `AsrSession` per tab. Install/model-load
+requests for the same model are single-flight; repeated warm installation does
+not create another worker or redownload assets. Other inference/install operations
+are refused while busy. Navigation aborts downloads and inference, but an idle
+loaded model may be reused for 30 seconds. Idle expiry disposes the worker and
+closes its database connection. Page hide unloads worker state; the next use can
+reload verified persistent bytes. Persisting a model **does not** mean keeping it
+permanently resident in RAM. Tabs do not share an inference session.
 
-## Tests and what they do not prove
+Initialization/model handshakes have a 120-second deadline; file inference has a
+two-hour wall-clock deadline independent of the one-hour input limit. Worker
+`error`/`messageerror`, silent timeouts and cancellation reject pending callers.
+Cancelling synchronous file inference terminates the worker rather than waiting
+for a queued message that cannot run during a WASM call. The next attempt reloads
+verified local assets. Worker initialization and model messages are serialized;
+model error-buffer lifetime, paragraph-load errors and NULL-next file completion
+are regression-tested with an ABI double.
 
-`miniapp/src/test/tinyasr.test.ts` covers SHA-256, the pinned manifest,
-transcript assembly, the storage fallback, resumable/corrupt/cancelled
-downloads, unsupported media, the single-thread fallback and worker failure
-propagation. It runs in jsdom with an injected fake worker.
+The UI distinguishes cached-on-disk from initialized/ready, downloading from
+initializing, paused/partial from corrupt/error, and unsupported capabilities.
+Microphone support is detected separately from file decoding. Unsupported browsers
+are told to update/switch browsers or use a text transcript; there is no hidden
+server-audio fallback. Storage persistence is reported only when the browser
+confirms it, never inferred from OPFS/IndexedDB availability. Browser eviction,
+private browsing, user cache clearing and per-origin quota remain possible.
 
-Outside jsdom, the glue was exercised against the real pinned artifacts in
-Node: `tinyasr.wasm` instantiates with `{ env: { now } }`, reports version 9,
-and `tinyasr_load` accepts the gunzipped `en-fa.tzf` + `silero_vad.onnx` and
-rejects a corrupt model with a reason instead of crashing. That is not a
-browser test.
+Verified bytes are re-hashed before a cold load. Missing/old metadata can be
+rebuilt from bytes matching the current pinned manifest, without a download.
+A storage write/quota failure must not publish installed metadata. IndexedDB
+fallback uses its real inline-key schema and propagates failed transactions.
+Models, runtime and drafts are separate from raw media: raw media is not written
+to OPFS/IndexedDB by transcription.
 
-It does **not** verify real browser behaviour: OPFS writes, IndexedDB fallback
-selection, AudioWorklet microphone resampling, `decodeAudioData` of real media,
-`crossOriginIsolated` threading, download resumption against a real server, or
-transcription accuracy on real speech. Those need a real browser on
-representative desktop and mobile hardware; the feature is not claimed
-production-ready.
+## Media bounds and codec compatibility
 
-No device benchmark was run in this environment. The workspace reports the
-real-time factor (`elapsed / audio duration`) and the transcript duration, but
-memory use and absolute transcription time on representative phones and
-desktops are still to be measured. The one-hour cap in `media.ts` is a memory
-guard, not a measured limit.
+- Compressed source: at most **64 MiB**, checked before `arrayBuffer()`.
+- Duration: at most **one hour**, checked in native metadata preflight when
+  available, after decode, at the PCM session boundary and inside the worker.
+- Decoded audio: at most **256 MiB** of samples before allocating a resample.
+- PCM must be nonempty 16 kHz mono with duration/length consistency. Microphone
+  capture has both wall-clock/sample limits and closes tracks, ports and contexts.
+- Worklet and metadata object URLs are revoked on success, failure and abort.
+- A native metadata probe is best-effort; codec/metadata errors never count as a
+  successful decode. `decodeAudioData` remains the authoritative decoder.
+
+The current engine's file ABI takes the **whole PCM file**. This implementation
+therefore still uses whole-file WebAudio decoding/resampling, not streaming video
+demuxing or arbitrary segmented inference. Main-thread JS does orchestration;
+WebAudio performs native decoding and the recognizer runs in the Worker. The
+256 MiB decoded-size guard is necessarily **after native decoding**: a small,
+highly compressed file can exhaust a low-memory device during native decode
+before JS regains control. These limits reduce risk, not guarantee peak RAM.
+One hour is an upper admission limit, not a promise that all one-hour files fit
+all phones. Shorten/convert locally when decoding fails. No server upload fallback
+or new inference engine was introduced without measurements.
+
+| Candidate input | Actual support rule |
+| --- | --- |
+| MP3, WAV | Native decode must succeed; WAV bit depth/codec may still be unsupported. |
+| M4A, AAC | Container/profile must be supported by the browser/OS decoder. |
+| OGG/Opus/Vorbis | Browser/OS and codec dependent; no blanket Safari claim. |
+| MP4, WebM | Only when WebAudio can decode the contained audio track. Video playback support alone is insufficient. |
+| MOV, MKV, AVI, other selected video | Candidate extensions only, **not certified supported**. Missing audio tracks, unsupported demuxers and corrupt containers produce decode errors. Convert to a supported audio file locally. |
+
+## Booklet generation and privacy
+
+The edited transcript can be explicitly sent through the cookie/CSRF-authenticated
+`POST /api/v1/jobs` workflow documented in `API_CONTRACT.md`. `BookletPanel` receives
+text/title/count only, never the source Blob, microphone stream or PCM. It submits
+only text and allowlisted settings. Models/runtime may be downloaded from the
+configured asset origins; audio decoding and inference do not upload media.
+Local source references exist only while the workspace needs them; navigation
+stops capture and aborts active work. Draft persistence stores the transcript,
+not source audio. Only finalized file inference is reported complete; cancelling
+or crashing cannot turn partial transcript events into a successful file result.
+
+## Tests, compatibility matrix and measurements
+
+The latest automated run: **120 frontend tests passed**; TypeScript/Vite production
+build passed. Relevant suites are `tinyasr.test.ts`, `tinyasr_production.test.ts`,
+`tinyasr_worker.test.ts`, and the transcript-only `booklet_jobs.test.tsx`.
+`fake-indexeddb` is a test-only dependency used to execute real IndexedDB schema
+operations and repository recreation. Network, WebAudio, OPFS handles, Worker and
+WASM ABI behavior are simulated where browser/device execution is unavailable.
+Tests cover corruption repair, verified reuse, partial resume/range mismatch,
+mid-stream abort, quota/persistence failure, OPFS-to-IDB selection, model/cache
+reuse, Worker crash/timeout/cancel/concurrency, decode/codec failure, empty/large/
+over-hour media, microphone cleanup and transcript-only API delivery.
+
+| Target | Automated capability profile | Real browser/device execution |
+| --- | --- | --- |
+| Android Chrome | Non-isolated, single-thread profile passed | Not run |
+| iOS Safari | No SAB/non-isolated fallback profile passed | Not run |
+| Desktop Chrome | Isolated/SAB multi-thread selection profile passed | Not run |
+| Desktop Firefox | Isolated/SAB selection plus IDB fallback simulations passed | Not run |
+| Desktop Edge | Isolated/SAB selection profile passed | Not run |
+
+These profiles test **feature decisions**, not actual browser compatibility or
+successful real WASM/audio recognition. The pinned binaries/models were not
+fetched or benchmarked in this change. No physical device benchmark, peak-memory
+measurement or production failure rate is claimed.
+
+For a deployment/device qualification run:
+
+1. Fetch pinned assets using `scripts/fetch_tinyasr_assets.py`, serve them over
+   HTTPS, and use the browser's actual storage backend. Serve `.gz` artifacts as
+   the pinned compressed bytes, not with transparent `Content-Encoding: gzip`.
+   A cross-origin asset host needs CORS and readable `Content-Range` for resume.
+2. Test MP3/WAV/M4A/AAC/OGG plus MP4/WebM/MOV with supported/unsupported codecs,
+   no-audio/corrupt files, near-boundary sizes/durations and short real speech on
+   each target above. Verify microphone permission denial, background/page-hide,
+   navigation, refresh/reuse, download cancellation, lost network and recovery.
+3. Record `session.timings`: download+verification time, WASM initialization,
+   model load, cold-start time, warm-reuse time and inference time (milliseconds).
+   Warm reuse is the already-loaded fast path, not a claimed warm inference
+   benchmark. File results report measured RTF (inference elapsed/audio duration),
+   excluding download/model initialization and WebAudio decode. Record total
+   end-to-end duration separately with `performance.now()` around the full flow.
+4. Capture whole-process peak memory with browser/device profiling tools; JS heap
+   alone omits native decoded audio and WASM memory. Count observed failures and
+   successes over representative runs, not just unit tests. In-memory file
+   counters are diagnostic only, not a production failure-rate estimate.
+5. Record browser/OS/device, file/codec/duration, selected runtime variant, storage
+   backend, cold/warm condition, times, peak memory and exact failure stage. Do
+   not publish performance numbers until those measurements exist.

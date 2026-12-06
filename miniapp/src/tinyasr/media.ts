@@ -31,6 +31,20 @@ const VIDEO_EXTENSIONS = ["mp4", "m4v", "mkv", "mov", "webm", "avi", "ogv"];
  * too much for a phone. This is a memory guard, not a speech limit.
  */
 export const MAX_MEDIA_SECONDS = 60 * 60;
+// Full-file WebAudio decoding is not streaming. Refuse large compressed input
+// before arrayBuffer(), and bound decoded/resampled allocations separately.
+export const MAX_MEDIA_BYTES = 64 * 1024 * 1024;
+export const MAX_DECODED_BYTES = 256 * 1024 * 1024;
+
+export function validatePcm(decoded: DecodedMedia): void {
+  if (decoded.sampleRate !== 16000 || !Number.isFinite(decoded.durationSec) ||
+      decoded.durationSec <= 0 || decoded.durationSec > MAX_MEDIA_SECONDS ||
+      !decoded.pcm.length || decoded.pcm.length > MAX_MEDIA_SECONDS * 16000 ||
+      Math.abs(decoded.pcm.length / 16000 - decoded.durationSec) > 0.1) {
+    throw new MediaDecodeError("صدای خالی، نامعتبر یا طولانی‌تر از یک ساعت پذیرفته نمی‌شود.");
+  }
+}
+
 
 export interface DecodedMedia {
   pcm: Float32Array;
@@ -51,7 +65,9 @@ export function extensionOf(name: string): string {
   return dot >= 0 ? clean.slice(dot + 1).toLowerCase() : "";
 }
 
-export function inspectMedia(blob: Blob, name = "source"): MediaInspection {
+export function inspectMedia(blob: Blob, name = (blob as File).name || "source"): MediaInspection {
+  if (!blob.size) throw new MediaDecodeError("فایل خالی است.");
+  if (blob.size > MAX_MEDIA_BYTES) throw new MediaDecodeError("حجم فایل بیش از ۶۴ مگابایت است؛ ابتدا آن را کوتاه کنید.");
   const type = (blob.type || "").toLowerCase();
   const ext = extensionOf(name);
   let kind: "audio" | "video" | null = null;
@@ -75,17 +91,59 @@ function audioContextCtor(): typeof AudioContext | null {
   return ctor ?? null;
 }
 
-export async function decodeToMono16k(blob: Blob): Promise<DecodedMedia> {
-  const inspection = inspectMedia(blob);
+/** Best-effort native metadata preflight; decodeAudioData remains authoritative.
+ * This can refuse a known over-hour file without allocating its entire buffer.
+ * Codec/metadata failure is not silently advertised as successful decoding.
+ */
+export async function probeMediaDuration(blob: Blob, signal?: AbortSignal): Promise<number | null> {
+  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+  if (typeof Audio === "undefined" || typeof URL.createObjectURL !== "function") return null;
+  const audio = new Audio();
+  if (!audio.canPlayType(blob.type)) return null;
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    let finished = false;
+    const finish = (error?: Error) => {
+      if (finished) return;
+      finished = true;
+      const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      audio.onloadedmetadata = null; audio.onerror = null;
+      audio.removeAttribute("src"); audio.load();
+      URL.revokeObjectURL(url);
+      if (error) reject(error); else resolve(duration);
+    };
+    const abort = () => finish(new DOMException("Cancelled", "AbortError"));
+    const timer = setTimeout(() => finish(), 5000);
+    signal?.addEventListener("abort", abort, { once: true });
+    audio.preload = "metadata";
+    audio.onloadedmetadata = () => finish(); audio.onerror = () => finish();
+    audio.src = url;
+  });
+}
+
+export async function decodeToMono16k(blob: Blob, signal?: AbortSignal): Promise<DecodedMedia> {
+  const inspection = inspectMedia(blob, (blob as File).name || "source");
+  const checkCancelled = () => { if (signal?.aborted) throw new DOMException("Cancelled", "AbortError"); };
+  checkCancelled();
+  const duration = await probeMediaDuration(blob, signal);
+  checkCancelled();
+  if (duration !== null && duration > MAX_MEDIA_SECONDS) {
+    throw new MediaDecodeError("فایل طولانی‌تر از یک ساعت است؛ ابتدا آن را کوتاه کنید.");
+  }
   const Ctor = audioContextCtor();
   if (!Ctor) {
     throw new MediaDecodeError("مرورگر شما رمزگشایی صدا را پشتیبانی نمی‌کند.");
   }
 
   let decoded: AudioBuffer;
-  const context = new Ctor();
+  let context: AudioContext;
+  try { context = new Ctor(); }
+  catch { throw new MediaDecodeError("حافظه یا رمزگشای صوتی در دسترس نیست."); }
   try {
     const raw = await blob.arrayBuffer();
+    checkCancelled();
     try {
       decoded = await context.decodeAudioData(raw);
     } catch (error) {
@@ -96,16 +154,21 @@ export async function decodeToMono16k(blob: Blob): Promise<DecodedMedia> {
       );
     }
   } finally {
-    void context.close().catch(() => undefined);
+    await context.close().catch(() => undefined);
   }
+  checkCancelled();
 
-  if (!Number.isFinite(decoded.duration) || decoded.duration <= 0) {
+  if (!decoded.numberOfChannels || !decoded.length || !Number.isFinite(decoded.duration) || decoded.duration <= 0) {
     throw new MediaDecodeError("مدت فایل معتبر نیست یا صدایی در آن نیست.");
   }
   if (decoded.duration > MAX_MEDIA_SECONDS) {
     throw new MediaDecodeError("فایل طولانی‌تر از یک ساعت است؛ برای حفاظت از حافظهٔ مرورگر پذیرفته نمی‌شود.");
   }
 
+  if (decoded.length * decoded.numberOfChannels * 4 > MAX_DECODED_BYTES) {
+    throw new MediaDecodeError("صدای رمزگشایی‌شده برای حافظهٔ مرورگر بزرگ است؛ فایل را کوتاه کنید.");
+  }
+  if (typeof OfflineAudioContext === "undefined") throw new MediaDecodeError("بازنمونه‌برداری صوت در این مرورگر در دسترس نیست.");
   const length = Math.max(1, Math.ceil(decoded.duration * 16000));
   const offline = new OfflineAudioContext(1, length, 16000);
   const source = offline.createBufferSource();
@@ -113,6 +176,9 @@ export async function decodeToMono16k(blob: Blob): Promise<DecodedMedia> {
   source.connect(offline.destination);
   source.start(0);
   const rendered = await offline.startRendering();
+  source.disconnect();
+  source.buffer = null;
+  checkCancelled();
   // getChannelData returns a view on the rendered buffer; copy it so the caller
   // owns the only reference before the buffer is collected.
   return {
@@ -176,7 +242,9 @@ export interface MicrophoneCapture {
 export async function openMicrophone(
   onChunk: (pcm: Float32Array) => void,
   signal?: AbortSignal,
+  onEnded?: () => void,
 ): Promise<MicrophoneCapture> {
+  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new MediaDecodeError("میکروفون در این مرورگر در دسترس نیست.");
   }
@@ -191,31 +259,47 @@ export async function openMicrophone(
       autoGainControl: false,
     },
   });
-  const context = new Ctor();
+  if (signal?.aborted) { stream.getTracks().forEach(track => track.stop()); throw new DOMException("Cancelled", "AbortError"); }
+  let context: AudioContext;
+  try { context = new Ctor(); } catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
   try {
     const url = URL.createObjectURL(
       new Blob([RESAMPLER_WORKLET], { type: "text/javascript" }),
     );
-    await context.audioWorklet.addModule(url);
-    URL.revokeObjectURL(url);
+    try {
+      if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") throw new MediaDecodeError("AudioWorklet در دسترس نیست؛ از فایل صوتی استفاده کنید.");
+      await context.audioWorklet.addModule(url);
+    } finally { URL.revokeObjectURL(url); }
+    if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     const source = context.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(context, "gamas-resampler");
+    let samples = 0;
+    let stopped = false;
     node.port.onmessage = (event: MessageEvent<Float32Array>) => {
-      if (!signal?.aborted) onChunk(event.data);
+      if (stopped || signal?.aborted) return;
+      samples += event.data.length;
+      if (samples > MAX_MEDIA_SECONDS * 16000) { stop(); return; }
+      onChunk(event.data);
     };
     source.connect(node);
     if (context.state === "suspended") await context.resume();
 
-    let stopped = false;
     const stop = () => {
       if (stopped) return;
       stopped = true;
       signal?.removeEventListener("abort", stop);
+      window.removeEventListener("pagehide", stop);
+      clearTimeout(limitTimer);
+      node.port.onmessage = null;
+      node.port.close();
       source.disconnect();
       node.disconnect();
       for (const track of stream.getTracks()) track.stop();
       void context.close().catch(() => undefined);
+      onEnded?.();
     };
+    const limitTimer = setTimeout(stop, MAX_MEDIA_SECONDS * 1000);
+    window.addEventListener("pagehide", stop, { once: true });
     if (signal) {
       if (signal.aborted) stop();
       else signal.addEventListener("abort", stop, { once: true });
