@@ -106,7 +106,7 @@ _JOB_COLUMNS = (
     "priority, attempts, max_attempts, available_at, locked_until, worker_id, "
     "lease_token, heartbeat_at, progress, progress_message, error_code, "
     "safe_error_message, result_reference, idempotency_key, created_at, "
-    "updated_at, started_at, finished_at"
+    "updated_at, started_at, finished_at, reserved_seconds, billing_status"
 )
 
 DEFAULT_QUEUE_FULL_MESSAGE_FA = (
@@ -451,6 +451,10 @@ class JobRecord:
     stage: str = "queued"
     lease_token: str | None = None
     progress_message: str = ""
+    #: Credit reserved for this job (0 = free or unlimited user).
+    reserved_seconds: int = 0
+    #: Reservation lifecycle: none -> reserved -> settled | released.
+    billing_status: str = "none"
 
     @property
     def is_terminal(self) -> bool:
@@ -496,6 +500,8 @@ class JobRecord:
             "updated_at": self.updated_at,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
+            "reserved_seconds": self.reserved_seconds,
+            "billing_status": self.billing_status,
         }
         if include_user_id:
             out["user_id"] = self.user_id
@@ -564,6 +570,8 @@ def _row_to_record(row: sqlite3.Row) -> JobRecord:
         updated_at=str(row["updated_at"]),
         started_at=str(row["started_at"]) if row["started_at"] is not None else None,
         finished_at=str(row["finished_at"]) if row["finished_at"] is not None else None,
+        reserved_seconds=int(row["reserved_seconds"] or 0),
+        billing_status=str(row["billing_status"] or "none"),
     )
 
 
@@ -731,12 +739,20 @@ class JobRepository:
         pack_title: str | None = None,
         pack_source_type: str | None = None,
         on_duplicate: str = "return",
+        reserved_seconds: int = 0,
     ) -> EnqueueResult:
         """Atomically create a ``submissions`` row, optional ``study_packs`` row, and ``jobs`` row.
 
         Idempotency is checked *before* inserting the submission, so duplicate
         requests never create orphan submissions or Study Packs and never fail
         spuriously when the queue is full.
+
+        When ``reserved_seconds > 0`` the credit reservation is part of the same
+        transaction: the balance is checked, the ``holds`` row and its FIFO
+        allocations are written, and ``jobs.reserved_seconds``/``billing_status``
+        are stamped before the commit. A job therefore can never exist without
+        the credits that fund it, and an insufficient balance rolls back the
+        submission, the Study Pack and the job together.
         """
         uid = _validate_user_id(user_id)
         jtype = str(job_type or "").strip().lower()
@@ -760,10 +776,17 @@ class JobRepository:
         if on_duplicate not in {"return", "raise"}:
             raise ValueError("on_duplicate must be 'return' or 'raise'")
 
+        if isinstance(reserved_seconds, bool) or not isinstance(reserved_seconds, int):
+            raise InvalidJobPayloadError("reserved_seconds must be an integer")
+        if reserved_seconds < 0 or reserved_seconds > 86_400:
+            raise InvalidJobPayloadError(
+                "reserved_seconds must be between 0 and 86400"
+            )
         idem_key = normalize_idempotency_key(idempotency_key)
         base_payload = dict(payload) if payload is not None else {}
         # Validate payload upfront before starting the write transaction.
         serialize_payload(base_payload, max_bytes=max_payload_bytes)
+        charge = int(reserved_seconds)
 
         async with self._core._transaction():
             if idem_key is not None:
@@ -822,13 +845,27 @@ class JobRepository:
 
             payload_json = serialize_payload(base_payload, max_bytes=max_payload_bytes)
             jid = (job_id or "").strip() or new_durable_job_id(submission_id)
+            billing_status = "none"
+            if charge > 0:
+                # Raises InsufficientBalanceError/UserBannedError, rolling back
+                # the submission and Study Pack inserted above.
+                hold_state = await self._core._reserve_locked(
+                    uid, submission_id, charge
+                )
+                if hold_state in {"reserved", "held"}:
+                    billing_status = "reserved"
+                elif hold_state == "settled":
+                    # Idempotent replay of an already settled submission.
+                    billing_status = "settled"
             rows = list(
                 await self._core.db.execute_fetchall(
                     "INSERT INTO jobs("
                     "job_id, user_id, submission_id, job_type, source, status, stage, "
                     "payload, priority, attempts, max_attempts, available_at, "
-                    "progress, progress_message, idempotency_key, created_at, updated_at"
-                    ") VALUES (?, ?, ?, ?, ?, 'queued', 'queued', ?, ?, 0, ?, ?, 0, '', ?, ?, ?) "
+                    "progress, progress_message, idempotency_key, created_at, updated_at, "
+                    "reserved_seconds, billing_status"
+                    ") VALUES (?, ?, ?, ?, ?, 'queued', 'queued', ?, ?, 0, ?, ?, 0, '', "
+                    "?, ?, ?, ?, ?) "
                     f"RETURNING {_JOB_COLUMNS}",
                     (
                         jid,
@@ -843,19 +880,24 @@ class JobRepository:
                         idem_key,
                         now_str,
                         now_str,
+                        charge if billing_status in {"reserved", "settled"} else 0,
+                        billing_status,
                     ),
                 )
             )
             record = _row_to_record(rows[0])
 
         logger.info(
-            "durable_job_enqueued job_id=%s job_type=%s source=%s submission=%s priority=%d max_attempts=%d",
+            "durable_job_enqueued job_id=%s job_type=%s source=%s submission=%s priority=%d "
+            "max_attempts=%d reserved_seconds=%d billing_status=%s",
             record.job_id,
             record.job_type,
             record.source,
             record.submission_id,
             record.priority,
             record.max_attempts,
+            record.reserved_seconds,
+            record.billing_status,
         )
         return EnqueueResult(job=record, created=True, deduplicated=False)
 
@@ -1604,6 +1646,15 @@ class JobRepository:
                     submission_error=code,
                     error_kind="cancelled",
                 )
+                # The release above bubbles the billing state to ``released``;
+                # return the row that callers (and the API) should observe.
+                refreshed = await _rows(
+                    self._core.db,
+                    f"SELECT {_JOB_COLUMNS} FROM jobs WHERE job_id = ?",
+                    (str(job_id),),
+                )
+                if refreshed:
+                    record = _row_to_record(refreshed[0])
         logger.info("durable_job_cancelled job_id=%s prev=%s reason=%s", record.job_id, cur_status, code)
         return record
 
@@ -1757,13 +1808,21 @@ class JobRepository:
             "WHERE submission_id = ? AND status IN ('pending', 'processing')",
             (err_text, kind, now_sec, sub_id),
         )
-        await self._core.db.execute(
+        released = await self._core.db.execute(
             "UPDATE holds "
             "SET released_at = ?, settled = 0, "
             "    release_reason = COALESCE(release_reason, ?) "
             "WHERE submission_id = ? AND released_at IS NULL",
             (now_sec, f"job {record.status}: {record.error_code or 'failed'}"[:200], sub_id),
         )
+        if released.rowcount:
+            # Exactly-once release, mirrored on the job so reconciliation can
+            # never mistake a closed reservation for a live one.
+            await self._core.db.execute(
+                "UPDATE jobs SET billing_status = 'released', updated_at = ? "
+                "WHERE job_id = ? AND billing_status = 'reserved'",
+                (now_str, str(record.job_id)),
+            )
         await self._core.db.execute(
             "UPDATE study_packs "
             "SET status = 'failed', "

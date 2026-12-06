@@ -281,50 +281,186 @@ class BillingRepositoryMixin(DatabaseCore):
                 )
 
     async def reserve(self, user_id: int, submission_id: int, seconds: int) -> None:
+        """Reserve *seconds* for *submission_id*.
+
+        The whole check-and-hold runs inside one ``BEGIN IMMEDIATE``
+        transaction, so two concurrent admissions for the same balance can
+        never both succeed. Callers that already hold the write lock (atomic
+        job admission) use :meth:`_reserve_locked` instead.
+        """
         if seconds <= 0:
             raise ValueError("reservation must be positive")
         async with self._transaction():
-            rows = await _rows(
+            await self._reserve_locked(user_id, submission_id, seconds)
+
+    async def _reserve_locked(
+        self,
+        user_id: int,
+        submission_id: int,
+        seconds: int,
+    ) -> str:
+        """Reservation body shared by :meth:`reserve` and atomic admission.
+
+        An existing hold is always checked first, so a replayed admission or a
+        worker re-running settlement never looks like a fresh charge. Returns
+        ``"reserved"``, ``"held"`` (reused open hold), ``"settled"`` (already
+        charged), ``"unlimited"`` (never billed) or ``"none"`` when *seconds*
+        is zero. Must run inside a write transaction.
+        """
+        if seconds < 0:
+            raise ValueError("reservation must be positive")
+        rows = await _rows(
+            self.db,
+            "SELECT is_unlimited, banned FROM users WHERE telegram_id = ?",
+            (user_id,),
+        )
+        if rows and rows[0][1]:
+            raise UserBannedError("⛔ دسترسی شما به ربات مسدود شده است.")
+        owner = await _rows(
+            self.db,
+            "SELECT 1 FROM submissions WHERE submission_id = ? AND user_id = ?",
+            (submission_id, user_id),
+        )
+        if not owner:
+            raise ValueError("submission does not belong to user")
+        retired = await _rows(
+            self.db,
+            "SELECT settled, release_reason FROM retired_holds WHERE submission_id = ?",
+            (submission_id,),
+        )
+        if retired:
+            if int(retired[0][0] or 0) == 1:
+                return "settled"
+            if str(retired[0][1] or "") == "unlimited user":
+                return "unlimited"
+            raise ValueError("submission already has a retired hold")
+        existing = await _rows(
+            self.db,
+            "SELECT user_id, seconds, released_at, settled, release_reason "
+            "FROM holds WHERE submission_id = ?",
+            (submission_id,),
+        )
+        if existing:
+            hold_uid, hold_seconds, released_at, settled, release_reason = existing[0]
+            if int(hold_uid) != int(user_id):
+                raise ValueError("submission hold does not belong to user")
+            if int(settled or 0) == 1:
+                return "settled"
+            if released_at is None:
+                if int(hold_seconds) >= int(seconds):
+                    return "held"
+                raise ValueError("submission hold is smaller than the tariff")
+            if str(release_reason or "") == "unlimited user":
+                return "unlimited"
+            raise ValueError("submission hold was already released")
+        if rows and rows[0][0]:
+            return "unlimited"
+        if seconds == 0:
+            return "none"
+        available = await self._available_seconds_locked(user_id)
+        if available < seconds:
+            raise InsufficientBalanceError(available, seconds)
+        now = iso(self._now())
+        await self.db.execute(
+            "INSERT INTO holds(submission_id, user_id, seconds, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (submission_id, user_id, seconds, now),
+        )
+        remaining = int(seconds)
+        for credit_id, lot_available in await self._credit_lots(user_id, now):
+            used = min(remaining, max(0, lot_available))
+            if used:
+                await self.db.execute(
+                    "INSERT INTO hold_allocations(submission_id, credit_id, seconds) "
+                    "VALUES (?, ?, ?)",
+                    (submission_id, credit_id, used),
+                )
+                remaining -= used
+            if not remaining:
+                break
+        if remaining:
+            raise InsufficientBalanceError(seconds - remaining, seconds)
+        return "reserved"
+
+    async def ensure_reservation(
+        self,
+        user_id: int,
+        submission_id: int,
+        seconds: int,
+        *,
+        allow_failed: bool = False,
+    ) -> str:
+        """Reserve *seconds* for a submission, topping up an open hold if needed.
+
+        Admission reserves a *server estimate*; the worker may then measure a
+        larger real cost (a longer recording than the Telegram hint). In that
+        case the open hold is increased by the difference instead of failing the
+        job it was admitted for, and the extra seconds are allocated from the
+        same FIFO credit lots. A top-up that cannot be covered raises
+        :class:`InsufficientBalanceError` and changes nothing. Returns the same
+        states as :meth:`_reserve_locked`.
+        """
+        if seconds <= 0:
+            raise ValueError("reservation must be positive")
+        async with self._transaction():
+            existing = await _rows(
                 self.db,
-                "SELECT is_unlimited, banned FROM users WHERE telegram_id = ?",
-                (user_id,),
+                "SELECT seconds, released_at, settled FROM holds "
+                "WHERE submission_id = ?",
+                (int(submission_id),),
             )
-            if rows and rows[0][1]:
-                raise UserBannedError("⛔ دسترسی شما به ربات مسدود شده است.")
-            owner = await _rows(
-                self.db,
-                "SELECT 1 FROM submissions WHERE submission_id = ? AND user_id = ?",
-                (submission_id, user_id),
-            )
-            if not owner:
-                raise ValueError("submission does not belong to user")
-            if await _rows(self.db, "SELECT 1 FROM retired_holds WHERE submission_id = ?", (submission_id,)):
-                raise ValueError("submission already has a retired hold")
-            if rows and rows[0][0]:
-                return
-            available = await self._available_seconds_locked(user_id)
-            if available < seconds:
-                raise InsufficientBalanceError(available, seconds)
+            if not existing or existing[0][1] is not None:
+                # No open hold: a first reservation, or a replay that must see
+                # the settled/unlimited/refused state from ``_reserve_locked``.
+                return await self._reserve_locked(
+                    int(user_id), int(submission_id), int(seconds)
+                )
+            if allow_failed:
+                # A bot job that already settled its charge and later failed
+                # during booklet delivery may retry the work; it must not be
+                # charged twice. Only a new hold is refused, not the work.
+                failed = await _rows(
+                    self.db,
+                    "SELECT 1 FROM ledger WHERE kind = 'debit' AND submission_id = ?",
+                    (int(submission_id),),
+                )
+                if failed:
+                    return "settled"
+            held = int(existing[0][0])
+            if held >= int(seconds):
+                return "held"
             now = iso(self._now())
-            await self.db.execute(
-                "INSERT INTO holds(submission_id, user_id, seconds, created_at) "
-                "VALUES (?, ?, ?, ?)",
-                (submission_id, user_id, seconds, now),
-            )
-            remaining = seconds
-            for credit_id, lot_available in await self._credit_lots(user_id, now):
+            shortfall = int(seconds) - held
+            available = await self._available_seconds_locked(int(user_id))
+            if available < shortfall:
+                raise InsufficientBalanceError(available, shortfall)
+            remaining = shortfall
+            for credit_id, lot_available in await self._credit_lots(
+                int(user_id), now
+            ):
                 used = min(remaining, max(0, lot_available))
                 if used:
-                    await self.db.execute(
-                        "INSERT INTO hold_allocations(submission_id, credit_id, seconds) "
-                        "VALUES (?, ?, ?)",
-                        (submission_id, credit_id, used),
+                    cursor = await self.db.execute(
+                        "UPDATE hold_allocations SET seconds = seconds + ? "
+                        "WHERE submission_id = ? AND credit_id = ?",
+                        (used, int(submission_id), int(credit_id)),
                     )
+                    if not cursor.rowcount:
+                        await self.db.execute(
+                            "INSERT INTO hold_allocations(submission_id, credit_id, seconds) "
+                            "VALUES (?, ?, ?)",
+                            (int(submission_id), int(credit_id), used),
+                        )
                     remaining -= used
                 if not remaining:
                     break
             if remaining:
-                raise InsufficientBalanceError(seconds - remaining, seconds)
+                raise InsufficientBalanceError(int(seconds) - remaining, int(seconds))
+            await self.db.execute(
+                "UPDATE holds SET seconds = ? WHERE submission_id = ? AND released_at IS NULL",
+                (int(seconds), int(submission_id)),
+            )
+            return "held"
 
     async def ensure_submission_hold(
         self, user_id: int, submission_id: int, seconds: int
@@ -340,74 +476,7 @@ class BillingRepositoryMixin(DatabaseCore):
         if seconds <= 0:
             raise ValueError("reservation must be positive")
         async with self._transaction():
-            rows = await _rows(
-                self.db,
-                "SELECT is_unlimited, banned FROM users WHERE telegram_id = ?",
-                (user_id,),
-            )
-            if rows and rows[0][1]:
-                raise UserBannedError("⛔ دسترسی شما به ربات مسدود شده است.")
-            owner = await _rows(
-                self.db,
-                "SELECT 1 FROM submissions WHERE submission_id = ? AND user_id = ?",
-                (submission_id, user_id),
-            )
-            if not owner:
-                raise ValueError("submission does not belong to user")
-            retired = await _rows(
-                self.db,
-                "SELECT settled, release_reason FROM retired_holds WHERE submission_id = ?",
-                (submission_id,),
-            )
-            if retired:
-                if int(retired[0][0] or 0) == 1:
-                    return "settled"
-                if str(retired[0][1] or "") == "unlimited user":
-                    return "unlimited"
-                raise ValueError("submission already has a retired hold")
-            existing = await _rows(
-                self.db,
-                "SELECT user_id, seconds, released_at, settled, release_reason "
-                "FROM holds WHERE submission_id = ?",
-                (submission_id,),
-            )
-            if existing:
-                hold_uid, _hold_secs, released_at, settled, release_reason = existing[0]
-                if int(hold_uid) != int(user_id):
-                    raise ValueError("submission hold does not belong to user")
-                if int(settled or 0) == 1:
-                    return "settled"
-                if released_at is None:
-                    return "held"
-                if str(release_reason or "") == "unlimited user":
-                    return "unlimited"
-                raise ValueError("submission hold was already released")
-            if rows and rows[0][0]:
-                return "unlimited"
-            available = await self._available_seconds_locked(user_id)
-            if available < seconds:
-                raise InsufficientBalanceError(available, seconds)
-            now = iso(self._now())
-            await self.db.execute(
-                "INSERT INTO holds(submission_id, user_id, seconds, created_at) "
-                "VALUES (?, ?, ?, ?)",
-                (submission_id, user_id, seconds, now),
-            )
-            remaining = seconds
-            for credit_id, lot_available in await self._credit_lots(user_id, now):
-                used = min(remaining, max(0, lot_available))
-                if used:
-                    await self.db.execute(
-                        "INSERT INTO hold_allocations(submission_id, credit_id, seconds) "
-                        "VALUES (?, ?, ?)",
-                        (submission_id, credit_id, used),
-                    )
-                    remaining -= used
-                if not remaining:
-                    break
-            if remaining:
-                raise InsufficientBalanceError(seconds - remaining, seconds)
-            return "reserved"
+            return await self._reserve_locked(user_id, submission_id, seconds)
 
     async def _available_seconds_locked(self, user_id: int) -> int:
         return sum(
@@ -416,16 +485,19 @@ class BillingRepositoryMixin(DatabaseCore):
         )
 
     async def settle_hold(self, submission_id: int, measured_seconds: int) -> None:
+        """Settle one open reservation into a measured debit, exactly once.
+
+        The measurement is clamped to what was reserved, the debit is allocated
+        to the same credit lots the hold used, and the hold is closed in the
+        same transaction. A hold that is already released or settled is a
+        no-op, so a worker retrying settlement can never double-charge; the
+        durable ``jobs.billing_status`` is finalised here as well, which is what
+        makes crash recovery able to tell a settled job from a lost one.
+        """
         async with self._transaction():
-            rows = await _rows(
-                self.db,
-                "SELECT h.user_id, h.seconds, u.is_unlimited FROM holds h "
-                "JOIN users u ON u.telegram_id = h.user_id "
-                "WHERE h.submission_id = ? AND h.released_at IS NULL",
-                (submission_id,),
-            )
             now = iso(self._now())
-            if not rows:
+            status = await self._settle_hold_locked(submission_id, measured_seconds, now)
+            if status == "none":
                 await self.db.execute(
                     "UPDATE submissions SET delivered_at = COALESCE(delivered_at, ?) "
                     "WHERE submission_id = ? AND NOT EXISTS "
@@ -436,56 +508,104 @@ class BillingRepositoryMixin(DatabaseCore):
                     (now, submission_id, submission_id, submission_id),
                 )
                 return
-            user_id, reserved, unlimited = rows[0]
-            if not unlimited:
-                allocations = await _rows(
-                    self.db,
-                    "SELECT a.credit_id, a.seconds FROM hold_allocations a "
-                    "JOIN ledger l ON l.id = a.credit_id WHERE a.submission_id = ? "
-                    "ORDER BY l.expires_at IS NULL, julianday(l.expires_at), l.id",
-                    (submission_id,),
-                )
-                charge = max(0, min(int(measured_seconds), reserved))
-                charge = min(charge, sum(row[1] for row in allocations))
-                cursor = await self.db.execute(
-                    "INSERT INTO ledger(user_id, seconds, kind, note, created_at, submission_id) "
-                    "VALUES (?, ?, 'debit', ?, ?, ?)",
-                    (user_id, charge, f"submission:{submission_id}", now, submission_id),
-                )
-                remaining = charge
-                for credit_id, seconds in allocations:
-                    used = min(remaining, seconds)
-                    if used:
-                        await self.db.execute(
-                            "INSERT INTO debit_allocations(debit_id, credit_id, seconds) "
-                            "VALUES (?, ?, ?)",
-                            (cursor.lastrowid, credit_id, used),
-                        )
-                        remaining -= used
-            await self.db.execute(
-                "UPDATE holds SET released_at = ?, settled = ?, release_reason = ? "
-                "WHERE submission_id = ? AND released_at IS NULL",
-                (
-                    now,
-                    int(not unlimited),
-                    "unlimited user" if unlimited else None,
-                    submission_id,
-                ),
+
+    async def _settle_hold_locked(
+        self, submission_id: int, measured_seconds: int, now: str
+    ) -> str:
+        """Settlement body; returns ``settled``, ``unlimited`` or ``none``."""
+        rows = await _rows(
+            self.db,
+            "SELECT h.user_id, h.seconds, u.is_unlimited FROM holds h "
+            "JOIN users u ON u.telegram_id = h.user_id "
+            "WHERE h.submission_id = ? AND h.released_at IS NULL",
+            (submission_id,),
+        )
+        if not rows:
+            return "none"
+        user_id, reserved, unlimited = rows[0]
+        if not unlimited:
+            allocations = await _rows(
+                self.db,
+                "SELECT a.credit_id, a.seconds FROM hold_allocations a "
+                "JOIN ledger l ON l.id = a.credit_id WHERE a.submission_id = ? "
+                "ORDER BY l.expires_at IS NULL, julianday(l.expires_at), l.id",
+                (submission_id,),
             )
-            await self.db.execute(
-                "UPDATE submissions SET delivered_at = COALESCE(delivered_at, ?) "
-                "WHERE submission_id = ?",
-                (now, submission_id),
+            charge = max(0, min(int(measured_seconds), reserved))
+            charge = min(charge, sum(row[1] for row in allocations))
+            cursor = await self.db.execute(
+                "INSERT INTO ledger(user_id, seconds, kind, note, created_at, submission_id) "
+                "VALUES (?, ?, 'debit', ?, ?, ?)",
+                (user_id, charge, f"submission:{submission_id}", now, submission_id),
             )
+            debit_id = int(cursor.lastrowid or 0)
+            remaining = charge
+            for credit_id, seconds in allocations:
+                used = min(remaining, seconds)
+                if used:
+                    await self.db.execute(
+                        "INSERT INTO debit_allocations(debit_id, credit_id, seconds) "
+                        "VALUES (?, ?, ?)",
+                        (debit_id, credit_id, used),
+                    )
+                    remaining -= used
+        await self.db.execute(
+            "UPDATE holds SET released_at = ?, settled = ?, release_reason = ? "
+            "WHERE submission_id = ? AND released_at IS NULL",
+            (
+                now,
+                int(not unlimited),
+                "unlimited user" if unlimited else None,
+                submission_id,
+            ),
+        )
+        await self.db.execute(
+            "UPDATE submissions SET delivered_at = COALESCE(delivered_at, ?) "
+            "WHERE submission_id = ?",
+            (now, submission_id),
+        )
+        await self._link_job_billing_locked(
+            submission_id,
+            "unlimited" if unlimited else "settled",
+            now=now,
+        )
+        return "unlimited" if unlimited else "settled"
+
+    async def _link_job_billing_locked(
+        self, submission_id: int, status: str, *, now: str
+    ) -> None:
+        """Keep the owning durable job's billing state in step with the hold.
+
+        Only ``reserved`` jobs move here: a job that never priced a reservation
+        (unlimited users, media jobs) keeps ``billing_status = 'none'``, and a
+        job already finalised keeps its first terminal state, so a replayed
+        settlement or release is a no-op.
+        """
+        await self.db.execute(
+            "UPDATE jobs SET billing_status = ?, updated_at = ? "
+            "WHERE submission_id = ? AND billing_status = 'reserved'",
+            (str(status), now, int(submission_id)),
+        )
 
     async def release_hold(self, submission_id: int, reason: str) -> bool:
+        """Release an open reservation without charging it (exactly once).
+
+        Returns ``False`` for an already released/settled hold, which makes a
+        replayed cancellation or failure path a no-op instead of a second
+        refund. The owning durable job's ``billing_status`` follows in the same
+        transaction.
+        """
         async with self._transaction():
+            now = iso(self._now())
             cursor = await self.db.execute(
                 "UPDATE holds SET released_at = ?, settled = 0, release_reason = ? "
                 "WHERE submission_id = ? AND released_at IS NULL",
-                (iso(self._now()), reason[:200], submission_id),
+                (now, reason[:200], submission_id),
             )
-            return bool(cursor.rowcount)
+            released = bool(cursor.rowcount)
+            if released:
+                await self._link_job_billing_locked(submission_id, "released", now=now)
+            return released
 
     async def spend_seconds(
         self,
@@ -579,10 +699,52 @@ class BillingRepositoryMixin(DatabaseCore):
         if cursor.rowcount != 1:
             raise ValueError("learning charge is not pending for this user")
 
+    async def _existing_refund_locked(
+        self, user_id: int, debit_id: int
+    ) -> sqlite3.Row | None:
+        """The already-committed refund of *debit_id*, if one exists.
+
+        Refunds are exactly-once: the unique index on
+        ``ledger.refund_of_debit_id`` is the authority, and this read lets a
+        retried request return the original effect instead of minting a second
+        credit. Scoped by user so a foreign debit id can never leak an amount.
+        """
+        rows = await _rows(
+            self.db,
+            "SELECT refund_ledger_id, seconds, note, created_at FROM ledger_refunds "
+            "WHERE debit_id = ? AND user_id = ?",
+            (int(debit_id), int(user_id)),
+        )
+        return rows[0] if rows else None
+
     async def _refund_debit_locked(
         self, user_id: int, debit_id: int, seconds: int, note: str, now: str
-    ) -> None:
-        """Mint a refund using the original debit's allocations, inside a transaction."""
+    ) -> int:
+        """Mint a refund backed by the original debit, inside a transaction.
+
+        Returns the refund step's ``ledger.id``. A repeated refund of the same
+        debit is a no-op that returns the original refund row; the amount can
+        never exceed the debit itself, and both the refund row and its
+        ``ledger_refunds`` link are written in the same ``BEGIN IMMEDIATE``
+        transaction as the credit lot.
+        """
+        existing = await self._existing_refund_locked(user_id, debit_id)
+        if existing is not None:
+            if int(existing[1]) != int(seconds):
+                METRICS.record_db_error()
+                raise ValueError("debit was already refunded for a different amount")
+            return int(existing[0])
+        debit = await _rows(
+            self.db,
+            "SELECT seconds, kind FROM ledger WHERE id = ? AND user_id = ?",
+            (int(debit_id), int(user_id)),
+        )
+        if not debit or str(debit[0][1]) != "debit":
+            METRICS.record_db_error()
+            raise ValueError("refund requires the original debit")
+        if not 0 < int(seconds) <= int(debit[0][0]):
+            METRICS.record_db_error()
+            raise ValueError("refund exceeds the original debit")
         rows = await _rows(
             self.db,
             "SELECT l.id, l.expires_at, a.seconds, julianday(l.expires_at) FROM debit_allocations a "
@@ -604,12 +766,22 @@ class BillingRepositoryMixin(DatabaseCore):
         # lexical order: imported values may have offsets or mixed formats.
         earliest = min(expiring, key=lambda row: row[3])[1] if expiring else None
         lot_ids = ",".join(str(row[0]) for row in rows)
-        await self.db.execute(
-            "INSERT INTO ledger(user_id, seconds, kind, note, expires_at, created_at) "
-            "VALUES (?, ?, 'credit', ?, ?, ?)",
+        cursor = await self.db.execute(
+            "INSERT INTO ledger(user_id, seconds, kind, note, expires_at, created_at, "
+            "refund_of_debit_id) VALUES (?, ?, 'credit', ?, ?, ?, ?)",
             (int(user_id), int(seconds), "refund: " + note[:180] + " lots:" + lot_ids,
-             earliest, now),
+             earliest, now, int(debit_id)),
         )
+        refund_id = int(cursor.lastrowid or 0)
+        # The unique index on ``ledger.refund_of_debit_id`` and this bounds
+        # trigger make a second refund of the same debit impossible even if a
+        # future caller bypasses the Python guard.
+        await self.db.execute(
+            "INSERT INTO ledger_refunds(debit_id, refund_ledger_id, user_id, seconds, "
+            "note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (int(debit_id), refund_id, int(user_id), int(seconds), note[:200], now),
+        )
+        return refund_id
 
     async def refund_learning_charge(self, user_id: int, operation_id: str) -> bool:
         async with self._transaction():
@@ -653,12 +825,187 @@ class BillingRepositoryMixin(DatabaseCore):
 
     async def refund_seconds(
         self, user_id: int, seconds: int, note: str, *, debit_id: int | None = None
-    ) -> Any:
+    ) -> int | None:
+        """Refund a previous debit, exactly once.
+
+        Returns the refund ledger id (the same id on a retried request) or
+        ``None`` when there was nothing to refund. A refund always references
+        the original debit, so it can never exceed it and a duplicate request
+        can never credit twice.
+        """
         if seconds <= 0:
             logger.warning("refund ignored user=%s seconds=%s", user_id, seconds)
-            return
+            return None
         if debit_id is None:
             METRICS.record_db_error()
             raise ValueError("refund requires the original debit_id")
         async with self._transaction():
-            await self._refund_debit_locked(user_id, debit_id, int(seconds), note, iso(self._now()))
+            return await self._refund_debit_locked(
+                user_id, debit_id, int(seconds), note, iso(self._now())
+            )
+
+    # ------------------------------------------------ admission & integrity
+    async def reserve_for_job(
+        self,
+        *,
+        job_id: str,
+        submission_id: int,
+        user_id: int,
+        seconds: int,
+    ) -> str:
+        """Reserve a job's price and stamp the reservation onto the job row.
+
+        Used when the job already exists (a caller that enqueued with an
+        explicit submission). Everything happens in one write transaction: the
+        hold, its FIFO allocations and ``jobs.reserved_seconds``/``billing_status``.
+        """
+        if seconds <= 0:
+            raise ValueError("reservation must be positive")
+        async with self._transaction():
+            state = await self._reserve_locked(
+                int(user_id), int(submission_id), int(seconds)
+            )
+            if state in {"reserved", "held"}:
+                await self._write_job_reservation_locked(
+                    str(job_id), int(seconds), now=iso(self._now())
+                )
+            return state
+
+    async def _write_job_reservation_locked(
+        self, job_id: str, seconds: int, *, now: str
+    ) -> None:
+        """Stamp the reservation on a job row inside the caller's transaction."""
+        await self.db.execute(
+            "UPDATE jobs SET reserved_seconds = MAX(reserved_seconds, ?), "
+            "billing_status = 'reserved', updated_at = ? "
+            "WHERE job_id = ? AND billing_status IN ('none', 'reserved')",
+            (int(seconds), now, str(job_id)),
+        )
+
+    async def reconcile_orphaned_reservations(self, *, limit: int = 200) -> int:
+        """Release reservations whose owning job can never settle them.
+
+        A crash between reserving and enqueuing (or a job cancelled while it
+        held an open reservation) would otherwise keep credit locked until the
+        operator noticed. The sweep is idempotent and bounded; each release is
+        the same exactly-once ``release_hold`` update the failure paths use.
+
+        Only reservations that are provably unreachable are released:
+
+        * a job row that reached a terminal state while still ``reserved``;
+        * a reservation whose submission has no live job at all.
+
+        A live ``queued``/``running``/``retry_wait`` job keeps its reservation so
+        retries never lose their credit.
+        """
+        now = iso(self._now())
+        released = 0
+        async with self._transaction():
+            rows = await _rows(
+                self.db,
+                "SELECT h.submission_id, h.user_id FROM holds h "
+                "JOIN jobs j ON j.submission_id = h.submission_id "
+                "WHERE h.released_at IS NULL AND j.billing_status = 'reserved' "
+                "AND j.status IN ('completed', 'failed', 'cancelled') "
+                "ORDER BY h.id LIMIT ?",
+                (max(1, int(limit)),),
+            )
+            for row in rows:
+                cursor = await self.db.execute(
+                    "UPDATE holds SET released_at = ?, settled = 0, release_reason = ? "
+                    "WHERE submission_id = ? AND released_at IS NULL",
+                    (now, "job ended while reserved", int(row[0])),
+                )
+                if cursor.rowcount:
+                    released += 1
+            await self.db.execute(
+                "UPDATE jobs SET billing_status = 'released', updated_at = ? "
+                "WHERE submission_id IN ("
+                "  SELECT h.submission_id FROM holds h "
+                "  WHERE h.released_at = ? AND h.release_reason = 'job ended while reserved'"
+                ") AND billing_status = 'reserved'",
+                (now, now),
+            )
+
+            stale = await _rows(
+                self.db,
+                "SELECT h.submission_id, h.user_id FROM holds h "
+                "WHERE h.released_at IS NULL "
+                "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.submission_id = h.submission_id "
+                "  AND j.status IN ('queued', 'running', 'retry_wait')) "
+                "AND NOT EXISTS (SELECT 1 FROM submissions s "
+                "  WHERE s.submission_id = h.submission_id "
+                "  AND s.status IN ('pending', 'processing')) "
+                "ORDER BY h.id LIMIT ?",
+                (max(1, int(limit)),),
+            )
+            for row in stale:
+                cursor = await self.db.execute(
+                    "UPDATE holds SET released_at = ?, settled = 0, release_reason = ? "
+                    "WHERE submission_id = ? AND released_at IS NULL",
+                    (now, "orphaned reservation", int(row[0])),
+                )
+                if cursor.rowcount:
+                    released += 1
+        if released:
+            logger.warning("released %d orphaned credit reservation(s)", released)
+            METRICS.record_balance_repair()
+        return released
+
+    async def set_ledger_maintenance(
+        self, allowed: bool, *, operator: str, reason: str
+    ) -> None:
+        """Open/close the append-only guard around a deliberate maintenance task.
+
+        Production never needs this: imports run before serving, and no runtime
+        path updates or deletes ledger rows. It exists so an operator can repair
+        a bad import, and every toggle is written to ``audit`` with who and why.
+        """
+        operator_id = str(operator or "").strip()[:200]
+        if not operator_id or not str(reason or "").strip():
+            raise ValueError("maintenance mode requires an operator and a reason")
+        # One standalone write (kept inside the registry's write lock in the
+        # tests) flips the guard and records who did it. The toggle is rare,
+        # audited and idempotent, so it needs no uncommitted sub-transaction.
+        now = iso(self._now())
+        await self.db.execute(
+            "INSERT INTO ledger_guard(id, writes_allowed, reason, updated_at) "
+            "VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+            "writes_allowed = excluded.writes_allowed, "
+            "reason = excluded.reason, updated_at = excluded.updated_at",
+            (1 if allowed else 0, str(reason)[:400], now),
+        )
+        await self.db.execute(
+            "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
+            "VALUES (0, ?, ?, NULL, ?)",
+            (
+                "ledger_maintenance_on" if allowed else "ledger_maintenance_off",
+                f"operator:{operator_id} reason:{str(reason)[:200]}",
+                now,
+            ),
+        )
+        await self.db.commit()
+        logger.warning(
+            "ledger append-only guard changed allowed=%s operator=%s",
+            bool(allowed),
+            operator_id,
+        )
+
+    async def financial_events(
+        self, user_id: int, *, limit: int = 100, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        """Owner-scoped audit projection of every credit movement."""
+        rows = await _rows(
+            self.read_db,
+            "SELECT event_id, source, user_id, amount_seconds, transaction_type, "
+            "reference_kind, reference_id, status, description, created_at "
+            "FROM financial_events WHERE user_id = ? "
+            "ORDER BY created_at DESC, event_id DESC LIMIT ? OFFSET ?",
+            (int(user_id), max(1, min(500, int(limit))), max(0, int(offset))),
+        )
+        return [dict(row) for row in rows]
+
+
+# ---------------------------------------------------------------------------
+# Credit-integrity operations (migration 049)
+# ---------------------------------------------------------------------------

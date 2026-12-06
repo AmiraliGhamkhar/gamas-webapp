@@ -696,10 +696,21 @@ class QuizFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_insufficient_balance_denies_without_debit(self):
         await self.spend_free_try("quiz")
-        await self.db.db.execute(
-            "DELETE FROM ledger WHERE user_id=?", (OWNER,)
+        # The ledger is append-only (migration 049). This fixture deliberately
+        # empties the balance, so it opens the audited maintenance guard the
+        # same way an operator repairing a bad import would.
+        await self.db.set_ledger_maintenance(
+            True, operator="tests/test_learning", reason="fixture: drain balance"
         )
-        await self.db.db.commit()
+        try:
+            await self.db.db.execute(
+                "DELETE FROM ledger WHERE user_id=?", (OWNER,)
+            )
+            await self.db.db.commit()
+        finally:
+            await self.db.set_ledger_maintenance(
+                False, operator="tests/test_learning", reason="fixture: restore guard"
+            )
         event = self._event(f"quiz:go:{self.item_id}:5".encode())
         with mock.patch("gamas_bot.bot.complete_json") as generator:
             await self.bot._handle_callback(event)

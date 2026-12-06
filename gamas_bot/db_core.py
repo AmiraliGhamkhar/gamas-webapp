@@ -73,6 +73,10 @@ APPLICATION_TABLES: frozenset[str] = frozenset(
         "user_balances",
         "balance_dirty",
         "balance_backfill_state",
+        # Credit-system integrity (migration 049): append-only guard, one refund
+        # row per original debit, and the read-only ``financial_events`` view.
+        "ledger_guard",
+        "ledger_refunds",
         # Gamas 2.0 (migration 026)
         "speaker_names",
         "diarization_reference_turns",

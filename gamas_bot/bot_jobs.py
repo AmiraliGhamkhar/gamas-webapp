@@ -178,6 +178,44 @@ class JobPipelineMixin:
                 "failed to close interrupted admission=%s", submission_id, exc_info=True
             )
 
+    async def _admit_reserved_submission(
+        self,
+        user_id: int,
+        kind: str,
+        filename: str | None,
+        seconds: int,
+    ) -> int | None:
+        """Create the submission and reserve its tariff in one transaction.
+
+        Bot uploads are admitted before the file is downloaded, so the
+        reservation has to survive a failing download and be released by the
+        normal failure path. Doing it here means "job accepted" always implies
+        "credits reserved": nothing downstream can enqueue work that was never
+        paid for. Returns ``None`` when the balance is not enough.
+        """
+        submission_id = await self._create_admission_submission(
+            user_id, kind, filename
+        )
+        try:
+            await self.db.reserve(user_id, submission_id, seconds)
+        except InsufficientBalanceError:
+            await self.db.set_submission_status(
+                submission_id,
+                "rejected",
+                error="insufficient balance at admission",
+                error_kind="billing",
+            )
+            return None
+        except BaseException:
+            await self.db.set_submission_status(
+                submission_id,
+                "failed",
+                error="billing reservation failed",
+                error_kind="billing",
+            )
+            raise
+        return submission_id
+
     async def _create_admission_submission(
         self, user_id: int, kind: str, filename: str | None
     ) -> int:
@@ -732,12 +770,18 @@ class JobPipelineMixin:
             )
             return
         try:
-            submission_id = await self._create_admission_submission(
-                user_id, kind, filename
+            submission_id = await self._admit_reserved_submission(
+                user_id, kind, filename, needed
             )
         except TooManyActiveJobsError as exc:
             await event.reply(
                 ACTIVE_LIMIT_MESSAGE.format(limit=to_persian_digits(exc.limit))
+            )
+            return
+        if submission_id is None:
+            await event.reply(
+                texts.INSUFFICIENT_CREDIT,
+                buttons=[[Button.inline(texts.BTN_WALLET, b"wallet")]],
             )
             return
         await self._queue_admitted_submission(
@@ -789,9 +833,9 @@ class JobPipelineMixin:
                 f"❌ حجم فایل ارسالی از سقف مجاز ربات بیشتر است. حد مجاز: {max_mb} مگابایت"
             )
             return
+        needed = self._reserve_estimate(None)
         if not await self.db.is_unlimited(user_id):
             available = await self.db.available_seconds(user_id)
-            needed = self._reserve_estimate(None)
             if available < needed:
                 await event.reply(
                     texts.INSUFFICIENT_CREDIT,
@@ -799,14 +843,21 @@ class JobPipelineMixin:
                 )
                 return
         try:
-            submission_id = await self._create_admission_submission(
-                user_id, "presentation", filename
+            reservation = await self._admit_reserved_submission(
+                user_id, "presentation", filename, needed
             )
         except TooManyActiveJobsError as exc:
             await event.reply(
                 ACTIVE_LIMIT_MESSAGE.format(limit=to_persian_digits(exc.limit))
             )
             return
+        if reservation is None:
+            await event.reply(
+                texts.INSUFFICIENT_CREDIT,
+                buttons=[[Button.inline(texts.BTN_WALLET, b"wallet")]],
+            )
+            return
+        submission_id = reservation
         await self._queue_admitted_submission(
             event,
             user_id,
@@ -885,8 +936,11 @@ class JobPipelineMixin:
 
     async def _reserve_non_audio_booklet(self, job: Job) -> None:
         """Reserve the flat booklet tariff; failures are refunded by job cleanup."""
-        await self.db.reserve(
-            job.user_id, job.submission_id, BOOKLET_BUILD_CREDIT_SECONDS
+        await self.db.ensure_reservation(
+            job.user_id,
+            job.submission_id,
+            BOOKLET_BUILD_CREDIT_SECONDS,
+            allow_failed=True,
         )
         job.meta["non_audio_booklet_hold"] = True
 
@@ -935,11 +989,17 @@ class JobPipelineMixin:
             )
             return
         try:
-            submission_id = await self._create_admission_submission(
-                user_id, "text", "raw-text.txt"
+            submission_id = await self._admit_reserved_submission(
+                user_id, "text", "raw-text.txt", BOOKLET_BUILD_CREDIT_SECONDS
             )
         except TooManyActiveJobsError:
             await event.reply(ACTIVE_LIMIT_MESSAGE)
+            return
+        if submission_id is None:
+            await event.reply(
+                texts.INSUFFICIENT_CREDIT,
+                buttons=[[Button.inline(texts.BTN_WALLET, b"wallet")]],
+            )
             return
         await self._queue_admitted_submission(
             event,
@@ -1343,7 +1403,12 @@ class JobPipelineMixin:
                 f"(حداکثر {to_persian_digits(limit_minutes)} دقیقه)."
             )
         needed = self._reserve_estimate(duration)
-        await self.db.reserve(job.user_id, job.submission_id, needed)
+        # Admission already reserved the server estimate; if the measured
+        # duration is longer, the open hold is topped up under the write lock
+        # (or the job fails before doing unpriced work).
+        await self.db.ensure_reservation(
+            job.user_id, job.submission_id, needed, allow_failed=True
+        )
 
         job.transition_to("transcribing")
         await progress.update(50, "تبدیل گفتار به متن")
@@ -1610,7 +1675,9 @@ class JobPipelineMixin:
                 raise ValueError("صدای آماده‌شده از سقف حجم ربات بزرگ‌تر است.")
             duration = prepared.source_duration
             needed = self._reserve_estimate(duration)
-            await self.db.reserve(job.user_id, job.submission_id, needed)
+            await self.db.ensure_reservation(
+            job.user_id, job.submission_id, needed, allow_failed=True
+        )
             job.transition_to("transcribing")
             await progress.update(55, "تبدیل صدای ارائه به متن")
             try:

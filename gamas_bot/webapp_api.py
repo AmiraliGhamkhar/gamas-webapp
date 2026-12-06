@@ -20,6 +20,15 @@ from . import web_auth
 from .config import PROJECT_DIR, Settings, from_env
 from .db import Database
 from .db_broker import db_reuse_enabled, get_broker
+from .db_core import InsufficientBalanceError, UserBannedError
+from .db_jobs import (
+    ACTIVE_DURABLE_STATUSES,
+    JobNotFoundError,
+    JobQueueError,
+    QueueCapacityError,
+)
+from .job_service import JobSubmissionService, booklet_price_seconds
+from .metrics import METRICS
 from .explore_recommender import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -39,6 +48,7 @@ _V1_LIB_PACK_RE = re.compile(r"^/api/v1/library/(\d+)$")
 _V1_LIB_ASSETS_RE = re.compile(r"^/api/v1/library/(\d+)/assets$")
 _V1_LIB_DL_RE = re.compile(r"^/api/v1/library/(\d+)/download/(\d+)$")
 _V1_REVIEW_Q_RE = re.compile(r"^/api/v1/review/questions/(\d+)$")
+_V1_JOB_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})$")
 
 # Match paths before authentication so an unknown API path never falls through
 # to the SPA and is consistently 404. Keep in sync with the handlers below.
@@ -46,6 +56,7 @@ _API_PATHS = frozenset({
     "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/me", "/api/v1/me",
     "/api/v1/me/subscription", "/api/v1/me/plan", "/api/v1/plans",
     "/api/v1/me/credits", "/api/v1/me/referrals", "/api/v1/me/payments",
+    "/api/v1/me/credits/events", "/api/v1/jobs", "/api/v1/jobs/cancel",
     "/api/packs", "/api/v1/library", "/api/v1/review/groups",
     "/api/v1/review/questions", "/api/v1/review/answers", "/api/v1/review/share",
     "/api/v1/admin/explore/pending", "/api/v1/admin/explore/moderate",
@@ -60,7 +71,7 @@ _API_PATHS = frozenset({
     "/api/v1/auth/verify/email/resend",
 })
 _API_PATH_PATTERNS = (_PACK_RE, _ASSET_DL_RE, _V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
-                      _V1_LIB_DL_RE, _V1_REVIEW_Q_RE)
+                      _V1_LIB_DL_RE, _V1_REVIEW_Q_RE, _V1_JOB_RE)
 
 
 def _known_api_path(path: str) -> bool:
@@ -73,6 +84,33 @@ def _known_api_path(path: str) -> bool:
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _job_payload(record: Any) -> dict[str, Any]:
+    """Client-safe projection of a durable job (no payload internals, no ids).
+
+    The stored payload may contain inline document text, so only the fields a
+    UI needs are exposed. Billing state is included because it is what makes a
+    charge explainable to its owner.
+    """
+    return {
+        "job_id": record.job_id,
+        "job_type": record.job_type,
+        "status": record.status,
+        "stage": record.stage,
+        "progress": int(record.progress),
+        "progress_message": record.progress_message,
+        "attempts": int(record.attempts),
+        "max_attempts": int(record.max_attempts),
+        "error_code": record.error_code,
+        "safe_error_message": record.safe_error_message,
+        "submission_id": record.submission_id,
+        "created_at": record.created_at,
+        "updated_at": record.updated_at,
+        "finished_at": record.finished_at,
+        "reserved_seconds": int(record.reserved_seconds or 0),
+        "billing_status": record.billing_status,
+    }
 
 
 def _sanitize_asset(asset: dict[str, Any]) -> dict[str, Any]:
@@ -1167,6 +1205,221 @@ def make_wsgi_app(
 
                 return _json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _credits))
+                )
+
+            if path == "/api/v1/me/credits/events" and method == "GET":
+                # Every credit movement for the signed-in user, straight from
+                # the append-only ledger (never from a client-supplied id).
+                params = _query_params(environ)
+                limit, offset = _paging(params, default=50, maximum=200)
+
+                async def _events(db: Database) -> dict[str, Any]:
+                    return {
+                        "events": await db.financial_events(
+                            int(user_id), limit=limit, offset=offset
+                        ),
+                        "limit": limit,
+                        "offset": offset,
+                    }
+
+                return _json_response(
+                    start_response, "200 OK", asyncio.run(_with_db(cfg, _events))
+                )
+
+            # ------------------------------------------------- Durable jobs
+            if path == "/api/v1/jobs":
+                if method == "GET":
+                    params = _query_params(environ)
+                    limit, offset = _paging(params, default=25, maximum=100)
+                    raw_statuses = str(params.get("status") or "").strip()
+                    requested = {
+                        s.strip().lower()
+                        for s in raw_statuses.split(",")
+                        if s.strip()
+                    } if raw_statuses else set()
+                    if requested - ACTIVE_DURABLE_STATUSES - {
+                        "completed", "failed", "cancelled"
+                    }:
+                        return _json_response(
+                            start_response,
+                            "400 Bad Request",
+                            {"error": "unknown status filter"},
+                            method=method,
+                        )
+
+                    async def _jobs(db: Database) -> dict[str, Any]:
+                        rows = await db.jobs.list_for_user(
+                            int(user_id),
+                            statuses=requested or None,
+                            limit=limit,
+                            offset=offset,
+                        )
+                        return {
+                            "jobs": [_job_payload(r) for r in rows],
+                            "limit": limit,
+                            "offset": offset,
+                        }
+
+                    return _json_response(
+                        start_response, "200 OK", asyncio.run(_with_db(cfg, _jobs))
+                    )
+
+                if method not in _MUTATING_METHODS:
+                    return _json_response(
+                        start_response,
+                        "405 Method Not Allowed",
+                        {"error": "method not allowed"},
+                        method=method,
+                    )
+
+                # ------------------------- atomic, server-priced job admission
+                body = _read_json_body(environ)
+                raw_text = body.get("raw_text")
+                if not isinstance(raw_text, str) or not raw_text.strip():
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": "raw_text is required"},
+                        method=method,
+                    )
+                # Prices, credits, ownership and identity are all server-side:
+                # ``billed_seconds``/``user_id`` in the body are ignored.
+                idem_raw = body.get("idempotency_key")
+                if idem_raw is not None and not isinstance(idem_raw, str):
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": "idempotency_key must be a string"},
+                        method=method,
+                    )
+                output_formats = body.get("output_formats") or ["pdf"]
+                if not isinstance(output_formats, list) or not all(
+                    isinstance(item, str) for item in output_formats
+                ):
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": "output_formats must be a list of strings"},
+                        method=method,
+                    )
+
+                async def _admit(db: Database) -> Any:
+                    await db.ensure_user(int(user_id), "")
+                    service = JobSubmissionService.from_settings(db, cfg)
+                    return await service.submit_text_booklet(
+                        user_id=int(user_id),
+                        raw_text=raw_text,
+                        title=str(body.get("title") or ""),
+                        file_name=(str(body["file_name"]) if body.get("file_name") else None),
+                        language=str(body.get("language") or "auto"),
+                        note_mode=str(body.get("note_mode") or ""),
+                        output_formats=[str(item) for item in output_formats],
+                        idempotency_key=idem_raw,
+                        source="web",
+                    )
+
+                try:
+                    result = asyncio.run(_with_db(cfg, _admit))
+                except InsufficientBalanceError as exc:
+                    METRICS.record_job_rejected()
+                    return _json_response(
+                        start_response,
+                        "402 Payment Required",
+                        {
+                            "error": "insufficient_balance",
+                            "required_seconds": exc.required_seconds,
+                            "available_seconds": exc.available_seconds,
+                            "price_seconds": booklet_price_seconds(),
+                        },
+                        method=method,
+                    )
+                except UserBannedError:
+                    METRICS.record_job_rejected()
+                    return _json_response(
+                        start_response, "403 Forbidden", {"error": "user_banned"}, method=method
+                    )
+                except (QueueCapacityError, JobQueueError) as exc:
+                    METRICS.record_job_rejected()
+                    return _json_response(
+                        start_response,
+                        "429 Too Many Requests",
+                        {"error": "queue_capacity", "detail": str(exc)},
+                        method=method,
+                    )
+                except ValueError as exc:
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": str(exc)},
+                        method=method,
+                    )
+
+                # ``deduplicated`` is reported so a retried request is
+                # observably the same job, never a second charge.
+                payload = {
+                    "job": _job_payload(result.job),
+                    "deduplicated": bool(result.deduplicated),
+                    "price_seconds": booklet_price_seconds(),
+                }
+                return _json_response(
+                    start_response,
+                    "200 OK" if result.deduplicated else "201 Created",
+                    payload,
+                    method=method,
+                )
+
+            if path == "/api/v1/jobs/cancel" and method in _MUTATING_METHODS:
+                body = _read_json_body(environ)
+                job_id = str(body.get("job_id") or "").strip()
+                if not job_id:
+                    return _json_response(
+                        start_response,
+                        "400 Bad Request",
+                        {"error": "job_id is required"},
+                        method=method,
+                    )
+
+                async def _cancel(db: Database) -> Any:
+                    # Owner-scoped in SQL: another account's job is "not found",
+                    # and cancelling releases the reservation exactly once.
+                    return await db.jobs.cancel(
+                        job_id,
+                        user_id=int(user_id),
+                        close_submission=True,
+                        reason_code="cancelled_by_user",
+                    )
+
+                try:
+                    record = asyncio.run(_with_db(cfg, _cancel))
+                except JobNotFoundError:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "job_not_found"}, method=method
+                    )
+                except JobQueueError as exc:
+                    return _json_response(
+                        start_response,
+                        "409 Conflict",
+                        {"error": "job_not_cancellable", "detail": str(exc)},
+                        method=method,
+                    )
+                return _json_response(
+                    start_response, "200 OK", {"job": _job_payload(record)}, method=method
+                )
+
+            job_match = _V1_JOB_RE.match(path)
+            if job_match and method == "GET":
+                requested_job = job_match.group(1)
+
+                async def _one(db: Database) -> Any:
+                    return await db.jobs.get(requested_job, user_id=int(user_id))
+
+                record = asyncio.run(_with_db(cfg, _one))
+                if record is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "job_not_found"}
+                    )
+                return _json_response(
+                    start_response, "200 OK", {"job": _job_payload(record)}
                 )
 
             if path == "/api/v1/me/referrals" and method == "GET":

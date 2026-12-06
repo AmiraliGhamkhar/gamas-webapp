@@ -668,12 +668,25 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
                     "finished_at = ? WHERE submission_id = ?",
                     (now, row[0]),
                 )
-                await self.db.execute(
+                cursor = await self.db.execute(
                     "UPDATE holds SET released_at = ?, "
                     "release_reason = COALESCE(release_reason, 'interrupted by restart') "
                     "WHERE submission_id = ? AND released_at IS NULL",
                     (now, row[0]),
                 )
+                if cursor.rowcount:
+                    # Keep the durable job's billing state in step with the
+                    # exactly-once release, so reconciliation can tell a lost
+                    # reservation from a live one.
+                    await self.db.execute(
+                        "UPDATE jobs SET billing_status = 'released', updated_at = ? "
+                        "WHERE submission_id = ? AND billing_status = 'reserved'",
+                        (now, row[0]),
+                    )
+        # Last resort for reservations that no failure path could close: a
+        # terminal job still holding credits, or a hold whose submission has no
+        # job at all (crash between reserve and enqueue).
+        await self.reconcile_orphaned_reservations()
         total = len(recovered) + expired_closed
         if total:
             logger.warning(

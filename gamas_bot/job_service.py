@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 import uuid
 
-from .db_core import UserBannedError
+from .db_core import InsufficientBalanceError, UserBannedError
 from .db_jobs import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_MAX_PAYLOAD_BYTES,
@@ -64,6 +64,21 @@ ALL_JOB_TYPES: frozenset[str] = frozenset(
 VALID_OUTPUT_FORMATS: frozenset[str] = frozenset({"pdf", "docx", "md", "html", "txt"})
 VALID_MEDIA_TYPES: frozenset[str] = frozenset({"audio", "video", "voice", "document"})
 DEFAULT_BOOKLET_CREDIT_SECONDS = 600
+
+
+def booklet_price_seconds(payload: dict[str, Any] | None = None) -> int:
+    """The server-side price of one booklet generation, in ledger seconds.
+
+    The tariff is flat (``DEFAULT_BOOKLET_CREDIT_SECONDS``) and is defined here,
+    once, for every transport. It is deliberately independent of the request
+    body: a client can neither buy a cheaper job nor be charged more than the
+    published tariff. ``payload`` is accepted for signature stability and to
+    document that nothing in it is authoritative.
+    """
+    del payload
+    return int(DEFAULT_BOOKLET_CREDIT_SECONDS)
+
+
 DEFAULT_INLINE_TEXT_LIMIT_BYTES = 32_768
 DEFAULT_MAX_TEXT_BYTES = 2 * 1024 * 1024
 MAX_TITLE_CHARS = 200
@@ -231,10 +246,14 @@ def validate_text_booklet_payload(
     out["note_mode"] = _clean_optional_str(
         payload.get("note_mode"), field_name="note_mode", max_len=32, default=""
     )
-    out["billed_seconds"] = _clean_non_negative_int(
+    # ``billed_seconds`` is *display only*. The charge is decided server-side by
+    # ``booklet_price_seconds`` at admission and settlement, so a request body
+    # can never lower (or raise) the price. The key is kept for older rows so
+    # already-persisted payloads stay readable, but it is not trusted.
+    out["requested_seconds"] = _clean_non_negative_int(
         payload.get("billed_seconds"),
         field_name="billed_seconds",
-        default=DEFAULT_BOOKLET_CREDIT_SECONDS,
+        default=0,
         maximum=86_400,
     )
     out["output_formats"] = _clean_output_formats(payload.get("output_formats"))
@@ -515,7 +534,8 @@ class TextBookletProcessor:
         ctx.ensure_active()
         title = str(ctx.payload.get("title") or "").strip()
         file_name = str(ctx.payload.get("file_name") or title or "text_booklet.txt")
-        billed_seconds = int(ctx.payload.get("billed_seconds") or DEFAULT_BOOKLET_CREDIT_SECONDS)
+        # Price from the server, never from the persisted client payload.
+        billed_seconds = booklet_price_seconds(ctx.payload)
 
         await ctx.report_progress(10, stage="loading_input", message="خواندن متن ورودی")
         raw_text = self._load_text(ctx.payload)
@@ -548,7 +568,9 @@ class TextBookletProcessor:
         # and never double-charge an already settled hold.
         hold_state = "none"
         if billed_seconds > 0:
-            hold_state = await ctx.db.ensure_submission_hold(
+            # Admission already reserved this tariff; re-checking/top-up keeps
+            # replayed attempts and worker recovery exactly-once.
+            hold_state = await ctx.db.ensure_reservation(
                 ctx.user_id, submission_id, billed_seconds
             )
 
@@ -751,8 +773,19 @@ class JobSubmissionService:
         on_duplicate: str = "return",
         check_banned: bool = True,
         validate_builtin: bool = True,
+        reserved_seconds: int | None = None,
     ) -> EnqueueResult:
-        """Validate, check backpressure, deduplicate, and durably enqueue a job."""
+        """Validate, check backpressure, price, deduplicate, and durably enqueue.
+
+        The credit reservation is part of the same SQLite transaction as the
+        submission, the optional Study Pack and the ``jobs`` row, so a request
+        either owns its credits and its job or has no side effect at all.
+
+        ``reserved_seconds`` is the *server* tariff for non-booklet job types;
+        callers never pass a client-supplied number. Leaving it ``None`` applies
+        the published booklet tariff for booklet jobs and reserves nothing for
+        job types that are billed by their own worker.
+        """
         clean_source = normalize_source(source)
         if check_banned and await self._db.is_banned(user_id):
             METRICS.record_job_rejected()
@@ -762,6 +795,20 @@ class JobSubmissionService:
             if validate_builtin
             else copy.deepcopy(payload)
         )
+        # The backend decides what the operation costs; nothing in ``payload``
+        # can change this number. Booklet jobs always pay the flat tariff;
+        # other types reserve nothing here because their worker reserves the
+        # measured amount through the same ledger before doing the work.
+        if reserved_seconds is None:
+            reserved_seconds = (
+                booklet_price_seconds(normalized_payload)
+                if str(job_type).strip().lower() == JOB_TYPE_TEXT_BOOKLET
+                else 0
+            )
+        else:
+            reserved_seconds = int(reserved_seconds)
+            if reserved_seconds < 0:
+                raise ValueError("reserved_seconds must not be negative")
         attempts = (
             self.default_max_attempts if max_attempts is None else int(max_attempts)
         )
@@ -792,6 +839,7 @@ class JobSubmissionService:
                     max_active_global=self.max_active_global,
                     max_payload_bytes=self.max_payload_bytes,
                     on_duplicate=on_duplicate,
+                    reserved_seconds=reserved_seconds,
                 )
             else:
                 result = await self._db.jobs.enqueue(
@@ -811,10 +859,23 @@ class JobSubmissionService:
                     max_payload_bytes=self.max_payload_bytes,
                     on_duplicate=on_duplicate,
                 )
+            if result.created and not create_submission and submission_id is not None:
+                # The job row already exists (caller-managed submission), so the
+                # reservation is stamped on it in its own write transaction.
+                # ``reserve_for_job`` is idempotent for a replayed attempt.
+                await self._db.reserve_for_job(
+                    job_id=result.job.job_id,
+                    submission_id=int(submission_id),
+                    user_id=int(user_id),
+                    seconds=reserved_seconds,
+                )
         except UserJobLimitError:
             METRICS.record_job_rejected()
             raise
         except (QueueCapacityError, QueueFullError):
+            METRICS.record_job_rejected()
+            raise
+        except InsufficientBalanceError:
             METRICS.record_job_rejected()
             raise
 
@@ -1091,8 +1152,14 @@ class JobSubmissionService:
         user_id: int | None = None,
         reason_code: str = "cancelled_by_user",
     ) -> JobRecord:
+        # Cancellation is a terminal outcome: the linked submission is closed
+        # and its reservation released in the same transaction, so a cancelled
+        # job can never keep credits locked.
         return await self._db.jobs.cancel(
-            job_id, user_id=user_id, reason_code=reason_code
+            job_id,
+            user_id=user_id,
+            reason_code=reason_code,
+            close_submission=True,
         )
 
     async def queue_stats(self) -> dict[str, Any]:

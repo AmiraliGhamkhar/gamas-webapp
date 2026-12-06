@@ -968,6 +968,10 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(fresh.job.job_id, created[0].job.job_id)
 
     async def test_large_text_spills_to_private_file_and_cleans_up_on_dedup_or_reject(self) -> None:
+        # Admission is priced and reserved atomically (migration 049), so a
+        # paying user needs the published booklet tariff on the balance.
+        await self.db.add_credit(-5001, 600, note="web starter balance")
+        await self.db.add_credit(1001, 600, note="telegram balance")
         inputs_dir = self.tmp / "job_inputs"
         svc = JobSubmissionService(
             self.db,
@@ -1210,6 +1214,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         event = FakeJobEvent(chat_id=1001)
         bot.client = event.client
         # Persist an independent web durable job alongside the bot's Telegram queue.
+        await self.db.add_credit(-5001, 600, note="web starter balance")
         web_job = await bot.job_service.submit_text_booklet(
             user_id=-5001,
             raw_text="web durable job must survive bot shutdown",

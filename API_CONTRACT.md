@@ -92,11 +92,23 @@ without a properly authorized and audited management workflow.
 
 ## Booklet jobs
 
-There are currently **no** `/api/v1/jobs` endpoints. The transcript booklet
-pipeline has a transport-neutral generation boundary in `booklet_service.py`,
-but job admission, durable processing, web authentication, billing and output
-delivery have not been integrated. No API should call the service synchronously
-from a request or claim that web generation is available.
+Job admission is durable and priced server-side (see
+[BILLING.md](docs/BILLING.md#transaction-integrity-migration-049_credit_integritysql)).
+Every route below is owner-scoped: identity comes from the validated session
+cookie or Telegram `initData`, never from the body. Cookie-authenticated
+mutations require the double-submit CSRF pair.
+
+| Route | Response |
+| --- | --- |
+| `POST /api/v1/jobs` | body `{raw_text, title?, file_name?, language?, note_mode?, output_formats?, idempotency_key?}`. `201` `{job, deduplicated: false, price_seconds}`; a replay of the same `(user, idempotency_key)` returns `200` with `deduplicated: true` and the same job. `402` `{error: "insufficient_balance", required_seconds, available_seconds, price_seconds}` when the balance is short (nothing is created); `403 user_banned`; `429 queue_capacity`; `400` for a malformed body. `user_id`, `billed_seconds` and any price in the body are ignored. |
+| `GET /api/v1/jobs` | `{jobs: [...], limit, offset}` for the caller; optional `status` (comma-separated `queued,running,retry_wait,completed,failed,cancelled`) and `limit`/`offset` paging. |
+| `GET /api/v1/jobs/<job_id>` | `{job}` or `404 job_not_found` (another account's job is also `404`). |
+| `POST /api/v1/jobs/cancel` | body `{job_id}`; cancels a non-running job, closes its submission and releases its reservation exactly once. `404`/`409` on unknown or non-cancellable jobs. |
+
+A `job` object is `{job_id, job_type, status, stage, progress, progress_message,
+attempts, max_attempts, error_code, safe_error_message, submission_id,
+created_at, updated_at, finished_at, reserved_seconds, billing_status}`; the
+stored payload (which may contain inline document text) is never returned.
 
 ## Account
 
@@ -104,6 +116,7 @@ from a request or claim that web generation is available.
 | --- | --- |
 | `GET /api/me`, `GET /api/v1/me` | `{"user_id", "credit_seconds", "reward_points", "free_uses", "banned", "bot_username"}`. `credit_seconds` is `available_seconds()` from the ledger, never a stored counter. `free_uses` is `{"quiz": bool}`. |
 | `GET /api/v1/me/credits` | `{"credit_seconds", "free_uses"}` |
+| `GET /api/v1/me/credits/events` | `{"events": [...], "limit", "offset"}` — the caller's own credit movements from `financial_events` (`event_id`, `source`, `user_id`, `amount_seconds`, `transaction_type`, `reference_kind`, `reference_id`, `status`, `description`, `created_at`). |
 | `GET /api/v1/me/subscription` | `{"required_channel", "channel_url", "required"}` — `required_channel` is `null` when the gate is off |
 | `GET /api/v1/me/plan` | current plan code/title, active window (`expires_at`), and `unlimited` |
 | `GET /api/v1/plans` | `{"plans": [{"code", "hours", "price", "original_price", "validity_days"}]}` — read from the `plans` table, priced > 0 only |

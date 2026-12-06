@@ -112,6 +112,66 @@ failed build or delivery releases it. Unlimited accounts remain uncharged.
 Extracting/previewing a PDF or Word file and creating ordinary Office exports
 remain free. Audio-bearing jobs keep their measured audio-duration tariff.
 
+## Transaction integrity (migration `049_credit_integrity.sql`)
+
+The ledger stays the single source of truth; migration 049 makes the
+*transactions around it* enforceable in SQLite rather than by convention.
+
+### Atomic admission
+
+`jobs.enqueue_with_submission(..., reserved_seconds=<server tariff>)` performs
+identity → balance → idempotency → capacity → `submissions` → optional
+`study_packs` → reservation (`holds` + FIFO `hold_allocations`) → `jobs` **in one
+`BEGIN IMMEDIATE` transaction**. The price is always server-side
+(`job_service.booklet_price_seconds`: flat 600 s), and `jobs.reserved_seconds` /
+`jobs.billing_status` are stamped in the same commit. An insufficient balance,
+banned user or capacity rejection rolls the whole admission back — there is no
+job without its credits and no reservation without its job.
+
+The Web API exposes this as `POST /api/v1/jobs` (identity from the validated
+session/initData, CSRF enforced for cookies, `402` with the exact required and
+available seconds when the balance is short, `201`/`200`+`deduplicated` on
+replay). `GET /api/v1/jobs`, `GET /api/v1/jobs/<id>`,
+`POST /api/v1/jobs/cancel` and `GET /api/v1/me/credits/events` are owner-scoped
+reads/cancels.
+
+### Reservation lifecycle
+
+| Outcome | Hold | Ledger | `jobs.billing_status` |
+| --- | --- | --- | --- |
+| success | settled once, clamped to the reservation | one `debit` | `settled` |
+| retryable failure | kept open for the next attempt | — | `reserved` |
+| permanent failure / cancel | released once | — | `released` |
+| crash while reserved | released by startup reconciliation | — | `released` |
+
+`billing_status` only moves `none → reserved → settled|released`, enforced by
+`trg_jobs_billing_status_monotonic`. Settlement and release are exactly-once
+guarded `UPDATE`s, so a replayed worker attempt is a no-op instead of a second
+charge. `reconcile_orphaned_reservations()` (run at bot startup via
+`recover_interrupted()` and at worker startup) releases reservations whose job
+is terminal or whose submission has no live job.
+
+### Exactly-once refunds
+
+`ledger.refund_of_debit_id` plus the unique partial index
+`idx_ledger_refund_of_debit` and the `ledger_refunds` row make one refund per
+original debit a **database constraint**. A retry with the same amount returns
+the original refund id; a different amount is rejected. `trg_ledger_refunds_bounds`
+refuses a refund that exceeds or does not own its debit.
+
+### Immutable history
+
+`ledger_guard.writes_allowed` is `0` in production. Triggers reject updates to
+financial ledger columns and all ledger/allocation deletes; `expires_at` stays
+correctable (it is not an amount), and the allocations of a *live* reservation
+may grow when the measured duration exceeds the admission estimate. Repairs and
+imports must call `set_ledger_maintenance(True, operator=..., reason=...)`, which
+writes an `audit` row for both the opening and the closing toggle.
+
+`financial_events` (a read-only view over `ledger` ∪ `holds`) gives every
+movement a stable `event_id`, transaction type (`purchase`, `adjustment`,
+`reservation`, `consumption`, `refund`), reference and status for auditing.
+
 ## Referrals
 
 `/start ref_<code>` attributes a first-ever invite once. The referrer earns 20
@@ -172,3 +232,19 @@ rows and allocations remain the source of truth; never "fix" the cache by hand.
 
 Back up before updates. Migrations run at startup; never run older code against a
 newer database.
+
+### Deploying migration 049
+
+1. Back up the database file (and its `-wal`/`-shm` siblings) while the bot and
+   worker are stopped.
+2. Deploy the code, then start the process once: `connect()` applies
+   `migrations/v3/049_credit_integrity.sql` and records it in
+   `schema_migrations`. The migration is additive (new columns with defaults,
+   new tables/indexes/triggers/view); existing rows are untouched.
+3. Start the worker(s). Startup runs the reservation reconciliation sweep once
+   and logs a warning with the number of released orphans.
+4. Rollback is not supported in place: restore the backup and redeploy the
+   previous code, because older code does not maintain `billing_status`.
+5. Verify: `SELECT billing_status, COUNT(*) FROM jobs GROUP BY 1;` should show
+   no unexpected `reserved` rows older than the longest job, and
+   `SELECT * FROM ledger_guard;` must show `writes_allowed = 0`.
