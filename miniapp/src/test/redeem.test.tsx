@@ -157,6 +157,16 @@ describe("reward redemption", () => {
     expect(describeError(new TypeError("Failed to fetch"))).toBe(
       "اتصال به سرور برقرار نشد؛ اینترنت خود را بررسی کنید و دوباره تلاش کنید.",
     );
+    // The client's own transport failures carry no HTTP status either.
+    expect(describeError(new ApiError("network"))).toBe(
+      "اتصال به سرور برقرار نشد؛ اینترنت خود را بررسی کنید و دوباره تلاش کنید.",
+    );
+    expect(describeError(new ApiError("csrf_required"))).toBe(
+      "درخواست تأیید نشد؛ صفحه را تازه کنید و دوباره تلاش کنید.",
+    );
+    expect(describeError(new ApiError("invalid_response", 200))).toBe(
+      "سرور گاماس پاسخ معتبری نداد؛ کمی بعد دوباره تلاش کنید.",
+    );
     expect(describeError(new ApiError("unauthorized", 401, "session_expired"))).toBe(
       "نشست شما به پایان رسیده است؛ دوباره وارد شوید.",
     );

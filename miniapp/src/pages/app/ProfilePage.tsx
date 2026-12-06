@@ -13,7 +13,7 @@ import {
   ScreenHeader,
   SectionTitle,
 } from "../../ui/primitives";
-import { InlineNote } from "../../ui/states";
+import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
 /**
  * Profile: identity, email verification (OTP), password change and session
@@ -96,6 +96,14 @@ export function ProfilePage() {
   return (
     <div className="space-y-5">
       <ScreenHeader title="پروفایل" subtitle="حساب، امنیت و نشست‌های شما" />
+
+      {/* The identity itself comes from the session, so the page still renders
+          when this secondary account read fails — but the failure is visible
+          and retryable instead of silently hiding the banned flag. */}
+      {me.loading && !me.data && <ListSkeleton rows={1} />}
+      {me.error && !me.data && (
+        <ErrorState compact message={me.error} onRetry={me.reload} />
+      )}
 
       <div className="flex items-center gap-3.5 border-b border-line2 pb-4">
         <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brandSoft text-lg font-semibold text-brand">

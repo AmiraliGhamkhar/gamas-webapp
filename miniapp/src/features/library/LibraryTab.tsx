@@ -515,7 +515,12 @@ export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) =>
     return (
       <PackDetail
         packId={openPackId}
-        onBack={() => setOpenPackId(null)}
+        onBack={() => {
+          setOpenPackId(null);
+          // A delete (or a change made elsewhere) must not leave the list
+          // showing a pack that no longer exists; re-read before returning.
+          packs.reload();
+        }}
         onOpenReview={(packId) => {
           setOpenPackId(null);
           onOpenReview(packId);

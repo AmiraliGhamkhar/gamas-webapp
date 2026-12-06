@@ -94,13 +94,13 @@ built frontend at `/`, static assets from `miniapp/dist/`, and the API at
 routes return the SPA shell; unknown API paths and missing assets return 404.
 The shallow health check is `GET /api/health` (deep DB check `/api/v1/healthz`).
 
-**Important limitation:** the current build serves the new public React website;
-independent login and the application/admin screens are not implemented. Private
-API authentication still uses Telegram initData. Root mounting does not provide
-web sessions, CSRF or a durable web job worker. No web session cookies are issued
-by this implementation. Do not represent this deployment as the completed
-standalone product. The legacy bot can still be run separately when required;
-the cron watchdog above is for that bot, not for Passenger.
+**Scope:** the build serves the public React website, the independent web
+session screens (register, login, recovery, logout) and the authenticated
+workspace/admin screens, all against the typed `/api/v1/*` web API with
+cookie sessions and CSRF. There is still no durable web job worker and no web
+payment gateway, so booklet generation and online purchase are not available on
+this entry point. The legacy bot can still be run separately when required; the
+cron watchdog above is for that bot, not for Passenger.
 
 **cPanel “Setup Python App” configuration**
 
@@ -134,8 +134,8 @@ worker must not cache authenticated API responses or private downloads. There
 is no web job worker launcher yet; never start long-running work inside a
 Passenger request.
 
-The public website no longer loads the Telegram SDK. Legacy Mini App source
-remains in the repository but is not mounted by this frontend entry point.
+The public website does not load the Telegram SDK, and the legacy Mini App
+source is not mounted by this frontend entry point.
 For updates and rollback, use [Operations](OPERATIONS.md#updates).
 
 ### Permissions and disk
