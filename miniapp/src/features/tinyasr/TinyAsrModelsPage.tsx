@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTinyAsr } from "../../tinyasr/useTinyAsr";
-import { TINYASR_COMMIT } from "../../tinyasr/manifest";
+import { builtinManifest, TINYASR_COMMIT } from "../../tinyasr/manifest";
 import { formatDate } from "../../lib/format";
 import { Banner, Button, Card, Group, Row, ScreenHeader, SectionTitle } from "../../ui/primitives";
 import {
@@ -17,7 +17,6 @@ import {
   ModelStatusChip,
   megabytes,
   modelMetaLine,
-  statusChip,
 } from "./shared";
 
 export function TinyAsrModelsPage() {
@@ -50,8 +49,9 @@ export function TinyAsrModelsPage() {
 
       <Group title="مدل‌های قابل نصب">
         {tiny.models.map((view) => {
-          const chip = statusChip(view.status);
           const downloading = view.status === "downloading" && view.progress;
+          const outdated =
+            !!view.meta && view.meta.version !== builtinManifest().apiVersion;
           return (
             <div key={view.def.id} className="px-4 py-3.5">
               <Row
@@ -65,6 +65,11 @@ export function TinyAsrModelsPage() {
                   آخرین دریافت: {formatDate(new Date(view.meta.downloadedAt).toISOString())}
                 </p>
               )}
+              {outdated && (
+                <p className="mt-1 px-1 text-[11px] text-brand">
+                  نسخهٔ جدید موجود است؛ برای به‌روزرسانی دوباره دریافت کنید.
+                </p>
+              )}
               {downloading && (
                 <div className="px-1">
                   <DownloadProgress
@@ -75,7 +80,10 @@ export function TinyAsrModelsPage() {
                 </div>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2 px-1">
-                {(view.status === "not-installed" || view.status === "partial" || view.status === "corrupt") && (
+                {(view.status === "not-installed" ||
+                  view.status === "partial" ||
+                  view.status === "corrupt" ||
+                  outdated) && (
                   <Button
                     variant="primary"
                     icon="download"
@@ -89,7 +97,13 @@ export function TinyAsrModelsPage() {
                       }
                     }}
                   >
-                    {view.status === "partial" ? "تلاش مجدد" : view.status === "corrupt" ? "دریافت دوباره" : "دریافت مدل"}
+                    {view.status === "partial"
+                      ? "تلاش مجدد"
+                      : view.status === "corrupt"
+                        ? "دریافت دوباره"
+                        : outdated
+                          ? "به‌روزرسانی مدل"
+                          : "دریافت مدل"}
                   </Button>
                 )}
                 {view.status === "installed" && (
