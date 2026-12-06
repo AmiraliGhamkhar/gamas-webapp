@@ -1,7 +1,13 @@
-"""The bounded job queue: fixed workers, hard back-pressure, clean shutdown.
+"""Legacy in-process Telegram job dispatcher and stage state machine.
 
-Ported semantics from v2, extended with per-job lifecycle state isolation and
-stage telemetry:
+This module preserves the backward-compatible :class:`Job` and :class:`JobQueue`
+contracts used by the Telegram bot pipeline (:mod:`gamas_bot.bot_jobs`).
+The transport-neutral **durable** source of truth for persistent jobs lives in
+:mod:`gamas_bot.db_jobs` (:class:`~gamas_bot.db_jobs.JobRepository`),
+:mod:`gamas_bot.job_worker` (:class:`~gamas_bot.job_worker.DurableJobWorker`),
+and :mod:`gamas_bot.job_service` (:class:`~gamas_bot.job_service.JobSubmissionService`).
+
+Kept semantics:
 
 * every job receives a unique ``job_id`` and isolated per-job state/timing;
 * explicit lifecycle states: ``queued``, ``downloading``, ``extracting``,
@@ -30,6 +36,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
+from .db_jobs import QueueFullError
 from .logging_config import log_job_id
 from .metrics import METRICS
 
@@ -84,8 +91,16 @@ def new_job_id(submission_id: int) -> str:
     return f"job-{submission_id}-{uuid.uuid4().hex[:8]}"
 
 
-class QueueFullError(RuntimeError):
-    """The pending queue is at capacity; the upload was not accepted."""
+__all__ = [
+    "ACTIVE_STAGE_STATES",
+    "JOB_STATES",
+    "JOB_STATE_LABELS_FA",
+    "Job",
+    "JobQueue",
+    "QueueFullError",
+    "TERMINAL_JOB_STATES",
+    "new_job_id",
+]
 
 
 @dataclass(slots=True)

@@ -749,6 +749,17 @@ class Settings:
     #: Deepgram diarizer version (``latest``/``v1``/``v2``). Empty keeps the
     #: legacy ``diarize=true`` (v1). See docs/PROVIDERS.md.
     deepgram_diarize_model: str = ""
+    #: Durable SQLite job queue lease, heartbeat, retry, and payload ceilings.
+    job_lease_seconds: float = 120.0
+    job_heartbeat_interval_seconds: float = 30.0
+    job_poll_interval_seconds: float = 2.0
+    job_recovery_interval_seconds: float = 30.0
+    job_default_max_attempts: int = 3
+    job_retry_base_seconds: float = 10.0
+    job_retry_max_seconds: float = 300.0
+    job_max_pending_per_user: int = 3
+    job_max_payload_bytes: int = 65_536
+    job_shutdown_grace_seconds: float = 30.0
     # ------------------------------------------------------------------ views
     @property
     def speechmatics_configured(self) -> bool:
@@ -1163,6 +1174,36 @@ def from_env(env_file: str | None = None) -> Settings:
         # Minimum 1: ``asyncio.Queue(maxsize=0)`` is unbounded, so 0 would
         # silently remove the queue's back-pressure instead of disabling it.
         max_queued_jobs=_env_int("MAX_QUEUED_JOBS", 8, minimum=1, maximum=100),
+        job_lease_seconds=_env_float(
+            "JOB_LEASE_SECONDS", 120.0, minimum=10.0, maximum=3600.0
+        ),
+        job_heartbeat_interval_seconds=_env_float(
+            "JOB_HEARTBEAT_INTERVAL_SECONDS", 30.0, minimum=1.0, maximum=1800.0
+        ),
+        job_poll_interval_seconds=_env_float(
+            "JOB_POLL_INTERVAL_SECONDS", 2.0, minimum=0.1, maximum=60.0
+        ),
+        job_recovery_interval_seconds=_env_float(
+            "JOB_RECOVERY_INTERVAL_SECONDS", 30.0, minimum=1.0, maximum=600.0
+        ),
+        job_default_max_attempts=_env_int(
+            "JOB_DEFAULT_MAX_ATTEMPTS", 3, minimum=1, maximum=20
+        ),
+        job_retry_base_seconds=_env_float(
+            "JOB_RETRY_BASE_SECONDS", 10.0, minimum=0.0, maximum=600.0
+        ),
+        job_retry_max_seconds=_env_float(
+            "JOB_RETRY_MAX_SECONDS", 300.0, minimum=1.0, maximum=86400.0
+        ),
+        job_max_pending_per_user=_env_int(
+            "JOB_MAX_PENDING_PER_USER", 3, minimum=1, maximum=100
+        ),
+        job_max_payload_bytes=_env_int(
+            "JOB_MAX_PAYLOAD_BYTES", 65536, minimum=1024, maximum=1048576
+        ),
+        job_shutdown_grace_seconds=_env_float(
+            "JOB_SHUTDOWN_GRACE_SECONDS", 30.0, minimum=0.0, maximum=300.0
+        ),
         media_worker_concurrency=_env_int(
             "MEDIA_WORKER_CONCURRENCY", 1, minimum=1, maximum=8
         ),
@@ -1817,6 +1858,46 @@ def _check_tariff_overrides(settings: Settings) -> list[ConfigDiagnostic]:
     return items
 
 
+def _check_durable_job_settings(settings: Settings) -> list[ConfigDiagnostic]:
+    items: list[ConfigDiagnostic] = []
+    if settings.job_heartbeat_interval_seconds >= settings.job_lease_seconds:
+        items.append(
+            ConfigDiagnostic(
+                "JOB_HEARTBEAT_INTERVAL_SECONDS "
+                f"({settings.job_heartbeat_interval_seconds:g}) must be strictly less "
+                f"than JOB_LEASE_SECONDS ({settings.job_lease_seconds:g}) so active "
+                "durable workers can renew leases before expiration."
+            )
+        )
+    elif settings.job_heartbeat_interval_seconds * 2.0 > settings.job_lease_seconds:
+        items.append(
+            ConfigDiagnostic(
+                "JOB_HEARTBEAT_INTERVAL_SECONDS "
+                f"({settings.job_heartbeat_interval_seconds:g}) exceeds half of "
+                f"JOB_LEASE_SECONDS ({settings.job_lease_seconds:g}); a single slow "
+                "heartbeat tick may cause premature lease recovery.",
+                advisory=True,
+            )
+        )
+    if settings.job_retry_max_seconds < settings.job_retry_base_seconds:
+        items.append(
+            ConfigDiagnostic(
+                f"JOB_RETRY_MAX_SECONDS ({settings.job_retry_max_seconds:g}) must be "
+                f">= JOB_RETRY_BASE_SECONDS ({settings.job_retry_base_seconds:g})."
+            )
+        )
+    if settings.job_max_pending_per_user > settings.max_queued_jobs:
+        items.append(
+            ConfigDiagnostic(
+                f"JOB_MAX_PENDING_PER_USER ({settings.job_max_pending_per_user}) "
+                f"exceeds MAX_QUEUED_JOBS ({settings.max_queued_jobs}); a single user "
+                "could saturate the entire global pending queue.",
+                advisory=True,
+            )
+        )
+    return items
+
+
 #: Ordered validation pipeline (OCP: add a new rule without editing ``check``).
 CONFIG_CHECK_RULES: tuple[ConfigCheckRule, ...] = (
     _check_telegram_credentials,
@@ -1826,6 +1907,7 @@ CONFIG_CHECK_RULES: tuple[ConfigCheckRule, ...] = (
     _check_media_deadlines,
     _check_admin_and_subscription,
     _check_tariff_overrides,
+    _check_durable_job_settings,
 )
 
 

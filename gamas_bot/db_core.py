@@ -90,6 +90,8 @@ APPLICATION_TABLES: frozenset[str] = frozenset(
         "user_topic_preferences",
         # Reward redemptions: one row per successful point→credit conversion (041).
         "reward_redemptions",
+        # Transport-neutral durable job queue (migration 048).
+        "jobs",
     }
 )
 
@@ -103,6 +105,14 @@ ADD_COLUMN_RE = re.compile(
     r"(?i)^\s*ALTER\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)\s+ADD\s+COLUMN\s+"
     r"[\"'`]?([A-Za-z_][A-Za-z0-9_]*)[\"'`]?"
 )
+
+
+def _is_transient_sqlite_lock(exc: BaseException) -> bool:
+    """True when *exc* represents transient SQLite lock/busy contention."""
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
 
 
 async def _rows(
@@ -121,9 +131,7 @@ async def _rows(
                 METRICS.record_db_error()
             return rows
         except sqlite3.Error as exc:
-            transient = isinstance(exc, sqlite3.OperationalError) and any(
-                word in str(exc).lower() for word in ("locked", "busy")
-            )
+            transient = _is_transient_sqlite_lock(exc)
             if not transient or attempt == 2:
                 METRICS.record_db_error()
                 raise
@@ -279,11 +287,20 @@ class DatabaseCore:
         )
         self._db = await aiosqlite.connect(self.path)
         self._db.row_factory = aiosqlite.Row
-        await self._db.execute("PRAGMA journal_mode=WAL")
+        # Configure busy_timeout FIRST so journal_mode=WAL waits instead of
+        # failing immediately when another worker process connects concurrently.
+        await self._db.execute("PRAGMA busy_timeout=5000")
+        for attempt in range(4):
+            try:
+                await self._db.execute("PRAGMA journal_mode=WAL")
+                break
+            except sqlite3.OperationalError as exc:
+                if not _is_transient_sqlite_lock(exc) or attempt == 3:
+                    raise
+                await asyncio.sleep(0.05 * (attempt + 1) * random.uniform(0.85, 1.15))
         await self._db.execute("PRAGMA synchronous=NORMAL")
         await self._db.execute("PRAGMA temp_store=MEMORY")
         await self._db.execute("PRAGMA foreign_keys=ON")
-        await self._db.execute("PRAGMA busy_timeout=5000")
         # Bound the writer cache and retained WAL on the 2 GB host.
         await self._db.execute("PRAGMA cache_size=-8000")
         await self._db.execute("PRAGMA journal_size_limit=33554432")
@@ -300,9 +317,9 @@ class DatabaseCore:
         if str(self.path) != ":memory:":
             self._read_db = await aiosqlite.connect(self.path)
             self._read_db.row_factory = aiosqlite.Row
+            await self._read_db.execute("PRAGMA busy_timeout=5000")
             await self._read_db.execute("PRAGMA query_only=ON")
             await self._read_db.execute("PRAGMA temp_store=MEMORY")
-            await self._read_db.execute("PRAGMA busy_timeout=5000")
             # Bound the read cache and mapping on the 2 GB host.
             await self._read_db.execute("PRAGMA cache_size=-16000")
             await self._read_db.execute("PRAGMA mmap_size=134217728")
@@ -372,30 +389,42 @@ class DatabaseCore:
     @asynccontextmanager
     async def _transaction(self) -> AsyncIterator[None]:
         """Serialize writers, including across connections; rollback partial work."""
+        lock_delays = (0.02, 0.05, 0.1, 0.2, 0.35, 0.5)
         async with self._write_lock:
             if self.db.in_transaction:
                 await self.db.rollback()
                 logger.warning("discarded uncommitted transaction before BEGIN IMMEDIATE")
                 METRICS.record_db_error()
             try:
-                for attempt in range(8):
+                tx_attempts = 0
+                lock_attempts = 0
+                while True:
                     try:
                         await self.db.execute("BEGIN IMMEDIATE")
+                        if lock_attempts:
+                            METRICS.record_db_error()
                         break
                     except sqlite3.OperationalError as exc:
-                        if "transaction" not in str(exc).lower() or attempt == 7:
-                            raise
-                        # ``in_transaction`` is a synchronous read that can lag
-                        # behind statements still queued on the aiosqlite
-                        # worker: a queued DML opens an implicit transaction
-                        # after the check above. Roll it back and retry — raw
-                        # writers may still sneak one statement into the queue
-                        # between the calls, so retry with a bound.
-                        await self.db.rollback()
-                        logger.warning(
-                            "discarded uncommitted transaction before BEGIN IMMEDIATE"
-                        )
-                        METRICS.record_db_error()
+                        if "transaction" in str(exc).lower() and tx_attempts < 7:
+                            tx_attempts += 1
+                            # ``in_transaction`` is a synchronous read that can lag
+                            # behind statements still queued on the aiosqlite
+                            # worker: a queued DML opens an implicit transaction
+                            # after the check above. Roll it back and retry — raw
+                            # writers may still sneak one statement into the queue
+                            # between the calls, so retry with a bound.
+                            await self.db.rollback()
+                            logger.warning(
+                                "discarded uncommitted transaction before BEGIN IMMEDIATE"
+                            )
+                            METRICS.record_db_error()
+                            continue
+                        if _is_transient_sqlite_lock(exc) and lock_attempts < len(lock_delays):
+                            delay = lock_delays[lock_attempts] * random.uniform(0.85, 1.15)
+                            lock_attempts += 1
+                            await asyncio.sleep(delay)
+                            continue
+                        raise
                 yield
                 if self._balances_ready and self.db.in_transaction:
                     while await self._flush_balance_dirty_locked(500) == 500:

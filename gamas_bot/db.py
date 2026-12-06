@@ -45,6 +45,20 @@ from .db_core import (
     utc_now,
 )
 from .db_documents import DocumentsRepositoryMixin
+from .db_jobs import (
+    DuplicateJobError,
+    EnqueueResult,
+    InvalidJobPayloadError,
+    InvalidJobTransitionError,
+    JobNotFoundError,
+    JobQueueError,
+    JobRecord,
+    JobRepository,
+    LeaseLostError,
+    QueueCapacityError,
+    QueueFullError,
+    UserJobLimitError,
+)
 from .db_learning import LearningRepositoryMixin
 from .db_library import LibraryRepositoryMixin
 from .db_payments import PaymentsRepositoryMixin
@@ -143,21 +157,38 @@ class Database(
         """Atomic reward-point redemption into real processing credits."""
         return RewardRepository(self)
 
+    @property
+    def jobs(self) -> JobRepository:
+        """Transport-neutral durable job queue persistence (migration 048)."""
+        return JobRepository(self)
+
 
 __all__ = [
     "ADD_COLUMN_RE",
     "APPLICATION_TABLES",
     "Database",
     "DatabaseCore",
+    "DuplicateJobError",
+    "EnqueueResult",
     "InsufficientBalanceError",
+    "InvalidJobPayloadError",
+    "InvalidJobTransitionError",
+    "JobNotFoundError",
+    "JobQueueError",
+    "JobRecord",
+    "JobRepository",
+    "LeaseLostError",
     "MIGRATIONS_DIR",
     "OpenPaymentError",
     "PaymentSnapshotError",
+    "QueueCapacityError",
+    "QueueFullError",
     "SubmissionRow",
     "TERMINAL_SUBMISSION_STATUSES",
     "TicketStateError",
     "TooManyActiveJobsError",
     "UserBannedError",
+    "UserJobLimitError",
     "UserRow",
     "_rows",
     "iso",

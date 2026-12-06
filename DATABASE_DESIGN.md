@@ -18,7 +18,9 @@ tables are marked):
   (quiz gift only).
 - **Orders and referrals:** `plans`, `payments`, `referrals`,
   `referral_rewards`.
-- **Submissions and library:** `submissions`, `transcriptions`, `documents`,
+- **Submissions and library:** `submissions`, `jobs` (durable transport-neutral
+  job queue with leases, heartbeats, retries, and idempotency keys — migration
+  `048`), `transcriptions`, `documents`,
   `library_items`, `library_file_blobs`, `submission_artifacts`,
   `submission_binary_artifacts`, `study_packs`, `study_assets`.
 - **Learning and public Explore:** `quiz_sessions`, `quiz_questions`,
