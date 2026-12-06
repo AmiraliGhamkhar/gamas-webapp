@@ -35,12 +35,32 @@ ENV_LINE = re.compile(r"^#?\s*([A-Z0-9_]+)=(.*)$", re.M)
 #: Keep this list minimal: each entry must be a real ``os.environ`` read in the
 #: codebase (checked by hand in review). ``GAMAS_DB_REUSE`` is read by
 #: ``gamas_bot.db_broker``; ``GAMAS_BUILD_POOL``/``GAMAS_BUILD_POOL_SIZE`` by
-#: ``gamas_bot.cpu_pool``; ``GAMAS_OTP_OUTBOX_DIR`` by ``gamas_bot.web_auth``.
+#: ``gamas_bot.cpu_pool``; ``GAMAS_ENV`` and the ``GAMAS_OTP_*`` delivery
+#: provider variables by ``gamas_bot.otp_delivery``.
 EXTRA_DOCUMENTED: frozenset[str] = frozenset(
     {
         "GAMAS_DB_REUSE",
         "GAMAS_BUILD_POOL",
         "GAMAS_BUILD_POOL_SIZE",
+        "GAMAS_ENV",
+        "GAMAS_OTP_PROVIDER",
+        "GAMAS_OTP_SMTP_HOST",
+        "GAMAS_OTP_SMTP_PORT",
+        "GAMAS_OTP_SMTP_USER",
+        "GAMAS_OTP_SMTP_PASSWORD",
+        "GAMAS_OTP_SMTP_FROM",
+        "GAMAS_OTP_SMTP_STARTTLS",
+        "GAMAS_OTP_SMTP_SSL",
+        "GAMAS_OTP_SMTP_TIMEOUT_SECONDS",
+        "GAMAS_OTP_SMTP_MAX_ATTEMPTS",
+        "GAMAS_OTP_HTTP_URL",
+        "GAMAS_OTP_HTTP_API_KEY",
+        "GAMAS_OTP_HTTP_AUTH_HEADER",
+        "GAMAS_OTP_HTTP_AUTH_SCHEME",
+        "GAMAS_OTP_HTTP_FROM",
+        "GAMAS_OTP_HTTP_TEMPLATE",
+        "GAMAS_OTP_HTTP_TIMEOUT_SECONDS",
+        "GAMAS_OTP_HTTP_MAX_ATTEMPTS",
         "GAMAS_OTP_OUTBOX_DIR",
     }
 )

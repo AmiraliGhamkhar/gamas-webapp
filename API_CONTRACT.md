@@ -45,7 +45,7 @@ accepted from `localStorage` or request bodies — only from the cookie.
 | Route | Request | Response |
 | --- | --- | --- |
 | `GET /api/v1/auth/session` | — | `{"authenticated", "user", "csrf_token", "session_expired"}`. Restores a session from the cookie; always issues/echoes the `gamas_csrf` cookie and clears a dead `gamas_session` cookie. |
-| `POST /api/v1/auth/register` | `{"email", "password", "display_name"?}` | `201 {"user", "csrf_token"}` + session cookies. `400 {"error": "invalid_email"\|"weak_password"}`, `409 {"error": "email_taken"}`. |
+| `POST /api/v1/auth/register` | `{"email", "password", "display_name"?}` | `201 {"user", "csrf_token", "verification_sent"}` + session cookies. `verification_sent` reports whether a verification code was actually handed to the delivery provider. `400 {"error": "invalid_email"\|"weak_password"}`, `409 {"error": "email_taken"}`. |
 | `POST /api/v1/auth/login` | `{"email", "password"}` | `200 {"user", "csrf_token"}` + session cookies. `401 {"error": "invalid_credentials"}` (generic for unknown email and wrong password), `429 {"error": "locked"}` after 5 failures (15-minute lock). |
 | `POST /api/v1/auth/logout` | — | `200 {"ok": true}`, revokes the session and clears both cookies. Idempotent. |
 | `POST /api/v1/auth/verify/email` | `{"email", "code"}` | `200 {"ok": true}` or `400 {"error": "invalid_code"}`. |
@@ -58,12 +58,19 @@ accepted from `localStorage` or request bodies — only from the cookie.
 The `user` payload is `{"user_id", "email", "display_name", "email_verified",
 "admin"}`. `user_id` is the account's ownership key (synthetic negative for web
 accounts); `admin` reports membership in `ADMIN_IDS`. Registration and
-`session` rotate the CSRF token. All auth mutations require the CSRF pair.
+`session` rotate the CSRF token, and authentication rotates the session token
+itself (a presented session is revoked at login — session fixation protection).
+All auth mutations require the CSRF pair. Every auth `POST` is additionally
+rate limited per client IP (`429 {"error": "rate_limited"}`; separate budgets
+for credential and OTP endpoints).
 
-One-time codes (email verification, password recovery) are 6-digit, one-use,
-expiring (10 minutes) and attempt-capped, stored as scrypt digests and only
-delivered through a configured `OtpSender`. With `GAMAS_OTP_OUTBOX_DIR` unset
-no provider exists and the delivery-dependent routes answer `503
+One-time codes (email verification, password recovery) are 6-digit, one-use
+(enforced atomically, so concurrent verifications can never both succeed),
+expiring (10 minutes), attempt-capped (5), with a 60-second resend cooldown
+and a 10-codes-per-hour per-account budget; they are stored as scrypt digests
+and only delivered through a configured `OtpSender` (SMTP or JSON HTTP in
+production — see [Configuration](docs/CONFIGURATION.md#one-time-code-delivery)).
+With no provider configured the delivery-dependent routes answer `503
 delivery_unavailable` instead of pretending a message was sent. Email
 verification is a trust marker: it is never required to sign in.
 

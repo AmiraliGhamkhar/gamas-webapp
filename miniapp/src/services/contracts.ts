@@ -26,6 +26,8 @@ export interface SessionResponse {
 export interface AuthSessionResponse {
   user: SessionUser;
   csrf_token: string;
+  /** Register only: a verification message was actually handed to the provider. */
+  verification_sent?: boolean;
 }
 
 export interface OkResponse {

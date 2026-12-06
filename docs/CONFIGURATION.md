@@ -36,14 +36,69 @@ Telegram `initData` path remains supported for the bot's Mini App. Web
 accounts join the existing ownership keys and never rewrite historical
 Telegram identity records; see [Identity transition](IDENTITY_TRANSITION.md).
 
-- `GAMAS_OTP_OUTBOX_DIR` selects the one-time-code delivery channel for web
-  email verification and password recovery. Empty (the default) means no
-  delivery provider is configured: `password/recovery`, `verify/email/resend`
-  and friends answer `503 delivery_unavailable` instead of pretending a
-  message was sent, and registration simply leaves the account unverified.
-  Setting a directory enables the development outbox: each delivered code is
-  written as a `0600` file that must never be web-reachable. Production must
-  integrate a real email provider (`OtpSender` in `gamas_bot/web_auth.py`).
+### One-time-code delivery
+
+OTP codes (email verification and password recovery) travel through the
+provider-independent `OtpSender` interface in `gamas_bot/otp_delivery.py`.
+`GAMAS_OTP_PROVIDER` selects the channel (`auto` by default: smtp, then http,
+then the outbox):
+
+- **`smtp` — production** (any SMTP relay: cPanel mail, Amazon SES SMTP,
+  Postmark, …). Required: `GAMAS_OTP_SMTP_HOST`, `GAMAS_OTP_SMTP_FROM`.
+  Optional: `GAMAS_OTP_SMTP_PORT` (587), `GAMAS_OTP_SMTP_USER` +
+  `GAMAS_OTP_SMTP_PASSWORD` (both or neither), `GAMAS_OTP_SMTP_STARTTLS` (1),
+  `GAMAS_OTP_SMTP_SSL` (0; implicit TLS, mutually exclusive with STARTTLS),
+  `GAMAS_OTP_SMTP_TIMEOUT_SECONDS` (10), `GAMAS_OTP_SMTP_MAX_ATTEMPTS` (2,
+  transient failures only).
+- **`http` — production** (any JSON delivery API: Resend, Brevo, Mailgun, …).
+  Required: `GAMAS_OTP_HTTP_URL`, `GAMAS_OTP_HTTP_API_KEY`. Optional:
+  `GAMAS_OTP_HTTP_AUTH_HEADER` (`Authorization`), `GAMAS_OTP_HTTP_AUTH_SCHEME`
+  (`Bearer`; empty for raw header keys like `X-API-Key`), `GAMAS_OTP_HTTP_FROM`,
+  `GAMAS_OTP_HTTP_TEMPLATE` (the provider's JSON request body; string values
+  may contain `{to}`, `{subject}`, `{text}`, `{code}`, `{purpose}` and
+  `{from}`, substituted with correct JSON escaping), `GAMAS_OTP_HTTP_TIMEOUT_SECONDS`
+  (10), `GAMAS_OTP_HTTP_MAX_ATTEMPTS` (2). The endpoint must be HTTPS; plain
+  HTTP is accepted for loopback hosts only, for integration tests.
+- **`outbox` — development/test only.** `GAMAS_OTP_OUTBOX_DIR` names a private
+  directory that receives each delivered code as a `0600` file; it must never
+  be web-reachable. The outbox is **refused at startup when `GAMAS_ENV` is
+  `production`** (or `prod`) — development and production delivery cannot
+  cross.
+
+With no provider configured the dependent flows answer `503
+delivery_unavailable` honestly (`password/recovery`, `verify/email/resend`),
+and registration simply leaves the account unverified. Present-but-invalid
+configuration (missing host/key, bad port, outbox in production) fails fast at
+startup with an error naming the offending variable; error messages and logs
+never carry codes or credentials.
+
+Codes are 6 digits from `secrets`, stored only as scrypt digests, valid 10
+minutes, single-use (race-proof), attempt-capped (5), with a 60-second resend
+cooldown and a 10-codes-per-hour per-account budget.
+
+**Required production environment variables** (supply the credential values
+separately; they are not in this repository):
+
+```
+GAMAS_ENV=production
+GAMAS_OTP_PROVIDER=smtp            # or http
+GAMAS_OTP_SMTP_HOST=smtp.provider.example
+GAMAS_OTP_SMTP_FROM="Gamas <no-reply@yourdomain.example>"
+GAMAS_OTP_SMTP_USER=…              # if the relay authenticates
+GAMAS_OTP_SMTP_PASSWORD=…
+```
+
+**Staging verification checklist** — do not report production OTP delivery as
+working until all of these pass with the real provider credentials:
+
+1. `python -m unittest tests.test_otp_delivery` passes (provider contract and
+   local SMTP/HTTP integration).
+2. One real code is delivered to a staging inbox within the SMTP/HTTP timeout,
+   and `sender.last_status.outcome` is `delivered`.
+3. The verification and password-recovery flows complete end to end against
+   the staging database with the production provider configuration.
+4. The outbox is not configured on the production host, and
+   `GAMAS_ENV=production` refuses to start if it is.
 
 ## Mini App URL and Telegram settings
 

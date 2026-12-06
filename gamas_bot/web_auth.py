@@ -13,9 +13,13 @@ it enforces are the ones the migration audit called out:
 * Verification / recovery codes are one-use, expiring and attempt-capped; they
   are stored as scrypt digests, never logged and only ever delivered through a
   configured :class:`OtpSender`. When no sender is configured the dependent
-  flows are refused honestly instead of pretending a message was sent.
+  flows are refused honestly instead of pretending a message was sent. Single
+  use is enforced with atomic conditional updates, so concurrent verifications
+  of the same code can never both succeed.
 * Login, verification and recovery are enumeration-resistant at the response
-  level and rate limited persistently (per-account lockout, OTP cooldown).
+  level and rate limited persistently (per-account lockout, OTP cooldown, a
+  per-account issue budget per hour). Per-IP request budgets for the auth
+  endpoints live in :mod:`gamas_bot.webapp_api`.
 
 Historical Telegram account identity records are untouched: the web layer only
 adds rows and maps web accounts onto the existing ownership key with synthetic
@@ -28,16 +32,19 @@ import base64
 import hashlib
 import hmac
 import logging
-import os
 import re
 import secrets
 import string
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from .db import Database
+from .otp_delivery import (
+    DevOutboxSender as DevOutboxSender,
+    OtpSender,
+    otp_sender_from_env as otp_sender_from_env,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +58,11 @@ SESSION_TOUCH_SECONDS = 300
 OTP_TTL_SECONDS = 600
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
+#: Hard ceiling on codes issued per (purpose, account) within the window,
+#: independent of the resend cooldown — floods burn delivery budget without
+#: ever producing more than this many usable codes.
+OTP_MAX_ISSUES_PER_HOUR = 10
+OTP_ISSUE_WINDOW_SECONDS = 3600
 RESET_GRANT_TTL_SECONDS = 600
 MAX_FAILED_LOGINS = 5
 LOGIN_LOCK_SECONDS = 900
@@ -84,49 +96,9 @@ class AuthError(ValueError):
         self.status = status
 
 
-class OtpSender(Protocol):
-    """Delivery channel for one-time codes (email in production)."""
-
-    def send(self, *, to_email: str, purpose: str, code: str) -> bool:
-        """Deliver ``code``; ``True`` only when the message was handed off."""
-
-
-class DevOutboxSender:
-    """Development/test provider: drops the message into a private directory.
-
-    This is an explicit operator choice (``GAMAS_OTP_OUTBOX_DIR``), never the
-    silent default: production must configure a real delivery service or the
-    dependent flows stay refused. Files are written with ``0600`` and are the
-    delivered message itself, not an application log.
-    """
-
-    def __init__(self, outbox_dir: Path) -> None:
-        self.outbox_dir = Path(outbox_dir)
-
-    def send(self, *, to_email: str, purpose: str, code: str) -> bool:
-        try:
-            self.outbox_dir.mkdir(parents=True, exist_ok=True)
-            name = (
-                f"otp-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
-                f"-{secrets.token_hex(4)}.txt"
-            )
-            path = self.outbox_dir / name
-            body = (
-                f"To: {to_email}\nPurpose: {purpose}\nCode: {code}\n"
-                f"Sent-At: {_utc_now()}\n"
-            )
-            path.write_text(body, encoding="utf-8")
-            path.chmod(0o600)
-            return True
-        except OSError:
-            logger.warning("otp outbox delivery failed (purpose=%s)", purpose)
-            return False
-
-
-def otp_sender_from_env() -> OtpSender | None:
-    """The configured development outbox, or ``None`` (no delivery provider)."""
-    raw = os.environ.get("GAMAS_OTP_OUTBOX_DIR", "").strip()
-    return DevOutboxSender(Path(raw)) if raw else None
+# Delivery providers (``OtpSender``, ``DevOutboxSender``, ``otp_sender_from_env``)
+# live in :mod:`gamas_bot.otp_delivery`; they are re-exported here so the web
+# identity layer keeps a single import surface for its collaborators.
 
 
 # ---------------------------------------------------------------- credentials
@@ -242,6 +214,22 @@ def _digest_secret(value: str) -> str:
 
 def _verify_secret(value: str, stored: str) -> bool:
     return verify_password(value, stored)
+
+
+_DUMMY_CODE_HASH: str | None = None
+
+
+def _dummy_code_hash() -> str:
+    """A cached expensive digest for timing equalization.
+
+    Unknown-identifier misses in :func:`verify_otp` verify against this dummy
+    so probing a nonexistent account costs the same scrypt work as guessing a
+    real code (computed once per process, the race just recomputes it).
+    """
+    global _DUMMY_CODE_HASH
+    if _DUMMY_CODE_HASH is None:
+        _DUMMY_CODE_HASH = _digest_secret("000000")
+    return _DUMMY_CODE_HASH
 
 
 # ------------------------------------------------------------------- sessions
@@ -525,8 +513,9 @@ async def issue_otp(
     """Create and deliver a one-time code; safely defers when impossible.
 
     A repeat within the cooldown window is accepted silently without a second
-    code (the caller's response must not reveal whether the account exists).
-    Delivery failure is logged by reference only and never echoes the code.
+    code (the caller's response must not reveal whether the account exists);
+    the same silent answer covers the per-account hourly issue budget. Delivery
+    failure is logged by reference only and never echoes the code.
     """
     identifier_norm = str(identifier or "").strip().lower()
     if sender is None:
@@ -543,6 +532,19 @@ async def issue_otp(
             datetime.now(timezone.utc) - created
         ).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
             return OtpOutcome(created=False, delivered=True)
+
+    # Per-account issue budget: the cooldown spaces codes out, this caps the
+    # hourly total (counted over every code, consumed or not). Exceeding it is
+    # answered exactly like the cooldown — nothing observable differs.
+    rows = await db.db.execute_fetchall(
+        "SELECT COUNT(*) AS recent FROM web_otp_codes WHERE purpose = ?"
+        " AND identifier = ? AND created_at >= ?",
+        (purpose, identifier_norm, _utc_after(-OTP_ISSUE_WINDOW_SECONDS)),
+    )
+    recent = next(iter(rows), None)
+    if recent is not None and int(recent["recent"] or 0) >= OTP_MAX_ISSUES_PER_HOUR:
+        logger.warning("otp issue budget exhausted (purpose=%s)", purpose)
+        return OtpOutcome(created=False, delivered=True)
 
     code = "".join(secrets.choice(string.digits) for _ in range(6))
     code_hash = _digest_secret(code)
@@ -579,7 +581,13 @@ async def issue_otp(
 async def verify_otp(
     db: Database, *, purpose: str, identifier: str, code: Any
 ) -> bool:
-    """Consume a live code on success; every miss burns one attempt."""
+    """Consume a live code on success; every miss burns one attempt.
+
+    Single use is race-proof: success claims the row with an atomic
+    ``consumed_at IS NULL`` update, so two concurrent verifications of the same
+    code can never both succeed. An unknown identifier pays the same scrypt
+    cost as a wrong code (timing equalization) and answers identically.
+    """
     identifier_norm = str(identifier or "").strip().lower()
     submitted = str(code or "").strip()
     rows = await db.db.execute_fetchall(
@@ -590,29 +598,42 @@ async def verify_otp(
     )
     row = next(iter(rows), None)
     if row is None:
+        _verify_secret(submitted or "x", _dummy_code_hash())
         return False
     now = datetime.now(timezone.utc)
     expires = _parse_time(row["expires_at"])
     if expires is None or expires <= now:
+        # Expired codes can never verify again; burn the row outright.
+        await db._write(
+            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?"
+            " AND consumed_at IS NULL",
+            (_utc_now(), int(row["otp_id"])),
+        )
         return False
     attempts = int(row["attempts"] or 0)
     if attempts >= OTP_MAX_ATTEMPTS:
         await db._write(
-            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?",
+            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?"
+            " AND consumed_at IS NULL",
             (_utc_now(), int(row["otp_id"])),
         )
         return False
     if not _verify_secret(submitted, str(row["code_hash"])):
+        # Atomic increment: concurrent guesses can never race past the cap.
         await db._write(
-            "UPDATE web_otp_codes SET attempts = ? WHERE otp_id = ?",
-            (attempts + 1, int(row["otp_id"])),
+            "UPDATE web_otp_codes SET attempts = attempts + 1 WHERE otp_id = ?"
+            " AND consumed_at IS NULL AND attempts < ?",
+            (int(row["otp_id"]), OTP_MAX_ATTEMPTS),
         )
         return False
-    await db._write(
-        "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?",
-        (_utc_now(), int(row["otp_id"])),
-    )
-    return True
+    async with db._transaction():
+        cur = await db.db.execute(
+            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?"
+            " AND consumed_at IS NULL",
+            (_utc_now(), int(row["otp_id"])),
+        )
+        claimed = cur.rowcount == 1
+    return claimed
 
 
 async def issue_reset_grant(db: Database, *, email: str) -> str:
@@ -641,7 +662,11 @@ async def issue_reset_grant(db: Database, *, email: str) -> str:
 
 
 async def consume_reset_grant(db: Database, token: Any) -> str | None:
-    """Consume a reset grant; returns the account email or ``None``."""
+    """Consume a reset grant; returns the account email or ``None``.
+
+    The claim is an atomic ``consumed_at IS NULL`` update: two concurrent
+    submissions of the same grant can never both reset the password.
+    """
     raw = str(token or "").strip()
     if not raw:
         return None
@@ -657,11 +682,14 @@ async def consume_reset_grant(db: Database, token: Any) -> str | None:
     expires = _parse_time(row["expires_at"])
     if expires is None or expires <= datetime.now(timezone.utc):
         return None
-    await db._write(
-        "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?",
-        (_utc_now(), int(row["otp_id"])),
-    )
-    return str(row["identifier"])
+    async with db._transaction():
+        cur = await db.db.execute(
+            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?"
+            " AND consumed_at IS NULL",
+            (_utc_now(), int(row["otp_id"])),
+        )
+        claimed = cur.rowcount == 1
+    return str(row["identifier"]) if claimed else None
 
 
 async def user_id_for_email(db: Database, email: str) -> int | None:

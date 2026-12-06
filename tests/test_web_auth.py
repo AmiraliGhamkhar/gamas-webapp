@@ -88,6 +88,7 @@ def call(
     body: dict | None = None,
     cookies: dict[str, str] | None = None,
     headers: dict[str, str] | None = None,
+    remote_addr: str | None = None,
 ) -> _Response:
     payload = json.dumps(body).encode("utf-8") if body is not None else b""
     status_holder: list[str] = []
@@ -106,6 +107,8 @@ def call(
         "wsgi.input": io.BytesIO(payload),
         "wsgi.url_scheme": "http",
     }
+    if remote_addr is not None:
+        environ["REMOTE_ADDR"] = remote_addr
     if cookies:
         environ["HTTP_COOKIE"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
     for key, value in (headers or {}).items():

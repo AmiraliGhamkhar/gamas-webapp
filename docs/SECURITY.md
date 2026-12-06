@@ -10,6 +10,11 @@
   rotate keys that were exposed.
 - Run one process per token/session and never bypass an active lock.
 - Back up before updates and use audited credit operations, never ledger edits.
+- Web auth (see [Configuration](CONFIGURATION.md#one-time-code-delivery)): set
+  `GAMAS_ENV=production` on production hosts so the development OTP outbox is
+  refused; deliver codes through a real SMTP/HTTP provider; keep the outbox
+  directory (if used in development) outside every web root. OTP codes and
+  passwords are never logged, and only scrypt digests are stored.
 
 ## What goes where
 

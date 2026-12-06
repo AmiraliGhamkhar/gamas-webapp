@@ -3,7 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../services/api";
 import { useAuth } from "../../auth/AuthContext";
 import { toFa } from "../../lib/format";
+import { useCountdown } from "../../lib/useCountdown";
 import { describeError, useAsync } from "../../lib/useAsync";
+
+/** Mirrors the backend's OTP_RESEND_COOLDOWN_SECONDS and OTP_TTL_SECONDS. */
+const RESEND_COOLDOWN_SECONDS = 60;
 import { copyText } from "../../lib/share";
 import {
   Button,
@@ -37,6 +41,7 @@ export function ProfilePage() {
   const [pwNote, setPwNote] = useState<string | null>(null);
   const [pwError, setPwError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const resendCooldown = useCountdown(RESEND_COOLDOWN_SECONDS);
 
   const submitVerification = async (event: FormEvent) => {
     event.preventDefault();
@@ -56,12 +61,13 @@ export function ProfilePage() {
   };
 
   const resend = async () => {
-    if (verifyBusy || !user) return;
+    if (verifyBusy || resendCooldown.remaining > 0 || !user) return;
     setVerifyBusy(true);
     setVerifyError(null);
     setVerifyNote(null);
     try {
       await resendVerification(user.email);
+      resendCooldown.restart();
       setVerifyNote("اگر سرویس ارسال فعال باشد، کد تأیید جدیدی ارسال شده است.");
     } catch (err) {
       setVerifyError(describeError(err));
@@ -169,7 +175,7 @@ export function ProfilePage() {
         <section className="space-y-2.5">
           <SectionTitle
             title="تأیید ایمیل"
-            hint="کد یک‌بارمصرف ارسال‌شده به ایمیل خود را وارد کنید."
+            hint="کد یک‌بارمصرف ارسال‌شده به ایمیل خود را وارد کنید؛ کد تا ۱۰ دقیقه معتبر است."
           />
           {verifyNote && <InlineNote>{verifyNote}</InlineNote>}
           {verifyError && <InlineNote>{verifyError}</InlineNote>}
@@ -185,8 +191,15 @@ export function ProfilePage() {
             <Button type="submit" disabled={verifyBusy || !code.trim()}>
               {verifyBusy ? "در حال بررسی…" : "تأیید"}
             </Button>
-            <Button type="button" variant="ghost" disabled={verifyBusy} onClick={() => void resend()}>
-              ارسال دوبارهٔ کد
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={verifyBusy || resendCooldown.remaining > 0}
+              onClick={() => void resend()}
+            >
+              {resendCooldown.remaining > 0
+                ? `ارسال دوبارهٔ کد (${toFa(resendCooldown.remaining)} ثانیه)`
+                : "ارسال دوبارهٔ کد"}
             </Button>
           </form>
         </section>
