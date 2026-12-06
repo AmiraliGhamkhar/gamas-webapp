@@ -1,20 +1,66 @@
-/* Central browser transport. This is not an authentication implementation:
- * the backend has not yet specified a web session or CSRF contract. */
-export type ApiErrorKind = "unauthorized" | "forbidden" | "not_found" | "http" | "network" | "invalid_response" | "csrf_required";
+/**
+ * Central browser transport for the GAMAS API.
+ *
+ * Session auth is cookie-based (`credentials: "include"`); no token is ever
+ * stored in `localStorage` or read from a URL. State-changing requests carry
+ * the double-submit CSRF pair automatically. Every failure funnels through
+ * one typed `ApiError`, so screens can render consistent loading/error states,
+ * and a `401` is reported to the app's session hook exactly once so an expired
+ * session degrades to the login screen instead of a broken page.
+ */
+export type ApiErrorKind =
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "http"
+  | "network"
+  | "invalid_response"
+  | "csrf_required";
 
 export class ApiError extends Error {
-  constructor(public readonly kind: ApiErrorKind, public readonly status: number | null = null) {
-    super(kind);
+  /** The server's stable machine code (`{"error": "..."}`), when one exists. */
+  readonly code: string | null;
+  readonly status: number | null;
+
+  constructor(
+    public readonly kind: ApiErrorKind,
+    status: number | null = null,
+    code: string | null = null,
+    message?: string,
+  ) {
+    super(message ?? code ?? kind);
     this.name = "ApiError";
+    this.status = status;
+    this.code = code;
   }
 }
 
-export interface CsrfToken { header: string; value: string; }
+export interface CsrfToken {
+  header: string;
+  value: string;
+}
+
 export interface ApiOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  /** Explicit override; otherwise the managed CSRF token is attached. */
   csrf?: CsrfToken;
+}
+
+export const CSRF_HEADER = "X-CSRF-Token";
+const CSRF_COOKIE = "gamas_csrf";
+
+function readCsrfCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  for (const part of document.cookie.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === CSRF_COOKIE) {
+      const value = rest.join("=").trim();
+      return value ? decodeURIComponent(value) : null;
+    }
+  }
+  return null;
 }
 
 function normalizedBase(base: string): string {
@@ -23,7 +69,7 @@ function normalizedBase(base: string): string {
   // A deployment may use an explicit origin. Paths, credentials, query and
   // fragments are not accepted: they could redirect authenticated requests.
   const url = new URL(value);
-  if (!(["https:", "http:"].includes(url.protocol)) || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
     throw new Error("VITE_API_BASE_URL must be an HTTP(S) origin");
   }
   return url.origin;
@@ -35,60 +81,130 @@ function safeFilename(disposition: string | null): string | null {
   const basic = /filename\s*=\s*(?:"([^"]*)"|([^;]*))/i.exec(disposition);
   let value = basic ? (basic[1] ?? basic[2]).trim() : "";
   if (encoded) {
-    try { value = decodeURIComponent(encoded[1].trim()); } catch { /* use ordinary filename */ }
+    try {
+      value = decodeURIComponent(encoded[1].trim());
+    } catch {
+      /* use ordinary filename */
+    }
   }
   value = value.replace(/[\x00-\x1f\x7f/\\]/g, "_").replace(/^\.+/, "").trim().slice(0, 200);
   return value || null;
 }
 
+async function readErrorPayload(response: Response): Promise<string | null> {
+  try {
+    const payload = (await response.json()) as { error?: unknown };
+    return typeof payload?.error === "string" ? payload.error : null;
+  } catch {
+    return null;
+  }
+}
+
 export class ApiClient {
   private readonly base: string;
-  constructor(base = "", private readonly onUnauthorized?: () => void) {
+  private csrfOverride: string | null = null;
+  private onUnauthorized: (() => void) | undefined;
+
+  constructor(base = "", onUnauthorized?: () => void) {
     this.base = normalizedBase(base);
+    this.onUnauthorized = onUnauthorized;
+  }
+
+  /** Session hook: called exactly once per expired/missing session (401). */
+  setOnUnauthorized(hook: (() => void) | undefined): void {
+    this.onUnauthorized = hook;
+  }
+
+  /**
+   * The CSRF token from the last auth response (or the readable cookie).
+   * Mutations fail closed with `csrf_required` when neither exists.
+   */
+  setCsrfToken(token: string | null): void {
+    this.csrfOverride = token && token.trim() ? token.trim() : null;
+  }
+
+  csrfToken(): string | null {
+    return this.csrfOverride ?? readCsrfCookie();
   }
 
   private async request(path: string, options: ApiOptions = {}): Promise<Response> {
-    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) throw new Error("Invalid API path");
+    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+      throw new Error("Invalid API path");
+    }
     const method = options.method ?? "GET";
     const headers = new Headers({ Accept: "application/json" });
     let body: BodyInit | undefined;
     if (options.body !== undefined) {
+      // FormData keeps its own multipart boundary; setting Content-Type by
+      // hand would send a broken body.
       if (options.body instanceof FormData) body = options.body;
-      else { headers.set("Content-Type", "application/json"); body = JSON.stringify(options.body); }
+      else {
+        headers.set("Content-Type", "application/json");
+        body = JSON.stringify(options.body);
+      }
     }
     if (method !== "GET") {
-      // Callers must supply the exact header and value provided by the future
-      // session API; do not guess a CSRF endpoint, cookie name, or token.
-      if (!options.csrf?.header || !options.csrf.value) throw new ApiError("csrf_required");
-      headers.set(options.csrf.header, options.csrf.value);
+      const token = options.csrf?.value ?? this.csrfToken();
+      const header = options.csrf?.header ?? CSRF_HEADER;
+      if (!token) throw new ApiError("csrf_required");
+      headers.set(header, token);
     }
     let response: Response;
     try {
-      response = await fetch(`${this.base}${path}`, { method, headers, body, signal: options.signal, credentials: "include" });
+      response = await fetch(`${this.base}${path}`, {
+        method,
+        headers,
+        body,
+        signal: options.signal,
+        credentials: "include",
+      });
     } catch (error) {
       if (options.signal?.aborted) throw error;
       throw new ApiError("network");
     }
     if (!response.ok) {
-      if (response.status === 401) { this.onUnauthorized?.(); throw new ApiError("unauthorized", 401); }
-      if (response.status === 403) throw new ApiError("forbidden", 403);
-      if (response.status === 404) throw new ApiError("not_found", 404);
-      throw new ApiError("http", response.status);
+      const code = await readErrorPayload(response);
+      if (response.status === 401) {
+        // A rejected credential is not a dead session: only real authorization
+        // failures trip the caller's session-expiry hook.
+        if (code !== "invalid_credentials") this.onUnauthorized?.();
+        throw new ApiError("unauthorized", 401, code ?? "authentication_required");
+      }
+      if (response.status === 403) {
+        throw new ApiError(
+          "forbidden",
+          403,
+          code ?? "forbidden",
+          code === "csrf" ? "csrf" : undefined,
+        );
+      }
+      if (response.status === 404) throw new ApiError("not_found", 404, code ?? "not found");
+      throw new ApiError("http", response.status, code);
     }
     return response;
   }
 
   async json<T>(path: string, options: ApiOptions = {}): Promise<T> {
     const response = await this.request(path, options);
-    try { return await response.json() as T; } catch (error) {
+    if (response.status === 204) return undefined as T;
+    try {
+      return (await response.json()) as T;
+    } catch (error) {
       if (options.signal?.aborted) throw error;
       throw new ApiError("invalid_response", response.status);
     }
   }
 
-  async download(path: string, signal?: AbortSignal): Promise<{ blob: Blob; filename: string | null }> {
+  /** Safe binary download: sanitized filename, whole payload as one Blob. */
+  async download(
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<{ blob: Blob; filename: string | null }> {
     const response = await this.request(path, { signal });
-    return { blob: await response.blob(), filename: safeFilename(response.headers.get("Content-Disposition")) };
+    return {
+      blob: await response.blob(),
+      filename: safeFilename(response.headers.get("Content-Disposition")),
+    };
   }
 }
 

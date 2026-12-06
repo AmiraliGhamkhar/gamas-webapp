@@ -107,6 +107,32 @@ class StudyStorageAndApiTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             resolve_private_asset(self.assets_dir, "../../etc/passwd")
 
+    async def test_plans_catalog_is_public_and_keeps_server_prices(self) -> None:
+        # API_CONTRACT.md: GET /api/v1/plans is a public route — the web
+        # pricing page must render real prices without any credential.
+        status, body = await asyncio.to_thread(_call_wsgi, self.app, "GET", "/api/v1/plans")
+        self.assertTrue(status.startswith("200"))
+        self.assertEqual(json.loads(body), {"plans": []})
+
+        async def _add_plan() -> None:
+            db = Database(self.settings.db_path)
+            await db.connect()
+            try:
+                await db._write(
+                    "INSERT INTO plans (code, hours, price, validity_days, is_custom, active)"
+                    " VALUES (?, ?, ?, ?, 0, 1)",
+                    ("h5", 5, 49000, 30),
+                )
+            finally:
+                await db.close()
+
+        await _add_plan()
+        status, body = await asyncio.to_thread(_call_wsgi, self.app, "GET", "/api/v1/plans")
+        self.assertTrue(status.startswith("200"))
+        plans = json.loads(body)["plans"]
+        self.assertEqual(plans[0]["code"], "h5")
+        self.assertEqual(plans[0]["price"], 49000)
+
     async def test_api_requires_valid_init_data_and_enforces_ownership(self) -> None:
         status, _ = await asyncio.to_thread(_call_wsgi, self.app, "GET", "/api/me")
         self.assertTrue(status.startswith("401"))

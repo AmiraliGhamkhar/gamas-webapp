@@ -10,7 +10,7 @@ export function HomePage() {
           <h1>{english ? <>From lectures to <em>lasting knowledge.</em></> : <>از جلسهٔ درس تا <em>یادگیری عمیق‌تر.</em></>}</h1>
           <p>{english ? "A thoughtful vision for turning learning materials into organized study resources, while keeping the student in control." : "گاماس برای نظم دادن به محتوای آموزشی و ساده‌تر کردن مسیر مطالعه طراحی شده است؛ از متن درس تا مرور آموخته‌ها."}</p>
           <div className="hero-actions"><Link className="site-button" to="/features">{english ? "Explore the vision" : "آشنایی با امکانات"} <span aria-hidden="true">←</span></Link><Link className="site-button secondary" to="/blog">{english ? "Read the journal" : "مجله آموزشی"}</Link></div>
-          <p className="availability-note">{english ? "The standalone workspace is not yet available." : "نسخه مستقل وب و امکانات پردازش محلی هنوز در دسترس نیستند."}</p>
+          <p className="availability-note">{english ? "The standalone web workspace is available — create an account to begin." : "نسخهٔ مستقل وب گاماس در دسترس است؛ از «ایجاد حساب» شروع کنید."}</p>
         </div>
         <div className="hero-visual" aria-label={english ? "Illustration of the intended workflow" : "نمایی مفهومی از مسیر مطالعه"}>
           <div className="visual-top"><span className="visual-dots"><i /><i /><i /></span><span dir="ltr">GAMAS / LEARNING WORKSPACE</span></div>

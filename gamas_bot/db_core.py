@@ -34,6 +34,10 @@ APPLICATION_TABLES: frozenset[str] = frozenset(
         "users",
         "internal_users",
         "user_identities",
+        # Independent web authentication (migration 047).
+        "web_accounts",
+        "web_sessions",
+        "web_otp_codes",
         "blog_articles",
         "submissions",
         "transcriptions",

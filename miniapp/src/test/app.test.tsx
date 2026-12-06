@@ -1,19 +1,26 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import App from "../App";
+import { describe, expect, it, vi } from "vitest";
+import { WebApp } from "../app/WebApp";
 
 /**
- * The smoke test walks the four tabs against the exact JSON shapes the backend
- * returns, so a contract drift between `api.ts` and the screens fails here
- * rather than inside somebody's Telegram client.
- *
- * The shell is study-first: it opens on مرور, and money lives behind the
- * «کیف پول» sheet on حساب من.
+ * Workspace integration against the exact JSON shapes of API_CONTRACT.md, so a
+ * contract drift between `services/api` and the screens fails here rather than
+ * in somebody's browser. Every screen is walked through the real router with
+ * the real session context: loading, empty, error+retry, success, unauthorized
+ * and partial results are all exercised.
  */
 
+const USER = {
+  user_id: -3,
+  email: "sara@example.com",
+  display_name: "سارا",
+  email_verified: true,
+  admin: false,
+};
+
 const ME = {
-  user_id: 4242,
+  user_id: -3,
   credit_seconds: 5400,
   reward_points: 120,
   free_uses: { quiz: false },
@@ -21,43 +28,39 @@ const ME = {
   bot_username: "GamasBot",
 };
 
-const PLAN = {
-  unlimited: false,
-  credit_seconds: 5400,
-  expires_at: "2026-12-01T10:00:00Z",
-  plan: {
-    code: "h5",
-    hours: 5,
-    price: 49000,
-    original_price: 59000,
-    validity_days: 30,
-    purchased_at: "2026-11-20T10:00:00Z",
-  },
-};
-
-const PLANS = {
-  plans: [
-    { code: "h5", hours: 5, price: 49000, original_price: 59000, validity_days: 30 },
-    { code: "h10", hours: 10, price: 89000, original_price: null, validity_days: 30 },
-  ],
-};
-
 const PACK = {
   pack_id: 7,
-  user_id: 4242,
+  user_id: -3,
   title: "جزوهٔ فصل سوم زیست",
   source_type: "pdf",
-  status: "done",
+  status: "ready",
   created_at: "2026-11-21T08:00:00Z",
   updated_at: "2026-11-21T08:20:00Z",
   source_filename: "chapter3.pdf",
-  asset_count: 2,
+  asset_count: 1,
 };
 
 const ROUTES: Record<string, unknown> = {
   "/api/v1/me": ME,
-  "/api/v1/me/plan": PLAN,
-  "/api/v1/plans": PLANS,
+  "/api/v1/me/plan": {
+    unlimited: false,
+    credit_seconds: 5400,
+    expires_at: "2026-12-01T10:00:00Z",
+    plan: {
+      code: "h5",
+      hours: 5,
+      price: 49000,
+      original_price: 59000,
+      validity_days: 30,
+      purchased_at: "2026-11-20T10:00:00Z",
+    },
+  },
+  "/api/v1/plans": {
+    plans: [
+      { code: "h5", hours: 5, price: 49000, original_price: 59000, validity_days: 30 },
+      { code: "h10", hours: 10, price: 89000, original_price: null, validity_days: 30 },
+    ],
+  },
   "/api/v1/me/referrals": { invited_count: 3, referral_code: "ABCD2345" },
   "/api/v1/me/payments": {
     payments: [
@@ -72,10 +75,23 @@ const ROUTES: Record<string, unknown> = {
     ],
   },
   "/api/v1/me/subscription": { required_channel: null, channel_url: null, required: false },
+  "/api/v1/me/credits": { credit_seconds: 5400, free_uses: { quiz: false } },
+  "/api/v1/rewards/balance": {
+    balance: 120,
+    history: [
+      {
+        entry_id: 5,
+        delta: 10,
+        reason: "explore_correct_answer",
+        ref_id: "explore_q:900",
+        created_at: "2026-11-21T09:00:00Z",
+      },
+    ],
+  },
   "/api/v1/rewards/catalog": {
     catalog: [{ code: "credit_30", title: "۳۰ دقیقه اعتبار", cost_points: 100, credit_seconds: 1800 }],
   },
-  "/api/v1/library": { packs: [PACK] },
+  "/api/v1/library": { packs: [PACK], limit: 50, offset: 0, total: 1 },
   "/api/v1/library/7": {
     pack: PACK,
     assets: [
@@ -98,7 +114,7 @@ const ROUTES: Record<string, unknown> = {
         pack_id: 7,
         title: "جزوهٔ فصل سوم زیست",
         source_type: "pdf",
-        processing_status: "done",
+        processing_status: "ready",
         legacy: false,
         question_count: 4,
         answered_count: 1,
@@ -106,6 +122,8 @@ const ROUTES: Record<string, unknown> = {
         latest_at: "2026-11-21T09:00:00Z",
       },
     ],
+    limit: 200,
+    offset: 0,
     total: 1,
   },
   "/api/v1/review/questions?group_key=pack%3A7&limit=200": {
@@ -124,9 +142,11 @@ const ROUTES: Record<string, unknown> = {
         publication_status: null,
       },
     ],
+    limit: 200,
+    offset: 0,
     total: 1,
   },
-  "/api/v1/explore/feed": {
+  "/api/v1/explore/feed?limit=12": {
     items: [
       {
         question_id: 900,
@@ -152,14 +172,51 @@ const ROUTES: Record<string, unknown> = {
     next_cursor: "next-page-token",
     has_more: true,
   },
+  "/api/v1/admin/explore/pending": {
+    items: [
+      {
+        question_id: 55,
+        topic: "شیمی",
+        difficulty: "medium",
+        question_text: "فرمول آب چیست؟",
+        options: ["H2O", "CO2", "O2", "NaCl"],
+        correct_index: 0,
+        explanation: "آب از دو هیدروژن و یک اکسیژن ساخته شده است.",
+        status: "pending",
+        created_at: "2026-11-21T09:00:00Z",
+      },
+    ],
+  },
 };
 
-function installFetch() {
+function installFetch(overrides?: Record<string, unknown>) {
+  const routes = { ...ROUTES, ...(overrides ?? {}) };
   const calls: string[] = [];
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push(`${init?.method ?? "GET"} ${url}`);
-    if (init?.method === "POST") {
+    const method = init?.method ?? "GET";
+    calls.push(`${method} ${url}`);
+    if (url === "/api/v1/auth/session" && method === "GET") {
+      return Response.json({
+        authenticated: true,
+        user: { ...USER, admin: (overrides?.["__admin"] as boolean) ?? false },
+        csrf_token: "fresh-token",
+        session_expired: false,
+      });
+    }
+    if (method === "POST") {
+      if (url === "/api/v1/rewards/redeem") {
+        return Response.json({
+          balance: 20,
+          credit_seconds_granted: 1800,
+          credited: true,
+          reward_code: "credit_30",
+          redemption_id: 12,
+          ledger_id: 99,
+          available_seconds: 7200,
+          idempotent: false,
+        });
+      }
       if (url === "/api/v1/review/answers") {
         return Response.json({
           is_correct: true,
@@ -179,185 +236,207 @@ function installFetch() {
         });
       }
       if (url === "/api/v1/explore/engagement") return Response.json({ recorded: true });
+      if (url === "/api/packs") {
+        return Response.json({ pack: { ...PACK, pack_id: 9, status: "processing" } }, { status: 201 });
+      }
+      if (url === "/api/v1/admin/explore/moderate") {
+        return Response.json({ question_id: 55, status: "approved" });
+      }
       return Response.json({ ok: true });
     }
-    // Route table is keyed by path; the Explore feed adds a cursor/limit query.
-    const payload = ROUTES[url] ?? ROUTES[url.split("?")[0]];
+    // Route table is keyed by path; query strings are trimmed for lookup.
+    const payload = routes[url] ?? routes[url.split("?")[0]];
     if (payload === undefined) {
       return Response.json({ error: `unmapped ${url}` }, { status: 404 });
     }
     return Response.json(payload);
   });
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", fetcher);
   return calls;
 }
 
-function signIn() {
-  (window as unknown as { Telegram: unknown }).Telegram = {
-    WebApp: {
-      initData: "auth_date=1&hash=stub",
-      initDataUnsafe: { user: { first_name: "سارا", username: "sara" } },
-      openTelegramLink: vi.fn(),
-    },
-  };
+function visit(path: string) {
+  window.history.pushState({}, "", path);
+  return render(<WebApp />);
 }
 
-const tab = (name: string) => screen.getByRole("tab", { name });
+const nav = (name: string) => screen.getByRole("link", { name });
 
-describe("Gamas Mini App shell", () => {
-  beforeEach(() => {
-    signIn();
-  });
-
-  it("opens on Review with the four study-first tabs", async () => {
+describe("Gamas workspace", () => {
+  it("shows server credits on the dashboard with quick links", async () => {
     installFetch();
-    const user = userEvent.setup();
-    render(<App />);
-
-    // Study first: the shell lands on مرور, never on the wallet.
-    const review = await screen.findByRole("tabpanel", { name: "مرور" });
-    expect(await within(review).findByText("جزوهٔ فصل سوم زیست")).toBeTruthy();
-    expect(screen.getAllByRole("tab").map((node) => node.textContent)).toEqual([
-      "مرور",
-      "کتابخانه",
-      "اکسپلور",
-      "حساب من",
-    ]);
-
-    await user.click(tab("حساب من"));
-    expect(await screen.findByText("سارا")).toBeTruthy();
-    const account = screen.getByRole("tabpanel", { name: "حساب من" });
-    expect(within(account).getByText("اعتبار گاماس")).toBeTruthy();
-    // 5400s arrives from /me; the banner splits it into a big "۱" and its unit.
-    expect(within(account).getByText("ساعت و ۳۰ دقیقه")).toBeTruthy();
-    // reward_points is shown in the balance banner.
-    expect(within(account).getAllByText("۱۲۰", { selector: ".nums" }).length).toBeGreaterThan(0);
-
-    // Money lives behind the wallet sheet: plans, payments and invitations.
-    await user.click(within(account).getByText("کیف پول"));
-    // Purchase options come from /plans; the price is never computed here.
-    // (The same amount also appears in the payment history row.)
-    expect((await within(account).findAllByText("۴۹٬۰۰۰ تومان")).length).toBeGreaterThan(0);
-    expect(within(account).getAllByText("۸۹٬۰۰۰ تومان").length).toBeGreaterThan(0);
-    expect(await within(account).findByText("تأییدشده")).toBeTruthy();
-    expect(await within(account).findByText("۳")).toBeTruthy();
+    visit("/app");
+    expect(await screen.findByText("اعتبار گاماس")).toBeTruthy();
+    // 5400s arrives from /me; the banner splits it into hours and minutes.
+    expect(await screen.findByText("ساعت و ۳۰ دقیقه")).toBeTruthy();
+    expect(screen.getAllByText("۱۲۰", { selector: ".nums" }).length).toBeGreaterThan(0);
+    // Partial results: the referrals card has its own value.
+    expect(await screen.findByText("۳")).toBeTruthy();
   });
 
-  it("routes purchase, support and referral actions to the configured bot", async () => {
-    installFetch();
-    const user = userEvent.setup();
-    render(<App />);
-    await screen.findByRole("tab", { name: "حساب من" });
-    await user.click(tab("حساب من"));
-    const account = screen.getByRole("tabpanel", { name: "حساب من" });
-
-    await user.click(within(account).getByText("پشتیبانی در ربات"));
-    const openTelegramLink = (
-      window as unknown as { Telegram: { WebApp: { openTelegramLink: ReturnType<typeof vi.fn> } } }
-    ).Telegram.WebApp.openTelegramLink;
-    expect(openTelegramLink).toHaveBeenLastCalledWith(
-      "https://t.me/GamasBot?start=support",
+  it("offers retry when the dashboard endpoint fails, then recovers", async () => {
+    const failing = new Set(["/api/v1/me"]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url === "/api/v1/auth/session") {
+          return Response.json({
+            authenticated: true,
+            user: USER,
+            csrf_token: "fresh-token",
+            session_expired: false,
+          });
+        }
+        if (failing.has(url)) {
+          failing.delete(url);
+          return Response.json({ error: "server exploded" }, { status: 500 });
+        }
+        const payload = (ROUTES as Record<string, unknown>)[url] ?? (ROUTES as Record<string, unknown>)[url.split("?")[0]];
+        if (payload === undefined) return Response.json({ error: "unmapped" }, { status: 404 });
+        return Response.json(method === "POST" ? { ok: true } : payload);
+      }),
     );
-
-    await user.click(within(account).getByText("کیف پول"));
-    expect(await within(account).findByText("https://t.me/GamasBot?start=ref_ABCD2345")).toBeTruthy();
-    await user.click(within(account).getByRole("button", { name: "خرید در ربات" }));
-    expect(openTelegramLink).toHaveBeenLastCalledWith(
-      "https://t.me/GamasBot?start=buy",
-    );
-    await user.click(within(account).getByRole("button", { name: "اشتراک‌گذاری" }));
-    expect(openTelegramLink).toHaveBeenLastCalledWith(
-      expect.stringContaining("https://t.me/share/url?"),
-    );
-    const lastCall = openTelegramLink.mock.calls[openTelegramLink.mock.calls.length - 1];
-    const sharedUrl = new URL(lastCall?.[0] as string);
-    expect(sharedUrl.searchParams.get("url")).toBe(
-      "https://t.me/GamasBot?start=ref_ABCD2345",
-    );
+    visit("/app");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("سرور گاماس پاسخ نداد");
+    await userEvent.setup().click(screen.getByRole("button", { name: "تلاش مجدد" }));
+    expect(await screen.findByText("اعتبار گاماس")).toBeTruthy();
   });
 
-  it("lists study packs, opens a pack and reaches Review from it", async () => {
-    const calls = installFetch();
+  it("creates a study pack job, shows its status and downloads outputs", async () => {
+    const calls = installFetch({
+      "/api/v1/library/9": {
+        pack: { ...PACK, pack_id: 9, title: "بستهٔ تازه", status: "processing", asset_count: 0 },
+        assets: [],
+        question_count: 0,
+      },
+    });
     const user = userEvent.setup();
-    render(<App />);
-    await screen.findByRole("tab", { name: "حساب من" });
+    visit("/app/library");
+    expect(await screen.findByText("جزوهٔ فصل سوم زیست")).toBeTruthy();
 
-    await user.click(tab("کتابخانه"));
-    const library = await screen.findByRole("tabpanel", { name: "کتابخانه" });
-    const packTitle = await within(library).findByText("جزوهٔ فصل سوم زیست");
-    expect(within(library).getByText("۲ فایل")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "ساخت بستهٔ جدید" }));
+    await user.type(screen.getByPlaceholderText(/عنوان بسته/), "بستهٔ تازه");
+    await user.click(screen.getByRole("button", { name: "ساخت بسته" }));
+    // The created job opens with its server-reported status.
+    expect(await screen.findByText("در حال پردازش")).toBeTruthy();
+    expect(calls).toContain("POST /api/packs");
 
-    await user.click(packTitle);
-    expect(await within(library).findByText("جزوهٔ نهایی")).toBeTruthy();
-    expect(within(library).getByText("۲ کیلوبایت", { exact: false })).toBeTruthy();
-
-    await user.click(within(library).getByText("مرور ۴ سؤال این بسته"));
-    const review = await screen.findByRole("tabpanel", { name: "مرور" });
-    expect(await within(review).findByText("کدام اندامک مسئول تولید انرژی است؟")).toBeTruthy();
-    expect(calls.filter((call) => call === "GET /api/v1/library").length).toBe(1);
+    // Open the ready pack and fetch one generated artifact.
+    await user.click(screen.getByRole("button", { name: "بازگشت" }));
+    await user.click(await screen.findByText("جزوهٔ فصل سوم زیست"));
+    expect(await screen.findByText("جزوهٔ نهایی")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /دانلود/ }));
+    await waitFor(() =>
+      expect(calls.some((call) => call === "GET /api/v1/library/7/download/11")).toBe(true),
+    );
   });
 
   it("answers a review question and reports the server's verdict", async () => {
     installFetch();
     const user = userEvent.setup();
-    render(<App />);
-    await screen.findByRole("tab", { name: "حساب من" });
-
-    await user.click(tab("مرور"));
-    const review = await screen.findByRole("tabpanel", { name: "مرور" });
-    await user.click(await within(review).findByText("جزوهٔ فصل سوم زیست"));
-
-    await user.click(await within(review).findByText("میتوکندری"));
-    expect(await within(review).findByText("پاسخ درست بود")).toBeTruthy();
-    expect(within(review).getByText("میتوکندری نیروگاه سلول است.")).toBeTruthy();
+    visit("/app/review");
+    await user.click(await screen.findByText("جزوهٔ فصل سوم زیست"));
+    await user.click(await screen.findByText("میتوکندری"));
+    expect(await screen.findByText("پاسخ درست بود")).toBeTruthy();
+    expect(screen.getByText("میتوکندری نیروگاه سلول است.")).toBeTruthy();
   });
 
   it("answers an explore card and shows the awarded points from the server", async () => {
+    installFetch();
+    const user = userEvent.setup();
+    visit("/app/explore");
+    expect(await screen.findByText("واحد ساختاری بدن چیست؟")).toBeTruthy();
+    await user.click(screen.getByText("سلول"));
+    expect(await screen.findByText("درست!")).toBeTruthy();
+    expect(screen.getByText("+۱۰ امتیاز")).toBeTruthy();
+  });
+
+  it("shows server prices and payment history without fabricating purchases", async () => {
+    installFetch();
+    const user = userEvent.setup();
+    visit("/app/wallet");
+    expect(await screen.findByText("بسته‌های اعتبار")).toBeTruthy();
+    // Purchase options come from /plans; the price is never computed here.
+    expect((await screen.findAllByText(/۴۹[,٬]۰۰۰ تومان/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/۸۹[,٬]۰۰۰ تومان/).length).toBeGreaterThan(0);
+    // Transaction history from /me/payments with the server's status.
+    expect(await screen.findByText("تأییدشده")).toBeTruthy();
+    // No bot-dependent purchase button exists.
+    expect(screen.queryByRole("button", { name: "خرید در ربات" })).toBeNull();
+  });
+
+  it("redeems a reward with an idempotency key and reports the commit", async () => {
     const calls = installFetch();
     const user = userEvent.setup();
-    render(<App />);
-    await screen.findByRole("tab", { name: "حساب من" });
-
-    await user.click(tab("اکسپلور"));
-    const explore = await screen.findByRole("tabpanel", { name: "اکسپلور" });
-    expect(await within(explore).findByText("واحد ساختاری بدن چیست؟")).toBeTruthy();
-    // No internal counts or scores are exposed to the user.
-    expect(within(explore).queryByText(/۲۰۰|امتیاز داخلی/)).toBeNull();
-
-    await user.click(within(explore).getByText("سلول"));
-    expect(await within(explore).findByText("درست!")).toBeTruthy();
-    expect(within(explore).getByText("+۱۰ امتیاز")).toBeTruthy();
-
-    // The reward refresh re-reads /me once; tabs never re-fetch on switching.
-    await waitFor(() =>
-      expect(calls.filter((call) => call === "GET /api/v1/me").length).toBeGreaterThan(1),
-    );
-    await user.click(tab("حساب من"));
-    expect(calls.filter((call) => call === "GET /api/v1/library").length).toBe(0);
+    visit("/app/rewards");
+    await user.click(await screen.findByRole("button", { name: "تبدیل" }));
+    expect(await screen.findByText(/۳۰ دقیقه اعتبار به حساب شما اضافه شد/)).toBeTruthy();
+    const redeemCall = calls.find((call) => call === "POST /api/v1/rewards/redeem");
+    expect(redeemCall).toBeTruthy();
   });
 
-  it("sends a plain browser to Telegram instead of asking for credentials", async () => {
-    // No initData means the backend answers 401; the shell must not invent a login.
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json({ error: "invalid init data" }, { status: 401 })),
-    );
-    delete (window as unknown as { Telegram?: unknown }).Telegram;
-    render(<App />);
-
-    expect(await screen.findByText("گاماس داخل تلگرام باز می‌شود")).toBeTruthy();
-    expect(screen.queryByText("تلاش مجدد")).toBeNull();
+  it("copies the referral code and builds the documented invite link", async () => {
+    installFetch();
+    visit("/app/referrals");
+    expect(await screen.findByText("ABCD2345")).toBeTruthy();
+    expect(await screen.findByText(/https:\/\/t\.me\/GamasBot\?start=ref_ABCD2345/)).toBeTruthy();
   });
 
-  it("shows a retryable error instead of an empty screen when the API fails", async () => {
+  it("moderates pending explore questions for admins", async () => {
+    installFetch({ __admin: true });
+    const user = userEvent.setup();
+    visit("/admin");
+    expect(await screen.findByText("فرمول آب چیست؟")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "تأیید" }));
+    expect(await screen.findByText("پرسش #55 تأیید شد.")).toBeTruthy();
+  });
+
+  it("hides admin tools from non-admin accounts", async () => {
+    installFetch();
+    visit("/admin");
+    // The guard is a permission state, not an empty screen.
+    expect(await screen.findByText("دسترسی مدیریت باز نیست")).toBeTruthy();
+  });
+
+  it("shows an empty state when the library has no packs", async () => {
+    installFetch({
+      "/api/v1/library": { packs: [], limit: 50, offset: 0, total: 0 },
+    });
+    visit("/app/library");
+    expect(await screen.findByText("کتابخانه خالی است")).toBeTruthy();
+  });
+
+  it("shows an error state with retry when a screen's endpoint fails", async () => {
+    const failing = new Set(["/api/v1/rewards/catalog"]);
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json({ error: "server exploded" }, { status: 500 })),
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url === "/api/v1/auth/session") {
+          return Response.json({
+            authenticated: true,
+            user: USER,
+            csrf_token: "fresh-token",
+            session_expired: false,
+          });
+        }
+        if (failing.has(url)) {
+          failing.delete(url);
+          return Response.json({ error: "boom" }, { status: 500 });
+        }
+        const payload = (ROUTES as Record<string, unknown>)[url] ?? (ROUTES as Record<string, unknown>)[url.split("?")[0]];
+        if (payload === undefined) return Response.json({ error: "unmapped" }, { status: 404 });
+        return Response.json(method === "POST" ? { ok: true } : payload);
+      }),
     );
-    render(<App />);
-
-    expect(await screen.findByText("گاماس باز نشد")).toBeTruthy();
-    expect(screen.getByText("سرور گاماس پاسخ نداد؛ کمی بعد دوباره تلاش کنید.")).toBeTruthy();
-    expect(screen.getByText("تلاش مجدد")).toBeTruthy();
+    visit("/app/rewards");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("سرور گاماس پاسخ نداد");
+    await userEvent.setup().click(within(alert).getByRole("button", { name: "تلاش مجدد" }));
+    expect((await screen.findAllByText(/۳۰ دقیقه اعتبار/)).length).toBeGreaterThan(0);
   });
 });

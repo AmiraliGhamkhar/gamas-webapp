@@ -6,19 +6,66 @@ in `miniapp/`. Unrecognized API paths return `404`, rather than the SPA shell.
 
 ## Authentication
 
-Migration 045 adds an internal identity mapping, but it does not change API
-authentication or add registration, web sessions, recovery or linking routes.
-The independent web authentication work remains incomplete.
+Two independent credentials authenticate a request; the browser never sends a
+`user_id`, and ownership always comes from the validated credential (a foreign
+id resolves to `404`):
 
-Every `/api/*` route except the health routes and the public blog GET routes below requires
-`X-Telegram-Init-Data`, validated server-side with HMAC-SHA256 against
-`TELEGRAM_BOT_TOKEN` (`gamas_bot/telegram_auth.py`): sorted payload, constant-time
-compare, `auth_date` freshness, `user.id` required. Missing, expired or tampered
-data is `401 Unauthorized`. The browser never sends a `user_id`; ownership always
-comes from the validated payload, and a foreign id resolves to `404`.
+1. **Web session** (the independent web frontend): an opaque HttpOnly
+   `gamas_session` cookie issued by the [web sessions](#web-sessions) routes.
+2. **Telegram `initData`** (the bot's Mini App): the `X-Telegram-Init-Data`
+   header, validated server-side with HMAC-SHA256 against `TELEGRAM_BOT_TOKEN`
+   (`gamas_bot/telegram_auth.py`): sorted payload, constant-time compare,
+   `auth_date` freshness, `user.id` required. Missing, expired or tampered
+   data is `401 Unauthorized`. Historical Telegram account identity records
+   are preserved; web accounts are additive rows.
+
+Every `/api/*` route except the health routes, the public blog GET routes and
+the web session routes below requires one of the two credentials, else
+`401 Unauthorized` with `{"error": "authentication_required"}` (no credential)
+or `{"error": "session_expired"}` (a dead session cookie, which is also
+cleared).
+
+Cookie-authenticated state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`)
+additionally require the double-submit CSRF pair: `X-CSRF-Token` must equal the
+readable `gamas_csrf` cookie and hash to the session's stored `csrf_hash`;
+failure is `403 {"error": "csrf"}`. Requests authenticated by `initData` carry
+an explicit header and are exempt.
 
 Admin routes additionally require the authenticated id to be in `ADMIN_IDS`;
-otherwise `403 Forbidden`.
+otherwise `403 Forbidden`. Web account ids are the synthetic negative ids
+reported by the session payload, so they can be listed in `ADMIN_IDS` too.
+
+## Web sessions
+
+Independent web identity served by `gamas_bot/web_auth.py` (migration 047).
+Passwords are stored as salted scrypt digests; session cookies carry opaque
+secrets of which only the sha256 digest is persisted. Session tokens are never
+accepted from `localStorage` or request bodies — only from the cookie.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `GET /api/v1/auth/session` | — | `{"authenticated", "user", "csrf_token", "session_expired"}`. Restores a session from the cookie; always issues/echoes the `gamas_csrf` cookie and clears a dead `gamas_session` cookie. |
+| `POST /api/v1/auth/register` | `{"email", "password", "display_name"?}` | `201 {"user", "csrf_token"}` + session cookies. `400 {"error": "invalid_email"\|"weak_password"}`, `409 {"error": "email_taken"}`. |
+| `POST /api/v1/auth/login` | `{"email", "password"}` | `200 {"user", "csrf_token"}` + session cookies. `401 {"error": "invalid_credentials"}` (generic for unknown email and wrong password), `429 {"error": "locked"}` after 5 failures (15-minute lock). |
+| `POST /api/v1/auth/logout` | — | `200 {"ok": true}`, revokes the session and clears both cookies. Idempotent. |
+| `POST /api/v1/auth/verify/email` | `{"email", "code"}` | `200 {"ok": true}` or `400 {"error": "invalid_code"}`. |
+| `POST /api/v1/auth/verify/email/resend` | `{"email"}` | `202 {"status": "accepted"}` or `503 {"error": "delivery_unavailable"}`. |
+| `POST /api/v1/auth/password/recovery` | `{"email"}` | `202 {"status": "accepted"}` (identical for unknown emails) or `503 {"error": "delivery_unavailable"}`. |
+| `POST /api/v1/auth/password/recovery/verify` | `{"email", "code"}` | `200 {"reset_token"}` or `400 {"error": "invalid_code"}`. |
+| `POST /api/v1/auth/password/reset` | `{"reset_token", "password"}` | `200 {"ok": true}`; revokes every session of the account. `400 {"error": "invalid_token"\|"weak_password"}`. |
+| `POST /api/v1/auth/password/change` | `{"current_password", "new_password"}` | `200 {"ok": true}` (session required); other sessions are revoked. `400 {"error": "invalid_credentials"\|"weak_password"}`. |
+
+The `user` payload is `{"user_id", "email", "display_name", "email_verified",
+"admin"}`. `user_id` is the account's ownership key (synthetic negative for web
+accounts); `admin` reports membership in `ADMIN_IDS`. Registration and
+`session` rotate the CSRF token. All auth mutations require the CSRF pair.
+
+One-time codes (email verification, password recovery) are 6-digit, one-use,
+expiring (10 minutes) and attempt-capped, stored as scrypt digests and only
+delivered through a configured `OtpSender`. With `GAMAS_OTP_OUTBOX_DIR` unset
+no provider exists and the delivery-dependent routes answer `503
+delivery_unavailable` instead of pretending a message was sent. Email
+verification is a trust marker: it is never required to sign in.
 
 ## Health
 

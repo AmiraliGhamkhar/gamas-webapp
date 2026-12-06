@@ -34,6 +34,8 @@ export type IconName =
   | "trash"
   | "send"
   | "info"
+  | "home"
+  | "gift"
   | "chevron-up"
   | "chevron-down";
 
@@ -196,6 +198,20 @@ const PATHS: Record<IconName, JSX.Element> = {
       <circle cx="12" cy="12" r="8" />
       <path d="M12 11v5.4" />
       <circle cx="12" cy="8" r="0.6" fill="currentColor" stroke="none" />
+    </>
+  ),
+  home: (
+    <>
+      <path d="M4.5 10.5 12 4l7.5 6.5" />
+      <path d="M6.5 9.5V19a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V9.5" />
+      <path d="M10 20v-5h4v5" />
+    </>
+  ),
+  gift: (
+    <>
+      <rect x="4" y="9.5" width="16" height="10.5" rx="1.5" />
+      <path d="M4 13h16M12 9.5v10.5" />
+      <path d="M12 9.5C10.5 6 6.5 6 7.2 8.2c.5 1.5 2.9 1.8 4.8 1.3M12 9.5c1.5-3.5 5.5-3.5 4.8-1.3-.5 1.5-2.9 1.8-4.8 1.3" />
     </>
   ),
   "chevron-up": <path d="M6.5 14.5L12 9l5.5 5.5" />,

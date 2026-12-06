@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, saveBlob, StudyAsset, StudyPack } from "../../api";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { api, saveBlob, StudyAsset, StudyPack } from "../../services/api";
 import { formatDate, formatRelative, formatSize, toFa } from "../../lib/format";
-import { haptic } from "../../lib/telegram";
 import { describeError, useAsync } from "../../lib/useAsync";
 import { EcgLoader } from "../../ui/Ecg";
 import { Icon, IconName } from "../../ui/Icon";
@@ -155,15 +154,12 @@ function AssetRow({
     if (busy) return;
     setBusy(true);
     setDownloaded(false);
-    haptic("tap");
     try {
       const result = await api.downloadAsset(packId, asset.asset_id);
       saveBlob(result.blob, result.filename || fallbackAssetName(asset));
       setDownloaded(true);
-      haptic("success");
       setTimeout(() => setDownloaded(false), 2500);
     } catch (error) {
-      haptic("error");
       onError(describeError(error) || "دریافت فایل انجام نشد.");
     } finally {
       setBusy(false);
@@ -250,10 +246,8 @@ function PackDetail({
     setDeleting(true);
     try {
       await api.deletePack(packId);
-      haptic("success");
       onBack();
     } catch (error) {
-      haptic("error");
       setActionError(describeError(error) || "حذف بسته انجام نشد.");
       setDeleting(false);
       setConfirmDelete(false);
@@ -336,7 +330,6 @@ function PackDetail({
               variant="primary"
               icon="review"
               onClick={() => {
-                haptic("tap");
                 onOpenReview(packId);
               }}
             >
@@ -371,6 +364,80 @@ function PackDetail({
   );
 }
 
+/** Job creation: a Study Pack creation request is the API's ingestion job. */
+function CreatePackForm({
+  onCreated,
+  compact = false,
+}: {
+  onCreated: (packId: number) => void;
+  compact?: boolean;
+}) {
+  const [title, setTitle] = useState("");
+  const [sourceType, setSourceType] = useState("upload");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { pack } = await api.createPack({ title: title.trim(), source_type: sourceType });
+      setTitle("");
+      onCreated(pack.pack_id);
+    } catch (err) {
+      setError(describeError(err) || "ساخت بسته انجام نشد.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={submit}
+      className={`rounded-card border border-line bg-surface ${compact ? "space-y-2.5 p-3.5" : "space-y-3 p-4"}`}
+    >
+      <p className="text-xs font-medium text-text">بستهٔ مطالعاتی جدید</p>
+      {error && <InlineNote>{error}</InlineNote>}
+      <label className="block">
+        <span className="sr-only">عنوان بسته</span>
+        <input
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="عنوان بسته (مثلاً «فصل سوم زیست»)"
+          required
+          className="min-h-[44px] w-full rounded-field border border-line bg-surface2 px-3 text-base text-text placeholder:text-faint focus:border-brand/50 focus:outline-none"
+        />
+      </label>
+      <div className="flex items-center gap-2">
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">نوع منبع</span>
+          <select
+            value={sourceType}
+            onChange={(event) => setSourceType(event.target.value)}
+            className="min-h-[44px] w-full rounded-field border border-line bg-surface2 px-3 text-sm text-text focus:border-brand/50 focus:outline-none"
+          >
+            <option value="upload">فایل / سند</option>
+            <option value="audio">صوت</option>
+            <option value="video">ویدیو</option>
+            <option value="pdf">PDF</option>
+            <option value="docx">Word</option>
+            <option value="text">متن</option>
+          </select>
+        </label>
+        <Button type="submit" disabled={busy || !title.trim()}>
+          {busy ? "در حال ساخت…" : "ساخت بسته"}
+        </Button>
+      </div>
+      <p className="text-[10px] leading-5 text-faint">
+        وضعیت پردازش بسته پس از ساخت در همین صفحه نمایش داده می‌شود؛ همهٔ قیمت‌ها و
+        وضعیت‌ها را سرور تعیین می‌کند.
+      </p>
+    </form>
+  );
+}
+
 export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) => void }) {
   const packs = useAsync(api.listPacks, []);
   const [openPackId, setOpenPackId] = useState<number | null>(null);
@@ -381,6 +448,7 @@ export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) =>
   const [morePacks, setMorePacks] = useState<StudyPack[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
 
   const loaded = useMemo(
     () => [...(packs.data?.packs ?? []), ...morePacks],
@@ -392,7 +460,6 @@ export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) =>
   const loadMore = async () => {
     setLoadingMore(true);
     setMoreError(null);
-    haptic("tap");
     try {
       const page = await api.listPacks(50, loaded.length);
       setMorePacks((prev) => {
@@ -413,6 +480,19 @@ export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) =>
     setMoreError(null);
     packs.reload();
   };
+
+  // Job status polling: while any pack is still processing, re-read the list
+  // so its server-reported status (processing → ready/partial/failed) turns
+  // over without a manual refresh.
+  const anyProcessing = loaded.some((pack) =>
+    ["pending", "queued", "processing", "running"].includes(pack.status),
+  );
+  useEffect(() => {
+    if (!anyProcessing) return;
+    const timer = setInterval(() => packs.reload(), 5000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyProcessing]);
 
   const visible = useMemo(() => {
     const list = loaded;
@@ -457,7 +537,6 @@ export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) =>
           <button
             type="button"
             onClick={() => {
-              haptic("tap");
               reloadAll();
             }}
             aria-label="به‌روزرسانی کتابخانه"
@@ -476,13 +555,34 @@ export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) =>
       />
 
       {total === 0 ? (
-        <EmptyState
-          emblem="book"
-          title="کتابخانه خالی است"
-          description="یک فایل صوتی، ویدیویی یا سند در ربات بفرستید تا بستهٔ مطالعاتی و خروجی‌هایش این‌جا ساخته شوند."
-        />
+        <div className="space-y-3">
+          <EmptyState
+            emblem="book"
+            title="کتابخانه خالی است"
+            description="اولین بستهٔ مطالعاتی خود را بسازید تا خروجی‌ها و پرسش‌های مرور این‌جا ذخیره شوند."
+          />
+          <CreatePackForm
+            onCreated={(packId) => {
+              reloadAll();
+              setOpenPackId(packId);
+            }}
+          />
+        </div>
       ) : (
         <>
+          {showCreate ? (
+            <CreatePackForm
+              onCreated={(packId) => {
+                setShowCreate(false);
+                reloadAll();
+                setOpenPackId(packId);
+              }}
+            />
+          ) : (
+            <Button variant="secondary" icon="spark" onClick={() => setShowCreate(true)}>
+              ساخت بستهٔ جدید
+            </Button>
+          )}
           <div className="space-y-2">
             <label className="relative block">
               <span className="sr-only">جستجو در بسته‌ها</span>
@@ -528,7 +628,6 @@ export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) =>
                   pack={pack}
                   index={index}
                   onOpen={() => {
-                    haptic("tap");
                     setOpenPackId(pack.pack_id);
                   }}
                 />

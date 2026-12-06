@@ -6,6 +6,14 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Integrated the React frontend with the independent web backend. Browser
+  sessions (register, login, logout, email OTP verification, password
+  recovery, CSRF-protected mutations) replace Telegram `initData` as the
+  web identity; historical Telegram account identities are unchanged. Every
+  feature surface (dashboard, credits/plans, payments, referrals, study packs
+  and downloads, review, explore, rewards redemption, jobs, blog, admin) is
+  wired to the typed web API with loading/empty/error/unauthorized/expired
+  states and server-authoritative values throughout.
 - Routed public blog reads through a typed, configurable browser API client.
   Independent sessions and private web APIs remain unimplemented.
 - Added a Stitch-inspired public React website and public blog routing; the
