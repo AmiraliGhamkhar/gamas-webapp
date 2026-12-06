@@ -162,6 +162,44 @@ class BillingStoreProtocol(Protocol):
         self, user_id: int, operation_id: str
     ) -> bool: ...
 
+    async def refund_seconds(
+        self,
+        user_id: int,
+        debit_id: int,
+        seconds: int,
+        note: str,
+        *,
+        admin_id: int | None = None,
+    ) -> int | None: ...
+
+    async def ensure_submission_hold(
+        self, user_id: int, submission_id: int, seconds: int
+    ) -> str: ...
+
+    async def ensure_reservation(
+        self,
+        user_id: int,
+        submission_id: int,
+        seconds: int,
+        *,
+        allow_failed: bool = ...,
+    ) -> str: ...
+
+    async def reserve_for_job(
+        self,
+        *,
+        job_id: str,
+        submission_id: int,
+        user_id: int,
+        seconds: int,
+    ) -> str: ...
+
+    async def reconcile_orphaned_reservations(self, *, limit: int = ...) -> int: ...
+
+    async def financial_events(
+        self, user_id: int, *, limit: int = ..., offset: int = ...
+    ) -> list[dict[str, Any]]: ...
+
 
 @runtime_checkable
 class PaymentStoreProtocol(Protocol):
@@ -353,6 +391,30 @@ class JobStoreProtocol(Protocol):
         max_active_global: int | None = None,
         max_payload_bytes: int = ...,
         on_duplicate: str = ...,
+    ) -> EnqueueResult: ...
+
+    async def enqueue_with_submission(
+        self,
+        *,
+        user_id: int,
+        job_type: str,
+        submission_kind: str,
+        filename: str | None,
+        payload: dict[str, Any] | None = None,
+        source: str = "web",
+        priority: int = ...,
+        max_attempts: int = ...,
+        available_at: datetime | None = None,
+        idempotency_key: str | None = None,
+        job_id: str | None = None,
+        max_active_per_user: int | None = None,
+        max_queued_global: int | None = None,
+        max_active_global: int | None = None,
+        max_payload_bytes: int = ...,
+        pack_title: str | None = None,
+        pack_source_type: str | None = None,
+        on_duplicate: str = ...,
+        reserved_seconds: int = ...,
     ) -> EnqueueResult: ...
 
     async def claim_next(

@@ -1,12 +1,12 @@
 /**
  * Booklet settings for a finished transcript.
  *
- * Cloud generation is a backend job. `API_CONTRACT.md` § Booklet jobs is
- * explicit that no `/api/v1/jobs` route exists and that no API may call the
- * generation boundary synchronously, so this panel collects the settings and
- * states the truth: the local transcript is saved, and cloud generation needs
- * internet plus a backend job endpoint that is not part of this contract yet.
- * It never claims a job was created and never uploads the media file.
+ * Cloud generation is a durable backend job. The backend now exposes
+ * `POST /api/v1/jobs` (server-priced, atomically reserved; see
+ * `API_CONTRACT.md` § Booklet jobs), but this panel is not wired to it yet and
+ * there is no artifact download route for a web job. So it collects settings
+ * and states the truth: the local transcript is saved, and generation has not
+ * been requested. It never claims a job was created and never uploads media.
  */
 
 import { useState } from "react";
@@ -80,9 +80,11 @@ export function BookletPanel({
       </div>
 
       <div className="rounded-field border border-line bg-bg p-3 text-[11px] leading-5 text-faint">
-        تولید کتابچهٔ ابری به اینترنت نیاز دارد. این رابط وب در حال حاضر نقطهٔ ثبت کار تولید ندارد
-        (مستند در <span className="nums" dir="ltr">API_CONTRACT.md</span> § Booklet jobs)؛ بنابراین
-        درخواستی ثبت نمی‌شود. رونوشت بهصورت محلی ذخیره می‌ماند و می‌توانید آن را کپی یا دریافت کنید.
+        تولید کتابچهٔ ابری به اینترنت نیاز دارد. نقطهٔ ثبت کار در سرور آماده است
+        (<span className="nums" dir="ltr">POST /api/v1/jobs</span>، مستند در{" "}
+        <span className="nums" dir="ltr">API_CONTRACT.md</span> § Booklet jobs)، اما این صفحه هنوز به
+        آن وصل نشده و درخواستی ثبت نمی‌شود. رونوشت به‌صورت محلی ذخیره می‌ماند و می‌توانید آن را کپی یا
+        دریافت کنید.
       </div>
 
       <div className="px-1">

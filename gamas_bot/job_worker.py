@@ -1151,6 +1151,19 @@ async def _run_standalone_worker(settings: Settings, *, once: bool = False) -> i
                 pass
 
     try:
+        # Close reservations left behind by a crash *before* claiming anything:
+        # a job that ended while still ``reserved`` must not keep its credits
+        # locked, and a hold whose submission never got a job must not survive
+        # a restart. Both sweeps are idempotent and bounded.
+        try:
+            released = await db.reconcile_orphaned_reservations()
+            if released:
+                logger.warning(
+                    "Released %d orphaned credit reservations at worker startup",
+                    released,
+                )
+        except Exception:  # noqa: BLE001 - startup must not die on bookkeeping
+            logger.warning("credit reconciliation at startup failed", exc_info=True)
         if once:
             await worker.recover_expired_leases()
             await worker.run_once()

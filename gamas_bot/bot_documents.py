@@ -118,6 +118,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger("gamas_bot.bot.documents")
 
 
+def _is_insufficient_balance(message: str) -> bool:
+    """True when a failure came from the ledger refusing a reservation.
+
+    ``InsufficientBalanceError`` carries the auditable ``required=…s
+    available=…s`` detail; the UI only needs to know that no credit was taken.
+    """
+    return "required=" in message and "available=" in message
+
+
 class DocumentOfficeWorkflowMixin:
     """Document ingestion/exports and Free Office draft sessions."""
 
@@ -971,6 +980,7 @@ class DocumentOfficeWorkflowMixin:
         self._office_in_flight.add(user_id)
         billing_submission_id: int | None = None
         billing_settled = False
+        billing_free = False
         if billable_seconds > 0:
             try:
                 billing_submission_id = await self.db.create_submission(
@@ -1149,10 +1159,16 @@ class DocumentOfficeWorkflowMixin:
                     buttons,
                 )
         except (OfficeError, StructuringError) as exc:
+            message = str(exc)
+            if billable_seconds and _is_insufficient_balance(str(exc)):
+                # The reservation (or its later increase) was refused by the
+                # ledger, so this failure is not charged at all.
+                billing_free = True
+                message = texts.INSUFFICIENT_CREDIT
             await self._edit(  # type: ignore[attr-defined]
                 event,
                 failed_progress_text(
-                    progress.percent, str(exc), headline="❌ ساخت فایل ناموفق بود."
+                    progress.percent, message, headline="❌ ساخت فایل ناموفق بود."
                 ),
                 buttons,
             )
@@ -1169,15 +1185,25 @@ class DocumentOfficeWorkflowMixin:
         finally:
             if billing_submission_id is not None and not billing_settled:
                 try:
-                    await self.db.release_hold(
-                        billing_submission_id, "booklet generation failed"
-                    )
-                    await self.db.set_submission_status(
-                        billing_submission_id,
-                        "failed",
-                        error="booklet generation failed",
-                        error_kind="processing",
-                    )
+                    if billing_free:
+                        # The ledger refused the reservation: nothing to
+                        # release, so never invent a refund.
+                        await self.db.set_submission_status(
+                            billing_submission_id,
+                            "failed",
+                            error="insufficient balance",
+                            error_kind="billing",
+                        )
+                    else:
+                        await self.db.release_hold(
+                            billing_submission_id, "booklet generation failed"
+                        )
+                        await self.db.set_submission_status(
+                            billing_submission_id,
+                            "failed",
+                            error="booklet generation failed",
+                            error_kind="processing",
+                        )
                 except Exception:
                     logger.warning(
                         "could not release booklet billing hold submission=%s",
