@@ -1,0 +1,144 @@
+/* PWA lifecycle chrome: offline notice, install offer, update toast.
+   Self-contained colors so it sits correctly on both the light public site
+   and the dark authenticated shell. */
+
+.pwa-offline-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: calc(0.45rem + env(safe-area-inset-top, 0px)) 1rem 0.45rem;
+  background: #3b2f13;
+  color: #fde68a;
+  font-size: 0.78rem;
+  line-height: 1.7;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+
+.pwa-dock {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(0.85rem + env(safe-area-inset-bottom, 0px));
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: center;
+  padding-inline: 1rem;
+  pointer-events: none;
+}
+
+.pwa-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: min(30rem, 100%);
+  padding: 0.6rem 0.75rem;
+  background: #062c3d;
+  color: #f5f0e6;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(2, 12, 18, 0.45);
+  font-size: 0.82rem;
+}
+
+.pwa-card-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: rgba(63, 192, 203, 0.14);
+  color: #3fc0cb;
+}
+
+.pwa-card-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  line-height: 1.8;
+  min-width: 0;
+}
+
+.pwa-card-body strong {
+  font-size: 0.84rem;
+}
+
+.pwa-card-body small {
+  color: #b9c8cd;
+  font-size: 0.72rem;
+  line-height: 1.9;
+}
+
+.pwa-primary {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0.35rem 1.1rem;
+  border: 0;
+  border-radius: 8px;
+  background: #3fc0cb;
+  color: #04222b;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pwa-primary:active {
+  transform: translateY(1px);
+}
+
+.pwa-icon-btn {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #b9c8cd;
+  cursor: pointer;
+}
+
+.pwa-icon-btn:hover {
+  color: #f5f0e6;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.pwa-primary:focus-visible,
+.pwa-icon-btn:focus-visible {
+  outline: 2px solid #3fc0cb;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pwa-card {
+    animation: pwa-rise 280ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  @keyframes pwa-rise {
+    from {
+      transform: translateY(14px);
+      opacity: 0;
+    }
+  }
+}
+
+@media (max-width: 560px) {
+  .pwa-card-body small {
+    font-size: 0.7rem;
+  }
+  .pwa-primary {
+    padding-inline: 0.9rem;
+  }
+}

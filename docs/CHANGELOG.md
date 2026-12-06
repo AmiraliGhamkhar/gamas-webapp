@@ -6,6 +6,25 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Turned the web frontend into an installable, production-ready PWA. The build
+  (`miniapp/scripts/build-sw.mjs`, run by `npm run build`) validates the dist —
+  `index.html`, `offline.html`, an installable `manifest.webmanifest` (Persian
+  RTL, `standalone`, 192/512 regular + maskable icons parsed from the PNG
+  bytes) and every referenced icon — then stamps a content hash into `sw.js`,
+  so every frontend deploy busts the versioned `gamas-*` runtime caches. The
+  worker precaches the shell at install, serves navigations network-first with
+  an offline fallback, caches hashed `/assets/` immutably, caches only public
+  `GET /api/v1/blog*` network-first (40 entries, never `no-store`/`Set-Cookie`),
+  and is strictly network-only for auth, account, wallet, payments, rewards,
+  admin, jobs and TinyASR model traffic. New workers wait for the in-app
+  update toast before taking control (`SKIP_WAITING`); the SW scope is `/` and
+  registration is production-only. Install UX covers Chromium
+  `beforeinstallprompt` plus iOS manual instructions; unsupported browsers see
+  no prompt. Route-level lazy loading shrinks first paint (entry chunk
+  ~235 KB → ~54 KB raw, React split into a cacheable vendor chunk). See
+  [PWA](PWA.md); tests: `miniapp/src/test/pwa_*.test.ts*`,
+  `tests/test_pwa_static.py`. The WSGI static allowlist now publishes the
+  TinyASR `.wasm`/`.tzf`/`.gz` files when they are deployed into `dist/`.
 - Added the RBAC layer, the administrative dashboard and the blog CMS.
   `internal_users.role` (user / admin / super admin, backfilled so existing
   operators keep every permission) is resolved server-side for every

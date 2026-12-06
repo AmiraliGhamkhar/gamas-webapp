@@ -2784,7 +2784,10 @@ def make_wsgi_app(
                     # if a database, log or receipt is accidentally in dist.
                     allowed = {".html", ".js", ".mjs", ".css", ".json", ".webmanifest",
                                ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico",
-                               ".woff", ".woff2", ".ttf", ".txt", ".xml", ".map"}
+                               ".woff", ".woff2", ".ttf", ".txt", ".xml", ".map",
+                               # Local TinyASR assets (fetch_tinyasr_assets.py): public
+                               # GPL binaries the browser fetches once into OPFS/IndexedDB.
+                               ".wasm", ".tzf", ".gz"}
                     if candidate.suffix.lower() not in allowed or (candidate.suffix.lower() == ".txt" and rel != "robots.txt"):
                         return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
                     data = candidate.read_bytes()
@@ -2808,6 +2811,9 @@ def make_wsgi_app(
                             ".woff2": "font/woff2",
                             ".ttf": "font/ttf",
                             ".map": "application/json; charset=utf-8",
+                            ".wasm": "application/wasm",
+                            ".tzf": "application/octet-stream",
+                            ".gz": "application/gzip",
                         }.get(candidate.suffix.lower())
                     # index.html must be revalidated so deploys take effect;
                     # Vite-hashed assets under /assets/ are immutable.

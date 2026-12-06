@@ -20,6 +20,7 @@ Read current behavior here; archived material is not an instruction source.
 | --- | --- |
 | Environment variable inventory and configuration map | [`.env.example`](../.env.example) and [Configuration](CONFIGURATION.md) |
 | Provider routing, capabilities, quotas and fallback | [Providers](PROVIDERS.md) |
+| Installable PWA: manifest, service worker, cache policy and offline behavior | [PWA](PWA.md) |
 | Install and first deployment | [Deployment](DEPLOYMENT.md) |
 | Backups, updates, monitoring, retention and sizing | [Operations](OPERATIONS.md) |
 | Admin commands, moderation and support | [Admin](ADMIN.md) |

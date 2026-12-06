@@ -4,6 +4,17 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   base: "/",
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          // The framework moves far slower than route code; splitting it lets
+          // deploys ship app changes without re-downloading React.
+          "react-vendor": ["react", "react-dom", "react-router-dom"],
+        },
+      },
+    },
+  },
   server: {
     host: "0.0.0.0",
     // The sandbox preview reaches the dev server through its own hostname.
@@ -17,5 +28,9 @@ export default defineConfig({
         changeOrigin: false,
       },
     },
+  },
+  preview: {
+    host: "0.0.0.0",
+    allowedHosts: [".e2b.app", "localhost"],
   },
 });
