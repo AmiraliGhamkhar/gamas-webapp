@@ -30,11 +30,28 @@ The independent web frontend is implemented and wired to the typed JSON API in
   haptics, bot-gated navigation and Telegram-only sharing/clipboard paths.
   Sharing uses the browser Web Share API with a clipboard fallback.
 
+## Local TinyASR transcription
+
+`miniapp/src/tinyasr/` and `miniapp/src/features/tinyasr/` implement browser-only
+Persian/English recognition against the pinned TinyASR commit. Model/runtime
+files are fetched once into OPFS (IndexedDB fallback) with SHA-256 verification,
+resumable and cancellable downloads; media is decoded and resampled in the
+browser and recognized in a Web Worker. The model manager, transcript editor,
+local drafts and booklet settings are wired into `/app/tinyasr` and
+`/app/tinyasr-models`. Multithreading is gated on `crossOriginIsolated` and
+`SharedArrayBuffer` with a single-thread fallback. Details, license obligations
+and the exact worker protocol are in [TinyASR](TINYASR.md).
+
+Not yet verified: real browser runs (OPFS, AudioWorklet, WASM, threading,
+download resumption, transcription accuracy on desktop/mobile hardware). The
+jsdom tests cover storage fallback, download resumption/corruption/cancellation,
+integrity and worker-failure paths only.
+
 ## Remaining blockers
 
 | Feature | Status |
 | --- | --- |
-| Web jobs / booklet generation | No `/api/v1/jobs` endpoints exist. The generation boundary in `booklet_service.py` is transport-neutral, but job admission, durable processing, billing and output delivery are not integrated; no API calls the service synchronously. |
+| Web jobs / booklet generation | No `/api/v1/jobs` endpoints exist. The generation boundary in `booklet_service.py` is transport-neutral, but job admission, durable processing, billing and output delivery are not integrated; no API calls the service synchronously. The TinyASR editor therefore saves drafts locally and does not claim cloud generation. |
 | Web payments | Plan catalog, current plan, credits and payment history are read-only. There is no web payment creation or gateway callback; the wallet never fabricates a purchase. |
 | Blog authoring | Public published-only listing/detail only; authenticated authoring, publishing and media handling are not implemented. |
 | Admin | Explore moderation only; broader admin surfaces are not exposed. |

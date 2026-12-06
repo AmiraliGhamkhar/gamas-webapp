@@ -13,6 +13,29 @@ cannot process web jobs. Do not run the booklet pipeline inside a WSGI request
 or deploy a job-accepting endpoint without durable admission, authorization,
 recovery and billing. See [Web integration status](WEB_INTEGRATION_STATUS.md).
 
+## Local TinyASR assets
+
+The browser transcription feature needs the GPL-3.0-or-later TinyASR runtime and
+model files. They are not committed. Fetch and verify them with:
+
+```bash
+python3 scripts/fetch_tinyasr_assets.py   # writes miniapp/public/tinyasr/
+```
+
+The miniapp then serves them at `/tinyasr/models/...` and `/tinyasr/wasm/...`,
+which is what `miniapp/src/tinyasr/manifest.ts` expects by default. For
+production, copy `miniapp/public/tinyasr/` to the static root or set
+`VITE_TINYASR_MODEL_BASE_URL` / `VITE_TINYASR_WASM_BASE_URL` to an HTTPS origin
+and rebuild. Redistributing those files triggers GPL-3.0-or-later obligations.
+
+Multi-threaded recognition additionally needs the page to be cross-origin
+isolated: serve `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`) on the app
+and on the asset origin. Without those headers the app automatically uses the
+single-threaded WASM build; it never assumes `SharedArrayBuffer` is usable.
+Asset responses should also send `Accept-Ranges: bytes` so an interrupted model
+download can resume.
+
 ## Platform requirements
 
 - Python 3.11–3.13

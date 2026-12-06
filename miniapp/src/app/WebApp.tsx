@@ -27,6 +27,8 @@ import { RewardsPage } from "../pages/app/RewardsPage";
 import { ReferralsPage } from "../pages/app/ReferralsPage";
 import { ProfilePage } from "../pages/app/ProfilePage";
 import { AdminPage } from "../pages/admin/AdminPage";
+import { TinyAsrTranscribePage } from "../features/tinyasr/TinyAsrTranscribePage";
+import { TinyAsrModelsPage } from "../features/tinyasr/TinyAsrModelsPage";
 
 /**
  * The standalone web application: public site, web session identity screens,
@@ -64,6 +66,8 @@ export function WebApp() {
             <Route path="library" element={<LibraryPage />} />
             <Route path="review" element={<ReviewPage />} />
             <Route path="explore" element={<ExplorePage />} />
+            <Route path="tinyasr" element={<TinyAsrTranscribePage />} />
+            <Route path="tinyasr-models" element={<TinyAsrModelsPage />} />
             <Route path="wallet" element={<WalletPage />} />
             <Route path="rewards" element={<RewardsPage />} />
             <Route path="referrals" element={<ReferralsPage />} />

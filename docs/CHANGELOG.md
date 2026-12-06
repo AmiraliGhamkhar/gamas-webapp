@@ -6,6 +6,14 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Added local browser-based TinyASR Persian/English speech recognition. The
+  model and WASM runtime are fetched once into OPFS/IndexedDB with SHA-256
+  verification and resumable, cancellable downloads; audio/video is decoded and
+  resampled in the browser and recognized in a Web Worker, so media never
+  leaves the device. Includes a local model manager, transcript editor, local
+  drafts and an honest booklet-generation state (no web job API exists). The
+  GPL-3.0-or-later TinyASR artifacts are fetched at deploy time and never
+  committed. See [TinyASR](TINYASR.md).
 - Integrated the React frontend with the independent web backend. Browser
   sessions (register, login, logout, email OTP verification, password
   recovery, CSRF-protected mutations) replace Telegram `initData` as the
