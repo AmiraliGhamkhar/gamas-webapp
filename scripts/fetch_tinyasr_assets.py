@@ -22,10 +22,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
-import os
 import sys
 import tarfile
-import tempfile
 import urllib.request
 from pathlib import Path
 

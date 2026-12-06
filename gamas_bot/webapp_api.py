@@ -141,7 +141,7 @@ def _set_cookie(
     max_age: int | None,
 ) -> tuple[str, str]:
     secure, samesite = _session_cookie_flags(environ)
-    parts = [f"{name}={value}", f"Path=/", f"SameSite={samesite}"]
+    parts = [f"{name}={value}", "Path=/", f"SameSite={samesite}"]
     if http_only:
         parts.append("HttpOnly")
     if secure:
