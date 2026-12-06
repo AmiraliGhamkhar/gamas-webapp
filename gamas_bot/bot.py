@@ -132,6 +132,7 @@ from .intake import (
     raw_parts,
     register_failure_rule,
 )
+from .job_service import JobSubmissionService
 from .jobs import JobQueue
 from .llm import complete_json
 from .media import extract_audio_track, needs_transcode, probe_media
@@ -444,6 +445,13 @@ class GamasBot(
 
         async def _fail_queued(job) -> None:
             try:
+                durable_id = job.meta.get("durable_job_id")
+                if isinstance(durable_id, str) and durable_id:
+                    await self._mirror_durable_cancel(
+                        durable_id,
+                        reason_code="bot_shutdown",
+                        safe_error_message="درخواست به‌دلیل بازراه‌اندازی ربات لغو شد.",
+                    )
                 await self.db.set_submission_status(
                     job.submission_id,
                     "failed",
@@ -493,6 +501,11 @@ class GamasBot(
         except Exception:
             logger.warning("runtime metric flush failed", exc_info=True)
         await self.db.close()
+
+    @property
+    def job_service(self) -> JobSubmissionService:
+        """Transport-neutral durable job submission service bound to ``self.db``."""
+        return JobSubmissionService.from_settings(self.db, self.settings)
 
     def _http_session(self) -> aiohttp.ClientSession:
         if self._http is None or getattr(self._http, "closed", False):

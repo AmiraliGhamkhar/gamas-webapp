@@ -66,3 +66,33 @@ Generated quizzes require nonempty source text and valid `medium` or `hard`
 difficulty by default. Persian and English aliases are normalized; malformed
 question/option data and unrecognized difficulty values are rejected. Legacy
 reader options do not weaken the production generation contract.
+
+## Durable job queue
+
+The SQLite-backed durable queue (`jobs` table, migration `048_durable_jobs.sql`)
+reuses `MAX_ACTIVE_JOBS`, `MAX_ACTIVE_JOBS_PER_USER`, and `MAX_QUEUED_JOBS` for
+worker concurrency and global backlog ceilings, and adds the following optional
+tuning variables (all have safe defaults for a 2 GB cPanel/shared Linux host):
+
+- `JOB_LEASE_SECONDS` (default `120`, range `10..3600`): lease duration held by
+  a claimed running job before crash recovery reclaims it.
+- `JOB_HEARTBEAT_INTERVAL_SECONDS` (default `30`, range `1..1800`): interval
+  between lease-renewal heartbeats; must be strictly less than
+  `JOB_LEASE_SECONDS` (recommended `<= JOB_LEASE_SECONDS / 2`).
+- `JOB_POLL_INTERVAL_SECONDS` (default `2`, range `0.1..60`): maximum idle poll
+  interval when no job wakes a worker locally.
+- `JOB_RECOVERY_INTERVAL_SECONDS` (default `30`, range `1..600`): interval
+  between expired-lease recovery sweeps.
+- `JOB_DEFAULT_MAX_ATTEMPTS` (default `3`, range `1..20`): default total claim
+  attempts (initial execution plus retries) for newly submitted durable jobs.
+- `JOB_RETRY_BASE_SECONDS` (default `10`, range `0..600`) and
+  `JOB_RETRY_MAX_SECONDS` (default `300`, range `1..86400`): bounds for
+  exponential backoff with jitter on transient failures.
+- `JOB_MAX_PENDING_PER_USER` (default `3`, range `1..100`): per-user active
+  (`queued` + `running` + `retry_wait`) job limit enforced at admission.
+- `JOB_MAX_PAYLOAD_BYTES` (default `65536`, range `1024..1048576`): maximum
+  serialized UTF-8 JSON size per job payload.
+- `JOB_SHUTDOWN_GRACE_SECONDS` (default `30`, range `0..300`): time a stopping
+  standalone worker (`python -m gamas_bot.job_worker`) waits for in-flight jobs
+  before cancelling and releasing their leases back to `queued`.
+

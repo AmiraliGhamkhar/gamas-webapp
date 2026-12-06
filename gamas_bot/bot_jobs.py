@@ -29,6 +29,14 @@ from .booklet.telemetry import enter_job_scope, exit_job_scope
 from .booklet_service import generate_transcript_booklet
 from .bot_ui import ACTIVE_LIMIT_MESSAGE, BOOKLET_BUILD_CREDIT_SECONDS
 from .db import InsufficientBalanceError, TooManyActiveJobsError
+from .db_jobs import JobQueueError, LeaseLostError, sanitize_safe_error
+from .job_service import (
+    DEFAULT_INLINE_TEXT_LIMIT_BYTES,
+    JOB_TYPE_MEDIA_TRANSCRIPTION,
+    JOB_TYPE_PRESENTATION_BOOKLET,
+    JOB_TYPE_TEXT_BOOKLET,
+    validate_job_payload,
+)
 from .db_study_packs import (
     ASSET_KIND_DOCX,
     ASSET_KIND_PDF,
@@ -412,11 +420,22 @@ class JobPipelineMixin:
                 duration_hint=duration,
                 meta=meta,
             )
+            durable_job_id = await self._mirror_durable_enqueue(
+                job,
+                presentation_kind=presentation_kind,
+                raw_text=raw_text,
+            )
             try:
                 self.queue.submit(job)
                 enqueued = True
                 self._track_queued_upload(job, token)
             except QueueFullError as exc:
+                if durable_job_id is not None:
+                    await self._mirror_durable_cancel(
+                        durable_job_id,
+                        reason_code="capacity",
+                        safe_error_message=str(exc),
+                    )
                 await self.db.set_submission_status(
                     submission_id, "rejected", error=str(exc), error_kind="capacity"
                 )
@@ -431,10 +450,230 @@ class JobPipelineMixin:
             )
         except BaseException:
             if not enqueued:
+                durable_id = meta.get("durable_job_id") if "meta" in locals() else None
+                if isinstance(durable_id, str) and durable_id:
+                    await self._mirror_durable_cancel(
+                        durable_id,
+                        reason_code="admission_abandoned",
+                        safe_error_message="درخواست پیش از ورود به صف لغو شد.",
+                    )
                 await self._abandon_admission(submission_id)
                 if progress is not None:
                     await progress.aclose()
             raise
+
+    def _durable_worker_id(self) -> str:
+        worker_id = getattr(self, "_bot_durable_worker_id", None)
+        if isinstance(worker_id, str) and worker_id:
+            return worker_id
+        generated = f"telegram-bot-{secrets.token_hex(4)}"
+        self._bot_durable_worker_id = generated
+        return generated
+
+    def _build_durable_job_spec(
+        self,
+        job: Job,
+        *,
+        presentation_kind: str | None = None,
+        raw_text: str | None = None,
+    ) -> tuple[str, dict[str, Any], str | None]:
+        """Build a strictly JSON-only normalized job payload (zero Telethon objects)."""
+        msg = job.message
+        chat_id = getattr(msg, "chat_id", None)
+        msg_id = getattr(msg, "id", None)
+        source_ref: dict[str, Any] = {"channel": "telegram"}
+        if isinstance(chat_id, int) and not isinstance(chat_id, bool):
+            source_ref["chat_id"] = chat_id
+        if isinstance(msg_id, int) and not isinstance(msg_id, bool) and msg_id > 0:
+            source_ref["message_id"] = msg_id
+        file_obj = getattr(msg, "file", None)
+        raw_size = getattr(file_obj, "size", 0)
+        file_size = (
+            int(raw_size)
+            if isinstance(raw_size, int) and not isinstance(raw_size, bool) and raw_size >= 0
+            else 0
+        )
+        raw_mime = getattr(file_obj, "mime_type", "")
+        mime_type = raw_mime if isinstance(raw_mime, str) else ""
+        safe_name = (job.filename or f"{job.kind}-{job.submission_id}").strip()
+
+        idempotency_key: str | None = None
+        if "chat_id" in source_ref and "message_id" in source_ref:
+            idempotency_key = f"tg:{source_ref['chat_id']}:{source_ref['message_id']}"
+
+        if job.kind == "text":
+            payload: dict[str, Any] = {
+                "file_name": safe_name,
+                "title": safe_name,
+                "source_ref": source_ref,
+                "billed_seconds": BOOKLET_BUILD_CREDIT_SECONDS,
+            }
+            if isinstance(raw_text, str) and raw_text.strip():
+                encoded = raw_text.strip().encode("utf-8")
+                if len(encoded) <= DEFAULT_INLINE_TEXT_LIMIT_BYTES:
+                    payload["raw_text"] = raw_text.strip()
+            return (
+                JOB_TYPE_TEXT_BOOKLET,
+                validate_job_payload(JOB_TYPE_TEXT_BOOKLET, payload),
+                idempotency_key,
+            )
+
+        if job.kind == "presentation":
+            payload = {
+                "file_name": safe_name,
+                "mime_type": mime_type,
+                "file_size": file_size,
+                "source_type": presentation_kind or "slides",
+                "source_ref": source_ref,
+            }
+            return (
+                JOB_TYPE_PRESENTATION_BOOKLET,
+                validate_job_payload(JOB_TYPE_PRESENTATION_BOOKLET, payload),
+                idempotency_key,
+            )
+
+        media_type = job.kind if job.kind in {"audio", "video", "voice", "document"} else "audio"
+        duration_int = (
+            max(0, int(job.duration_hint))
+            if isinstance(job.duration_hint, (int, float))
+            and not isinstance(job.duration_hint, bool)
+            and math.isfinite(job.duration_hint)
+            else 0
+        )
+        payload = {
+            "file_name": safe_name,
+            "mime_type": mime_type,
+            "file_size": file_size,
+            "duration_seconds": duration_int,
+            "media_type": media_type,
+            "generate_booklet": bool(getattr(self.settings, "note_configured", False)),
+            "source_ref": source_ref,
+        }
+        return (
+            JOB_TYPE_MEDIA_TRANSCRIPTION,
+            validate_job_payload(JOB_TYPE_MEDIA_TRANSCRIPTION, payload),
+            idempotency_key,
+        )
+
+    async def _mirror_durable_enqueue(
+        self,
+        job: Job,
+        *,
+        presentation_kind: str | None = None,
+        raw_text: str | None = None,
+    ) -> str | None:
+        jobs_repo = getattr(self.db, "jobs", None)
+        if jobs_repo is None:
+            return None
+        try:
+            job_type, payload, idempotency_key = self._build_durable_job_spec(
+                job,
+                presentation_kind=presentation_kind,
+                raw_text=raw_text,
+            )
+            max_payload = int(getattr(self.settings, "job_max_payload_bytes", 65_536))
+            result = await jobs_repo.enqueue(
+                user_id=job.user_id,
+                job_type=job_type,
+                payload=payload,
+                source="telegram",
+                max_attempts=1,
+                idempotency_key=idempotency_key,
+                submission_id=job.submission_id,
+                job_id=job.job_id,
+                max_payload_bytes=max_payload,
+                on_duplicate="return",
+            )
+            if result.deduplicated and result.job.submission_id != job.submission_id:
+                result = await jobs_repo.enqueue(
+                    user_id=job.user_id,
+                    job_type=job_type,
+                    payload=payload,
+                    source="telegram",
+                    max_attempts=1,
+                    idempotency_key=f"tg:sub:{job.submission_id}",
+                    submission_id=job.submission_id,
+                    job_id=job.job_id,
+                    max_payload_bytes=max_payload,
+                    on_duplicate="return",
+                )
+            job.meta["durable_job_id"] = result.job.job_id
+            return result.job.job_id
+        except Exception:
+            logger.warning(
+                "durable job mirror enqueue failed submission=%s",
+                job.submission_id,
+                exc_info=True,
+            )
+            return None
+
+    async def _mirror_durable_cancel(
+        self,
+        durable_job_id: str,
+        *,
+        reason_code: str,
+        safe_error_message: str,
+    ) -> None:
+        jobs_repo = getattr(self.db, "jobs", None)
+        if jobs_repo is None:
+            return
+        try:
+            await jobs_repo.cancel(
+                durable_job_id,
+                reason_code=reason_code,
+                safe_error_message=sanitize_safe_error(safe_error_message),
+                close_submission=False,
+            )
+        except JobQueueError:
+            pass
+        except Exception:
+            logger.warning(
+                "durable job mirror cancel failed job_id=%s",
+                durable_job_id,
+                exc_info=True,
+            )
+
+    async def _mirror_durable_heartbeat(
+        self,
+        durable_job_id: str,
+        worker_id: str,
+        lease_token: str,
+        lease_seconds: float,
+        interval_seconds: float,
+        stop_event: asyncio.Event,
+    ) -> None:
+        jobs_repo = getattr(self.db, "jobs", None)
+        if jobs_repo is None:
+            return
+        try:
+            while not stop_event.is_set():
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=interval_seconds)
+                    return
+                except asyncio.TimeoutError:
+                    pass
+                if stop_event.is_set():
+                    return
+                try:
+                    await jobs_repo.heartbeat(
+                        durable_job_id,
+                        worker_id=worker_id,
+                        lease_token=lease_token,
+                        lease_seconds=lease_seconds,
+                    )
+                except LeaseLostError:
+                    logger.warning(
+                        "telegram durable job lease lost job_id=%s", durable_job_id
+                    )
+                    return
+                except Exception:
+                    logger.debug(
+                        "telegram durable heartbeat failed job_id=%s",
+                        durable_job_id,
+                        exc_info=True,
+                    )
+        except asyncio.CancelledError:
+            pass
 
     async def _accept_media(
         self,
@@ -773,8 +1012,48 @@ class JobPipelineMixin:
         if key is not None:
             self._active_upload_keys.setdefault(key, job.job_id)
         workdir: Path | None = None
+        durable_job_id = job.meta.get("durable_job_id")
+        if not isinstance(durable_job_id, str) or not durable_job_id:
+            durable_job_id = None
+        durable_worker_id = self._durable_worker_id()
+        durable_lease_token: str | None = None
+        durable_hb_stop = asyncio.Event()
+        durable_hb_task: asyncio.Task[None] | None = None
+        durable_error_code = "job_failed"
+        durable_safe_error = ""
+        jobs_repo = getattr(self.db, "jobs", None)
+        if durable_job_id is not None and jobs_repo is not None:
+            lease_s = float(getattr(self.settings, "job_lease_seconds", 120.0))
+            hb_s = float(getattr(self.settings, "job_heartbeat_interval_seconds", 30.0))
+            try:
+                claimed = await jobs_repo.claim_specific(
+                    durable_job_id,
+                    worker_id=durable_worker_id,
+                    lease_seconds=lease_s,
+                )
+                if claimed is not None and claimed.lease_token:
+                    durable_lease_token = claimed.lease_token
+                    durable_hb_task = asyncio.create_task(
+                        self._mirror_durable_heartbeat(
+                            durable_job_id,
+                            durable_worker_id,
+                            durable_lease_token,
+                            lease_s,
+                            hb_s,
+                            durable_hb_stop,
+                        ),
+                        name=f"tg-durable-hb-{durable_job_id}",
+                    )
+            except Exception:
+                logger.warning(
+                    "durable job mirror claim failed job_id=%s",
+                    durable_job_id,
+                    exc_info=True,
+                )
         try:
             if await self.db.is_banned(job.user_id):
+                durable_error_code = "user_banned"
+                durable_safe_error = "درخواست صف‌شده به دلیل مسدودی حساب لغو شد."
                 job.transition_to("cancelled")
                 await self._release(job, "user banned before processing")
                 await self.db.set_submission_status(
@@ -804,10 +1083,14 @@ class JobPipelineMixin:
             else:
                 await self._process_media(job, workdir, progress)
             if job.meta.get("delivery_failed"):
+                durable_error_code = "delivery_failed"
+                durable_safe_error = "ارسال نتیجه با خطا مواجه شد."
                 job.transition_to("failed")
             else:
                 job.transition_to("completed")
         except InsufficientBalanceError as exc:
+            durable_error_code = "insufficient_balance"
+            durable_safe_error = "اعتبار حساب شما برای انجام این پردازش کافی نیست."
             job.transition_to("failed")
             await self.db.set_submission_status(
                 job.submission_id,
@@ -823,6 +1106,7 @@ class JobPipelineMixin:
             )
         except USER_VISIBLE_ERRORS as exc:
             kind = classify_failure(job.state, exc)
+            durable_error_code = str(kind or "invalid_input")
             job.transition_to("failed")
             await self._release(job, "user-visible failure")
             await self.db.set_submission_status(
@@ -834,8 +1118,10 @@ class JobPipelineMixin:
                 exc,
                 "درخواست قابل پردازش نبود؛ لطفاً فایل را بررسی و دوباره ارسال کنید.",
             )
+            durable_safe_error = safe_msg
             await self._reply(job, f"❌ {safe_msg}")
         except STTError as exc:
+            durable_error_code = "stt_error"
             job.transition_to("failed")
             await self._release(job, "stt failure")
             await self.db.set_submission_status(
@@ -846,8 +1132,11 @@ class JobPipelineMixin:
             safe_msg = _safe_user_error_text(
                 exc, "خطای موقت در سرویس تبدیل گفتار رخ داد؛ لطفاً دوباره تلاش کنید."
             )
+            durable_safe_error = safe_msg
             await self._reply(job, f"❌ تبدیل گفتار به متن انجام نشد: {safe_msg}")
         except asyncio.CancelledError:
+            durable_error_code = "cancelled"
+            durable_safe_error = "درخواست پیش از تکمیل لغو شد."
             job.transition_to("cancelled")
             await self._release(job, "cancelled")
             await self.db.set_submission_status(
@@ -857,6 +1146,8 @@ class JobPipelineMixin:
             raise
         except Exception as exc:
             kind = classify_failure(job.state, exc)
+            durable_error_code = str(kind or "internal_error")
+            durable_safe_error = "خطای داخلی رخ داد و پردازش تکمیل نشد."
             job.transition_to("failed")
             await self._release(job, f"unexpected: {type(exc).__name__}")
             await self.db.set_submission_status(
@@ -903,6 +1194,64 @@ class JobPipelineMixin:
                     try:
                         await self._close_pack_after_job(job)
                     finally:
+                        durable_hb_stop.set()
+                        if durable_hb_task is not None and not durable_hb_task.done():
+                            durable_hb_task.cancel()
+                            await asyncio.gather(durable_hb_task, return_exceptions=True)
+                        if (
+                            durable_job_id is not None
+                            and durable_lease_token is not None
+                            and jobs_repo is not None
+                        ):
+                            try:
+                                if job.state == "completed":
+                                    await asyncio.shield(
+                                        jobs_repo.complete(
+                                            durable_job_id,
+                                            worker_id=durable_worker_id,
+                                            lease_token=durable_lease_token,
+                                            result_reference={
+                                                "submission_id": job.submission_id,
+                                                "kind": job.kind,
+                                                "source": "telegram",
+                                            },
+                                        )
+                                    )
+                                elif job.state == "cancelled":
+                                    await asyncio.shield(
+                                        jobs_repo.cancel(
+                                            durable_job_id,
+                                            allow_running=True,
+                                            worker_id=durable_worker_id,
+                                            lease_token=durable_lease_token,
+                                            reason_code=durable_error_code,
+                                            safe_error_message=sanitize_safe_error(
+                                                durable_safe_error
+                                            ),
+                                            close_submission=False,
+                                        )
+                                    )
+                                else:
+                                    await asyncio.shield(
+                                        jobs_repo.fail(
+                                            durable_job_id,
+                                            worker_id=durable_worker_id,
+                                            lease_token=durable_lease_token,
+                                            error_code=durable_error_code,
+                                            safe_error_message=sanitize_safe_error(
+                                                durable_safe_error
+                                            ),
+                                            close_submission=False,
+                                        )
+                                    )
+                            except JobQueueError:
+                                pass
+                            except Exception:
+                                logger.warning(
+                                    "durable job mirror finalize failed job_id=%s",
+                                    durable_job_id,
+                                    exc_info=True,
+                                )
                         log_job_id.reset(log_token)
 
     async def _release(self, job: Job, reason: str) -> bool:

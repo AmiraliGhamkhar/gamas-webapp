@@ -34,8 +34,10 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         ("support_tickets", "user_id"),
         ("web_accounts", "user_id"),
         ("web_sessions", "user_id"),
+        ("jobs", "user_id"),
     )
     REFERENCE_LINKS: tuple[tuple[str, str, str, str], ...] = (
+        ("jobs", "submission_id", "submissions", "submission_id"),
         ("quiz_sessions", "item_id", "library_items", "item_id"),
         ("quiz_questions", "session_id", "quiz_sessions", "session_id"),
         ("quiz_answers", "session_id", "quiz_sessions", "session_id"),
@@ -615,13 +617,46 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
                 )
 
     async def recover_interrupted(self) -> int:
+        from .db_jobs import JobRepository
+
+        # First recover any expired durable-job leases so exhausted jobs fail
+        # cleanly (releasing their holds) while retryable/queued/live-leased
+        # durable jobs keep their submissions intact across restarts and across
+        # concurrent worker processes.
+        expired_closed = 0
+        has_jobs_table = bool(
+            await _rows(
+                self.db,
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'",
+            )
+        )
+        if has_jobs_table:
+            recovered_jobs = await JobRepository(self).recover_expired_leases()
+            expired_closed = sum(
+                1
+                for item in recovered_jobs
+                if item.status == "failed" and item.submission_id is not None
+            )
+
         now = iso(self._now())
         async with self._transaction():
-            recovered = await _rows(
-                self.db,
-                "SELECT submission_id, user_id FROM submissions "
-                "WHERE status IN ('pending', 'processing')",
-            )
+            if has_jobs_table:
+                recovered = await _rows(
+                    self.db,
+                    "SELECT s.submission_id, s.user_id FROM submissions s "
+                    "WHERE s.status IN ('pending', 'processing') "
+                    "AND NOT EXISTS ("
+                    "  SELECT 1 FROM jobs j "
+                    "  WHERE j.submission_id = s.submission_id "
+                    "    AND j.status IN ('queued', 'running', 'retry_wait')"
+                    ")",
+                )
+            else:
+                recovered = await _rows(
+                    self.db,
+                    "SELECT submission_id, user_id FROM submissions "
+                    "WHERE status IN ('pending', 'processing')",
+                )
             for row in recovered:
                 await self.db.execute(
                     "UPDATE submissions SET status = CASE WHEN EXISTS ("
@@ -639,11 +674,15 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
                     "WHERE submission_id = ? AND released_at IS NULL",
                     (now, row[0]),
                 )
-        if recovered:
+        total = len(recovered) + expired_closed
+        if total:
             logger.warning(
-                "Recovered %d interrupted submissions at startup", len(recovered)
+                "Recovered %d interrupted submissions at startup (legacy=%d expired_jobs=%d)",
+                total,
+                len(recovered),
+                expired_closed,
             )
-        return len(recovered)
+        return total
 
     async def audit(
         self,

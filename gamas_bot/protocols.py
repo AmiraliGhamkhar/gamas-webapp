@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from .config import NoteRoute, Settings
     from .db_core import SubmissionRow, UserRow
+    from .db_jobs import EnqueueResult, JobRecord
     from .transcript import RawTranscript
 
 
@@ -328,3 +329,121 @@ class ReportingStoreProtocol(Protocol):
     async def recent_audit(
         self, limit: int = 30, offset: int = 0
     ) -> list[dict[str, Any]]: ...
+
+
+@runtime_checkable
+class JobStoreProtocol(Protocol):
+    """Narrow persistence view for the transport-neutral durable job queue."""
+
+    async def enqueue(
+        self,
+        *,
+        user_id: int,
+        job_type: str,
+        payload: dict[str, Any] | None = None,
+        source: str = "web",
+        priority: int = ...,
+        max_attempts: int = ...,
+        available_at: datetime | None = None,
+        idempotency_key: str | None = None,
+        submission_id: int | None = None,
+        job_id: str | None = None,
+        max_active_per_user: int | None = None,
+        max_queued_global: int | None = None,
+        max_active_global: int | None = None,
+        max_payload_bytes: int = ...,
+        on_duplicate: str = ...,
+    ) -> EnqueueResult: ...
+
+    async def claim_next(
+        self,
+        *,
+        worker_id: str,
+        lease_seconds: float,
+        job_types: Collection[str] | None = None,
+        sources: Collection[str] | None = None,
+        max_running_per_user: int | None = None,
+        max_running_global: int | None = None,
+    ) -> JobRecord | None: ...
+
+    async def heartbeat(
+        self,
+        job_id: str,
+        *,
+        worker_id: str,
+        lease_token: str,
+        lease_seconds: float,
+        progress: int | None = None,
+        stage: str | None = None,
+        progress_message: str | None = None,
+    ) -> JobRecord: ...
+
+    async def complete(
+        self,
+        job_id: str,
+        *,
+        worker_id: str,
+        lease_token: str,
+        result_reference: str | dict[str, Any] | None = None,
+        progress_message: str = ...,
+    ) -> JobRecord: ...
+
+    async def schedule_retry(
+        self,
+        job_id: str,
+        *,
+        worker_id: str,
+        lease_token: str,
+        delay_seconds: float,
+        error_code: str,
+        safe_error_message: str | None = None,
+    ) -> JobRecord: ...
+
+    async def fail(
+        self,
+        job_id: str,
+        *,
+        worker_id: str,
+        lease_token: str,
+        error_code: str,
+        safe_error_message: str | None = None,
+        result_reference: str | dict[str, Any] | None = None,
+        close_submission: bool = ...,
+    ) -> JobRecord: ...
+
+    async def cancel(
+        self,
+        job_id: str,
+        *,
+        user_id: int | None = None,
+        allow_running: bool = ...,
+        worker_id: str | None = None,
+        lease_token: str | None = None,
+        reason_code: str = ...,
+        safe_error_message: str = ...,
+        close_submission: bool = ...,
+    ) -> JobRecord: ...
+
+    async def recover_expired_leases(
+        self,
+        *,
+        base_backoff_seconds: float = ...,
+        max_backoff_seconds: float = ...,
+        backoff_factor: float = ...,
+        limit: int = ...,
+    ) -> list[JobRecord]: ...
+
+    async def get(
+        self, job_id: str, *, user_id: int | None = None
+    ) -> JobRecord | None: ...
+
+    async def list_for_user(
+        self,
+        user_id: int,
+        *,
+        statuses: Collection[str] | None = None,
+        limit: int = ...,
+        offset: int = ...,
+    ) -> list[JobRecord]: ...
+
+    async def queue_stats(self) -> dict[str, Any]: ...

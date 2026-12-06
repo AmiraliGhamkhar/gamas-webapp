@@ -326,6 +326,89 @@ class BillingRepositoryMixin(DatabaseCore):
             if remaining:
                 raise InsufficientBalanceError(seconds - remaining, seconds)
 
+    async def ensure_submission_hold(
+        self, user_id: int, submission_id: int, seconds: int
+    ) -> str:
+        """Idempotently ensure one active/settled hold exists for *submission_id*.
+
+        Used by retryable durable jobs so re-executed attempts reuse an open
+        hold (``"held"``) or respect an already-settled debit (``"settled"``)
+        instead of hitting the ``UNIQUE(submission_id)`` constraint or double
+        charging the user. Returns ``"reserved"``, ``"held"``, ``"settled"``,
+        or ``"unlimited"``.
+        """
+        if seconds <= 0:
+            raise ValueError("reservation must be positive")
+        async with self._transaction():
+            rows = await _rows(
+                self.db,
+                "SELECT is_unlimited, banned FROM users WHERE telegram_id = ?",
+                (user_id,),
+            )
+            if rows and rows[0][1]:
+                raise UserBannedError("⛔ دسترسی شما به ربات مسدود شده است.")
+            owner = await _rows(
+                self.db,
+                "SELECT 1 FROM submissions WHERE submission_id = ? AND user_id = ?",
+                (submission_id, user_id),
+            )
+            if not owner:
+                raise ValueError("submission does not belong to user")
+            retired = await _rows(
+                self.db,
+                "SELECT settled, release_reason FROM retired_holds WHERE submission_id = ?",
+                (submission_id,),
+            )
+            if retired:
+                if int(retired[0][0] or 0) == 1:
+                    return "settled"
+                if str(retired[0][1] or "") == "unlimited user":
+                    return "unlimited"
+                raise ValueError("submission already has a retired hold")
+            existing = await _rows(
+                self.db,
+                "SELECT user_id, seconds, released_at, settled, release_reason "
+                "FROM holds WHERE submission_id = ?",
+                (submission_id,),
+            )
+            if existing:
+                hold_uid, _hold_secs, released_at, settled, release_reason = existing[0]
+                if int(hold_uid) != int(user_id):
+                    raise ValueError("submission hold does not belong to user")
+                if int(settled or 0) == 1:
+                    return "settled"
+                if released_at is None:
+                    return "held"
+                if str(release_reason or "") == "unlimited user":
+                    return "unlimited"
+                raise ValueError("submission hold was already released")
+            if rows and rows[0][0]:
+                return "unlimited"
+            available = await self._available_seconds_locked(user_id)
+            if available < seconds:
+                raise InsufficientBalanceError(available, seconds)
+            now = iso(self._now())
+            await self.db.execute(
+                "INSERT INTO holds(submission_id, user_id, seconds, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (submission_id, user_id, seconds, now),
+            )
+            remaining = seconds
+            for credit_id, lot_available in await self._credit_lots(user_id, now):
+                used = min(remaining, max(0, lot_available))
+                if used:
+                    await self.db.execute(
+                        "INSERT INTO hold_allocations(submission_id, credit_id, seconds) "
+                        "VALUES (?, ?, ?)",
+                        (submission_id, credit_id, used),
+                    )
+                    remaining -= used
+                if not remaining:
+                    break
+            if remaining:
+                raise InsufficientBalanceError(seconds - remaining, seconds)
+            return "reserved"
+
     async def _available_seconds_locked(self, user_id: int) -> int:
         return sum(
             max(0, int(row[1]))
