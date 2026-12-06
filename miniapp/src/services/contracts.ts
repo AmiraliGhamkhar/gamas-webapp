@@ -7,6 +7,14 @@
  */
 
 // ------------------------------------------------------------- authentication
+/**
+ * The three server-enforced roles. The backend resolves this per request
+ * (`gamas_bot.web_rbac`) and refuses every administrative route below the
+ * route's required role — the UI only mirrors what the server already
+ * decided.
+ */
+export type UserRole = "user" | "admin" | "super_admin";
+
 /** The web session identity. `user_id` is the backend ownership key. */
 export interface SessionUser {
   user_id: number;
@@ -14,6 +22,8 @@ export interface SessionUser {
   display_name: string;
   email_verified: boolean;
   admin: boolean;
+  /** Absent on older payloads; `admin` remains the capability flag. */
+  role?: UserRole;
 }
 
 export interface SessionResponse {
@@ -383,6 +393,264 @@ export interface AdminModerateResponse {
   status: string;
 }
 
+// ------------------------------------------------- admin management surfaces
+export interface AdminOverviewResponse {
+  period: { start: string | null; end: string };
+  users: {
+    total: number; new: number; active: number; delivered: number;
+    banned: number; unlimited: number;
+  };
+  processing: {
+    by_status: Record<string, number>;
+    by_kind: Record<string, number>;
+    delivered: number; completed: number; partial: number;
+    undelivered: number; terminal: number; success_rate: number | null;
+  };
+  payments: {
+    by_status: Record<string, { count: number; toman: number }>;
+    pending_review: number;
+    expiring: { within_days: number; count: number; seconds: number };
+  };
+  health: { last_success: string | null; db_bytes: number; wal_bytes: number };
+  queue: Record<string, unknown>;
+  blog: { draft: number; published: number; archived: number };
+  pending_review_payments: number;
+}
+
+export interface AdminUserItem {
+  user_id: number;
+  joined_at: string | null;
+  last_seen_at?: string | null;
+  banned: boolean;
+  is_unlimited: boolean;
+  username: string;
+  display_name: string;
+  last_name?: string;
+  email: string;
+  role: UserRole;
+  available_seconds: number;
+}
+
+export interface AdminUsersResponse {
+  users: AdminUserItem[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface AdminUserDetailResponse {
+  user: AdminUserItem;
+  credit_events: AdminCreditEvent[];
+}
+
+export interface AdminRoleResponse {
+  user_id: number;
+  role: UserRole;
+  previous_role: UserRole;
+}
+
+export interface AdminJobItem {
+  job_id: string;
+  user_id: number;
+  job_type: string;
+  source: string;
+  status: string;
+  stage: string;
+  progress: number;
+  attempts: number;
+  max_attempts: number;
+  error_code: string | null;
+  safe_error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface AdminJobsResponse {
+  jobs: AdminJobItem[];
+  limit: number;
+  offset: number;
+  total: number;
+  queue: Record<string, unknown>;
+}
+
+export interface AdminPaymentItem {
+  payment_id: number;
+  user_id: number;
+  plan_code: string;
+  status: string;
+  payment_channel: string;
+  purchased_seconds: number;
+  purchased_price: number;
+  currency: string;
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: number | null;
+  review_reason: string | null;
+  expires_at: string | null;
+  gateway_provider: string | null;
+  has_receipt: boolean;
+  credit_ledger_id: number | null;
+}
+
+export interface AdminPaymentsResponse {
+  payments: AdminPaymentItem[];
+  limit: number;
+  offset: number;
+  total: number;
+  pending_review: number;
+}
+
+export interface AdminCreditEvent {
+  event_id: number;
+  source: string;
+  user_id: number;
+  amount_seconds: number;
+  transaction_type: string;
+  reference_kind: string | null;
+  reference_id: number | null;
+  status: string;
+  description: string | null;
+  created_at: string;
+}
+
+export interface AdminCreditEventsResponse {
+  events: AdminCreditEvent[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface AdminGrantCreditResponse {
+  user_id: number;
+  seconds: number;
+  available_seconds: number;
+}
+
+export interface AdminAuditEntry {
+  admin_id: number;
+  action: string;
+  detail: string | null;
+  subject_user: number | null;
+  created_at: string;
+}
+
+export interface AdminAuditResponse {
+  entries: AdminAuditEntry[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface AdminStatusResponse {
+  health: {
+    last_success: string | null;
+    db_bytes: number;
+    wal_bytes: number;
+    probe_ok: boolean | null;
+    probe_seconds: number | null;
+    schema_version: string | null;
+  };
+  queue: Record<string, unknown>;
+  runtime_metrics: Record<string, number>;
+  blog: { draft: number; published: number; archived: number };
+  pending_review_payments: number;
+  schema_version: string | null;
+}
+
+/** The real `admin_report` payload; sections we render are typed below. */
+export interface AdminReportData {
+  period: { start: string | null; end: string; series_since: string };
+  users: Record<string, number>;
+  processing: {
+    by_status: Record<string, number>;
+    by_kind: Record<string, number>;
+    delivered: number;
+    completed: number;
+    partial: number;
+    undelivered: number;
+    terminal: number;
+    success_rate: number | null;
+    errors: { kind: string; count: number }[];
+    partial_issues: { kind: string; count: number }[];
+    series: {
+      day: string; new_users: number; jobs: number;
+      completed: number; partial: number; delivered: number; undelivered: number;
+    }[];
+  };
+  artifacts: Record<string, unknown>;
+  payments: {
+    by_status: Record<string, { count: number; toman: number }>;
+    pending_review: number;
+    expiring: { within_days: number; count: number; seconds: number };
+  };
+  health: Record<string, unknown>;
+}
+
+export interface AdminReportsResponse {
+  report: AdminReportData;
+  engines: { engine: string; count: number }[];
+}
+
+// ------------------------------------------------------------------ blog CMS
+/** Every field of one article, as the editor and admin lists receive it. */
+export interface AdminArticle {
+  article_id: number;
+  slug: string;
+  title: string;
+  body_text: string;
+  body_format: "plain" | "markdown";
+  excerpt: string;
+  category: string;
+  tags: string[];
+  cover_url: string | null;
+  reading_minutes: number;
+  seo_title: string;
+  seo_description: string;
+  author_name: string;
+  author_user_id: number | null;
+  status: "draft" | "published" | "archived";
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+}
+
+export interface AdminBlogListResponse {
+  articles: AdminArticle[];
+  limit: number;
+  offset: number;
+  total: number;
+  counts: Record<string, number>;
+}
+
+export interface AdminBlogArticleResponse {
+  article: AdminArticle;
+}
+
+export interface AdminCategory {
+  name: string;
+  article_count: number;
+  published_count: number;
+}
+
+export interface AdminCategoriesResponse {
+  categories: AdminCategory[];
+}
+
+/** Fields an editor may send when creating or updating an article. */
+export interface AdminArticlePayload {
+  title?: string;
+  slug?: string | null;
+  excerpt?: string;
+  body_text?: string;
+  category?: string;
+  tags?: string[];
+  cover_url?: string | null;
+  seo_title?: string;
+  seo_description?: string;
+  author_name?: string;
+}
+
 // ---------------------------------------------------------------------- blog
 export interface ArticleSummary {
   slug: string;
@@ -401,6 +669,12 @@ export interface ArticleSummary {
 
 export interface Article extends ArticleSummary {
   body_text: string;
+  /**
+   * How `body_text` must be rendered: `markdown` goes through the safe
+   * allowlist renderer, legacy `plain` stays verbatim text. The server never
+   * returns trusted HTML.
+   */
+  body_format?: "plain" | "markdown";
 }
 
 export interface BlogPage {
@@ -412,6 +686,12 @@ export interface BlogPage {
 
 export interface BlogArticleResponse {
   article: Article;
+}
+
+/** Published-only category/tag counts for the public journal filters. */
+export interface BlogTaxonomy {
+  categories: { name: string; count: number }[];
+  tags: { name: string; count: number }[];
 }
 
 // ----------------------------------------------------------- durable booklets

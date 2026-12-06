@@ -26,7 +26,18 @@ import { WalletPage } from "../pages/app/WalletPage";
 import { RewardsPage } from "../pages/app/RewardsPage";
 import { ReferralsPage } from "../pages/app/ReferralsPage";
 import { ProfilePage } from "../pages/app/ProfilePage";
+import { AdminLayout } from "../pages/admin/AdminLayout";
 import { AdminPage } from "../pages/admin/AdminPage";
+import { AdminOverviewPage } from "../pages/admin/AdminOverviewPage";
+import { AdminUsersPage } from "../pages/admin/AdminUsersPage";
+import { AdminJobsPage } from "../pages/admin/AdminJobsPage";
+import { AdminPaymentsPage } from "../pages/admin/AdminPaymentsPage";
+import { AdminCreditsPage } from "../pages/admin/AdminCreditsPage";
+import { AdminBlogListPage } from "../pages/admin/AdminBlogListPage";
+import { AdminBlogEditorPage } from "../pages/admin/AdminBlogEditorPage";
+import { AdminReportsPage } from "../pages/admin/AdminReportsPage";
+import { AdminStatusPage } from "../pages/admin/AdminStatusPage";
+import { AdminAuditPage } from "../pages/admin/AdminAuditPage";
 import { TinyAsrTranscribePage } from "../features/tinyasr/TinyAsrTranscribePage";
 import { TinyAsrModelsPage } from "../features/tinyasr/TinyAsrModelsPage";
 
@@ -77,16 +88,29 @@ export function WebApp() {
           <Route path="/dashboard" element={<Navigate to="/app" replace />} />
           <Route path="/dashboard/*" element={<Navigate to="/app" replace />} />
 
+          {/* Administrative dashboard: the guard only renders the shell for
+              admin sessions — every API call inside re-checks the role. */}
           <Route
             path="/admin"
             element={
               <RequireAuth adminOnly>
-                <AppLayout />
+                <AdminLayout />
               </RequireAuth>
             }
           >
-            <Route index element={<AdminPage />} />
-            <Route path="*" element={<AdminPage />} />
+            <Route index element={<AdminOverviewPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="jobs" element={<AdminJobsPage />} />
+            <Route path="payments" element={<AdminPaymentsPage />} />
+            <Route path="credits" element={<AdminCreditsPage />} />
+            <Route path="blog" element={<AdminBlogListPage />} />
+            <Route path="blog/new" element={<AdminBlogEditorPage />} />
+            <Route path="blog/:id" element={<AdminBlogEditorPage />} />
+            <Route path="explore" element={<AdminPage />} />
+            <Route path="reports" element={<AdminReportsPage />} />
+            <Route path="status" element={<AdminStatusPage />} />
+            <Route path="audit" element={<AdminAuditPage />} />
+            <Route path="*" element={<AdminOverviewPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

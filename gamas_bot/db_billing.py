@@ -1005,6 +1005,30 @@ class BillingRepositoryMixin(DatabaseCore):
         )
         return [dict(row) for row in rows]
 
+    async def admin_financial_events(
+        self,
+        *,
+        where: str = "1 = 1",
+        params: tuple[Any, ...] = (),
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Administrative projection across users (authorization upstream).
+
+        ``where``/``params`` are built by the admin route from whitelisted
+        fragments only (``1 = 1`` or ``user_id = ?``); no client string is
+        ever interpolated into SQL.
+        """
+        rows = await _rows(
+            self.read_db,
+            "SELECT event_id, source, user_id, amount_seconds, transaction_type, "
+            "reference_kind, reference_id, status, description, created_at "
+            f"FROM financial_events WHERE {where} "
+            "ORDER BY created_at DESC, event_id DESC LIMIT ? OFFSET ?",
+            (*params, max(1, min(500, int(limit))), max(0, int(offset))),
+        )
+        return [dict(row) for row in rows]
+
 
 # ---------------------------------------------------------------------------
 # Credit-integrity operations (migration 049)

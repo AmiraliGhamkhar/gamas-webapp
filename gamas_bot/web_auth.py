@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from . import web_rbac
 from .db import Database
 from .otp_delivery import (
     DevOutboxSender as DevOutboxSender,
@@ -326,7 +327,12 @@ async def revoke_user_sessions(
 
 # ----------------------------------------------------------------- web users
 def _user_payload(
-    user_id: int, email: str, display_name: str, verified: bool, admin: bool
+    user_id: int,
+    email: str,
+    display_name: str,
+    verified: bool,
+    admin: bool,
+    role: str = web_rbac.ROLE_USER,
 ) -> dict[str, Any]:
     return {
         "user_id": int(user_id),
@@ -334,13 +340,19 @@ def _user_payload(
         "display_name": display_name,
         "email_verified": bool(verified),
         "admin": bool(admin),
+        "role": role,
     }
 
 
 async def web_user_payload(
     db: Database, user_id: int, *, admin_ids: Any = ()
 ) -> dict[str, Any] | None:
-    """The session identity of one web account, or ``None``."""
+    """The session identity of one web account, or ``None``.
+
+    ``role`` is resolved through :mod:`gamas_bot.web_rbac` — the persisted
+    role combined with ``ADMIN_IDS`` — so every consumer (session restore,
+    payment flows, the admin dispatcher) sees the same authorization facts.
+    """
     rows = await db.db.execute_fetchall(
         "SELECT w.email, w.email_verified_at, u.first_name"
         " FROM web_accounts w JOIN users u ON u.telegram_id = w.user_id"
@@ -350,12 +362,14 @@ async def web_user_payload(
     row = next(iter(rows), None)
     if row is None:
         return None
+    role = await web_rbac.effective_role(db, int(user_id), admin_ids=admin_ids)
     return _user_payload(
         int(user_id),
         str(row["email"]),
         str(row["first_name"] or ""),
         row["email_verified_at"] is not None,
-        int(user_id) in set(admin_ids),
+        web_rbac.has_role(role, web_rbac.ROLE_ADMIN),
+        role,
     )
 
 

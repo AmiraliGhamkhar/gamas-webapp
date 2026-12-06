@@ -388,7 +388,7 @@ describe("Gamas workspace", () => {
   it("moderates pending explore questions for admins", async () => {
     installFetch({ __admin: true });
     const user = userEvent.setup();
-    visit("/admin");
+    visit("/admin/explore");
     expect(await screen.findByText("فرمول آب چیست؟")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "تأیید" }));
     expect(await screen.findByText("پرسش #55 تأیید شد.")).toBeTruthy();

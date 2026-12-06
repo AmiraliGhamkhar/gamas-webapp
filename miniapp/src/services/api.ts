@@ -11,11 +11,27 @@ import { jobResponse, jobListResponse } from "./jobContract";
 import type {
   AcceptedResponse,
   CreateBookletRequest, JobResponse, JobAdmissionResponse, JobListResponse,
+  AdminArticlePayload,
+  AdminAuditResponse,
+  AdminBlogArticleResponse,
+  AdminBlogListResponse,
+  AdminCategoriesResponse,
+  AdminCreditEventsResponse,
+  AdminGrantCreditResponse,
+  AdminJobsResponse,
   AdminModerateResponse,
+  AdminOverviewResponse,
+  AdminPaymentsResponse,
   AdminPendingResponse,
+  AdminReportsResponse,
+  AdminRoleResponse,
+  AdminStatusResponse,
+  AdminUserDetailResponse,
+  AdminUsersResponse,
   Article,
   AuthSessionResponse,
   BlogPage,
+  UserRole,
   CreatePaymentOrderResponse,
   CreditsResponse,
   ExploreAnswerResult,
@@ -239,6 +255,9 @@ export const api = {
     }),
 
   // ------------------------------------------------------------------ admin
+  // Every call below hits a server route that re-checks the caller's role
+  // (`gamas_bot.web_rbac`); a forbidden screen is a rendering of a 403, never
+  // the permission check itself.
   admin: {
     pendingExplore: (signal?: AbortSignal) =>
       apiClient.json<AdminPendingResponse>("/api/v1/admin/explore/pending", { signal }),
@@ -247,6 +266,114 @@ export const api = {
         method: "POST",
         body: { question_id, action },
       }),
+    overview: (period = "7d", signal?: AbortSignal) =>
+      apiClient.json<AdminOverviewResponse>(
+        `/api/v1/admin/overview?period=${encodeURIComponent(period)}`, { signal },
+      ),
+    users: (query: string, limit = 20, offset = 0, signal?: AbortSignal) =>
+      apiClient.json<AdminUsersResponse>(
+        `/api/v1/admin/users?limit=${limit}&offset=${offset}&q=${encodeURIComponent(query)}`,
+        { signal },
+      ),
+    userDetail: (userId: number, signal?: AbortSignal) =>
+      apiClient.json<AdminUserDetailResponse>(
+        `/api/v1/admin/users/${userId}`, { signal },
+      ),
+    setUserRole: (userId: number, role: UserRole) =>
+      apiClient.json<AdminRoleResponse>(`/api/v1/admin/users/${userId}/role`, {
+        method: "POST",
+        body: { role },
+      }),
+    setUserBan: (userId: number, banned: boolean) =>
+      apiClient.json<{ user_id: number; banned: boolean }>(
+        `/api/v1/admin/users/${userId}/ban`,
+        { method: "POST", body: { banned } },
+      ),
+    jobs: (status: string, limit = 25, offset = 0, signal?: AbortSignal) =>
+      apiClient.json<AdminJobsResponse>(
+        `/api/v1/admin/jobs?limit=${limit}&offset=${offset}${
+          status ? `&status=${encodeURIComponent(status)}` : ""
+        }`,
+        { signal },
+      ),
+    payments: (status: string, limit = 25, offset = 0, signal?: AbortSignal) =>
+      apiClient.json<AdminPaymentsResponse>(
+        `/api/v1/admin/payments?limit=${limit}&offset=${offset}${
+          status ? `&status=${encodeURIComponent(status)}` : ""
+        }`,
+        { signal },
+      ),
+    reviewPayment: (paymentId: number, approved: boolean, reason = "") =>
+      apiClient.json<{ payment_id: number; status: string }>(
+        `/api/v1/admin/payments/${paymentId}/review`,
+        { method: "POST", body: { approved, reason } },
+      ),
+    creditEvents: (userId: number | null, limit = 50, offset = 0, signal?: AbortSignal) =>
+      apiClient.json<AdminCreditEventsResponse>(
+        `/api/v1/admin/credit-events?limit=${limit}&offset=${offset}${
+          userId !== null ? `&user_id=${userId}` : ""
+        }`,
+        { signal },
+      ),
+    grantCredit: (input: { user_id: number; seconds: number; note: string; validity_days?: number }) =>
+      apiClient.json<AdminGrantCreditResponse>("/api/v1/admin/credits/grant", {
+        method: "POST",
+        body: input,
+      }),
+    blogList: (
+      input: { status?: string; q?: string; limit?: number; offset?: number } = {},
+      signal?: AbortSignal,
+    ) => {
+      const params = new URLSearchParams();
+      if (input.status) params.set("status", input.status);
+      if (input.q) params.set("q", input.q);
+      params.set("limit", String(input.limit ?? 25));
+      params.set("offset", String(input.offset ?? 0));
+      return apiClient.json<AdminBlogListResponse>(
+        `/api/v1/admin/blog?${params.toString()}`, { signal },
+      );
+    },
+    blogGet: (articleId: number, signal?: AbortSignal) =>
+      apiClient.json<AdminBlogArticleResponse>(
+        `/api/v1/admin/blog/${articleId}`, { signal },
+      ),
+    blogCreate: (payload: AdminArticlePayload) =>
+      apiClient.json<AdminBlogArticleResponse>("/api/v1/admin/blog", {
+        method: "POST",
+        body: payload,
+      }),
+    blogUpdate: (articleId: number, payload: AdminArticlePayload) =>
+      apiClient.json<AdminBlogArticleResponse>(`/api/v1/admin/blog/${articleId}`, {
+        method: "PUT",
+        body: payload,
+      }),
+    blogSetStatus: (articleId: number, action: "publish" | "unpublish" | "archive") =>
+      apiClient.json<AdminBlogArticleResponse>(
+        `/api/v1/admin/blog/${articleId}/${action}`, { method: "POST", body: {} },
+      ),
+    blogDelete: (articleId: number) =>
+      apiClient.json<{ deleted: boolean }>(`/api/v1/admin/blog/${articleId}`, {
+        method: "DELETE",
+      }),
+    blogCategories: (signal?: AbortSignal) =>
+      apiClient.json<AdminCategoriesResponse>(
+        "/api/v1/admin/blog/categories", { signal },
+      ),
+    renameCategory: (from: string, to: string) =>
+      apiClient.json<{ renamed: number }>(
+        "/api/v1/admin/blog/categories/rename",
+        { method: "POST", body: { from, to } },
+      ),
+    reports: (period = "7d", signal?: AbortSignal) =>
+      apiClient.json<AdminReportsResponse>(
+        `/api/v1/admin/reports?period=${encodeURIComponent(period)}`, { signal },
+      ),
+    status: (signal?: AbortSignal) =>
+      apiClient.json<AdminStatusResponse>("/api/v1/admin/status", { signal }),
+    audit: (limit = 50, offset = 0, signal?: AbortSignal) =>
+      apiClient.json<AdminAuditResponse>(
+        `/api/v1/admin/audit?limit=${limit}&offset=${offset}`, { signal },
+      ),
   },
 };
 
