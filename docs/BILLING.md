@@ -172,6 +172,33 @@ writes an `audit` row for both the opening and the closing toggle.
 movement a stable `event_id`, transaction type (`purchase`, `adjustment`,
 `reservation`, `consumption`, `refund`), reference and status for auditing.
 
+## Online web payments (migration `050_web_payments.sql`)
+
+Web checkout uses the exact same `plans` catalog and integer-second `ledger` as
+Telegram manual payments, with strict server-side pricing and verification:
+
+- **Authoritative pricing & currency**: `POST /api/v1/me/payments` accepts only
+  `plan_code` and an optional `idempotency_key`. Any client-supplied price or
+  credit field is rejected (`400 client_price_forbidden`). Plan Toman prices are
+  snapshotted into `purchased_price` and converted once on the server to integer
+  Rials (`amount_rial = purchased_price * 10`, `currency = 'IRR'`).
+- **Server-to-server verification**: Browser callback parameters (`Status=OK`,
+  `success=1`, `Authority`, `trackId`) never grant credits by themselves. The
+  server binds callbacks via a per-order unguessable `callback_token`, verifies
+  the payment directly with ZarinPal v4 (`/pg/v4/payment/verify.json`, codes
+  `100`/`101`) or Zibal v1 (`/v1/verify` + `/v1/inquiry` amount reconciliation on
+  `201`), validates the exact expected `amount_rial`, and transitions the order
+  inside `BEGIN IMMEDIATE`.
+- **Single-credit idempotency**: `settle_gateway_payment_verified` transitions
+  `processing | verification_failed -> approved`, inserts the single `ledger`
+  credit lot (`payment_id` unique), triggers `_credit_referral_for_payment` once,
+  and writes an `audit` record (`gateway_payment_verified`) in one transaction.
+  Duplicate callbacks or manual `POST /api/v1/me/payments/{id}/verify` inquiries
+  return `already_paid` without issuing a second credit lot.
+- **Transient failure recovery**: Network timeouts or HTTP `5xx` responses during
+  verification move the order to `verification_failed` (never `failed`) so the
+  user can safely recover settled bank payments via `POST /api/v1/me/payments/{id}/verify`.
+
 ## Referrals
 
 `/start ref_<code>` attributes a first-ever invite once. The referrer earns 20

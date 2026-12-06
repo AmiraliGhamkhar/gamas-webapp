@@ -1,61 +1,364 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   api,
   MeResponse,
   PaymentItem,
   PlanOption,
 } from "../../services/api";
-import { formatDate, formatMoney, formatNumber, splitCredit, toFa } from "../../lib/format";
-import { describeError, useAsync } from "../../lib/useAsync";
+import {
+  formatDate,
+  formatMoney,
+  formatNumber,
+  splitCredit,
+  toFa,
+} from "../../lib/format";
+import { navigateToPaymentGateway } from "../../lib/navigation";
 import { openExternal } from "../../lib/share";
+import { describeError, useAsync } from "../../lib/useAsync";
 import {
   Banner,
   Button,
+  Card,
   Chip,
   Group,
   Row,
   ScreenHeader,
   SectionTitle,
+  Segmented,
 } from "../../ui/primitives";
 import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
-const PAYMENT_STATUS: Record<string, { label: string; tone: "neutral" | "brand" | "ok" | "bad" }> = {
+type Tone = "neutral" | "brand" | "ok" | "bad";
+type HistoryFilter = "all" | "open" | "approved" | "failed";
+
+const PAYMENT_STATUS: Record<string, { label: string; tone: Tone }> = {
   approved: { label: "تأییدشده", tone: "ok" },
   pending: { label: "در انتظار پرداخت", tone: "neutral" },
+  processing: { label: "در انتظار درگاه", tone: "brand" },
   awaiting_payment: { label: "در انتظار پرداخت", tone: "neutral" },
   pending_review: { label: "در انتظار بررسی", tone: "brand" },
+  verification_failed: { label: "نیازمند استعلام مجدد", tone: "brand" },
+  failed: { label: "ناموفق", tone: "bad" },
+  expired: { label: "منقضی‌شده", tone: "neutral" },
   rejected: { label: "ردشده", tone: "bad" },
   canceled: { label: "لغوشده", tone: "neutral" },
   cancelled: { label: "لغوشده", tone: "neutral" },
 };
 
+const OPEN_STATUSES = new Set([
+  "pending",
+  "processing",
+  "awaiting_payment",
+  "pending_review",
+  "verification_failed",
+]);
+const FAILED_STATUSES = new Set(["failed", "rejected", "cancelled", "canceled", "expired"]);
+
 function planLabel(plan: PlanOption): string {
   return `بستهٔ ${toFa(plan.hours)} ساعته`;
 }
 
-function validityLabel(days: number | null): string {
+function validityLabel(days: number | null | undefined): string {
   if (days === null || days === undefined) return "بدون انقضا";
   return `اعتبار ${toFa(days)} روزه`;
 }
 
+function planTitle(payment: PaymentItem, options: PlanOption[]): string {
+  if (payment.purchased_seconds && payment.purchased_seconds > 0) {
+    const hours = Math.round(payment.purchased_seconds / 3600);
+    if (hours > 0) return `بستهٔ ${toFa(hours)} ساعته`;
+  }
+  const matched = options.find((opt) => opt.code === payment.plan_code);
+  if (matched) return planLabel(matched);
+  return payment.plan_code ? `بستهٔ ${payment.plan_code}` : "بستهٔ اعتبار";
+}
+
+function callbackFallbackBanner(code: string): {
+  tone: Tone;
+  title: string;
+  body: string;
+} {
+  switch (code) {
+    case "paid":
+    case "already_paid":
+      return {
+        tone: "ok",
+        title: "بازگشت از درگاه پرداخت",
+        body: "وضعیت نهایی سفارش از سرور گاماس خوانده شد.",
+      };
+    case "cancelled":
+      return {
+        tone: "neutral",
+        title: "پرداخت لغو شد",
+        body: "عملیات پرداخت در درگاه لغو شد و مبلغی به عنوان خرید نهایی ثبت نگردید.",
+      };
+    case "amount_mismatch":
+      return {
+        tone: "bad",
+        title: "عدم تطابق مبلغ تراکنش",
+        body: "مبلغ گزارش‌شده توسط درگاه با مبلغ سفارش مطابقت نداشت و پرداخت تأیید نشد.",
+      };
+    case "verification_failed":
+      return {
+        tone: "brand",
+        title: "در انتظار تأیید نهایی درگاه",
+        body: "ارتباط با درگاه برای تأیید نهایی با تأخیر مواجه شد؛ از دکمهٔ «استعلام وضعیت» استفاده کنید.",
+      };
+    case "invalid_callback":
+      return {
+        tone: "bad",
+        title: "پاسخ بازگشت نامعتبر بود",
+        body: "پارامترهای بازگشت از درگاه معتبر نبودند. وضعیت واقعی سفارش را در فهرست زیر ببینید.",
+      };
+    default:
+      return {
+        tone: "bad",
+        title: "پرداخت انجام نشد",
+        body: "تراکنش در درگاه بانکی تأیید نشد. در صورت کسر وجه، مبلغ طبق ضوابط بانکی به کارت شما بازمی‌گردد.",
+      };
+  }
+}
+
 /**
- * Credits, subscription and the payment ledger. Prices and statuses come
- * verbatim from the API — nothing is computed or granted here, and no
- * purchase is ever fabricated client-side.
+ * Credits, online web payment checkout, callback verification display, and
+ * transaction history. All prices, credit balances, and verification outcomes
+ * come strictly from the server; browser query parameters are never trusted as
+ * proof of payment.
  */
 export function WalletPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const me = useAsync<MeResponse>(api.getMe, []);
   const plan = useAsync(api.getPlan, []);
   const plans = useAsync(api.getPlans, []);
   const pays = useAsync(api.getPayments, []);
   const sub = useAsync(api.getSubscription, []);
+
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
+  const [creatingOrder, setCreatingOrder] = useState(false);
+  const [busyPaymentId, setBusyPaymentId] = useState<number | null>(null);
+  const [actionNotice, setActionNotice] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [callbackBanner, setCallbackBanner] = useState<{
+    tone: Tone;
+    title: string;
+    body: string;
+    refId?: string | null;
+    paymentId?: number;
+  } | null>(null);
+
+  // Stable idempotency key per selected plan attempt so double-clicks or
+  // network retries replay the same order instead of creating duplicates.
+  const orderKeys = useRef(new Map<string, string>());
+  const handledCallbackRef = useRef<string | null>(null);
+
+  const reloadAll = () => {
+    me.reload();
+    plan.reload();
+    pays.reload();
+  };
+
+  // Reconcile gateway return query parameters against the authoritative server
+  // order endpoint, then scrub query parameters with `replace: true` so Back
+  // and Refresh never re-trigger callback handling.
+  useEffect(() => {
+    const resultParam = searchParams.get("payment_result");
+    const pidParam = searchParams.get("payment_id");
+    if (!resultParam && !pidParam) return;
+
+    const sig = `${pidParam ?? ""}:${resultParam ?? ""}`;
+    if (handledCallbackRef.current === sig) return;
+    handledCallbackRef.current = sig;
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("payment_result");
+    nextParams.delete("payment_id");
+    setSearchParams(nextParams, { replace: true });
+
+    const parsedId = pidParam && /^\d+$/.test(pidParam) ? Number(pidParam) : null;
+    if (!parsedId) {
+      setCallbackBanner(callbackFallbackBanner(resultParam ?? "failed"));
+      return;
+    }
+
+    let cancelled = false;
+    void api
+      .getPayment(parsedId)
+      .then((res) => {
+        if (cancelled) return;
+        const p = res.payment;
+        if (p.status === "approved") {
+          const hrs = p.purchased_seconds ? Math.floor(p.purchased_seconds / 3600) : null;
+          setCallbackBanner({
+            tone: "ok",
+            title: "پرداخت با موفقیت تأیید شد",
+            body: hrs
+              ? `بستهٔ ${toFa(hrs)} ساعته به اعتبار کیف پول شما افزوده شد.`
+              : "اعتبار بستهٔ خریداری‌شده به حساب شما افزوده شد.",
+            refId: p.gateway_ref_id,
+            paymentId: p.payment_id,
+          });
+        } else if (p.status === "cancelled") {
+          setCallbackBanner({
+            tone: "neutral",
+            title: "پرداخت لغو شد",
+            body: "این سفارش بدون پرداخت نهایی بسته شد و مبلغی ثبت نگردید.",
+            paymentId: p.payment_id,
+          });
+        } else if (p.status === "verification_failed" || p.status === "processing") {
+          setCallbackBanner({
+            tone: "brand",
+            title: "در انتظار تأیید درگاه پرداخت",
+            body: "تأیید نهایی از سمت درگاه هنوز کامل نشده است. می‌توانید با دکمهٔ «استعلام وضعیت» آن را بررسی کنید.",
+            paymentId: p.payment_id,
+          });
+        } else if (resultParam === "amount_mismatch") {
+          setCallbackBanner({
+            ...callbackFallbackBanner("amount_mismatch"),
+            paymentId: p.payment_id,
+          });
+        } else {
+          setCallbackBanner({
+            tone: "bad",
+            title: "پرداخت تأیید نشد",
+            body: "تراکنش در درگاه بانکی ناموفق بود و اعتباری صادر نشد.",
+            paymentId: p.payment_id,
+          });
+        }
+        me.reload();
+        plan.reload();
+        pays.reload();
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCallbackBanner(callbackFallbackBanner(resultParam ?? "failed"));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, setSearchParams]);
 
   const options = plans.data?.plans ?? [];
   const chosenPlan: PlanOption | null = useMemo(() => {
     if (!options.length) return null;
     return options.find((p) => p.code === selectedPlan) ?? options[0];
   }, [options, selectedPlan]);
+
+  const allPayments = pays.data?.payments ?? [];
+  const openOrders = useMemo(
+    () => allPayments.filter((p) => OPEN_STATUSES.has(p.status)),
+    [allPayments],
+  );
+  const filteredPayments = useMemo(() => {
+    if (historyFilter === "open") {
+      return allPayments.filter((p) => OPEN_STATUSES.has(p.status));
+    }
+    if (historyFilter === "approved") {
+      return allPayments.filter((p) => p.status === "approved");
+    }
+    if (historyFilter === "failed") {
+      return allPayments.filter((p) => FAILED_STATUSES.has(p.status));
+    }
+    return allPayments;
+  }, [allPayments, historyFilter]);
+
+  const gatewayEnabled = pays.data?.gateway_enabled !== false;
+  const gatewaySandbox = Boolean(pays.data?.gateway_sandbox);
+
+  const startCheckout = async () => {
+    if (!chosenPlan || creatingOrder || busyPaymentId !== null) return;
+    setCreatingOrder(true);
+    setActionNotice(null);
+    let key = orderKeys.current.get(chosenPlan.code);
+    if (!key) {
+      key =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      orderKeys.current.set(chosenPlan.code, key);
+    }
+    try {
+      const res = await api.createPaymentOrder(chosenPlan.code, key);
+      orderKeys.current.delete(chosenPlan.code);
+      pays.reload();
+      if (res.redirect_url) {
+        navigateToPaymentGateway(res.redirect_url);
+        return;
+      }
+      setActionNotice({
+        ok: false,
+        message: "نشانی انتقال به درگاه دریافت نشد؛ وضعیت سفارش را بررسی کنید.",
+      });
+    } catch (err) {
+      setActionNotice({
+        ok: false,
+        message: describeError(err) || "ثبت سفارش پرداخت انجام نشد.",
+      });
+      pays.reload();
+    } finally {
+      setCreatingOrder(false);
+    }
+  };
+
+  const handleVerifyOrder = async (paymentId: number) => {
+    if (busyPaymentId !== null || creatingOrder) return;
+    setBusyPaymentId(paymentId);
+    setActionNotice(null);
+    try {
+      const res = await api.verifyPaymentOrder(paymentId);
+      if (res.payment.status === "approved") {
+        setActionNotice({
+          ok: true,
+          message: "پرداخت شما توسط درگاه تأیید شد و اعتبار به کیف پول اضافه گردید.",
+        });
+      } else if (res.payment.status === "verification_failed") {
+        setActionNotice({
+          ok: false,
+          message: "درگاه پرداخت هنوز پاسخ قطعی نداد؛ کمی بعد دوباره تلاش کنید.",
+        });
+      } else {
+        setActionNotice({
+          ok: false,
+          message: "این سفارش در درگاه پرداخت تأیید نشده است.",
+        });
+      }
+      reloadAll();
+    } catch (err) {
+      setActionNotice({
+        ok: false,
+        message: describeError(err) || "استعلام وضعیت سفارش انجام نشد.",
+      });
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
+
+  const handleCancelOrder = async (paymentId: number) => {
+    if (busyPaymentId !== null || creatingOrder) return;
+    setBusyPaymentId(paymentId);
+    setActionNotice(null);
+    try {
+      await api.cancelPaymentOrder(paymentId);
+      setActionNotice({
+        ok: true,
+        message: `سفارش #${toFa(paymentId)} لغو شد. اکنون می‌توانید بستهٔ دلخواه را انتخاب کنید.`,
+      });
+      pays.reload();
+    } catch (err) {
+      setActionNotice({
+        ok: false,
+        message: describeError(err) || "لغو سفارش انجام نشد.",
+      });
+      pays.reload();
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
 
   if (me.loading && !me.data) return <ListSkeleton rows={3} />;
   if (!me.data) {
@@ -75,8 +378,48 @@ export function WalletPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="کیف پول"
-        subtitle="اعتبار، اشتراک و تاریخچهٔ پرداخت‌های شما"
+        subtitle="اعتبار، خرید آنلاین بسته و تاریخچهٔ پرداخت‌های شما"
       />
+
+      {callbackBanner && (
+        <Card
+          as="section"
+          className={
+            callbackBanner.tone === "ok"
+              ? "border-ok/35 bg-okSoft/40"
+              : callbackBanner.tone === "bad"
+                ? "border-bad/35 bg-badSoft/40"
+                : callbackBanner.tone === "brand"
+                  ? "border-brand/35 bg-brandSoft/40"
+                  : ""
+          }
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-text">{callbackBanner.title}</p>
+              <p className="text-xs leading-6 text-muted">{callbackBanner.body}</p>
+              {(callbackBanner.refId || callbackBanner.paymentId) && (
+                <p className="nums pt-1 text-[11px] text-faint">
+                  {callbackBanner.paymentId
+                    ? `سفارش #${toFa(callbackBanner.paymentId)}`
+                    : ""}
+                  {callbackBanner.paymentId && callbackBanner.refId ? " · " : ""}
+                  {callbackBanner.refId
+                    ? `کد پیگیری: ${toFa(callbackBanner.refId)}`
+                    : ""}
+                </p>
+              )}
+            </div>
+            <Button
+              variant="ghost"
+              onClick={() => setCallbackBanner(null)}
+              className="min-h-[32px] px-2.5 text-xs"
+            >
+              بستن
+            </Button>
+          </div>
+        </Card>
+      )}
 
       <Banner>
         <div className="flex items-start justify-between gap-3">
@@ -111,6 +454,89 @@ export function WalletPage() {
           </span>
         </div>
       </Banner>
+
+      {actionNotice && (
+        <InlineNote>
+          <span className={actionNotice.ok ? "text-ok" : "text-bad"}>
+            {actionNotice.message}
+          </span>
+        </InlineNote>
+      )}
+
+      {/* Open / pending orders requiring user attention */}
+      {openOrders.length > 0 && (
+        <section className="space-y-2.5">
+          <SectionTitle
+            title="سفارش در جریان"
+            hint="پیش از ثبت سفارش تازه، وضعیت سفارش باز خود را تکمیل یا لغو کنید."
+          />
+          <Group>
+            {openOrders.map((openOrder) => {
+              const st = PAYMENT_STATUS[openOrder.status] ?? {
+                label: openOrder.status,
+                tone: "brand" as Tone,
+              };
+              const busy = busyPaymentId === openOrder.payment_id;
+              const isGateway = openOrder.payment_channel === "gateway";
+              const canVerify =
+                openOrder.can_verify ??
+                (isGateway &&
+                  (openOrder.status === "processing" ||
+                    openOrder.status === "verification_failed"));
+              const canCancel =
+                openOrder.can_cancel ??
+                (isGateway &&
+                  (openOrder.status === "pending" ||
+                    openOrder.status === "processing"));
+              return (
+                <Row
+                  key={openOrder.payment_id}
+                  icon="clock"
+                  title={
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span>{planTitle(openOrder, options)}</span>
+                      <Chip tone={st.tone}>{st.label}</Chip>
+                    </span>
+                  }
+                  meta={
+                    <>
+                      <span className="nums">سفارش #{toFa(openOrder.payment_id)}</span>
+                      {" · "}
+                      <span className="nums">{formatMoney(openOrder.amount_toman)}</span>
+                    </>
+                  }
+                  trailing={
+                    (canVerify || canCancel) ? (
+                      <div className="flex items-center gap-1.5">
+                        {canVerify && (
+                          <Button
+                            variant="secondary"
+                            disabled={busy || creatingOrder}
+                            onClick={() => void handleVerifyOrder(openOrder.payment_id)}
+                            className="min-h-[36px] px-3 text-xs"
+                          >
+                            {busy ? "در حال بررسی…" : "استعلام وضعیت"}
+                          </Button>
+                        )}
+                        {canCancel && (
+                          <Button
+                            variant="danger"
+                            disabled={busy || creatingOrder}
+                            onClick={() => void handleCancelOrder(openOrder.payment_id)}
+                            className="min-h-[36px] px-3 text-xs"
+                          >
+                            لغو
+                          </Button>
+                        )}
+                      </div>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </Group>
+        </section>
+      )}
 
       {/* Current plan + subscription gate, straight from the API. */}
       <Group title="اشتراک فعلی">
@@ -156,7 +582,12 @@ export function WalletPage() {
       <section className="space-y-2.5">
         <SectionTitle
           title="بسته‌های اعتبار"
-          hint="قیمت‌ها همان چیزی است که سرور گاماس اعلام می‌کند."
+          hint="مبلغ نهایی و اعتبار هر بسته مستقیماً توسط سرور گاماس محاسبه و تأیید می‌شود."
+          action={
+            gatewaySandbox ? (
+              <Chip tone="brand">محیط آزمایشی (Sandbox)</Chip>
+            ) : undefined
+          }
         />
         {plans.loading && !plans.data && <ListSkeleton rows={1} />}
         {plans.error && !plans.data && (
@@ -196,7 +627,14 @@ export function WalletPage() {
                       aria-hidden
                     >
                       {active && (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="3"
+                        >
                           <path d="M5 12.5l4.5 4.5L19 7.5" />
                         </svg>
                       )}
@@ -211,7 +649,7 @@ export function WalletPage() {
                     </span>
                     <span className="shrink-0 text-left">
                       <span className="nums block text-sm font-semibold text-text">
-                        {formatMoney(option.price)} تومان
+                        {formatMoney(option.price)}
                       </span>
                       {option.original_price && option.original_price > option.price && (
                         <span className="nums block text-[10px] text-faint line-through">
@@ -223,34 +661,72 @@ export function WalletPage() {
                 );
               })}
             </div>
-            {/* The API contract has no web payment creation route yet; the
-                client never fabricates one or routes purchase through a bot. */}
-            <InlineNote>
-              پرداخت آنلاین هنوز در نسخهٔ وب فعال نشده است. قیمت‌ها و وضعیت پرداخت‌ها
-              دقیقاً از سرور خوانده می‌شوند و تا فعال‌شدن درگاه، خریدی در این صفحه
-              انجام نمی‌شود.
-            </InlineNote>
+
+            {gatewayEnabled ? (
+              <div className="space-y-2">
+                <Button
+                  variant="primary"
+                  block
+                  icon="wallet"
+                  disabled={!chosenPlan || creatingOrder || busyPaymentId !== null}
+                  onClick={() => void startCheckout()}
+                >
+                  {creatingOrder
+                    ? "در حال اتصال به درگاه پرداخت…"
+                    : chosenPlan
+                      ? `پرداخت آنلاین ${planLabel(chosenPlan)} (${formatMoney(chosenPlan.price)})`
+                      : "پرداخت آنلاین"}
+                </Button>
+                <p className="px-1 text-[11px] leading-5 text-faint">
+                  پس از تکمیل پرداخت در درگاه شاپرک، اعتبار بلافاصله پس از تأیید سرور به کیف پول شما اضافه می‌شود.
+                </p>
+              </div>
+            ) : (
+              <InlineNote>
+                درگاه پرداخت آنلاین در حال حاضر روی این سرور فعال نشده است. قیمت‌ها و سوابق پرداخت از سرور خوانده می‌شوند.
+              </InlineNote>
+            )}
           </div>
         )}
       </section>
 
       {/* Transaction history: the order-time snapshot the server stores. */}
       <section className="space-y-2.5">
-        <SectionTitle title="تاریخچهٔ پرداخت‌ها" />
+        <SectionTitle
+          title="تاریخچهٔ پرداخت‌ها"
+          action={
+            allPayments.length > 0 ? (
+              <Segmented<HistoryFilter>
+                ariaLabel="فیلتر پرداخت‌ها"
+                value={historyFilter}
+                onChange={setHistoryFilter}
+                options={[
+                  { value: "all", label: "همه" },
+                  { value: "approved", label: "موفق" },
+                  { value: "open", label: "در انتظار" },
+                  { value: "failed", label: "ناموفق" },
+                ]}
+              />
+            ) : undefined
+          }
+        />
         {pays.loading && !pays.data && <ListSkeleton rows={2} />}
         {pays.error && !pays.data && (
           <ErrorState compact message={pays.error} onRetry={pays.reload} />
         )}
-        {pays.data && pays.data.payments.length === 0 && (
+        {pays.data && allPayments.length === 0 && (
           <EmptyState
             emblem="capsule"
             title="هنوز پرداختی ثبت نشده است"
-            description="پرداخت‌های تأییدشده و در انتظار بررسی این‌جا نمایش داده می‌شوند."
+            description="پرداخت‌های آنلاین و سوابق خرید شما در این بخش نمایش داده می‌شوند."
           />
         )}
-        {pays.data && pays.data.payments.length > 0 && (
+        {pays.data && allPayments.length > 0 && filteredPayments.length === 0 && (
+          <InlineNote>در این دسته‌بندی تراکنشی ثبت نشده است.</InlineNote>
+        )}
+        {pays.data && filteredPayments.length > 0 && (
           <Group listClassName="stagger">
-            {pays.data.payments.map((payment: PaymentItem) => {
+            {filteredPayments.map((payment: PaymentItem) => {
               const status = PAYMENT_STATUS[payment.status] ?? {
                 label: payment.status,
                 tone: "neutral" as const,
@@ -260,20 +736,26 @@ export function WalletPage() {
                   key={payment.payment_id}
                   icon="wallet"
                   title={
-                    <span className="flex items-center gap-2">
-                      {planTitle(payment.plan_code)}
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span>{planTitle(payment, options)}</span>
                       <Chip tone={status.tone}>{status.label}</Chip>
                     </span>
                   }
                   meta={
                     <>
-                      <span className="nums">{formatMoney(payment.amount_toman)} تومان</span>
+                      <span className="nums">{formatMoney(payment.amount_toman)}</span>
                       {payment.purchased_seconds !== null && (
                         <>
                           {" · "}
                           <span className="nums">
                             {toFa(Math.floor(payment.purchased_seconds / 3600))} ساعت اعتبار
                           </span>
+                        </>
+                      )}
+                      {payment.gateway_ref_id && (
+                        <>
+                          {" · "}
+                          <span className="nums">پیگیری {toFa(payment.gateway_ref_id)}</span>
                         </>
                       )}
                       {" · "}
@@ -292,8 +774,4 @@ export function WalletPage() {
       </p>
     </div>
   );
-}
-
-function planTitle(code: string | null): string {
-  return code ? `بستهٔ ${code}` : "بستهٔ اعتبار";
 }

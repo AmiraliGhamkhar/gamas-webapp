@@ -151,3 +151,31 @@ tuning variables (all have safe defaults for a 2 GB cPanel/shared Linux host):
   standalone worker (`python -m gamas_bot.job_worker`) waits for in-flight jobs
   before cancelling and releasing their leases back to `queued`.
 
+## Online web payment gateways
+
+`gamas_bot/payment_gateway.py` implements stdlib-only (`urllib.request`) adapters
+for Iranian Shaparak aggregators so the WSGI app requires no third-party payment
+SDKs:
+
+- `GAMAS_PAYMENT_PROVIDER` (default `disabled`): `disabled` (or empty),
+  `zarinpal`, `zarinpal_sandbox`, `zibal`, `zibal_sandbox`, or `sandbox_mock`
+  (local/automated test double).
+- `GAMAS_PAYMENT_CALLBACK_BASE_URL`: public HTTPS origin used to construct
+  `/api/v1/payments/callback` (falls back to `WEBAPP_URL` when unset). Must be
+  `https://` when `GAMAS_ENV=production`.
+- `GAMAS_PAYMENT_TIMEOUT_SECONDS` (default `15`, clamped `3..60`): socket timeout
+  for outbound gateway `request`/`verify`/`inquiry` calls.
+- **ZarinPal v4**: `ZARINPAL_MERCHANT_ID` (36-char UUID), optional
+  `ZARINPAL_SANDBOX=1` (non-production only), and optional endpoint overrides
+  `ZARINPAL_API_BASE_URL` / `ZARINPAL_STARTPAY_BASE_URL`. Sends explicit
+  `currency: "IRR"` with `amount = price_toman * 10`.
+- **Zibal v1**: `ZIBAL_MERCHANT` (merchant key; `"zibal"` is Zibal's sandbox
+  merchant and is blocked in production) and optional `ZIBAL_BASE_URL`. Sends
+  Rial amounts and reconciles `result == 201` via `/v1/inquiry` so amount/order
+  checks are never bypassed.
+- **Production fail-closed guard**: When `GAMAS_ENV=production`, startup/config
+  resolution raises `PaymentGatewayConfigError` if `sandbox_mock`,
+  `zarinpal_sandbox`, `zibal_sandbox`, `ZARINPAL_SANDBOX=1`,
+  `ZIBAL_MERCHANT=zibal`, or a non-HTTPS callback base URL is configured.
+
+

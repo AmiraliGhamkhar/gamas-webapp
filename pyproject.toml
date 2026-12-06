@@ -213,6 +213,7 @@ files = [
     "gamas_bot/office.py",
     "gamas_bot/office_ai.py",
     "gamas_bot/office_notes.py",
+    "gamas_bot/payment_gateway.py",
     "gamas_bot/pdf_export.py",
     "gamas_bot/stt.py",
     "gamas_bot/subscription.py",

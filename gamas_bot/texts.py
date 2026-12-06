@@ -717,9 +717,13 @@ REJECTED_NOTICE_TEMPLATE: Final = (
 PAYMENT_STATUS_LABELS: Final[dict[str, str]] = {
     "pending": "⏳ منتظر پرداخت",
     "awaiting_payment": "⏳ منتظر پرداخت",
+    "processing": "🔄 در انتظار درگاه",
     "pending_review": "🕒 در انتظار بررسی",
     "approved": "✅ تأیید شده",
     "rejected": "❌ رد شده",
+    "failed": "❌ ناموفق",
+    "expired": "⌛ منقضی شده",
+    "verification_failed": "⚠️ خطای تأیید درگاه",
     "cancelled": "لغو شده",
 }
 PAYMENT_STATUS_UNKNOWN: Final = "نامشخص"

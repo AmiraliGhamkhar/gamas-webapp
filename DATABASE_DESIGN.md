@@ -145,6 +145,30 @@ The free-first-try gift is quiz-only: `user_id`, `free_quiz_used` (`0`/`1`
 CHECK), `quiz_claim` (in-flight claim token), `updated_at`. The retired
 flashcard columns (`free_deck_used`, `deck_claim`) were dropped by migration 043.
 
+### Online web payments (`payments`, migration 050)
+Migration `050_web_payments.sql` extends `payments` additively so manual Telegram
+receipt workflows (`payment_channel = 'manual'`) and online web IPG orders
+(`payment_channel = 'gateway'`) share one immutable order table and one atomic
+credit ledger:
+- Columns: `payment_channel` (`'manual'` default | `'gateway'`),
+  `gateway_provider`, `gateway_authority`, `gateway_ref_id`, `gateway_card_pan`,
+  `gateway_card_hash`, `gateway_fee_rial`, `amount_rial` (`purchased_price * 10`),
+  `currency` (`'IRR'`), `idempotency_key`, `callback_token`, `expires_at`,
+  `verified_at`, `gateway_status_code`.
+- Partial unique indexes: `idx_payments_gateway_authority(gateway_provider, gateway_authority)`,
+  `idx_payments_gateway_ref(gateway_provider, gateway_ref_id)`,
+  `idx_payments_user_idempotency(user_id, idempotency_key)`,
+  `idx_payments_callback_token(callback_token)`, and
+  `idx_payments_one_open(user_id) WHERE status IN ('pending', 'awaiting_payment', 'pending_review', 'processing')`.
+- Channel-aware SQL triggers (`trg_payments_insert_status`,
+  `trg_payments_update_status`) preserve manual receipt invariants verbatim while
+  enforcing gateway transitions (`pending -> processing | failed | cancelled | expired`,
+  `processing -> approved | failed | cancelled | expired | verification_failed`,
+  `verification_failed -> approved | failed | expired`), requiring non-empty
+  `gateway_ref_id` + `verified_at` on gateway `approved`, and forbidding mutation
+  of financial snapshot columns (`purchased_seconds`, `purchased_price`,
+  `amount_rial`, `currency`, `payment_channel`).
+
 ## 4. Backfill, rollback and backups
 
 - Existing `library_items` and `quiz_sessions` stay intact and readable; Study

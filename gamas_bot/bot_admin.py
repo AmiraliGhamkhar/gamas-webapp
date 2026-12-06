@@ -86,6 +86,8 @@ class AdminWorkflowMixin:
         "done": "موفق",
         "partial": "ناقص (متن تحویل شد)",
         "failed": "ناموفق",
+        "expired": "منقضی‌شده",
+        "verification_failed": "خطای تأیید درگاه",
         "rejected": "ردشده",
         "approved": "تأییدشده",
     }
@@ -1348,6 +1350,14 @@ class AdminWorkflowMixin:
         validity_days = payment.get("purchased_validity_days")
         if payment["receipt_path"]:
             receipt_state = "ثبت شده"
+        elif payment.get("payment_channel") == "gateway":
+            ref_id = payment.get("gateway_ref_id")
+            provider = payment.get("gateway_provider") or "درگاه اینترنتی"
+            receipt_state = (
+                f"پرداخت آنلاین ({provider} · پیگیری {ref_id})"
+                if ref_id
+                else f"درگاه آنلاین ({provider})"
+            )
         elif payment["status"] in {"awaiting_payment", "pending", "cancelled"}:
             receipt_state = "ثبت نشده"
         elif payment["status"] in {"approved", "rejected", "pending_review"}:
