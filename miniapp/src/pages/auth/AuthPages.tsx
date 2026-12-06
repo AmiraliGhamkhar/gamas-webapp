@@ -1,7 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
+import { toFa } from "../../lib/format";
+import { useCountdown } from "../../lib/useCountdown";
 import { describeError } from "../../lib/useAsync";
+
+/** Mirrors the backend's OTP_RESEND_COOLDOWN_SECONDS and OTP_TTL_SECONDS. */
+const RESEND_COOLDOWN_SECONDS = 60;
+const CODE_TTL_MINUTES = 10;
 
 interface LocationState {
   from?: string;
@@ -257,18 +263,24 @@ export function RecoveryPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const resend = useCountdown(RESEND_COOLDOWN_SECONDS);
 
   if (status === "authenticated") return <Navigate to="/app" replace />;
 
   const askCode = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    await sendCode();
+    setStep("code");
+  };
+
+  const sendCode = async () => {
     setBusy(true);
     setError(null);
     setNote(null);
     try {
       await requestRecovery(email);
-      setStep("code");
+      resend.restart();
       setNote("اگر این ایمیل حساب داشته باشد، کد بازیابی برای آن ارسال شده است.");
     } catch (err) {
       setError(describeError(err));
@@ -350,8 +362,23 @@ export function RecoveryPage() {
             onChange={setCode}
             autoComplete="one-time-code"
           />
+          <p className="auth-lead" role="note">
+            کد تا {toFa(CODE_TTL_MINUTES)} دقیقه پس از ارسال معتبر است.
+          </p>
           <button className="site-button" type="submit" disabled={busy}>
             {busy ? "در حال بررسی…" : "تأیید کد"}
+          </button>
+          <button
+            className="site-button secondary"
+            type="button"
+            disabled={busy || resend.remaining > 0}
+            onClick={() => {
+              void sendCode();
+            }}
+          >
+            {resend.remaining > 0
+              ? `ارسال دوبارهٔ کد (${toFa(resend.remaining)} ثانیه)`
+              : "ارسال دوبارهٔ کد"}
           </button>
           <button
             className="site-button secondary"

@@ -450,7 +450,7 @@ class GamasBot(
                     await self._mirror_durable_cancel(
                         durable_id,
                         reason_code="bot_shutdown",
-                        safe_error_message="درخواست به‌دلیل بازراه‌اندازی ربات لغو شد.",
+                        safe_error_message=texts.RESTARTING_JOB_CANCELLED_ERROR,
                     )
                 await self.db.set_submission_status(
                     job.submission_id,

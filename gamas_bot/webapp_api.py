@@ -9,6 +9,9 @@ import json
 import logging
 import mimetypes
 import re
+import threading
+import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
@@ -381,6 +384,46 @@ def _csrf_error(
     return None
 
 
+#: Per-IP sliding-window budgets for auth POSTs. The persistent per-account
+#: protections in :mod:`gamas_bot.web_auth` are the durable defense; these
+#: bound credential probing and OTP email floods from one client.
+AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE = 30
+AUTH_OTP_POSTS_PER_IP_PER_MINUTE = 20
+
+
+class _SlidingWindowLimiter:
+    """Best-effort, in-memory per-key request budget (monotonic clock).
+
+    One instance lives inside each WSGI app, so it is scoped to a worker
+    process: a multi-process deployment gets the budget per process. Keys are
+    pruned once they go idle, so an open proxy range cannot grow it forever.
+    """
+
+    def __init__(self, limit: int, window_seconds: float) -> None:
+        self._limit = int(limit)
+        self._window = float(window_seconds)
+        self._hits: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            hits = self._hits.setdefault(key, deque())
+            while hits and now - hits[0] >= self._window:
+                hits.popleft()
+            if len(self._hits) > 1024:
+                for stale in [
+                    k
+                    for k, v in self._hits.items()
+                    if k != key and (not v or now - v[-1] >= self._window)
+                ]:
+                    del self._hits[stale]
+            if len(hits) >= self._limit:
+                return False
+            hits.append(now)
+            return True
+
+
 def make_wsgi_app(
     settings: Settings | None = None,
     *,
@@ -404,6 +447,11 @@ def make_wsgi_app(
     otp_delivery = (
         otp_sender if otp_sender is not None else web_auth.otp_sender_from_env()
     )
+    # Per-app (per-worker) IP budgets for auth POSTs; see the constants above.
+    _credential_limiter = _SlidingWindowLimiter(
+        AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE, 60.0
+    )
+    _otp_limiter = _SlidingWindowLimiter(AUTH_OTP_POSTS_PER_IP_PER_MINUTE, 60.0)
 
     def _get_settings() -> Settings:
         return settings if settings is not None else _cached_env_settings()
@@ -626,6 +674,24 @@ def make_wsgi_app(
                 start_response, "404 Not Found", {"error": "not found"}, method=method
             )
 
+        # Per-IP budgets for credential probing and OTP email flows. Checked
+        # before any hashing or delivery work so a noisy client cannot make the
+        # process expensive; the durable per-account limits still apply below.
+        _otp_routes = {
+            "verify/email",
+            "verify/email/resend",
+            "password/recovery",
+            "password/recovery/verify",
+            "password/reset",
+        }
+        _limiter = _otp_limiter if sub in _otp_routes else _credential_limiter
+        if not _limiter.allow(str(environ.get("REMOTE_ADDR") or "")):
+            return _json_response(
+                start_response,
+                "429 Too Many Requests",
+                {"error": "rate_limited"},
+            )
+
         # Every state-changing auth call needs the double-submit CSRF pair, so
         # a third-party page can never post a login or recovery form on behalf
         # of a visiting browser.
@@ -640,15 +706,31 @@ def make_wsgi_app(
             status = _AUTH_STATUS.get(exc.status, "400 Bad Request")
             return _json_response(start_response, status, {"error": exc.code})
 
-        def _issue_session(user: dict[str, Any]) -> list[bytes]:
+        def _issue_session(
+            user: dict[str, Any],
+            *,
+            status: str = "200 OK",
+            extra: dict[str, Any] | None = None,
+        ) -> list[bytes]:
+            # Session fixation: whatever session the request presented is
+            # revoked before the fresh one is issued, so a planted cookie can
+            # never survive the moment of authentication.
+            presented = _cookie_value(environ, web_auth.SESSION_COOKIE)
+            if presented:
+                asyncio.run(
+                    _with_db(cfg, lambda db: web_auth.revoke_session(db, presented))
+                )
             cookie_token, csrf_token, _session = asyncio.run(
                 _with_db(cfg, lambda db: web_auth.create_session(db, user["user_id"]))
             )
             user["admin"] = int(user["user_id"]) in cfg.admin_ids
+            payload: dict[str, Any] = {"user": user, "csrf_token": csrf_token}
+            if extra:
+                payload.update(extra)
             return _json_response(
                 start_response,
-                "200 OK",
-                {"user": user, "csrf_token": csrf_token},
+                status,
+                payload,
                 extra_headers=_session_cookies(environ, cookie_token, csrf_token),
             )
 
@@ -669,10 +751,12 @@ def make_wsgi_app(
             except web_auth.AuthError as exc:
                 return _auth_error(exc)
             # Verification is best-effort and never blocks registration: when
-            # no delivery provider is configured the account simply stays
-            # unverified (the session response reports exactly that).
+            # no delivery provider is configured (or delivery fails) the
+            # account simply stays unverified and the response says exactly
+            # that — the client never pretends a message was sent.
+            verification_sent = False
             if otp_delivery is not None:
-                asyncio.run(
+                outcome = asyncio.run(
                     _with_db(
                         cfg,
                         lambda db: web_auth.issue_otp(
@@ -683,15 +767,11 @@ def make_wsgi_app(
                         ),
                     )
                 )
-            cookie_token, csrf_token, _session = asyncio.run(
-                _with_db(cfg, lambda db: web_auth.create_session(db, user["user_id"]))
-            )
-            user["admin"] = int(user["user_id"]) in cfg.admin_ids
-            return _json_response(
-                start_response,
-                "201 Created",
-                {"user": user, "csrf_token": csrf_token},
-                extra_headers=_session_cookies(environ, cookie_token, csrf_token),
+                verification_sent = bool(outcome.created and outcome.delivered)
+            return _issue_session(
+                user,
+                status="201 Created",
+                extra={"verification_sent": verification_sent},
             )
 
         # --- login -------------------------------------------------------

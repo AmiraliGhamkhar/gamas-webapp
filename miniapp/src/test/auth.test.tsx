@@ -48,7 +48,7 @@ interface AuthState {
   resetToken: string | null;
 }
 
-function installFetch(options?: { delivery?: boolean }) {
+function installFetch(options?: { delivery?: boolean; throttled?: boolean }) {
   const state: AuthState = { session: ANON, resetToken: null };
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -64,13 +64,19 @@ function installFetch(options?: { delivery?: boolean }) {
     }
     if (method === "POST" && url === "/api/v1/auth/register") {
       state.session = sessionFor({ ...USER, email_verified: false, display_name: body.display_name || "sara" });
-      return Response.json({ user: state.session.user, csrf_token: "fresh-token" }, { status: 201 });
+      return Response.json(
+        { user: state.session.user, csrf_token: "fresh-token", verification_sent: true },
+        { status: 201 },
+      );
     }
     if (method === "POST" && url === "/api/v1/auth/logout") {
       state.session = ANON;
       return Response.json({ ok: true });
     }
     if (method === "POST" && url === "/api/v1/auth/password/recovery") {
+      if (options?.throttled) {
+        return Response.json({ error: "rate_limited" }, { status: 429 });
+      }
       if (options?.delivery === false) {
         return Response.json({ error: "delivery_unavailable" }, { status: 503 });
       }
@@ -201,6 +207,35 @@ describe("web session authentication", () => {
     await user.click(screen.getByRole("button", { name: "تأیید کد" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("کد واردشده درست یا معتبر نیست.");
+  });
+
+  it("shows the code lifetime and a cooldown-limited resend on the code step", async () => {
+    installFetch();
+    const user = userEvent.setup();
+    visit("/recovery");
+    await screen.findByRole("heading", { name: "بازیابی حساب" });
+    await user.type(screen.getByLabelText("ایمیل"), "sara@example.com");
+    await user.click(screen.getByRole("button", { name: "ارسال کد بازیابی" }));
+    await screen.findByLabelText("کد یک‌بارمصرف");
+    // Expiration feedback is visible before any mistake happens.
+    expect(screen.getByText(/تا ۱۰ دقیقه پس از ارسال معتبر است/)).toBeTruthy();
+    // Resend starts in cooldown: the button is present but not clickable.
+    const resendButton = (await screen.findByRole("button", {
+      name: /ارسال دوبارهٔ کد/,
+    })) as HTMLButtonElement;
+    expect(resendButton.disabled).toBe(true);
+    expect(resendButton.textContent).toMatch(/ثانیه/);
+  });
+
+  it("renders the server's rate-limit message when throttled", async () => {
+    installFetch({ throttled: true });
+    const user = userEvent.setup();
+    visit("/recovery");
+    await screen.findByRole("heading", { name: "بازیابی حساب" });
+    await user.type(screen.getByLabelText("ایمیل"), "sara@example.com");
+    await user.click(screen.getByRole("button", { name: "ارسال کد بازیابی" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("تعداد درخواست‌ها بیش از حد مجاز است");
   });
 
   it("answers delivery_unavailable honestly when no provider exists", async () => {
