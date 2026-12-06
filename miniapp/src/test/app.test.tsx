@@ -409,6 +409,82 @@ describe("Gamas workspace", () => {
     expect(await screen.findByText("کتابخانه خالی است")).toBeTruthy();
   });
 
+  it("offers a retry when the profile's account endpoint fails", async () => {
+    const failing = new Set(["/api/v1/me"]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url === "/api/v1/auth/session") {
+          return Response.json({
+            authenticated: true,
+            user: USER,
+            csrf_token: "fresh-token",
+            session_expired: false,
+          });
+        }
+        if (failing.has(url)) {
+          failing.delete(url);
+          return Response.json({ error: "boom" }, { status: 500 });
+        }
+        const payload = (ROUTES as Record<string, unknown>)[url] ?? (ROUTES as Record<string, unknown>)[url.split("?")[0]];
+        if (payload === undefined) return Response.json({ error: "unmapped" }, { status: 404 });
+        return Response.json(payload);
+      }),
+    );
+    visit("/app/profile");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("سرور گاماس پاسخ نداد");
+    await userEvent.setup().click(within(alert).getByRole("button", { name: "تلاش مجدد" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    // The retried read now reports the server's own account state.
+    expect(await screen.findByText("حساب فعال است.")).toBeTruthy();
+  });
+
+  it("removes a deleted pack from the library list", async () => {
+    let listCalls = 0;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        calls.push(`${method} ${url}`);
+        if (url === "/api/v1/auth/session") {
+          return Response.json({
+            authenticated: true,
+            user: USER,
+            csrf_token: "fresh-token",
+            session_expired: false,
+          });
+        }
+        if (method === "DELETE" && url === "/api/v1/library/7") {
+          return Response.json({ deleted: true, pack_id: 7 });
+        }
+        if (method === "GET" && url === "/api/v1/library") {
+          listCalls += 1;
+          return Response.json(
+            listCalls === 1
+              ? ROUTES["/api/v1/library"]
+              : { packs: [], limit: 50, offset: 0, total: 0 },
+          );
+        }
+        const payload = (ROUTES as Record<string, unknown>)[url] ?? (ROUTES as Record<string, unknown>)[url.split("?")[0]];
+        if (payload === undefined) return Response.json({ error: "unmapped" }, { status: 404 });
+        return Response.json(payload);
+      }),
+    );
+    const user = userEvent.setup();
+    visit("/app/library");
+    await user.click(await screen.findByText("جزوهٔ فصل سوم زیست"));
+    await user.click(await screen.findByRole("button", { name: "حذف این بسته" }));
+    await user.click(screen.getByRole("button", { name: "تأیید حذف" }));
+    expect(await screen.findByText("کتابخانه خالی است")).toBeTruthy();
+    expect(calls).toContain("DELETE /api/v1/library/7");
+    expect(listCalls).toBe(2);
+  });
+
   it("shows an error state with retry when a screen's endpoint fails", async () => {
     const failing = new Set(["/api/v1/rewards/catalog"]);
     vi.stubGlobal(

@@ -5,7 +5,7 @@
 @layer base {
   :root {
     color-scheme: dark;
-    /* Telegram reports the viewport as a CSS variable; keep our own default. */
+    /* Respect the device's own safe area (notch, home indicator). */
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --ease-smooth: cubic-bezier(0.22, 0.61, 0.36, 1);
   }

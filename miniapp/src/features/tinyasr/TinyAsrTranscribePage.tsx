@@ -1,0 +1,470 @@
+/**
+ * Local TinyASR transcription workspace.
+ *
+ * The source file is decoded and recognized entirely in this browser; the
+ * transcript is edited, previewed and stored as a local draft. Only the edited
+ * text could ever be sent to a backend, and no backend job route exists today.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useTinyAsr } from "../../tinyasr/useTinyAsr";
+import {
+  inspectMedia,
+  openMicrophone,
+  type MicrophoneCapture,
+  type MediaInspection,
+} from "../../tinyasr/media";
+import { builtinManifest } from "../../tinyasr/manifest";
+import { saveBlob } from "../../services/api";
+import { toFa, formatDate } from "../../lib/format";
+import {
+  Banner,
+  Button,
+  Card,
+  Chip,
+  Group,
+  Progress,
+  Row,
+  ScreenHeader,
+  SectionTitle,
+} from "../../ui/primitives";
+import { megabytes, modelSize, statusChip } from "./shared";
+import { TranscriptEditor, DraftsList, wordCount } from "./TranscriptEditor";
+import { BookletPanel } from "./BookletPanel";
+import type { Transcript } from "../../tinyasr/protocol";
+import type { TranscriptDraft } from "../../tinyasr/drafts";
+
+const ACCEPT = "audio/*,video/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.oga,.opus,.weba,.mp4,.m4v,.mkv,.mov,.webm,.avi,.ogv";
+
+export function TinyAsrTranscribePage() {
+  const tiny = useTinyAsr();
+  const manifest = useMemo(() => builtinManifest(), []);
+  const model = manifest.models[0];
+  const view = tiny.models.find((row) => row.def.id === model.id);
+
+  const [lang, setLang] = useState<string>(model.defaultLang);
+  const [source, setSource] = useState<{ blob: Blob; name: string; inspection: MediaInspection } | null>(null);
+  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [edited, setEdited] = useState("");
+  const [progress, setProgress] = useState(0);
+  const [live, setLive] = useState(false);
+  const [rtf, setRtf] = useState(0);
+  const [micOn, setMicOn] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [savedDraft, setSavedDraft] = useState<TranscriptDraft | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const micRef = useRef<MicrophoneCapture | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      micRef.current?.stop();
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const installed = view?.status === "installed";
+  const busy = !!(view?.status === "downloading");
+  const requiredMb = megabytes(modelSize(model));
+
+  const onTranscript = useCallback((next: Transcript, isLive: boolean) => {
+    setTranscript(next);
+    setEdited(next.text);
+    setLive(isLive);
+  }, []);
+
+  const pickFile = useCallback((file: File) => {
+    try {
+      const inspection = inspectSafe(file);
+      setSource({ blob: file, name: file.name, inspection });
+      setDraftTitle(file.name.replace(/\.[^.]+$/, ""));
+      setTranscript(null);
+      setEdited("");
+      setProgress(0);
+      setRtf(0);
+      setNotice(null);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "فرمت فایل پشتیبانی نمی‌شود.");
+    }
+  }, []);
+
+  const ensureModel = useCallback(async () => {
+    if (!installed) {
+      await tiny.install(model.id);
+    } else if (!tiny.session?.loadedModelKey) {
+      await tiny.install(model.id);
+    }
+  }, [installed, model.id, tiny]);
+
+  const runFile = useCallback(async () => {
+    if (!source) return;
+    setNotice(null);
+    try {
+      await ensureModel();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "دریافت یا بارگذاری مدل ممکن نشد.");
+      return;
+    }
+    setProgress(0);
+    try {
+      const result = await tiny.transcribe(source.blob, [lang], {
+        onTranscript,
+        onProgress: (done) => setProgress(done),
+      });
+      setTranscript(result.transcript);
+      setEdited(result.transcript.text);
+      setRtf(result.rtf);
+      setLive(false);
+    } catch {
+      // The hook surfaces mediaError/error; nothing else to do here.
+    }
+  }, [source, ensureModel, tiny, lang, onTranscript]);
+
+  const startMic = useCallback(async () => {
+    setMicError(null);
+    setNotice(null);
+    try {
+      await ensureModel();
+    } catch (error) {
+      setMicError(error instanceof Error ? error.message : "مدل آماده نیست.");
+      return;
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const capture = await openMicrophone(
+        (chunk) => tiny.session?.pushAudio(chunk),
+        controller.signal,
+      );
+      micRef.current = capture;
+      setMicOn(true);
+      setLive(true);
+      tiny.session?.startLiveSession([lang], lang, { onTranscript });
+    } catch (error) {
+      controller.abort();
+      setMicError(
+        error instanceof Error ? error.message : "دسترسی به میکروفون ممکن نشد.",
+      );
+    }
+  }, [ensureModel, tiny, lang, onTranscript]);
+
+  const stopMic = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    micRef.current?.stop();
+    micRef.current = null;
+    setMicOn(false);
+    tiny.session?.stopLiveSession();
+    setLive(false);
+  }, [tiny]);
+
+  const saveLocalDraft = useCallback(async () => {
+    if (!edited.trim()) return;
+    const draft = await tiny.saveDraft({
+      title: draftTitle.trim() || "رونوشت محلی",
+      text: edited,
+      words: transcript?.words ?? [],
+      segments: transcript?.segments ?? [],
+      lang: transcript?.lang ?? lang,
+      sourceKind: source ? "file" : "microphone",
+      sourceName: source?.name,
+      durationSec: transcript?.segments.length
+        ? transcript.segments[transcript.segments.length - 1].end
+        : 0,
+    });
+    setSavedDraft(draft);
+    setNotice("رونوشت بهصورت محلی ذخیره شد.");
+  }, [edited, draftTitle, tiny, transcript, lang, source]);
+
+  const copyText = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(edited);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = edited;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+  }, [edited]);
+
+  const downloadText = useCallback(() => {
+    saveBlob(new Blob([edited], { type: "text/plain;charset=utf-8" }), "transcript.txt");
+  }, [edited]);
+
+  const openDraft = useCallback((draft: TranscriptDraft) => {
+    setEdited(draft.text);
+    setTranscript({
+      text: draft.text,
+      words: draft.words,
+      segments: draft.segments,
+      lang: draft.lang,
+    });
+    setDraftTitle(draft.title);
+    setSavedDraft(draft);
+    setLive(false);
+    setProgress(1);
+  }, []);
+
+  const modelStatus = view ? statusChip(view.status) : null;
+
+  return (
+    <div className="space-y-5">
+      <ScreenHeader
+        title="تشخیص گفتار محلی"
+        subtitle="فایل صوتی یا ویدیو را انتخاب کنید؛ رونوشت کاملاً در مرورگر شما ساخته می‌شود."
+      />
+
+      <Banner>
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-text">فایل صوتی هرگز به سرور ارسال نمی‌شود</p>
+            <p className="mt-1 text-xs leading-5 text-muted">
+              پردازش با WebAssembly در همین دستگاه انجام می‌شود؛ ارسال شبکه: ۰ بایت. فقط متن رونوشت
+              قابل ارسال است و فقط اگر شما خودتان دستور دهید.
+            </p>
+          </div>
+        </div>
+      </Banner>
+
+      <Card className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <SectionTitle title="مدل محلی" />
+          {modelStatus && <Chip tone={modelStatus.tone}>{modelStatus.label}</Chip>}
+          <span className="text-[11px] text-faint">
+            {model.name} · {requiredMb} مگابایت
+          </span>
+        </div>
+        {!installed && (
+          <div className="space-y-2 px-1">
+            <p className="text-xs leading-5 text-faint">
+              برای اجرای آفلاین، مدل یک بار دریافت و در حافظهٔ مرورگر ذخیره می‌شود. دریافت ناتمام با
+              تلاش مجدد ادامه می‌یابد.
+            </p>
+            {view?.status === "downloading" && view.progress && (
+              <div className="flex items-center gap-2 text-[11px] text-faint">
+                <Progress value={view.progress.loaded} total={view.progress.total} label="پیشرفت دریافت مدل" />
+                <span className="nums">
+                  {toFa(Math.round((view.progress.loaded / view.progress.total) * 100))}٪
+                </span>
+              </div>
+            )}
+            <div>
+              <Button
+                variant="primary"
+                icon="download"
+                disabled={busy}
+                onClick={() => void tiny.install(model.id)}
+              >
+                {view?.status === "partial" ? "تلاش مجدد دریافت" : "دریافت مدل"}
+              </Button>
+            </div>
+            <Link to="/app/tinyasr-models" className="text-[11px] text-brand hover:underline">
+              مدیریت مدل‌ها و کش محلی
+            </Link>
+          </div>
+        )}
+        {installed && (
+          <p className="px-1 text-[11px] text-ok">
+            مدل نصب‌شده و فعال است؛ اجرای آفلاین در دسترس است.
+          </p>
+        )}
+      </Card>
+
+      <div
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragOver(false);
+          const file = event.dataTransfer.files?.[0];
+          if (file) pickFile(file);
+        }}
+      >
+      <Card className={`space-y-3 ${dragOver ? "border-brand" : ""}`}>
+        <SectionTitle
+          title="ورودی"
+          hint="MP3 · WAV · M4A · MP4 · WebM — بدون محدودیت حجم آپلود، چون چیزی آپلود نمی‌شود."
+        />
+        <div className="rounded-field border border-dashed border-line bg-bg p-4 text-center">
+          <p className="text-sm text-muted">فایل صوتی یا ویدیو را اینجا رها کنید</p>
+          <p className="mt-1 text-[11px] text-faint">یا</p>
+          <div className="mt-2">
+            <Button variant="secondary" icon="audio" onClick={() => inputRef.current?.click()}>
+              انتخاب فایل
+            </Button>
+          </div>
+          <input
+            ref={inputRef}
+            type="file"
+            accept={ACCEPT}
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) pickFile(file);
+              event.target.value = "";
+            }}
+          />
+        </div>
+
+        {source && (
+          <div className="px-1">
+            <Row
+              icon={source.inspection.kind === "video" ? "video" : "audio"}
+              title={source.name}
+              meta={`${megabytes(source.inspection.size)} مگابایت · ${
+                source.inspection.kind === "video" ? "ویدیو (صدا در مرورگر استخراج می‌شود)" : "صوت"
+              }`}
+            />
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 px-1">
+          <span className="text-[11px] text-faint">زبان گفتار:</span>
+          {model.langs.map((code) => (
+            <button
+              key={code}
+              type="button"
+              onClick={() => setLang(code)}
+              aria-pressed={lang === code}
+              className={`pressable min-h-[36px] rounded-pill border px-3.5 text-[11px] font-medium ${
+                lang === code
+                  ? "border-brand/40 bg-brandSoft text-brand"
+                  : "border-line bg-surface text-faint"
+              }`}
+            >
+              {code === "fa" ? "فارسی" : "انگلیسی"}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 px-1">
+          <Button
+            variant="primary"
+            icon="spark"
+            disabled={!source || busy || !installed || tiny.phase === "running"}
+            onClick={() => void runFile()}
+          >
+            {tiny.phase === "running" ? "در حال پردازش…" : "پردازش محلی"}
+          </Button>
+          {!micOn ? (
+            <Button
+              variant="secondary"
+              icon="audio"
+              disabled={busy || !installed}
+              onClick={() => void startMic()}
+            >
+              ضبط از میکروفون
+            </Button>
+          ) : (
+            <Button variant="danger" icon="close" onClick={stopMic}>
+              پایان ضبط
+            </Button>
+          )}
+          {tiny.phase === "running" && !micOn && (
+            <span className="self-center text-[11px] text-faint">
+              لغو در میانهٔ پردازش فایل پشتیبانی نمی‌شود؛ پایان ضبط برای تشخیص زنده در دسترس است.
+            </span>
+          )}
+        </div>
+
+        {micOn && (
+          <p className="px-1 text-[11px] text-ok">در حال ضبط و تشخیص زنده…</p>
+        )}
+        {micError && <p className="px-1 text-[11px] text-bad">{micError}</p>}
+        {tiny.mediaError && <p className="px-1 text-[11px] text-bad">{tiny.mediaError}</p>}
+        {tiny.error && <p className="px-1 text-[11px] text-bad">{tiny.error}</p>}
+        {notice && <p className="px-1 text-[11px] text-faint">{notice}</p>}
+
+        {(tiny.phase === "decoding" || tiny.phase === "running") && (
+          <div className="space-y-1.5 px-1">
+            <div className="flex items-center justify-between text-[11px] text-faint">
+              <span>
+                {tiny.phase === "decoding"
+                  ? "در حال رمزگشایی و نمونه‌برداری مجدد در مرورگر…"
+                  : "در حال استخراج جملات و زمان‌بندی…"}
+              </span>
+              <span className="nums">{toFa(Math.round(progress * 100))}٪</span>
+            </div>
+            <Progress value={progress} total={1} label="پیشرفت تشخیص گفتار" />
+            <p className="text-[11px] text-faint">
+              اجرای محلی WebAssembly · ارسال شبکه: ۰ بایت (کاملاً محلی)
+              {rtf > 0 ? ` · ضریب زمانی ${toFa(rtf.toFixed(2))}` : ""}
+            </p>
+          </div>
+        )}
+      </Card>
+      </div>
+
+      {(transcript || live) && (
+        <>
+          <TranscriptEditor
+            value={edited}
+            onChange={setEdited}
+            lang={transcript?.lang ?? lang}
+            live={live}
+            onCopy={copyText}
+            onDownload={downloadText}
+          />
+          <Card className="space-y-2">
+            <SectionTitle title="ذخیره محلی" hint="رونوشت‌ها فقط در همین مرورگر ذخیره می‌شوند." />
+            <div className="flex flex-wrap items-center gap-2 px-1">
+              <input
+                value={draftTitle}
+                onChange={(event) => setDraftTitle(event.target.value)}
+                placeholder="عنوان رونوشت"
+                className="min-w-0 flex-1 rounded-field border border-line bg-bg px-3 py-2 text-sm text-text outline-none focus:border-brand"
+              />
+              <Button variant="secondary" icon="check" onClick={() => void saveLocalDraft()}>
+                ذخیره محلی
+              </Button>
+            </div>
+            {savedDraft && (
+              <p className="px-1 text-[11px] text-ok">
+                ذخیره شد: {savedDraft.title} · {formatDate(new Date(savedDraft.updatedAt).toISOString())}
+              </p>
+            )}
+          </Card>
+          <BookletPanel
+            durationSec={
+              transcript?.segments.length
+                ? transcript.segments[transcript.segments.length - 1].end
+                : 0
+            }
+            wordCount={wordCount(edited)}
+            disabled={!edited.trim()}
+          />
+          <DraftsList
+            drafts={tiny.drafts}
+            onOpen={openDraft}
+            onDelete={(id) => void tiny.removeDraft(id)}
+          />
+        </>
+      )}
+
+      {!transcript && !live && (
+        <Card className="px-4 py-3 text-[11px] leading-5 text-faint">
+          <p>
+            پس از پردازش، رونوشت در همین صفحه قابل ویرایش است. می‌توانید آن را کپی یا بهصورت متن
+            ساده دریافت کنید؛ فایل صوتی یا ویدیو هرگز از دستگاه شما خارج نمی‌شود.
+          </p>
+          <p className="mt-1">
+            نسخهٔ آفلاین بدون اینترنت کار می‌کند؛ تولید کتابچهٔ ابری به اینترنت نیاز دارد.
+          </p>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function inspectSafe(file: File): MediaInspection {
+  return inspectMedia(file, file.name);
+}

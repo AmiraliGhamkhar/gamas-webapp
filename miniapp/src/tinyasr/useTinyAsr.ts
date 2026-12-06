@@ -1,0 +1,305 @@
+/**
+ * React binding for the local TinyASR session: model availability, install
+ * progress/cancellation, transcription and local drafts.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AsrSession,
+  createSession,
+  type AsrCapabilities,
+  type FileJobResult,
+  type InstallProgress,
+  type WorkerFactory,
+} from "./session";
+import { builtinManifest, type ModelDefinition } from "./manifest";
+import type { ModelMetadata } from "./storage";
+import type { SessionCallbacks } from "./session";
+import {
+  deleteDraft,
+  listDrafts,
+  newDraftId,
+  saveDraft,
+  type TranscriptDraft,
+} from "./drafts";
+import type { Transcript } from "./protocol";
+import {
+  decodeToMono16k,
+  inspectMedia,
+  MediaDecodeError,
+  UnsupportedMediaError,
+  type DecodedMedia,
+} from "./media";
+
+export type ModelStatus = "not-installed" | "partial" | "downloading" | "installed" | "corrupt";
+
+export interface ModelView {
+  def: ModelDefinition;
+  meta: ModelMetadata | null;
+  status: ModelStatus;
+  progress: { loaded: number; total: number } | null;
+  error: string | null;
+}
+
+export type TranscribePhase = "idle" | "decoding" | "running" | "done" | "error";
+
+export interface UseTinyAsr {
+  session: AsrSession | null;
+  capabilities: AsrCapabilities | null;
+  models: ModelView[];
+  install: (modelId: string) => Promise<void>;
+  cancelInstall: () => void;
+  removeModel: (modelId: string) => Promise<void>;
+  verifyModel: (modelId: string) => Promise<void>;
+  clearCache: () => Promise<void>;
+  transcribe: (
+    source: Blob,
+    langs: string[],
+    callbacks?: SessionCallbacks,
+  ) => Promise<FileJobResult>;
+  phase: TranscribePhase;
+  error: string | null;
+  mediaError: string | null;
+  drafts: TranscriptDraft[];
+  saveDraft: (draft: Omit<TranscriptDraft, "id" | "createdAt" | "updatedAt">) => Promise<TranscriptDraft>;
+  removeDraft: (id: string) => Promise<void>;
+  refreshDrafts: () => Promise<void>;
+  dispose: () => void;
+}
+
+export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
+  const manifest = useMemo(() => builtinManifest(), []);
+  const sessionRef = useRef<AsrSession | null>(null);
+  const installControllers = useRef(new Map<string, AbortController>());
+  const [session, setSession] = useState<AsrSession | null>(null);
+  const [capabilities, setCapabilities] = useState<AsrCapabilities | null>(null);
+  const [models, setModels] = useState<ModelView[]>([]);
+  const [phase, setPhase] = useState<TranscribePhase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<TranscriptDraft[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const created = await createSession(workerFactory);
+        if (cancelled) {
+          created.dispose();
+          return;
+        }
+        sessionRef.current = created;
+        setSession(created);
+        setCapabilities(created.capabilities());
+        await refreshModels(created, manifest.models, setModels);
+      } catch (error) {
+        if (!cancelled) {
+          setError(error instanceof Error ? error.message : String(error));
+        }
+      }
+    })();
+    void refreshDraftList(setDrafts);
+    return () => {
+      cancelled = true;
+      sessionRef.current?.dispose();
+      sessionRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const install = useCallback(
+    async (modelId: string) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      const controller = new AbortController();
+      installControllers.current.set(modelId, controller);
+      setModels((rows) =>
+        rows.map((row) =>
+          row.def.id === modelId
+            ? { ...row, status: "downloading", error: null, progress: { loaded: 0, total: row.def.asr.size } }
+            : row,
+        ),
+      );
+      try {
+        await current.installModel(modelId, (progress: InstallProgress) => {
+          setModels((rows) =>
+            rows.map((row) =>
+              row.def.id === modelId
+                ? { ...row, progress: { loaded: progress.loaded, total: progress.total } }
+                : row,
+            ),
+          );
+        }, controller.signal);
+        await refreshModels(current, manifest.models, setModels);
+      } catch (installError) {
+        const message = installError instanceof Error ? installError.message : String(installError);
+        setModels((rows) =>
+          rows.map((row) => (row.def.id === modelId ? { ...row, status: "partial", error: message } : row)),
+        );
+      } finally {
+        installControllers.current.delete(modelId);
+      }
+    },
+    [manifest.models],
+  );
+
+  const cancelInstall = useCallback(() => {
+    for (const controller of installControllers.current.values()) controller.abort();
+    installControllers.current.clear();
+  }, []);
+
+  const removeModel = useCallback(
+    async (modelId: string) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      await current.deleteModel(modelId);
+      await refreshModels(current, manifest.models, setModels);
+    },
+    [manifest.models],
+  );
+
+  const verifyModel = useCallback(
+    async (modelId: string) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      await refreshModels(current, manifest.models, setModels, new Set([modelId]));
+    },
+    [manifest.models],
+  );
+
+  const clearCache = useCallback(async () => {
+    const current = sessionRef.current;
+    if (!current) return;
+    await current.clearCache();
+    await refreshModels(current, manifest.models, setModels);
+  }, [manifest.models]);
+
+  const transcribe = useCallback(
+    async (source: Blob, langs: string[], callbacks?: SessionCallbacks) => {
+      const current = sessionRef.current;
+      if (!current) throw new Error("موتور محلی آماده نیست");
+      setPhase("decoding");
+      setError(null);
+      setMediaError(null);
+      try {
+        inspectMedia(source);
+      } catch (error) {
+        const message = error instanceof UnsupportedMediaError ? error.message : "فرمت فایل پشتیبانی نمی‌شود.";
+        setMediaError(message);
+        setPhase("error");
+        throw error;
+      }
+      // Warm the decoder before reporting progress: a decode failure must be
+      // retryable and must never reach the recognizer.
+      let decoded: DecodedMedia;
+      try {
+        decoded = await decodeToMono16k(source);
+      } catch (error) {
+        const message =
+          error instanceof MediaDecodeError
+            ? error.message
+            : "رمزگشایی فایل ممکن نشد. فرمت را بررسی کنید و دوباره تلاش کنید.";
+        setMediaError(message);
+        setPhase("error");
+        throw error instanceof Error ? error : new Error(message);
+      }
+      setPhase("running");
+      try {
+        const result = await current.transcribePcm(decoded, langs, callbacks);
+        setPhase("done");
+        return result;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setError(message);
+        setPhase("error");
+        throw error;
+      }
+    },
+    [],
+  );
+
+  const persistDraft = useCallback(
+    async (draft: Omit<TranscriptDraft, "id" | "createdAt" | "updatedAt">) => {
+      const now = Date.now();
+      const saved: TranscriptDraft = {
+        ...draft,
+        id: newDraftId(),
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveDraft(saved);
+      await refreshDraftList(setDrafts);
+      return saved;
+    },
+    [],
+  );
+
+  const removeDraft = useCallback(async (id: string) => {
+    await deleteDraft(id);
+    await refreshDraftList(setDrafts);
+  }, []);
+
+  const refreshDrafts = useCallback(async () => {
+    await refreshDraftList(setDrafts);
+  }, []);
+
+  const dispose = useCallback(() => {
+    sessionRef.current?.dispose();
+    sessionRef.current = null;
+  }, []);
+
+  return {
+    session,
+    capabilities,
+    models,
+    install,
+    cancelInstall,
+    removeModel,
+    verifyModel,
+    clearCache,
+    transcribe,
+    phase,
+    error,
+    mediaError,
+    drafts,
+    saveDraft: persistDraft,
+    removeDraft,
+    refreshDrafts,
+    dispose,
+  };
+}
+
+async function refreshDraftList(setDrafts: (drafts: TranscriptDraft[]) => void): Promise<void> {
+  setDrafts(await listDrafts());
+}
+
+async function refreshModels(
+  session: AsrSession,
+  defs: ModelDefinition[],
+  setModels: (rows: ModelView[]) => void,
+  verify: Set<string> = new Set(),
+): Promise<void> {
+  const rows = await Promise.all(
+    defs.map(async (def): Promise<ModelView> => {
+      const meta = await session.repo.getMetadata(`asr:${def.id}`);
+      if (verify.has(def.id)) {
+        const verified = await session.verifyInstalled(def.id);
+        const status: ModelStatus = verified.installed
+          ? "installed"
+          : verified.corrupted
+            ? "corrupt"
+            : "not-installed";
+        return { def, meta: verified.metadata, status, progress: null, error: null };
+      }
+      // Trust the metadata written after a verified download; hashing a 30 MB
+      // model on every list render would be wasteful on mobile.
+      const status: ModelStatus = meta
+        ? meta.partSize
+          ? "partial"
+          : "installed"
+        : "not-installed";
+      return { def, meta, status, progress: null, error: null };
+    }),
+  );
+  setModels(rows);
+}

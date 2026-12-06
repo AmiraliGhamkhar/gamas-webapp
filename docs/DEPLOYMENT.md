@@ -13,6 +13,29 @@ cannot process web jobs. Do not run the booklet pipeline inside a WSGI request
 or deploy a job-accepting endpoint without durable admission, authorization,
 recovery and billing. See [Web integration status](WEB_INTEGRATION_STATUS.md).
 
+## Local TinyASR assets
+
+The browser transcription feature needs the GPL-3.0-or-later TinyASR runtime and
+model files. They are not committed. Fetch and verify them with:
+
+```bash
+python3 scripts/fetch_tinyasr_assets.py   # writes miniapp/public/tinyasr/
+```
+
+The miniapp then serves them at `/tinyasr/models/...` and `/tinyasr/wasm/...`,
+which is what `miniapp/src/tinyasr/manifest.ts` expects by default. For
+production, copy `miniapp/public/tinyasr/` to the static root or set
+`VITE_TINYASR_MODEL_BASE_URL` / `VITE_TINYASR_WASM_BASE_URL` to an HTTPS origin
+and rebuild. Redistributing those files triggers GPL-3.0-or-later obligations.
+
+Multi-threaded recognition additionally needs the page to be cross-origin
+isolated: serve `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`) on the app
+and on the asset origin. Without those headers the app automatically uses the
+single-threaded WASM build; it never assumes `SharedArrayBuffer` is usable.
+Asset responses should also send `Accept-Ranges: bytes` so an interrupted model
+download can resume.
+
 ## Platform requirements
 
 - Python 3.11–3.13
@@ -94,13 +117,13 @@ built frontend at `/`, static assets from `miniapp/dist/`, and the API at
 routes return the SPA shell; unknown API paths and missing assets return 404.
 The shallow health check is `GET /api/health` (deep DB check `/api/v1/healthz`).
 
-**Important limitation:** the current build serves the new public React website;
-independent login and the application/admin screens are not implemented. Private
-API authentication still uses Telegram initData. Root mounting does not provide
-web sessions, CSRF or a durable web job worker. No web session cookies are issued
-by this implementation. Do not represent this deployment as the completed
-standalone product. The legacy bot can still be run separately when required;
-the cron watchdog above is for that bot, not for Passenger.
+**Scope:** the build serves the public React website, the independent web
+session screens (register, login, recovery, logout) and the authenticated
+workspace/admin screens, all against the typed `/api/v1/*` web API with
+cookie sessions and CSRF. There is still no durable web job worker and no web
+payment gateway, so booklet generation and online purchase are not available on
+this entry point. The legacy bot can still be run separately when required; the
+cron watchdog above is for that bot, not for Passenger.
 
 **cPanel “Setup Python App” configuration**
 
@@ -134,8 +157,8 @@ worker must not cache authenticated API responses or private downloads. There
 is no web job worker launcher yet; never start long-running work inside a
 Passenger request.
 
-The public website no longer loads the Telegram SDK. Legacy Mini App source
-remains in the repository but is not mounted by this frontend entry point.
+The public website does not load the Telegram SDK, and the legacy Mini App
+source is not mounted by this frontend entry point.
 For updates and rollback, use [Operations](OPERATIONS.md#updates).
 
 ### Permissions and disk

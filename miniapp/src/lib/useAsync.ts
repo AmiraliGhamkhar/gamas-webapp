@@ -58,6 +58,11 @@ export function useAsync<T>(
   return { data, error, status, loading, reload };
 }
 
+const NETWORK_MESSAGE =
+  "اتصال به سرور برقرار نشد؛ اینترنت خود را بررسی کنید و دوباره تلاش کنید.";
+const INVALID_RESPONSE_MESSAGE =
+  "سرور گاماس پاسخ معتبری نداد؛ کمی بعد دوباره تلاش کنید.";
+
 /** Server error strings the API can return, spoken in Persian to the user. */
 const API_MESSAGES: Record<string, string> = {
   "insufficient points": "امتیاز شما برای این جایزه کافی نیست.",
@@ -86,6 +91,12 @@ export function describeError(err: unknown): string {
     // session, and a delivery outage is not a generic server error.
     const byCode = err.code ? API_MESSAGES[err.code] : undefined;
     if (byCode) return byCode;
+    // Transport and protocol failures carry no HTTP status, so the status
+    // checks below never see them; the reader still gets an honest Persian
+    // sentence instead of the machine kind ("network", "csrf_required", ...).
+    if (err.kind === "network") return NETWORK_MESSAGE;
+    if (err.kind === "invalid_response") return INVALID_RESPONSE_MESSAGE;
+    if (err.kind === "csrf_required") return API_MESSAGES.csrf;
     if (err.status === 401) return "نشست شما به پایان رسیده است؛ دوباره وارد شوید.";
     if (err.status === 403) return "دسترسی به این بخش برای حساب شما باز نیست.";
     if (err.status === 404) return "این مورد دیگر در دسترس نیست.";
@@ -100,7 +111,7 @@ export function describeError(err: unknown): string {
     err instanceof TypeError ||
     /failed to fetch|networkerror|network error|fetch failed/i.test(raw)
   ) {
-    return "اتصال به سرور برقرار نشد؛ اینترنت خود را بررسی کنید و دوباره تلاش کنید.";
+    return NETWORK_MESSAGE;
   }
   if (raw) return raw;
   return "خطای نامشخص؛ دوباره تلاش کنید.";
