@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, quote, urlencode
 
-from . import payment_gateway, web_auth
+from . import payment_gateway, web_rbac, web_auth
 from .config import PROJECT_DIR, Settings, from_env
 from .db import Database
 from .db_broker import db_reuse_enabled, get_broker
@@ -66,7 +66,6 @@ _API_PATHS = frozenset({
     "/api/v1/jobs", "/api/v1/jobs/cancel",
     "/api/packs", "/api/v1/library", "/api/v1/review/groups",
     "/api/v1/review/questions", "/api/v1/review/answers", "/api/v1/review/share",
-    "/api/v1/admin/explore/pending", "/api/v1/admin/explore/moderate",
     "/api/v1/explore/feed", "/api/v1/explore/impressions",
     "/api/v1/explore/engagement", "/api/v1/explore/answers",
     "/api/v1/rewards/balance", "/api/v1/rewards/catalog", "/api/v1/rewards/redeem",
@@ -87,6 +86,10 @@ def _known_api_path(path: str) -> bool:
         path in _API_PATHS
         or any(pattern.fullmatch(path) for pattern in _API_PATH_PATTERNS)
         or path.startswith("/api/v1/blog/")
+        # The administrative dispatcher answers every /api/v1/admin/* subpath
+        # itself (404 for unknown ones), so the whole prefix is a known API
+        # path and never falls through to the SPA.
+        or path.startswith("/api/v1/admin/")
     )
 
 
@@ -960,7 +963,18 @@ def make_wsgi_app(
             cookie_token, csrf_token, _session = asyncio.run(
                 _with_db(cfg, lambda db: web_auth.create_session(db, user["user_id"]))
             )
-            user["admin"] = int(user["user_id"]) in cfg.admin_ids
+            # The session's role is resolved from the database plus ADMIN_IDS
+            # so the client only mirrors what the server will enforce.
+            role = asyncio.run(
+                _with_db(
+                    cfg,
+                    lambda db: web_rbac.effective_role(
+                        db, int(user["user_id"]), admin_ids=cfg.admin_ids
+                    ),
+                )
+            )
+            user["role"] = role
+            user["admin"] = web_rbac.has_role(role, web_rbac.ROLE_ADMIN)
             payload: dict[str, Any] = {"user": user, "csrf_token": csrf_token}
             if extra:
                 payload.update(extra)
@@ -1295,11 +1309,30 @@ def make_wsgi_app(
         if method == "GET" and (path == "/api/v1/blog" or path.startswith("/api/v1/blog/")):
             cfg = _get_settings()
             if path == "/api/v1/blog":
-                limit, offset = _paging(_query_params(environ), default=20, maximum=50)
-                payload = asyncio.run(_with_db(cfg, lambda db: db.blog.list_published(limit=limit, offset=offset)))
+                params = _query_params(environ)
+                limit, offset = _paging(params, default=20, maximum=50)
+                category = str(params.get("category") or "").strip() or None
+                tag = str(params.get("tag") or "").strip() or None
+                payload = asyncio.run(
+                    _with_db(
+                        cfg,
+                        lambda db: db.blog.list_published(
+                            limit=limit, offset=offset, category=category, tag=tag
+                        ),
+                    )
+                )
+                return _json_response(start_response, "200 OK", payload)
+            if path == "/api/v1/blog/taxonomy":
+                payload = asyncio.run(_with_db(cfg, lambda db: db.blog.taxonomy()))
                 return _json_response(start_response, "200 OK", payload)
             slug = path[len("/api/v1/blog/"):]
-            if len(slug) > 120 or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug) is None:
+            # Slugs are generated from titles, so Persian letters are legal;
+            # anything outside the slug grammar is an honest 404.
+            if (
+                len(slug) > 160
+                or re.fullmatch(r"[0-9a-z\u0600-\u06ff]+(?:-[0-9a-z\u0600-\u06ff]+)*", slug)
+                is None
+            ):
                 return _json_response(start_response, "404 Not Found", {"error": "not found"})
             article = asyncio.run(_with_db(cfg, lambda db: db.blog.published_by_slug(slug)))
             if article is None:
@@ -1447,6 +1480,20 @@ def make_wsgi_app(
                             {"error": csrf_err},
                             method=method,
                         )
+
+            # -------------------------------------------- Administrative API
+            # Every /api/v1/admin/* path is dispatched here, after the
+            # credential and CSRF gates above. The dispatcher resolves the
+            # caller's role first and answers 403 for non-admins before any
+            # handler runs — React hiding a button is never authorization.
+            from . import web_admin  # noqa: PLC0415 - avoids an import cycle
+
+            admin_response = web_admin.handle(
+                environ, start_response, cfg, method, path, int(user_id),
+                with_db=_with_db,
+            )
+            if admin_response is not None:
+                return admin_response
 
             # ------------------------------------------------ Account APIs
             if path in {"/api/me", "/api/v1/me"} and method == "GET":
@@ -2421,71 +2468,9 @@ def make_wsgi_app(
                 )
 
             # ------------------------------------------ Admin Moderation APIs
-            if path == "/api/v1/admin/explore/pending" and method == "GET":
-                if user_id not in cfg.admin_ids:
-                    return _json_response(
-                        start_response, "403 Forbidden", {"error": "forbidden"}
-                    )
-
-                async def _pending(db: Database) -> dict[str, Any]:
-                    rows = await db.db.execute_fetchall(
-                        """
-                        SELECT question_id, topic, difficulty, question_text, options_json,
-                               correct_index, explanation, status, created_at
-                        FROM explore_questions
-                        WHERE status = 'pending'
-                        ORDER BY question_id ASC LIMIT 50
-                        """
-                    )
-                    items: list[dict[str, Any]] = []
-                    for row in rows:
-                        item = dict(row)
-                        raw_options = item.get("options_json")
-                        try:
-                            options = json.loads(raw_options) if isinstance(raw_options, str) else raw_options
-                        except Exception:
-                            options = []
-                        if not isinstance(options, list):
-                            options = []
-                        item["options"] = options
-                        items.append(item)
-                    return {"items": items}
-
-                return _json_response(
-                    start_response, "200 OK", asyncio.run(_with_db(cfg, _pending))
-                )
-
-            if path == "/api/v1/admin/explore/moderate" and method == "POST":
-                if user_id not in cfg.admin_ids:
-                    return _json_response(
-                        start_response, "403 Forbidden", {"error": "forbidden"}
-                    )
-                body = _read_json_body(environ)
-                moderation_qid = body.get("question_id")
-                action = str(body.get("action") or "").strip()
-                if isinstance(moderation_qid, bool) or not isinstance(moderation_qid, int) or action not in {"approve", "reject"}:
-                    return _json_response(
-                        start_response, "400 Bad Request", {"error": "invalid payload"}
-                    )
-                new_status = "approved" if action == "approve" else "rejected"
-
-                async def _mod(db: Database) -> bool:
-                    cur = await db.db.execute(
-                        "UPDATE explore_questions SET status = ? WHERE question_id = ?",
-                        (new_status, moderation_qid),
-                    )
-                    await db.db.commit()
-                    return cur.rowcount > 0
-
-                if not asyncio.run(_with_db(cfg, _mod)):
-                    return _json_response(
-                        start_response, "404 Not Found", {"error": "not found"}
-                    )
-                return _json_response(
-                    start_response,
-                    "200 OK",
-                    {"question_id": moderation_qid, "status": new_status},
-                )
+            # (Handled by the ``web_admin`` dispatcher above: explore pending
+            # and moderate now require an administrative role from the
+            # database/ADMIN_IDS and write audit rows for every decision.)
 
             # ------------------------------------------------ Explore APIs
             if path == "/api/v1/explore/feed" and method == "GET":

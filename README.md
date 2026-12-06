@@ -46,10 +46,13 @@ as partial instead of being described as complete. See the canonical
 ## Telegram Mini App
 
 The Vite build now mounts a public React website at `/` alongside the same-origin
-JSON API. The public blog uses real API data; independent login, the application
-and admin screens are not yet available. The legacy Telegram Mini App components
-remain in the repository but are not mounted by this build. The existing private
-API still validates Telegram `initData`. See
+JSON API. The public blog uses real API data (published articles only, rendered
+through a safe Markdown renderer), and the site ships independent session login,
+the study application, and the administrative dashboard + blog CMS under
+`/admin` (role-gated: user / admin / super admin, enforced on the server — see
+[docs/PERMISSIONS.md](docs/PERMISSIONS.md)). The legacy Telegram Mini App
+components remain in the repository but are not mounted by this build. The
+existing private API still validates Telegram `initData`. See
 [Architecture](ARCHITECTURE.md), the [API contract](API_CONTRACT.md) and
 [Mini App design](miniapp/DESIGN.md).
 

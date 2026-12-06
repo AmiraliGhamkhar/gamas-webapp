@@ -6,6 +6,23 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Added the RBAC layer, the administrative dashboard and the blog CMS.
+  `internal_users.role` (user / admin / super admin, backfilled so existing
+  operators keep every permission) is resolved server-side for every
+  `/api/v1/admin/*` request — before routing, so refusals are uniform — and
+  super-admin-only capabilities (role changes, credit grants, payment review,
+  article delete) are enforced in the handler regardless of what the UI shows.
+  The dashboard (`/admin`) ships overview, users, jobs, payments, credit
+  transactions, blog, explore moderation, reports, operational status and audit
+  screens backed by real reporting endpoints; the blog CMS covers the full
+  draft → publish → unpublish → archive → restore → delete lifecycle with a
+  RTL-friendly Markdown editor, live preview, unique slugs and scheduled
+  publication. The public journal gained category/tag filters, taxonomy,
+  Markdown bodies rendered through a safe allowlist renderer (raw HTML is
+  never executed) and SEO metadata. Every administrative mutation writes an
+  append-only audit event. See [API_CONTRACT](../API_CONTRACT.md) and
+  [PERMISSIONS](PERMISSIONS.md); tests: `tests/test_web_admin.py`,
+  `tests/test_blog_cms.py`, `miniapp/src/test/{admin,markdown,blog_public}.test.tsx`.
 - Added local browser-based TinyASR Persian/English speech recognition. The
   model and WASM runtime are fetched once into OPFS/IndexedDB with SHA-256
   verification and resumable, cancellable downloads; audio/video is decoded and

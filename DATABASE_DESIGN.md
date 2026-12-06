@@ -26,7 +26,10 @@ tables are marked):
 - **Learning and public Explore:** `quiz_sessions`, `quiz_questions`,
   `quiz_answers`, `explore_questions`, `explore_impressions`,
   `user_topic_preferences`, `reward_points_ledger`, `reward_redemptions`.
-- **Public content:** `blog_articles` (draft and published article metadata and plain-text body).
+- **Public content:** `blog_articles` (article metadata; Markdown or plain
+  body with `body_format`; public queries return published rows only).
+- **Administration:** `internal_users.role` (RBAC), `internal_users_audit_events`
+  and `admin_financial_events` (append-only audit; see `docs/PERMISSIONS.md`).
 - **Support and operations:** `support_tickets`, `support_messages`,
   `support_ticket_seq`, `pending_gate_actions`, `learning_charges`, `audit`,
   `broadcast_runs`, `runtime_metric_totals`, `speaker_names`,
@@ -55,14 +58,26 @@ and remaining cutover requirements are in [Identity transition](docs/IDENTITY_TR
 Back up the database before migration; rolling back migration 045 requires
 restoring a matching database backup, not merely rolling back application code.
 
-## Blog articles (migration 046)
+## Blog articles (migrations 046 + 051)
 
 `blog_articles` stores unique slugs, text, category, JSON tags, cover URL,
 reading time, SEO metadata, author, status and publication timestamps. Public
 queries only return published articles with a valid non-future publication
-instant. There is no web authoring or admin publication API yet; content and
-cover URLs must not be treated as trusted HTML. This migration does not change
-any financial or user-owned tables.
+instant; `GET /api/v1/blog/{slug}` alone can return a non-published row, via a
+one-time signed preview token.
+
+Migration 051 rebuilt the table for the CMS: `body_format` (`markdown` |
+`plain`), `author_user_id` (FK to `internal_users`, `ON DELETE SET NULL`),
+`archived` folded into `status`, `published_at` invariant (set exactly once,
+on first publication; null iff not published), and a `UNIQUE` slug (the
+partial index was replaced by a full constraint inside the rebuilt table).
+Slug validation is one canonical grammar (`[a-z0-9\u0600-\u06ff]+(-[a-z0-9\u0600-\u06ff]+)*`)
+so a generated slug and a user-supplied slug can never diverge.
+
+The same migration added `internal_users.role` (RBAC, see
+`docs/PERMISSIONS.md`), the append-only `internal_users_audit_events` ledger
+and `admin_financial_events`. No financial or user-owned rows are modified by
+the migration itself.
 
 ## 2. Study Packs (migration 037)
 

@@ -60,10 +60,18 @@ run the Telethon event loop. Deployment and health-check behavior are in
   A standard-library WSGI handler validates Telegram `initData`, scopes reads
   and mutations to that user, and serves private assets. The route contract is
   in [API_CONTRACT.md](API_CONTRACT.md).
-- **Frontend — `miniapp/`.** React/TypeScript/Vite builds a root-mounted public
-  site with client-side routing and public blog reads. Independent application,
-  authentication and admin pages are not yet implemented. The legacy Telegram
-  `miniapp/src/App.tsx` is retained but not mounted; it owns local tab state:
+- **Frontend — `miniapp/`.** React/TypeScript/Vite builds a root-mounted site
+  with client-side routing: the public pages (journal, booklet jobs, study
+  packs, review, explore, wallet/redeem), the independent session-based
+  application (`WebApp.tsx`: application, study pack library, review, account)
+  and the administrative dashboard + blog CMS (`/admin/*`, role-gated screens
+  under `pages/admin/` with `RequireAuth adminOnly` and a `useAuth()` role
+  mirror). The blog renders Markdown through the allowlist renderer in
+  `src/lib/markdown.tsx` — raw HTML in stored content is never executed. The
+  role shown in the UI is display-only; the API re-authorizes every
+  administrative request (see [docs/PERMISSIONS.md](docs/PERMISSIONS.md)). The
+  legacy Telegram `miniapp/src/App.tsx` is retained but not mounted; it owns
+  local tab state:
   it opens on **مرور**, then exposes **مرور · کتابخانه · اکسپلور · حساب من**
   in the bottom navigation. Tabs mount on first visit and remain hidden when
   inactive. A Study Pack's Review action switches to Review with that pack

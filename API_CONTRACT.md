@@ -31,9 +31,14 @@ readable `gamas_csrf` cookie and hash to the session's stored `csrf_hash`;
 failure is `403 {"error": "csrf"}`. Requests authenticated by `initData` carry
 an explicit header and are exempt.
 
-Admin routes additionally require the authenticated id to be in `ADMIN_IDS`;
-otherwise `403 Forbidden`. Web account ids are the synthetic negative ids
-reported by the session payload, so they can be listed in `ADMIN_IDS` too.
+Administrative routes additionally require an administrative **role**
+(`gamas_bot/web_rbac.py`); otherwise `403 Forbidden` with
+`{"error": "forbidden"}` — before any handler runs, for known and unknown
+admin paths alike. The effective role is the highest of the persisted `role`
+column on `internal_users` (`user` < `admin` < `super_admin`, migration 051)
+and membership of the ownership key in `ADMIN_IDS`, which maps to
+`super_admin` so existing operators keep every permission they already had.
+See [docs/PERMISSIONS.md](docs/PERMISSIONS.md) for the capability map.
 
 ## Web sessions
 
@@ -56,8 +61,11 @@ accepted from `localStorage` or request bodies — only from the cookie.
 | `POST /api/v1/auth/password/change` | `{"current_password", "new_password"}` | `200 {"ok": true}` (session required); other sessions are revoked. `400 {"error": "invalid_credentials"\|"weak_password"}`. |
 
 The `user` payload is `{"user_id", "email", "display_name", "email_verified",
-"admin"}`. `user_id` is the account's ownership key (synthetic negative for web
-accounts); `admin` reports membership in `ADMIN_IDS`. Registration and
+"admin", "role"}`. `user_id` is the account's ownership key (synthetic negative
+for web accounts); `admin` is true when `role` is `admin` or `super_admin`, and
+`role` is the server-resolved role (`user` | `admin` | `super_admin`). The
+client mirrors these facts for rendering only — every administrative route
+re-resolves the role server-side. Registration and
 `session` rotate the CSRF token, and authentication rotates the session token
 itself (a presented session is revoked at login — session fixation protection).
 All auth mutations require the CSRF pair. Every auth `POST` is additionally
@@ -86,16 +94,18 @@ verification is a trust marker: it is never required to sign in.
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/blog?limit=&offset=` | `{articles, limit, offset, total}`; limit defaults to 20 and clamps to 1–50; offset clamps to 0–1,000,000. Only published articles whose publication time is not in the future appear. Listing omits the body. |
-| `GET /api/v1/blog/{slug}` | `{article}` including `body_text`, or 404 for absent, draft, future or invalid slugs. Slugs consist of lowercase ASCII letters/digits separated by single hyphens, at most 120 characters. |
+| `GET /api/v1/blog?limit=&offset=&category=&tag=` | `{articles, limit, offset, total}`; limit defaults to 20 and clamps to 1–50; offset clamps to 0–1,000,000. Only published articles whose publication time is not in the future appear; `category` (exact) and `tag` (membership) narrow the page. Listing omits the body. |
+| `GET /api/v1/blog/{slug}` | `{article}` including `body_text` and `body_format`, or 404 for absent, draft, archived, future or invalid slugs. Slugs consist of lowercase letters/digits (Persian letters included) separated by single hyphens, at most 160 characters. |
+| `GET /api/v1/blog/taxonomy` | `{categories: [{name, count}], tags: [{name, count}]}` computed over **published** articles only. |
 
 Articles include `slug`, `title`, `excerpt`, `category`, `tags`, `cover_url`,
 `reading_minutes`, `seo_title`, `seo_description`, `author_name`,
-`published_at`, and `updated_at`. `body_text` and other text fields are plain
-text, not trusted HTML; clients must escape them. These endpoints are public and
-read-only. Admin blog authoring, publishing, media handling and validation are
-not implemented. The new table must not be populated with untrusted content
-without a properly authorized and audited management workflow.
+`published_at`, `updated_at`, and `body_format` (`markdown` for CMS content,
+`plain` for legacy rows). `body_text` is stored as Markdown source or plain
+text — never trusted HTML; clients render it through an allowlist renderer
+(the miniapp's `lib/markdown.tsx`, which produces React nodes only and never
+interprets raw HTML). These endpoints are public and read-only; the complete
+write lifecycle lives behind the administrative API below.
 
 ## Booklet jobs
 
@@ -259,12 +269,97 @@ Pagination is stable because the seen-question filter and the ranking are both
 deterministic for a fixed database state; the served-id set closes the window
 between "served" and "impressioned".
 
-## Admin moderation
+## Administrative API
+
+Served by `gamas_bot/web_admin.py`, delegated from the Mini App WSGI router for
+every `path.startswith("/api/v1/admin/")`. Every route requires a session (or
+`initData`), the CSRF pair on mutations, and an administrative role resolved
+server-side; super-admin-only capabilities are noted per row and enforced
+independently of the caller's other permissions. State changes write an
+attributable, append-only row to `internal_users_audit_events` (see
+[docs/PERMISSIONS.md](docs/PERMISSIONS.md)).
+
+### Overview & operational status
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/explore/pending` | `{"items": [...]}` (latest 50 `pending` questions), `403` for non-admins |
-| `POST /api/v1/admin/explore/moderate` (`{"question_id", "action": "approve"\|"reject"}`) | `{"question_id", "status"}`, `404` for an unknown id |
+| `GET /api/v1/admin/overview?days=1\|7\|30` | `{period, users, processing, payments, health, queue, blog, pending_review_payments}` — real counts from the billing, queue, payments, health and blog repositories; `days` clamps to 1–30, default 7. |
+| `GET /api/v1/admin/status` | Live process/queue/database snapshot: `{queue, health, payments, credits, blog, system}` (the web process's queue views are `null`; SQLite reports `rows`/`wal_bytes`, and `db_bytes` is null because the live size probe is not portable). |
+
+### Users (role & moderation)
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/admin/users?limit=&offset=&q=` | `{users, limit, offset, total}` — newest first, latest 20 by default (clamped 1–50 / 0–1,000,000), `q` matches email/username/display name case-insensitively. |
+| `GET /api/v1/admin/users/{id}` | `{user: {..., role, available_seconds, delivered_seconds, banned, is_unlimited, plan}, payments, credit_events, audit_events}`; `404` for unknown ids (all admin ids are real accounts), `403` without permission. |
+| `POST /api/v1/admin/users/{id}/ban` `{"banned": true\|false}` | `{user_id, banned}` — **super admin only.** |
+| `PUT /api/v1/admin/users/{id}/role` `{"role": "user"\|"admin"\|"super_admin"}` | `{user_id, role, previous_role}` — **super admin only.** Nobody may assign `super_admin` (the ambient role is already that, or comes from `ADMIN_IDS`), demote themselves, demote the last remaining super admin, or touch a role outside this table. The old role is written to the audit event before the row changes, so every change is attributable. |
+
+### Jobs & payments
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/admin/jobs?status=&limit=&offset=` | `{jobs, limit, offset, total}` — delivery state per row (`delivered` / `partial` / `undelivered`, `delivered_at`, `partial_detail`), newest first. |
+| `GET /api/v1/admin/payments?status=&limit=&offset=` | `{payments, limit, offset, total}` — every row of `payments` including `receipt_url` and `admin_notes`. |
+| `GET /api/v1/admin/payments/reviewable?limit=` | `{payments}` — manual payments that actually have a receipt and are still `pending` (or `expired` and expired < 7 days ago). |
+| `POST /api/v1/admin/payments/{id}/approve` `{"credit_seconds"?}` | `{payment_id, status}` — idempotent for an already-approved row; writes an `admin_financial_events` entry (super admin + `payments.approve` only). |
+| `POST /api/v1/admin/payments/{id}/deny` `{"reason"}` | `{payment_id, status}` — non-empty reason, same idempotency and accounting rules. |
+
+### Credit transactions
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/admin/credit-events?limit=&offset=` | `{events, limit, offset, total}` — newest 50 first, clamped 1–200 / 0–1,000,000. |
+| `POST /api/v1/admin/credits/grant` `{"user_id", "seconds", "reason"}` | `{balance}` — **super admin only.** `user_id` may be a positive `internal_users.id` or a negative web-account id (resolved, `404` if unknown); `seconds` > 0 and ≤ 31,536,000; reason non-empty. The lot, the ledger credit and the audit event commit in one transaction. |
+
+### Explore moderation
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/admin/explore/pending` | `{"items": [...]}` (latest 50 `pending` questions) |
+| `POST /api/v1/admin/explore/moderate` (`{"question_id", "action": "approve"\|"reject"}`) | `{"question_id", "status"}`, `404` for an unknown id, `409` when a concurrent moderator already resolved it. `rejections` is capped at 10/day per user and an approval never resurrects a rejected question. |
+
+### Blog CMS
+
+Article payloads everywhere are `article_id`, `slug`, `title`, `body_text`,
+`body_format` (`markdown` | `plain`), `excerpt`, `category`, `tags[]`,
+`cover_url`, `reading_minutes`, `seo_title`, `seo_description`, `author_name`,
+`author_user_id`, `status` (`draft` | `published` | `archived`), `created_at`,
+`updated_at`, `published_at` (null until first publication).
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/admin/blog?status=&q=&limit=&offset=` | `{articles, limit, offset, total, counts: {draft, published, archived}}` — all statuses, newest first. |
+| `GET /api/v1/admin/blog/{id}` | `{article}`, `404` unknown. |
+| `POST /api/v1/admin/blog` | `201 {article}` — **create a draft.** Required `title`; `slug` is generated when absent. |
+| `PUT /api/v1/admin/blog/{id}` | `{article}` — any provided field; `slug` changes re-validate uniqueness; setting `status` runs the same transition guards as the dedicated actions. |
+| `DELETE /api/v1/admin/blog/{id}` | `{"deleted": true}` — **super admin only** (hard delete, audited); `404` for unknown ids so probing never confirms existence. |
+| `POST /api/v1/admin/blog/{id}/publish` | `{article}` — draft or archived → published. A future `publish_at` schedules `published_at` without exposing the row publicly. |
+| `POST /api/v1/admin/blog/{id}/unpublish` | `{article}` — published → draft, `published_at` preserved for the audit trail. |
+| `POST /api/v1/admin/blog/{id}/archive` | `{article}` — draft → archived. |
+| `POST /api/v1/admin/blog/{id}/restore` | `{article}` — archived → draft. |
+| `POST /api/v1/admin/blog/{id}/preview-token` | `{token, expires_in}` — 5-minute one-use signed preview grant. |
+| `GET /api/v1/blog/preview?token=...` | `{article}` — the sole route outside `/admin/` that can read non-published rows; expired/invalid tokens are `400`/`404`. |
+
+Text validation applies to **every** write: control-character stripping (with
+the ZWNJ exception for Persian), no `<script>`/`on...=`/`javascript:`/`data:`
+payloads, 4–200 title, ≤ 160 slug, ≤ 12,000 body, ≤ 512 per tag, ≤ 20 tags,
+≤ 10 categories, ≤ 200 chars in every other string. `content_url`/`cover_url`
+must be http(s) or site-relative.
+
+### Categories
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/admin/blog/categories` | `{categories: [{name, article_count, published_count}]}` — derived live from articles. |
+| `PATCH /api/v1/admin/blog/categories` `{"from", "to"}` | `{categories}` — rename everywhere in one transaction (`404` unknown source, `409` empty/duplicate destination). |
+
+### Reports & audit
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/admin/reports` | `{jobs, delivered_jobs, credits, credit_grants, payments, users, revenue, blog, explore}` — the same reporting repository behind `overview`. |
+| `GET /api/v1/admin/audit?limit=&offset=` | `{entries: [{action, admin_id, detail, subject_user, created_at}], limit, offset, total}` — newest 50 first. `action` is a fixed enum (`article_create/update/publish/unpublish/archive/restore/delete`, `credit_grant`, `payment_approve/deny`, `role_change`, `user_ban/unban`, `explore_moderate`, `blog_category_rename`); `admin_id` is `NULL` only for system-written financial entries. |
 
 ## Rewards
 
