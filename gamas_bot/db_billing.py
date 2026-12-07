@@ -509,6 +509,40 @@ class BillingRepositoryMixin(DatabaseCore):
                 )
                 return
 
+    async def settle_hold_for_job(
+        self,
+        submission_id: int,
+        measured_seconds: int,
+        *,
+        job_id: str,
+        worker_id: str,
+        lease_token: str,
+    ) -> str:
+        """Atomically verify the worker's active lease and settle the job's hold.
+
+        Prevents a split-brain or lease-expired worker from charging a user's
+        credits after another worker recovered, reassigned, or failed the job.
+        """
+        from .db_jobs import LeaseLostError, iso_utc_precise
+
+        async with self._transaction():
+            now_dt = self._now()
+            now_str = iso_utc_precise(now_dt)
+            lease_rows = await _rows(
+                self.db,
+                "SELECT 1 FROM jobs "
+                "WHERE job_id = ? AND status = 'running' "
+                "  AND worker_id = ? AND lease_token = ? "
+                "  AND locked_until > ?",
+                (str(job_id), str(worker_id).strip(), str(lease_token), now_str),
+            )
+            if not lease_rows:
+                raise LeaseLostError(
+                    str(job_id), "worker lease expired or reassigned before settlement"
+                )
+            now = iso(now_dt)
+            return await self._settle_hold_locked(submission_id, measured_seconds, now)
+
     async def _settle_hold_locked(
         self, submission_id: int, measured_seconds: int, now: str
     ) -> str:
@@ -566,7 +600,7 @@ class BillingRepositoryMixin(DatabaseCore):
         )
         await self._link_job_billing_locked(
             submission_id,
-            "unlimited" if unlimited else "settled",
+            "released" if unlimited else "settled",
             now=now,
         )
         return "unlimited" if unlimited else "settled"
@@ -968,23 +1002,23 @@ class BillingRepositoryMixin(DatabaseCore):
         # tests) flips the guard and records who did it. The toggle is rare,
         # audited and idempotent, so it needs no uncommitted sub-transaction.
         now = iso(self._now())
-        await self.db.execute(
-            "INSERT INTO ledger_guard(id, writes_allowed, reason, updated_at) "
-            "VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
-            "writes_allowed = excluded.writes_allowed, "
-            "reason = excluded.reason, updated_at = excluded.updated_at",
-            (1 if allowed else 0, str(reason)[:400], now),
-        )
-        await self.db.execute(
-            "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
-            "VALUES (0, ?, ?, NULL, ?)",
-            (
-                "ledger_maintenance_on" if allowed else "ledger_maintenance_off",
-                f"operator:{operator_id} reason:{str(reason)[:200]}",
-                now,
-            ),
-        )
-        await self.db.commit()
+        async with self._transaction():
+            await self.db.execute(
+                "INSERT INTO ledger_guard(id, writes_allowed, reason, updated_at) "
+                "VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                "writes_allowed = excluded.writes_allowed, "
+                "reason = excluded.reason, updated_at = excluded.updated_at",
+                (1 if allowed else 0, str(reason)[:400], now),
+            )
+            await self.db.execute(
+                "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
+                "VALUES (0, ?, ?, NULL, ?)",
+                (
+                    "ledger_maintenance_on" if allowed else "ledger_maintenance_off",
+                    f"operator:{operator_id} reason:{str(reason)[:200]}",
+                    now,
+                ),
+            )
         logger.warning(
             "ledger append-only guard changed allowed=%s operator=%s",
             bool(allowed),

@@ -1105,7 +1105,35 @@ class DurableJobWorker:
             )
 
 
-async def _run_standalone_worker(settings: Settings, *, once: bool = False) -> int:
+async def sync_plans_from_settings(db: Any, settings: Settings) -> int:
+    """Sync the purchasable standard plan catalog into SQLite without Telegram.
+
+    Mirrors the catalog sync previously performed only by ``GamasBot.start()``,
+    so standalone web + worker deployments expose priced plans immediately.
+    """
+    from .billing import plan_catalog
+
+    rows = [
+        {
+            "code": plan.code,
+            "hours": plan.included_seconds / 3600,
+            "original_price": plan.original_price_toman,
+            "price": plan.price_toman,
+            "validity_days": plan.validity_days,
+        }
+        for plan in plan_catalog(settings.tariff_values())
+        if not plan.is_free and plan.purchase_available
+    ]
+    await db.sync_plans(rows, full_sync=True)
+    return len(rows)
+
+
+async def _run_standalone_worker(
+    settings: Settings,
+    *,
+    once: bool = False,
+    sync_plans: bool = False,
+) -> int:
     import aiohttp
     from concurrent.futures import ThreadPoolExecutor
 
@@ -1121,6 +1149,9 @@ async def _run_standalone_worker(settings: Settings, *, once: bool = False) -> i
 
     db = Database(settings.db_path)
     await db.connect()
+    if sync_plans:
+        synced = await sync_plans_from_settings(db, settings)
+        logger.info("Synced %d purchasable plan catalog entries", synced)
     connector = aiohttp.TCPConnector(
         limit=settings.llm_connector_limit,
         limit_per_host=settings.llm_connector_limit_per_host,
@@ -1132,7 +1163,12 @@ async def _run_standalone_worker(settings: Settings, *, once: bool = False) -> i
         connector=connector,
     )
     registry = JobHandlerRegistry()
-    register_default_handlers(registry, settings=settings, http_session=http_session)
+    register_default_handlers(
+        registry,
+        settings=settings,
+        http_session=http_session,
+        storage_root=settings.db_path.parent / "job_inputs",
+    )
     worker = DurableJobWorker(
         db,
         registry,
@@ -1184,13 +1220,16 @@ def main(argv: list[str] | None = None) -> None:
 
     args = sys.argv[1:] if argv is None else list(argv)
     once = "--once" in args
+    sync_plans = "--sync-plans" in args
     if hasattr(os, "umask"):
         os.umask(0o077)
     configure_logging()
     settings = from_env()
     configure_logging(settings)
     try:
-        code = asyncio.run(_run_standalone_worker(settings, once=once))
+        code = asyncio.run(
+            _run_standalone_worker(settings, once=once, sync_plans=sync_plans)
+        )
     except (KeyboardInterrupt, asyncio.CancelledError):
         code = 0
     raise SystemExit(code)

@@ -81,7 +81,7 @@ def summarize_daily(
             continue
 
     days_out = []
-    totals = {
+    totals: dict[str, Any] = {
         "days": days,
         "total": 0,
         "terminal": 0,

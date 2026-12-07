@@ -43,6 +43,11 @@ export function AdminBlogEditorPage() {
   const bodyRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
+    setLoaded(false);
+    setCurrent(null);
+  }, [articleId]);
+
+  useEffect(() => {
     const article = existing.data?.article;
     if (!article || loaded) return;
     setForm({
@@ -156,8 +161,8 @@ export function AdminBlogEditorPage() {
     run(
       action,
       async () => {
-        // A brand-new article must exist on the server before it can move
-        // states: save it as a draft first, then apply the transition.
+        // Persist current form edits before transitioning status so publishing
+        // never silently publishes stale server content.
         let targetId = current?.article_id ?? articleId;
         if (!targetId) {
           const created = await api.admin.blogCreate(payload());
@@ -165,6 +170,9 @@ export function AdminBlogEditorPage() {
           setLoaded(true);
           targetId = created.article.article_id;
           navigate(`/admin/blog/${targetId}`, { replace: true });
+        } else if (action === "publish") {
+          const updated = await api.admin.blogUpdate(targetId, payload());
+          setCurrent(updated.article);
         }
         const result = await api.admin.blogSetStatus(targetId, action);
         setCurrent(result.article);
@@ -177,18 +185,19 @@ export function AdminBlogEditorPage() {
           : "بایگانی شد.",
     );
 
-  const remove = () =>
-    run(
+  const remove = () => {
+    const targetId = current?.article_id ?? articleId;
+    if (!targetId) return;
+    if (!window.confirm("مقاله برای همیشه حذف شود؟")) return;
+    void run(
       "delete",
       async () => {
-        const targetId = current?.article_id ?? articleId;
-        if (!targetId) return;
-        if (!window.confirm("مقاله برای همیشه حذف شود؟")) return;
         await api.admin.blogDelete(targetId);
         navigate("/admin/blog", { replace: true });
       },
       "حذف شد.",
     );
+  };
 
   if (existing.loading && articleId && !current) {
     return (

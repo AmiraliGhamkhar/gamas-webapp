@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sqlite3
 import unicodedata
 from typing import Any
 
@@ -62,19 +63,34 @@ class BlogError(Exception):
         self.status = status
 
 
-def slugify(title: str) -> str:
-    """A predictable slug from a title: lowercase, hyphen-separated, Unicode.
+_SLUG_CHAR_RE = re.compile(r"[0-9a-z\u0600-\u06ff]")
 
-    Persian titles keep their letters (``مقاله-آموزشی``); punctuation and
-    whitespace collapse into single hyphens. An empty result (all punctuation)
-    falls back to ``article`` so a slug is never blank.
+
+def slugify(title: str) -> str:
+    """A predictable slug from a title matching :data:`_SLUG_RE`.
+
+    Persian letters (U+0600–U+06FF) and ASCII alphanumerics stay intact;
+    accented Latin letters fold to ASCII base letters (e.g. ``é`` → ``e``);
+    all other characters collapse into single hyphens so generated slugs are
+    always reachable on ``GET /api/v1/blog/<slug>``. An empty result falls
+    back to ``article``.
     """
     normalized = unicodedata.normalize("NFKC", str(title or "")).lower()
     parts: list[str] = []
     current: list[str] = []
     for ch in normalized:
-        if ch.isalnum():
+        if unicodedata.category(ch) == "Mn":
+            # Drop combining marks (e.g. Persian hamza-above ٔ in نکتهٔ) without splitting the word.
+            continue
+        if _SLUG_CHAR_RE.fullmatch(ch):
             current.append(ch)
+            continue
+        # Fold accented Latin letters (e.g. café -> cafe) to ASCII base chars
+        # without decomposing Persian/Arabic letters into combining marks.
+        decomposed = unicodedata.normalize("NFKD", ch)
+        ascii_base = "".join(c for c in decomposed if "a" <= c <= "z" or "0" <= c <= "9")
+        if ascii_base:
+            current.append(ascii_base)
         elif current:
             parts.append("".join(current))
             current = []
@@ -127,7 +143,11 @@ def _validate_cover(value: Any) -> str | None:
     raw = str(value if value is not None else "").strip()
     if not raw:
         return None
-    if len(raw) > 1000 or not (raw.startswith("https://") or raw.startswith("http://") or raw.startswith("/")):
+    if (
+        len(raw) > 1000
+        or raw.startswith("//")
+        or not (raw.startswith("https://") or raw.startswith("http://") or raw.startswith("/"))
+    ):
         raise BlogError("invalid_cover_url")
     return raw
 
@@ -164,7 +184,13 @@ def _article(row: Any) -> dict[str, Any]:
 
 def _tag_clause(tag: str) -> tuple[str, str]:
     """Portable membership test for a tags_json array (no JSON1 dependency)."""
-    needle = json.dumps(str(tag), ensure_ascii=False).strip('"').replace("%", r"\%").replace("_", r"\_")
+    needle = (
+        json.dumps(str(tag), ensure_ascii=False)
+        .strip('"')
+        .replace("\\", "\\\\")
+        .replace("%", r"\%")
+        .replace("_", r"\_")
+    )
     return "tags_json LIKE ? ESCAPE '\\'", f'%"{needle}"%'
 
 
@@ -261,7 +287,7 @@ class BlogRepository:
             token = _single_line(query, 120)
             if token:
                 where += " AND (title LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\')"
-                escaped = token.replace("%", r"\%").replace("_", r"\_")
+                escaped = token.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
                 params.extend([f"%{escaped}%", f"%{escaped}%"])
         rows = await _rows(
             self._core.read_db,
@@ -301,7 +327,7 @@ class BlogRepository:
         if excluding is not None:
             query += " AND article_id != ?"
             params.append(int(excluding))
-        rows = await _rows(self._core.read_db, query, params)
+        rows = await _rows(self._core.db, query, params)
         return not rows
 
     async def _unique_slug(self, title: str, requested: Any, *, excluding: int | None = None) -> str:
@@ -329,7 +355,6 @@ class BlogRepository:
     ) -> dict[str, Any]:
         title = _single_line(payload.get("title"), _TITLE_MAX, required=True)
         body = _body_text(payload.get("body_text"))
-        slug = await self._unique_slug(title, payload.get("slug"))
         now = iso(self._core._now())
         excerpt = _single_line(payload.get("excerpt"), _EXCERPT_MAX)
         category = _single_line(payload.get("category"), _CATEGORY_MAX)
@@ -339,26 +364,31 @@ class BlogRepository:
         seo_desc = _single_line(payload.get("seo_description"), _SEO_DESC_MAX)
         author = _single_line(payload.get("author_name") or author_name, 120)
         minutes = _reading_minutes(body)
-        async with self._core._transaction():
-            cursor = await self._core.db.execute(
-                "INSERT INTO blog_articles(slug, title, body_text, body_format, "
-                "excerpt, category, tags_json, cover_url, reading_minutes, "
-                "seo_title, seo_description, author_name, author_user_id, "
-                "status, created_at, updated_at, published_at) "
-                "VALUES (?, ?, ?, 'markdown', ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                "'draft', ?, ?, NULL)",
-                (
-                    slug, title, body, excerpt, category, json.dumps(tags, ensure_ascii=False),
-                    cover, minutes, seo_title, seo_desc, author,
-                    int(actor_id), now, now,
-                ),
-            )
-            article_id = int(cursor.lastrowid or 0)
-            await self._core.db.execute(
-                "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
-                "VALUES (?, 'article_create', ?, NULL, ?)",
-                (int(actor_id), f"slug:{slug}", now),
-            )
+        requested_slug = payload.get("slug")
+        try:
+            async with self._core._transaction():
+                slug = await self._unique_slug(title, requested_slug)
+                cursor = await self._core.db.execute(
+                    "INSERT INTO blog_articles(slug, title, body_text, body_format, "
+                    "excerpt, category, tags_json, cover_url, reading_minutes, "
+                    "seo_title, seo_description, author_name, author_user_id, "
+                    "status, created_at, updated_at, published_at) "
+                    "VALUES (?, ?, ?, 'markdown', ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                    "'draft', ?, ?, NULL)",
+                    (
+                        slug, title, body, excerpt, category, json.dumps(tags, ensure_ascii=False),
+                        cover, minutes, seo_title, seo_desc, author,
+                        int(actor_id), now, now,
+                    ),
+                )
+                article_id = int(cursor.lastrowid or 0)
+                await self._core.db.execute(
+                    "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
+                    "VALUES (?, 'article_create', ?, NULL, ?)",
+                    (int(actor_id), f"slug:{slug}", now),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise BlogError("slug_taken", 409) from exc
         created = await self.admin_get(article_id)
         assert created is not None
         return created
@@ -381,13 +411,8 @@ class BlogRepository:
             params.append(body)
             sets.append("reading_minutes = ?")
             params.append(_reading_minutes(body))
-        if "slug" in payload and payload.get("slug") is not None:
-            slug = await self._unique_slug(
-                str(payload.get("title") or current["title"]), payload.get("slug"),
-                excluding=int(article_id),
-            )
-            sets.append("slug = ?")
-            params.append(slug)
+        requested_slug_present = "slug" in payload and payload.get("slug") is not None
+        requested_slug = payload.get("slug") if requested_slug_present else None
         for column, maximum in (
             ("excerpt", _EXCERPT_MAX),
             ("category", _CATEGORY_MAX),
@@ -404,24 +429,37 @@ class BlogRepository:
         if "cover_url" in payload:
             sets.append("cover_url = ?")
             params.append(_validate_cover(payload.get("cover_url")))
-        if not sets:
+        if not sets and not requested_slug_present:
             return current
         now = iso(self._core._now())
-        sets.append("updated_at = ?")
-        params.append(now)
-        params.append(int(article_id))
-        async with self._core._transaction():
-            cursor = await self._core.db.execute(
-                f"UPDATE blog_articles SET {', '.join(sets)} WHERE article_id = ?",
-                params,
-            )
-            if cursor.rowcount != 1:
-                return None
-            await self._core.db.execute(
-                "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
-                "VALUES (?, 'article_update', ?, NULL, ?)",
-                (int(actor_id), f"id:{int(article_id)}", now),
-            )
+        try:
+            async with self._core._transaction():
+                tx_sets = list(sets)
+                tx_params = list(params)
+                if requested_slug_present:
+                    slug = await self._unique_slug(
+                        str(payload.get("title") or current["title"]),
+                        requested_slug,
+                        excluding=int(article_id),
+                    )
+                    tx_sets.append("slug = ?")
+                    tx_params.append(slug)
+                tx_sets.append("updated_at = ?")
+                tx_params.append(now)
+                tx_params.append(int(article_id))
+                cursor = await self._core.db.execute(
+                    f"UPDATE blog_articles SET {', '.join(tx_sets)} WHERE article_id = ?",
+                    tx_params,
+                )
+                if cursor.rowcount != 1:
+                    return None
+                await self._core.db.execute(
+                    "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
+                    "VALUES (?, 'article_update', ?, NULL, ?)",
+                    (int(actor_id), f"id:{int(article_id)}", now),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise BlogError("slug_taken", 409) from exc
         updated = await self.admin_get(article_id)
         return updated
 

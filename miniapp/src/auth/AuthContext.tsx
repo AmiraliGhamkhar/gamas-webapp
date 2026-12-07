@@ -128,6 +128,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api.auth.logout();
     } finally {
+      // Server rotates a fresh non-HttpOnly anonymous gamas_csrf cookie on
+      // logout; clearing the override lets apiClient read the rotated cookie.
       apiClient.setCsrfToken(null);
       if (!mounted.current) return;
       setUser(null);

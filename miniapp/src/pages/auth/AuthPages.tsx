@@ -270,11 +270,11 @@ export function RecoveryPage() {
   const askCode = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    await sendCode();
-    setStep("code");
+    const sent = await sendCode();
+    if (sent) setStep("code");
   };
 
-  const sendCode = async () => {
+  const sendCode = async (): Promise<boolean> => {
     setBusy(true);
     setError(null);
     setNote(null);
@@ -282,8 +282,10 @@ export function RecoveryPage() {
       await requestRecovery(email);
       resend.restart();
       setNote("اگر این ایمیل حساب داشته باشد، کد بازیابی برای آن ارسال شده است.");
+      return true;
     } catch (err) {
       setError(describeError(err));
+      return false;
     } finally {
       setBusy(false);
     }

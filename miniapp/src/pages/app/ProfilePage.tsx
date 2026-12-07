@@ -26,7 +26,7 @@ import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
  */
 export function ProfilePage() {
   const me = useAsync(api.getMe, []);
-  const { user, logout, changePassword, verifyEmail, resendVerification } = useAuth();
+  const { user, refresh, logout, changePassword, verifyEmail, resendVerification } = useAuth();
   const navigate = useNavigate();
 
   const [code, setCode] = useState("");
@@ -53,6 +53,7 @@ export function ProfilePage() {
       await verifyEmail(user.email, code.trim());
       setVerifyNote("ایمیل شما تأیید شد.");
       setCode("");
+      await refresh();
     } catch (err) {
       setVerifyError(describeError(err));
     } finally {
