@@ -65,7 +65,7 @@ from .pdf_common import (
     InvariantCanvas as _InvariantCanvas,
     register_fonts,
 )
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 
 logger = logging.getLogger(__name__)
 

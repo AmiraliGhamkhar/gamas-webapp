@@ -306,7 +306,7 @@ class BookletRenderingTests(unittest.TestCase):
         _, pdf, _, _ = render(case_b())
         body_pages = pdf_pages(pdf)[1:]
         self.assertTrue(body_pages)
-        from gamas_bot.docx_export import to_persian_digits  # noqa: PLC0415 - local alias
+        from gamas_bot.textnorm import to_persian_digits  # noqa: PLC0415 - local alias
 
         for number, page_text in enumerate(body_pages, start=1):
             with self.subTest(page=number):

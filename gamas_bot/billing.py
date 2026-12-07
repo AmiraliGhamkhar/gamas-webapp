@@ -27,7 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 
 #: Canonical plan codes. ``free_1h`` is the lifetime free grant.
 FREE_PLAN_CODE = "free_1h"

@@ -25,6 +25,7 @@
  * one coherent build.
  */
 const SW_VERSION = "__GAMAS_SW_VERSION__";
+const BUILD_ASSET_URLS = JSON.parse("__GAMAS_SW_ASSET_URLS__");
 const SHELL_CACHE = `gamas-shell-${SW_VERSION}`;
 const ASSET_CACHE = `gamas-assets-${SW_VERSION}`;
 const BLOG_CACHE = `gamas-blog-${SW_VERSION}`;
@@ -35,7 +36,7 @@ const SHELL_FALLBACK_URLS = ["/", "/index.html"];
 const PRECACHE_URLS = ["/", "/index.html", OFFLINE_URL, "/manifest.webmanifest"];
 
 const STATIC_EXTENSIONS = /\.(?:png|jpe?g|webp|ico|svg|gif|woff2?|ttf|otf|webmanifest)$/i;
-const MODEL_FILE = /\.(?:tzf(?:\.gz)?|onnx|wasm(?:\.gz)?)$/i;
+const MODEL_FILE = /\.(?:tzf|tpar|onnx|wasm)(?:\.gz)?$/i;
 const NETWORK_TIMEOUT_MS = 8000;
 const BLOG_CACHE_MAX_ENTRIES = 40;
 
@@ -158,7 +159,7 @@ self.addEventListener("install", (event) => {
       const cache = await caches.open(SHELL_CACHE);
       // Best-effort precache: a flaky install network must not wedge the
       // worker forever, but production builds always have these files.
-      await Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url)));
+      await Promise.allSettled([...PRECACHE_URLS, ...BUILD_ASSET_URLS].map((url) => cache.add(url)));
     })(),
   );
 });

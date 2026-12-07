@@ -112,7 +112,8 @@ function makeSwEnv(fetchImpl: (req: ReturnType<typeof fakeRequest>) => Promise<R
   } as Record<string, unknown>;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(swSource, sandbox, { filename: "sw.js" });
+  const executableSource = swSource.replace("__GAMAS_SW_ASSET_URLS__", "[]");
+  vm.runInContext(executableSource, sandbox, { filename: "sw.js" });
 
   env.listeners = listeners;
   env.cacheStores = cacheStores;
@@ -221,6 +222,8 @@ describe("service worker", () => {
       `${ORIGIN}/tinyasr/models/tinyasr-fa.tzf.gz`,
       `${ORIGIN}/tinyasr/wasm/tinyasr.wasm`,
       `${ORIGIN}/models/weights.onnx`,
+      `${ORIGIN}/models/weights.onnx.gz`,
+      `${ORIGIN}/models/paragraph.tpar.gz`,
     ]) {
       const fx = fetchEvent(fakeRequest(url));
       await env.run("fetch", fx.event);

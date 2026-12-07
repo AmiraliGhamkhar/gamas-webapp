@@ -22,9 +22,9 @@ break the very content the bot exists to preserve:
   its place; doing either would corrupt compound words.
 * **Latin/technical tokens** (``HbA1c``, ``COVID-19``, ``mg/dL``, URLs,
   e-mails, formulas) pass through byte-for-byte.
-* **Digits** are not rewritten here. A dosage must keep the digits the
-  lecturer said; digit-shape conversion is a presentation decision and lives
-  in the renderer, not here.
+* **Normalization** never rewrites digit shapes. A dosage must keep the digits
+  the lecturer said; ``to_persian_digits`` is a separate explicit presentation
+  helper for UI labels and never participates in source normalization.
 * Arabic diacritics (harakat) are *not* stripped: they can be meaningful, and
   STT does not reliably produce them, so removing them is not our business.
 
@@ -34,6 +34,7 @@ is what makes it safe to call on both the transcript and the rendered notes.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import re
 import unicodedata
 
@@ -83,6 +84,15 @@ _COMPARE_TRANSLATION_TABLE: dict[int, str | None] = {
 #: silently reflow a transcript into a single run. ZWNJ is not whitespace and
 #: can never match.
 _WHITESPACE_RUN = re.compile(r"[    -   　]+")
+
+
+PERSIAN_DIGIT_TABLE: Mapping[int, str | int | None] = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def to_persian_digits(value: int | str) -> str:
+    """Render digits with Persian numerals, preserving all other characters."""
+    return str(value).translate(PERSIAN_DIGIT_TABLE)
+
 
 
 def normalize_digits(text: str) -> str:

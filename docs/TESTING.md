@@ -16,7 +16,7 @@ python -m pip check
 python -m scripts.sync_requirements --check
 ruff check .
 python -m mypy
-python -m compileall -q gamas_bot scripts tests passenger_wsgi.py
+python -m compileall -q gamas_bot scripts tests passenger_wsgi.py web_wsgi.py
 python -m pytest -q
 python -m unittest discover -s tests -q
 python -m gamas_bot.media_worker check
@@ -28,12 +28,12 @@ The Mini App has its own gate (Node.js/npm compatible with the locked Vite 5 too
 cd miniapp && npm ci && npm test && npm run build
 ```
 
-`npm test` runs Vitest + jsdom with mocked `fetch` responses for the four tabs;
-it is a UI/API-client contract test, not a live WSGI integration test. The
-Python `tests/test_webapp_api.py` suite exercises the server routes separately.
-`npm run build` is `tsc -b && vite build` and produces the bundle served at
-`/app`. CI currently covers the Python suite only, so the Mini App gate must be
-run separately.
+`npm test` runs Vitest + jsdom with mocked `fetch` responses; it is a
+UI/API-client contract test, not a live WSGI integration test. The Python
+`tests/test_webapp_api.py` suite exercises the server routes separately.
+`npm run build` runs the TypeScript project build, Vite production build and
+service-worker stamping. The independent `frontend` CI job runs `npm ci`,
+`npx tsc -b`, `npm run build` and `npm test` from `miniapp/`.
 
 Also run the workflow's **Migration integrity (fresh v3 database)** Python
 block: create a temporary `Database`, connect, compare applied SQL filenames

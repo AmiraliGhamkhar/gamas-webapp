@@ -22,7 +22,7 @@ from .db import TicketStateError
 from .db_support import TicketLimitError
 from .intake import _to_int
 from .metrics import METRICS
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .telegram_text import split_message
 
 logger = logging.getLogger("gamas_bot.bot.support")

@@ -35,7 +35,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .textnorm import normalize_digits, normalize_persian, normalize_whitespace
 
 logger = logging.getLogger(__name__)

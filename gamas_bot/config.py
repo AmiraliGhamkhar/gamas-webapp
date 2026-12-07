@@ -1920,5 +1920,29 @@ def check_diagnostics(settings: Settings) -> list[ConfigDiagnostic]:
 
 
 def check(settings: Settings) -> list[str]:
-    """Human-readable configuration problems; empty list means ready."""
+    """Human-readable bot configuration problems; empty list means ready."""
     return [item.message for item in check_diagnostics(settings)]
+
+
+def check_web_diagnostics(settings: Settings) -> list[ConfigDiagnostic]:
+    """Validate settings required by the web API and durable booklet workflow.
+
+    Telegram credentials, membership settings, and media-transcription providers
+    are deliberately outside the web runtime's configuration boundary.
+    """
+    rules: tuple[ConfigCheckRule, ...] = (
+        _check_logging_settings,
+        _check_note_settings,
+        _check_tariff_overrides,
+        _check_durable_job_settings,
+    )
+    return [diagnostic for rule in rules for diagnostic in rule(settings)]
+
+
+def from_web_env(env_file: str | None = None) -> Settings:
+    """Load web configuration without requiring Telegram or media STT settings."""
+    settings = from_env(env_file)
+    failures = [item.message for item in check_web_diagnostics(settings) if not item.advisory]
+    if failures:
+        raise ValueError("Invalid web configuration: " + " ".join(failures))
+    return settings

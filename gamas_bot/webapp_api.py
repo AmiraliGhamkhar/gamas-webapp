@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import gzip
 import hmac
-import json
 import logging
 import mimetypes
 import re
@@ -17,10 +16,10 @@ from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qs, quote, urlencode
+from urllib.parse import quote, urlencode
 
 from . import payment_gateway, web_rbac, web_auth
-from .config import PROJECT_DIR, Settings, from_env
+from .config import PROJECT_DIR, Settings, from_web_env
 from .db import Database
 from .db_broker import db_reuse_enabled, get_broker
 from .db_core import InsufficientBalanceError, OpenPaymentError, UserBannedError
@@ -32,6 +31,7 @@ from .db_jobs import (
 )
 from .job_service import JobSubmissionService, booklet_price_seconds
 from .metrics import METRICS
+from .http_utils import _SECURITY_HEADERS, _json_response, _paging, _query_params, _read_json_body
 from .explore_recommender import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -176,11 +176,6 @@ def _sanitize_payment(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-_SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
-    ("X-Content-Type-Options", "nosniff"),
-    ("Referrer-Policy", "strict-origin-when-cross-origin"),
-    ("Permissions-Policy", "camera=(), geolocation=()"),
-)
 _INT64_MIN = -(1 << 63)
 _INT64_MAX = (1 << 63) - 1
 _STREAM_CHUNK_BYTES = 65_536
@@ -284,28 +279,6 @@ def _public_origin(environ: dict[str, Any]) -> str:
     return f"{scheme}://{host}"
 
 
-def _json_response(
-    start_response: Callable,
-    status: str,
-    payload: Any,
-    *,
-    method: str = "GET",
-    extra_headers: list[tuple[str, str]] | None = None,
-    cache_control: str = "no-store",
-) -> list[bytes]:
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    headers = [
-        ("Content-Type", "application/json; charset=utf-8"),
-        ("Content-Length", str(len(body))),
-        ("Cache-Control", cache_control),
-        *_SECURITY_HEADERS,
-    ]
-    if extra_headers:
-        headers.extend(extra_headers)
-    start_response(status, headers)
-    return [b"" if method == "HEAD" else body]
-
-
 def _request_cookies(environ: dict[str, Any]) -> SimpleCookie:
     jar: SimpleCookie = SimpleCookie()
     try:
@@ -349,27 +322,6 @@ def _set_cookie(
     return ("Set-Cookie", "; ".join(parts))
 
 
-def _query_params(environ: dict[str, Any]) -> dict[str, str]:
-    """First value of every query-string parameter (empty for no query)."""
-    raw = str(environ.get("QUERY_STRING") or "")
-    if not raw:
-        return {}
-    return {key: values[0] for key, values in parse_qs(raw).items() if values}
-
-
-def _paging(params: dict[str, str], *, default: int = 50, maximum: int = 200) -> tuple[int, int]:
-    """Clamped ``(limit, offset)`` from the query string; never raises."""
-    try:
-        limit = int(params.get("limit", default))
-    except (TypeError, ValueError):
-        limit = default
-    try:
-        offset = int(params.get("offset", 0))
-    except (TypeError, ValueError):
-        offset = 0
-    return max(1, min(maximum, limit)), max(0, offset)
-
-
 # --------------------------------------------------------------- settings cache
 _env_settings_cache: tuple[tuple[Any, ...], Settings] | None = None
 
@@ -398,7 +350,7 @@ def _cached_env_settings() -> Settings:
     key = _env_file_stamp()
     if _env_settings_cache is not None and _env_settings_cache[0] == key:
         return _env_settings_cache[1]
-    settings = from_env()
+    settings = from_web_env()
     _env_settings_cache = (key, settings)
     return settings
 
@@ -447,21 +399,6 @@ def _gzip_bytes(data: bytes, cache_key: tuple[str, int, int]) -> bytes:
         _gzip_cache.clear()
     _gzip_cache[cache_key] = compressed
     return compressed
-
-
-def _read_json_body(environ: dict[str, Any]) -> dict[str, Any]:
-    try:
-        length = int(environ.get("CONTENT_LENGTH") or 0)
-    except ValueError:
-        length = 0
-    if length <= 0 or length > 1_048_576:
-        return {}
-    raw = environ["wsgi.input"].read(length)
-    try:
-        data = json.loads(raw.decode("utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
 
 
 def _authenticate(environ: dict[str, Any], settings: Settings) -> int:

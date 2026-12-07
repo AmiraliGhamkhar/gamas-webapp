@@ -99,13 +99,13 @@ from .office_notes import (
     office_source_chunks,
 )
 from .pdf_export import build_office_pdf
+from .textnorm import to_persian_digits
 from .progress import (
     DEFAULT_DONE_HEADLINE,
     DEFAULT_PROGRESS_HEADLINE,
     WorkProgress,
     completed_progress_text,
     failed_progress_text,
-    to_persian_digits,
 )
 from .telegram_text import button_label
 from .telegram_transfer import UploadTooLargeError

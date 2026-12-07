@@ -22,7 +22,7 @@ from gamas_bot.bot import GamasBot, SUPPORT_CATEGORY_BUTTONS
 from gamas_bot.db import Database
 from gamas_bot.media import MediaInfo
 from gamas_bot.notes import NoteSection, StructuredNotes
-from gamas_bot.progress import to_persian_digits
+from gamas_bot.textnorm import to_persian_digits
 from gamas_bot.transcript import RawTranscript
 from tests.support import FakeJobEvent, FakeTelegramClient, make_settings, wav_bytes
 from tests.test_bot import FakeCallbackEvent, FakeMessageEvent

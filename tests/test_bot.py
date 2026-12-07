@@ -343,9 +343,9 @@ class PreprocessingWiringTests(BotPipelineTestCase):
 
 
 class RealSttStackTests(BotPipelineTestCase):
-    """The job pipeline with the real ``stt.transcribe`` driver (fake HTTP)."""
+    """Production media jobs fail closed instead of using backend STT."""
 
-    async def test_valid_audio_is_transcribed_delivered_and_charged(self):
+    async def test_server_stt_is_disabled_and_media_is_not_sent_to_provider(self):
         event = self.media_event()
         await self.db.add_credit(USER_ID, 3600, note="test")
         submission = await self.db.create_submission(USER_ID, "audio", "a.wav")
@@ -372,22 +372,13 @@ class RealSttStackTests(BotPipelineTestCase):
         ):
             await self.bot._run_job(job)
 
-        raw_text = await self.fetch_transcript(submission)
-        self.assertIn("سلام دوستان. امروز درس شبکه است.", raw_text)
-        self.assertFalse(any(path.endswith(".docx") for _caption, path in event.files))
         row = await self.db.submission(submission)
         assert row is not None
-        self.assertEqual(row.status, "done")
-        transcript = await self.db.transcription(submission)
-        assert transcript is not None
-        self.assertEqual(transcript["engine"], "speechmatics")
-        self.assertIn("شبکه", transcript["text"])
-        # 100 s measured and charged, not the 3600 s reserved.
-        self.assertEqual(await self.db.available_seconds(USER_ID), 3500)
-        # The request really was the documented Speechmatics batch shape.
-        self.assertTrue(session.post_calls[0].endswith("/jobs"))
-        self.assertTrue(session.get_calls[-1].endswith("/transcript"))
-        self.assertEqual(session.get_kwargs[-1]["params"], {"format": "json-v2"})
+        self.assertEqual(row.status, "failed")
+        self.assertIsNone(await self.db.transcription(submission))
+        self.assertEqual(session.post_calls, [])
+        self.assertEqual(session.get_calls, [])
+        self.assertEqual(await self.db.available_seconds(USER_ID), 3600)
 
 
 class _SpeechmaticsFakeSession:
@@ -802,7 +793,7 @@ class NoteGenerationDeliveryTests(BotPipelineTestCase):
             "gamas_bot.bot.probe_media", new=self._fake_probe(100.0),
         ), mock.patch(
             "gamas_bot.bot.extract_audio_track", new=self._fake_extract(audio),
-        ), mock.patch("gamas_bot.llm.MAX_TRANSIENT_RETRIES", 1), mock.patch("gamas_bot.llm._retry_delay_seconds", return_value=0):
+        ), mock.patch("gamas_bot.bot.transcribe", new=mock.AsyncMock(return_value=self._raw())), mock.patch("gamas_bot.llm.MAX_TRANSIENT_RETRIES", 1), mock.patch("gamas_bot.llm._retry_delay_seconds", return_value=0):
             await self.bot._run_job(job)
 
         # Completion pushes no file. Both final bytes are persisted from the
@@ -818,7 +809,7 @@ class NoteGenerationDeliveryTests(BotPipelineTestCase):
         # The transcript button replays the recognised speech, and the key-point
         # button reads the persisted notes — no model call for either.
         self.assertIn(
-            "سلام دوستان. امروز درس شبکه است.", await self.fetch_transcript(submission)
+            "سلام دوستان. امروز", await self.fetch_transcript(submission)
         )
         keypoints = await self.bot.db.transcription(submission)
         self.assertIn("جزوهٔ آزمون", str((keypoints or {}).get("notes_json")))

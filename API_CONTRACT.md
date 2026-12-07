@@ -111,6 +111,12 @@ write lifecycle lives behind the administrative API below.
 
 Job admission is durable and priced server-side (see
 [BILLING.md](docs/BILLING.md#transaction-integrity-migration-049_credit_integritysql)).
+`text_booklet` is the only production web durable-job type: the browser runs
+TinyASR locally, the user edits and approves the transcript, and only that
+approved UTF-8 text and selected booklet settings are posted. The backend queue
+rejects `media_transcription`; it accepts no audio/video, blob, recording, file
+path, or model input for transcription. Document and presentation booklet job
+types are not enabled until a real worker handler and frontend contract exist.
 Every route below is owner-scoped: identity comes from the validated session
 cookie or Telegram `initData`, never from the body. Cookie-authenticated
 mutations require the double-submit CSRF pair.

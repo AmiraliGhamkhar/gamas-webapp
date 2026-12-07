@@ -31,7 +31,7 @@ import {
   type DecodedMedia,
 } from "./media";
 
-export type ModelStatus = "not-installed" | "partial" | "downloading" | "installed" | "corrupt" | "initializing" | "ready" | "error" | "unsupported";
+export type ModelStatus = "not-installed" | "partial" | "downloading" | "verifying" | "installed" | "ephemeral" | "update-available" | "corrupt" | "initializing" | "ready" | "error" | "unsupported";
 
 export interface ModelView {
   def: ModelDefinition;
@@ -61,7 +61,7 @@ export interface UseTinyAsr {
   error: string | null;
   mediaError: string | null;
   drafts: TranscriptDraft[];
-  saveDraft: (draft: Omit<TranscriptDraft, "id" | "createdAt" | "updatedAt">) => Promise<TranscriptDraft>;
+  saveDraft: (draft: Omit<TranscriptDraft, "id" | "createdAt" | "updatedAt"> & Partial<Pick<TranscriptDraft, "id" | "createdAt">>) => Promise<TranscriptDraft>;
   removeDraft: (id: string) => Promise<void>;
   refreshDrafts: () => Promise<void>;
   dispose: () => void;
@@ -135,7 +135,7 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
           setModels((rows) =>
             rows.map((row) =>
               row.def.id === modelId
-                ? { ...row, status: progress.phase === "initializing" ? "initializing" : "downloading", progress: { loaded: progress.loaded, total: progress.total } }
+                ? { ...row, status: progress.phase === "initializing" ? "initializing" : progress.phase === "verifying" ? "verifying" : "downloading", progress: { loaded: progress.loaded, total: progress.total } }
                 : row,
             ),
           );
@@ -236,12 +236,12 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
   );
 
   const persistDraft = useCallback(
-    async (draft: Omit<TranscriptDraft, "id" | "createdAt" | "updatedAt">) => {
+    async (draft: Omit<TranscriptDraft, "id" | "createdAt" | "updatedAt"> & Partial<Pick<TranscriptDraft, "id" | "createdAt">>) => {
       const now = Date.now();
       const saved: TranscriptDraft = {
         ...draft,
-        id: newDraftId(),
-        createdAt: now,
+        id: draft.id ?? newDraftId(),
+        createdAt: draft.createdAt ?? now,
         updatedAt: now,
       };
       await saveDraft(saved);
@@ -295,16 +295,19 @@ async function refreshModels(
   defs: ModelDefinition[],
   setModels: (rows: ModelView[]) => void,
 ): Promise<void> {
+  const allMetadata = await session.repo.listMetadata();
   const rows = await Promise.all(
     defs.map(async (def): Promise<ModelView> => {
-      const meta = await session.repo.getMetadata(`asr:${def.id}`);
       const verified = await session.verifyInstalled(def.id);
+      const prior = allMetadata.filter((row) => (row.key === `asr:${def.id}` || row.key.startsWith(`asr:${def.id}:`)) && row.key !== verified.metadata?.key)
+        .sort((a, b) => b.downloadedAt - a.downloadedAt)[0] ?? null;
+      const meta = verified.metadata ?? prior;
       const caps = session.capabilities();
       const status: ModelStatus = !caps.worker || !caps.wasm ? "unsupported"
-        : meta?.partSize ? "partial"
-        : verified.installed ? (session.loadedModelKey === `asr:${def.id}` && session.isReady() ? "ready" : "installed")
-        : verified.corrupted ? "corrupt" : "not-installed";
-      return { def, meta: verified.metadata, status, progress: null, error: null };
+        : verified.metadata?.partSize ? "partial"
+        : verified.installed ? (session.repo.backend === "memory" ? "ephemeral" : session.loadedModelKey?.startsWith(`asr:${def.id}:`) && session.isReady() ? "ready" : "installed")
+        : verified.corrupted ? "corrupt" : prior ? "update-available" : "not-installed";
+      return { def, meta, status, progress: null, error: null };
     }),
   );
   setModels(rows);

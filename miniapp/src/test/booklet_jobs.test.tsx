@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.spyOn(api, "getMe").mockResolvedValue({ user_id: -1, credit_seconds: 1800, reward_points: 0, free_uses: {}, banned: false, bot_username: "gamas" });
   vi.spyOn(api, "listJobs").mockResolvedValue({ jobs: [], limit: 25, offset: 0 });
 });
-afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 it("submits only text/settings, displays worker stages, completion, and Library downloads", async () => {
   const create = vi.spyOn(api, "createBookletJob").mockResolvedValue(admission);
@@ -48,6 +48,15 @@ it("submits only text/settings, displays worker stages, completion, and Library 
   await waitFor(() => expect(download).toHaveBeenCalledWith(9, 4));
   view.unmount();
   expect(read.mock.calls[read.mock.calls.length - 1]?.[1]?.aborted).toBe(true);
+});
+
+it("keeps booklet submission offline and does not queue the transcript automatically", async () => {
+  vi.stubGlobal("navigator", Object.create(navigator, { onLine: { value: false } }));
+  const create = vi.spyOn(api, "createBookletJob").mockResolvedValue(admission);
+  panel();
+  expect(await screen.findByText(/آفلاین هستید/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "تولید کتابچهٔ ابری" }).hasAttribute("disabled")).toBe(true);
+  expect(create).not.toHaveBeenCalled();
 });
 
 it("recovers a job after refresh without an open transcript and stops on processing failure", async () => {

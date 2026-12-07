@@ -102,7 +102,6 @@ from .db import Database, iso
 from .db_core import BINARY_ARTIFACT_KINDS
 from .doc_extract import extract_document
 from .docx_export import jalali_date
-from .explore_seed import seed_explore_questions
 from .fileio import run_file_io
 from .gate_resume import ResumedEvent
 from .intake import (
@@ -140,9 +139,11 @@ from .metrics import METRICS
 from .notes import structure_transcript
 from .office import OfficeError, OfficeSession
 from .presentations import load_presentation, prepare_audio
-from .progress import JobProgress, WorkProgress, to_persian_digits
+from .progress import JobProgress, WorkProgress
+from .textnorm import to_persian_digits
 from .routing import CallbackRouter
-from .stt import first_configured_stt_url, transcribe
+from .stt import first_configured_stt_url
+
 from .subscription import (
     PENDING_GATE_TTL_DAYS,
     SUBSCRIPTION_PREFIX,
@@ -172,6 +173,11 @@ from .telegram_transfer import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def transcribe(*_args: Any, **_kwargs: Any) -> Any:
+    """Fail closed: production speech recognition is local TinyASR only."""
+    raise RuntimeError("Server-side transcription is disabled. Use local TinyASR in the web app.")
 
 
 class GamasBot(
@@ -313,19 +319,6 @@ class GamasBot(
             ],
             full_sync=True,
         )
-        # The Explore feed has nothing to show until the bank is in place, and
-        # nothing else seeds it. Idempotent: it only fills gaps, never rewrites a
-        # question and never touches one a user published.
-        try:
-            seeded = await seed_explore_questions(self.db)
-            if seeded["inserted"] or seeded["retired_legacy"]:
-                logger.info(
-                    "Explore bank: %s seeded, %s legacy placeholders retired",
-                    seeded["inserted"],
-                    seeded["retired_legacy"],
-                )
-        except Exception:
-            logger.warning("Explore seed failed", exc_info=True)
         await self.db.recover_interrupted()
         recovered = await self.db.recover_pending_free_uses()
         if recovered:
@@ -338,8 +331,8 @@ class GamasBot(
             iso(datetime.now(timezone.utc) - timedelta(days=PENDING_GATE_TTL_DAYS))
         )
         self.queue.ensure_workers()
-        self._receipt_cleanup_task = asyncio.create_task(self._receipt_cleanup_loop())
-        self._transcript_cleanup_task = asyncio.create_task(self._transcript_cleanup_loop())
+        # Retention/SQLite maintenance is run by the independent scheduler or
+        # worker maintenance command, never owned by the Telegram lifecycle.
         # Support prompts share this bounded periodic sweep even when Office is disabled.
         self._office_session_cleanup_task = asyncio.create_task(
             self._office_session_cleanup_loop()
@@ -425,8 +418,6 @@ class GamasBot(
         background = [
             task
             for task in (
-                self._transcript_cleanup_task,
-                self._receipt_cleanup_task,
                 self._prewarm_task,
                 self._office_session_cleanup_task,
                 self._membership_sweep_task,

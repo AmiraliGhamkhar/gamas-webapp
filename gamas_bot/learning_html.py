@@ -23,7 +23,7 @@ from .html_security import (
 )
 from .html_security import script_hash as script_hash
 from .pdf_common import find_font
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 
 LearningHtmlKind = Literal["quiz"]
 

@@ -7,6 +7,7 @@ import { sha256Hex } from "../tinyasr/integrity";
 import { openMicrophone, decodeToMono16k, inspectMedia, MAX_MEDIA_BYTES, MAX_MEDIA_SECONDS, validatePcm } from "../tinyasr/media";
 import { AsrSession } from "../tinyasr/session";
 import { TinyAsrRuntimeManager } from "../tinyasr/runtimeManager";
+import { draftStoragePersistent, listDrafts, saveDraft } from "../tinyasr/drafts";
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 const bytes = new Uint8Array([1, 2, 3, 4]);
@@ -132,6 +133,31 @@ it.each([
   expect(session.capabilities().threads).toBe(sab && isolated ? 4 : 1);
 });
 
+it("uses OPFS for persistent model bytes when writable file handles are available", async () => {
+  const files = new Map<string, Uint8Array>();
+  const directory = {
+    getFileHandle: async (name: string) => ({
+      createWritable: async () => ({
+        write: async (value: BufferSource) => {
+          const view = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+          files.set(name, new Uint8Array(view));
+        },
+        close: async () => {}, abort: async () => {},
+      }),
+      getFile: async () => ({ arrayBuffer: async () => (files.get(name) ?? new Uint8Array()).slice().buffer }),
+    }),
+    removeEntry: async (name: string) => { files.delete(name); },
+  };
+  vi.stubGlobal("navigator", { storage: { getDirectory: async () => ({
+    getDirectoryHandle: async () => directory,
+  }) } });
+  const repo = await TinyAsrRepository.create();
+  expect(repo.backend).toBe("opfs");
+  await repo.putBytes("asset", bytes);
+  expect([...files.keys()]).toContain("asset.bin");
+  expect(await repo.getBytes("asset")).toEqual(bytes);
+});
+
 it("falls back to IndexedDB when exposed OPFS cannot actually write", async () => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   const removeEntry = vi.fn().mockResolvedValue(undefined);
@@ -240,4 +266,13 @@ it("automatically releases microphone tracks at the one-hour limit", async () =>
   expect(ended).toHaveBeenCalledTimes(1);
   capture.stop();
   expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it("persists transcript drafts in IndexedDB for reload recovery", async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  const draft = { id: "reload-draft", title: "Local", text: "متن محلی", words: [], segments: [],
+    lang: "fa", sourceKind: "file" as const, durationSec: 2, createdAt: 1, updatedAt: 1 };
+  await saveDraft(draft);
+  expect(await draftStoragePersistent()).toBe(true);
+  expect((await listDrafts()).find(row => row.id === draft.id)?.text).toBe("متن محلی");
 });

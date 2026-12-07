@@ -33,7 +33,7 @@ import { megabytes, modelSize, statusChip } from "./shared";
 import { TranscriptEditor, DraftsList, wordCount } from "./TranscriptEditor";
 import { BookletPanel } from "./BookletPanel";
 import type { Transcript } from "../../tinyasr/protocol";
-import type { TranscriptDraft } from "../../tinyasr/drafts";
+import { draftStoragePersistent, type TranscriptDraft } from "../../tinyasr/drafts";
 
 const ACCEPT = "audio/*,video/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.oga,.opus,.weba,.mp4,.m4v,.mkv,.mov,.webm,.avi,.ogv";
 
@@ -67,8 +67,8 @@ export function TinyAsrTranscribePage() {
     };
   }, []);
 
-  const installed = view?.status === "installed" || view?.status === "ready";
-  const busy = ["downloading", "initializing"].includes(view?.status ?? "") || tiny.phase === "decoding" || tiny.phase === "running";
+  const installed = view?.status === "installed" || view?.status === "ready" || view?.status === "ephemeral";
+  const busy = ["downloading", "verifying", "initializing"].includes(view?.status ?? "") || tiny.phase === "decoding" || tiny.phase === "running";
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const requiredMb = megabytes(modelSize(model));
@@ -78,6 +78,30 @@ export function TinyAsrTranscribePage() {
     setEdited(next.text);
     setLive(isLive);
   }, []);
+
+  // Keep a recoverable local copy while editing; writes are debounced and
+  // remain in IndexedDB (or an explicitly ephemeral in-memory fallback).
+  useEffect(() => {
+    if (!edited.trim() || live) return;
+    const timer = window.setTimeout(() => {
+      void tiny.saveDraft({
+        id: savedDraft?.id,
+        createdAt: savedDraft?.createdAt,
+        title: draftTitle.trim() || "رونوشت محلی",
+        text: edited,
+        words: transcript?.words ?? [],
+        segments: transcript?.segments ?? [],
+        lang: transcript?.lang ?? lang,
+        sourceKind: source ? "file" : "microphone",
+        sourceName: source?.name,
+        durationSec: transcript?.segments.length ? transcript.segments[transcript.segments.length - 1].end : 0,
+      }).then(async (draft) => {
+        setSavedDraft(draft);
+        if (!(await draftStoragePersistent())) setNotice("این پیش‌نویس فقط در حافظهٔ موقت است؛ IndexedDB در دسترس نیست و با بستن صفحه از بین می‌رود.");
+      }).catch(() => setNotice("ذخیرهٔ محلی انجام نشد؛ فضای ذخیره‌سازی را بررسی کنید."));
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [edited, live, savedDraft?.id, savedDraft?.createdAt, draftTitle, transcript, lang, source, tiny.saveDraft]);
 
   const pickFile = useCallback((file: File) => {
     try {
@@ -188,7 +212,9 @@ export function TinyAsrTranscribePage() {
         : 0,
     });
     setSavedDraft(draft);
-    setNotice("رونوشت بهصورت محلی ذخیره شد.");
+    setNotice(await draftStoragePersistent()
+      ? "رونوشت در فضای محلی مرورگر ذخیره شد؛ مرورگر ممکن است داده‌ها را پاک کند."
+      : "رونوشت فقط در حافظهٔ موقت است و با بستن صفحه از بین می‌رود.");
   }, [edited, draftTitle, tiny, transcript, lang, source]);
 
   const copyText = useCallback(async () => {
@@ -275,14 +301,18 @@ export function TinyAsrTranscribePage() {
                 {view?.status === "partial" ? "تلاش مجدد دریافت" : "دریافت مدل"}
               </Button>
             </div>
-            <Link to="/app/tinyasr-models" className="text-[11px] text-brand hover:underline">
+            <Link to="/transcribe/models" className="text-[11px] text-brand hover:underline">
               مدیریت مدل‌ها و کش محلی
             </Link>
           </div>
         )}
         {installed && (
-          <p className="px-1 text-[11px] text-ok">
-            مدل در مرورگر ذخیره شده است؛ در صورت نیاز پیش از پردازش در حافظه بارگذاری می‌شود.
+          <p className={`px-1 text-[11px] ${view?.status === "ephemeral" ? "text-brand" : "text-ok"}`}>
+            {view?.status === "ephemeral"
+              ? "این مرورگر ذخیره‌سازی پایدار در دسترس ندارد؛ مدل فقط تا زمان باز بودن صفحه در حافظه است و برای استفادهٔ آفلاین قابل اتکا نیست."
+              : view?.status === "ready"
+                ? "موتور محلی و مدل پس از بررسی فایل‌های لازم بارگذاری شده‌اند؛ پردازش روی همین دستگاه انجام می‌شود. مرورگر ممکن است داده‌ها را حذف کند."
+                : "فایل مدل با SHA-256 تأیید شده است؛ موتور و وابستگی‌های لازم هنگام شروع نیز بررسی می‌شوند. هنوز وضعیت آمادهٔ آفلاین اعلام نمی‌شود."}
           </p>
         )}
       </Card>

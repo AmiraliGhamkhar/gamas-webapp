@@ -22,6 +22,23 @@ class UsersRepositoryMixin(DatabaseCore):
     FREE_USE_COLUMNS: dict[str, str] = {"quiz": "free_quiz_used"}
     FREE_CLAIM_COLUMNS: dict[str, str] = {"quiz": "quiz_claim"}
 
+    async def cleanup_expired_web_state(self, *, batch: int = 1000) -> int:
+        """Delete expired/revoked web sessions and consumed/expired OTP records."""
+        now = iso(self._now())
+        limit = max(1, min(5000, int(batch)))
+        async with self._transaction():
+            sessions = await self.db.execute(
+                "DELETE FROM web_sessions WHERE token_hash IN ("
+                "SELECT token_hash FROM web_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL LIMIT ?) ",
+                (now, limit),
+            )
+            otps = await self.db.execute(
+                "DELETE FROM web_otp_codes WHERE otp_id IN ("
+                "SELECT otp_id FROM web_otp_codes WHERE expires_at <= ? OR consumed_at IS NOT NULL LIMIT ?)",
+                (now, limit),
+            )
+        return max(0, int(sessions.rowcount or 0)) + max(0, int(otps.rowcount or 0))
+
     async def canonical_user_for_telegram(self, telegram_id: int) -> int | None:
         """Resolve a *verified* Telegram identity to the additive internal key.
 

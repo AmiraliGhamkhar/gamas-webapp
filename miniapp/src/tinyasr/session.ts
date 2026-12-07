@@ -44,7 +44,7 @@ export interface AsrCapabilities {
 export type RuntimeVariant = "mt-relaxed" | "mt" | "relaxed" | "single";
 
 export interface InstallProgress {
-  phase: "wasm" | "model" | "vad" | "para" | "initializing";
+  phase: "wasm" | "model" | "vad" | "para" | "verifying" | "initializing";
   label: string;
   loaded: number;
   total: number;
@@ -62,6 +62,12 @@ export interface SessionCallbacks {
   onTranscript?: (transcript: Transcript, live: boolean) => void;
   onProgress?: (done: number, lang: string | null) => void;
   onError?: (message: string) => void;
+}
+
+function persistentAssetKey(base: string, asset: { sha256: string }, version: number): string {
+  // Immutable content-addressed keys keep the last verified version available
+  // until a replacement has downloaded, verified, and loaded successfully.
+  return `${base}:v${version}:${asset.sha256}`;
 }
 
 export class AsrSession {
@@ -214,7 +220,7 @@ export class AsrSession {
     signal?: AbortSignal,
   ): Promise<void> {
     const asset = this.variantAsset(variant);
-    const key = STORAGE_KEYS.wasm(asset.file);
+    const key = persistentAssetKey(STORAGE_KEYS.wasm(asset.file), asset, this.manifest.apiVersion);
     const bytes = await this.ensureAsset(asset, key, "wasm", "موتور WASM", onProgress, signal);
     if (!bytes) throw new Error("موتور WASM در حافظه یافت نشد");
     const caps = this.capabilities();
@@ -305,6 +311,7 @@ export class AsrSession {
       {
         signal, verifyExisting: true,
         onProgress: (p) => onProgress?.({ phase, label, loaded: p.loaded, total: p.total }),
+        onVerifying: () => onProgress?.({ phase: "verifying", label: `${label}؛ بررسی یکپارچگی`, loaded: asset.size, total: asset.size }),
       },
     );
     this.timings.downloadAndVerificationMs += performance.now() - started;
@@ -332,6 +339,9 @@ export class AsrSession {
       });
     }
     this.operation = "install";
+    // Ask the browser to protect the origin's local data where supported.
+    // Persistence is advisory; browser/device eviction can still occur.
+    void this.repo.requestPersistence();
     const controller = new AbortController();
     this.installAbort = controller;
     const abort = () => controller.abort();
@@ -360,10 +370,12 @@ export class AsrSession {
     const model = this.manifest.models.find((entry) => entry.id === modelId);
     if (!model) throw new Error(`مدل ${modelId} در فهرست پشتیبانی‌شده نیست`);
     await this.init(onProgress, signal);
-    const asrKey = STORAGE_KEYS.asr(model.id);
+    const asrKey = persistentAssetKey(STORAGE_KEYS.asr(model.id), model.asr, this.manifest.apiVersion);
     const asr = await this.ensureAsset(model.asr, asrKey, "model", "مدل تشخیص گفتار", onProgress, signal);
-    const vad = await this.ensureAsset(model.vad, STORAGE_KEYS.vad, "vad", "مدل VAD", onProgress, signal);
-    const para = await this.ensureAsset(model.para, STORAGE_KEYS.para, "para", "مدل پاراگراف‌بندی", onProgress, signal);
+    const vadKey = persistentAssetKey(STORAGE_KEYS.vad, model.vad, this.manifest.apiVersion);
+    const paraKey = persistentAssetKey(STORAGE_KEYS.para, model.para, this.manifest.apiVersion);
+    const vad = await this.ensureAsset(model.vad, vadKey, "vad", "مدل VAD", onProgress, signal);
+    const para = await this.ensureAsset(model.para, paraKey, "para", "مدل پاراگراف‌بندی", onProgress, signal);
     onProgress?.({ phase: "initializing", label: "بارگذاری مدل", loaded: 0, total: 1 });
     const started = performance.now();
     const loaded = await this.loadModelInWorker(model.id, asrKey, asr, model.langs, vad, para, signal);
@@ -602,8 +614,8 @@ export class AsrSession {
     corrupted: boolean;
     metadata: ModelMetadata | null;
   }> {
-    const key = STORAGE_KEYS.asr(modelId);
     const definition = this.manifest.models.find(model => model.id === modelId);
+    const key = definition ? persistentAssetKey(STORAGE_KEYS.asr(modelId), definition.asr, this.manifest.apiVersion) : STORAGE_KEYS.asr(modelId);
     const meta = await this.repo.getMetadata(key);
     if (!meta) return { installed: false, corrupted: false, metadata: null };
     const bytes = await this.repo.getBytes(key);
@@ -623,17 +635,12 @@ export class AsrSession {
   async clearCache(): Promise<void> {
     this.assertIdle();
     this.teardownWorker();
-    const keys: string[] = [
-      STORAGE_KEYS.vad,
-      STORAGE_KEYS.para,
-      ...this.manifest.models.map((model) => STORAGE_KEYS.asr(model.id)),
-      ...[
-        this.manifest.runtime.wasm,
-        this.manifest.runtime.wasmRelaxed,
-        this.manifest.runtime.wasmMt,
-        this.manifest.runtime.wasmMtRelaxed,
-      ].map((asset) => STORAGE_KEYS.wasm(asset.file)),
-    ];
+    const keys = (await this.repo.listMetadata())
+      .map((meta) => meta.key)
+      .filter((key) => /^(?:asr:|wasm:|vad:|para:)/.test(key));
+    // Include current keys even if a prior process died before metadata commit.
+    keys.push(...this.manifest.models.map((model) => persistentAssetKey(
+      STORAGE_KEYS.asr(model.id), model.asr, this.manifest.apiVersion)));
     for (const key of keys) {
       await this.repo.deleteBytes(key);
       await this.repo.deleteMetadata(key);
@@ -643,10 +650,15 @@ export class AsrSession {
 
   async deleteModel(modelId: string): Promise<void> {
     this.assertIdle();
-    if (this.loadedKey === STORAGE_KEYS.asr(modelId)) this.teardownWorker();
-    await this.repo.deleteBytes(STORAGE_KEYS.asr(modelId));
-    await this.repo.deleteMetadata(STORAGE_KEYS.asr(modelId));
-    if (this.loadedKey === STORAGE_KEYS.asr(modelId)) this.loadedKey = null;
+    const prefix = `${STORAGE_KEYS.asr(modelId)}:`;
+    const keys = (await this.repo.listMetadata()).map((meta) => meta.key)
+      .filter((key) => key === STORAGE_KEYS.asr(modelId) || key.startsWith(prefix));
+    if (this.loadedKey && keys.includes(this.loadedKey)) this.teardownWorker();
+    for (const key of keys) {
+      await this.repo.deleteBytes(key);
+      await this.repo.deleteMetadata(key);
+    }
+    if (this.loadedKey && keys.includes(this.loadedKey)) this.loadedKey = null;
   }
 }
 

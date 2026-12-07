@@ -81,7 +81,7 @@ from .pdf_common import (
     register_fonts as _fonts,
     visual as _visual,
 )
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 
 logger = logging.getLogger(__name__)
 

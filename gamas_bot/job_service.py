@@ -34,7 +34,6 @@ from .db_jobs import (
 )
 from .job_worker import (
     JobContext,
-    JobHandler,
     JobHandlerRegistry,
     PermanentJobError,
 )
@@ -53,14 +52,9 @@ JOB_TYPE_MEDIA_TRANSCRIPTION = "media_transcription"
 JOB_TYPE_PRESENTATION_BOOKLET = "presentation_booklet"
 JOB_TYPE_DOCUMENT_BOOKLET = "document_booklet"
 
-ALL_JOB_TYPES: frozenset[str] = frozenset(
-    {
-        JOB_TYPE_TEXT_BOOKLET,
-        JOB_TYPE_MEDIA_TRANSCRIPTION,
-        JOB_TYPE_PRESENTATION_BOOKLET,
-        JOB_TYPE_DOCUMENT_BOOKLET,
-    }
-)
+# Only text_booklet has a production durable handler and web/API contract.
+# Other names remain constants solely to reject/recognize retired payloads.
+ALL_JOB_TYPES: frozenset[str] = frozenset({JOB_TYPE_TEXT_BOOKLET})
 
 VALID_OUTPUT_FORMATS: frozenset[str] = frozenset({"pdf", "docx", "md", "html", "txt"})
 VALID_MEDIA_TYPES: frozenset[str] = frozenset({"audio", "video", "voice", "document"})
@@ -271,67 +265,6 @@ def validate_text_booklet_payload(
     return out
 
 
-def validate_media_transcription_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Normalize and validate a ``media_transcription`` job payload."""
-    if not isinstance(payload, dict):
-        raise InvalidJobPayloadError("payload must be a JSON object")
-    storage_val = payload.get("storage_path")
-    source_ref_val = payload.get("source_ref")
-    has_storage = storage_val is not None and str(storage_val).strip() != ""
-    has_source_ref = isinstance(source_ref_val, dict) and bool(source_ref_val)
-    if not (has_storage or has_source_ref):
-        raise InvalidJobPayloadError(
-            "media_transcription requires storage_path or source_ref"
-        )
-    out: dict[str, Any] = {
-        "file_name": _clean_filename(payload.get("file_name"), required=True),
-        "mime_type": _clean_optional_str(
-            payload.get("mime_type"), field_name="mime_type", max_len=128
-        ),
-        "file_size": _clean_non_negative_int(
-            payload.get("file_size"), field_name="file_size", default=0
-        ),
-        "duration_seconds": _clean_non_negative_int(
-            payload.get("duration_seconds"),
-            field_name="duration_seconds",
-            default=0,
-            maximum=86_400,
-        ),
-        "media_type": _clean_optional_str(
-            payload.get("media_type"),
-            field_name="media_type",
-            max_len=24,
-            default="audio",
-        ).lower()
-        or "audio",
-        "title": _clean_optional_str(
-            payload.get("title"), field_name="title", max_len=MAX_TITLE_CHARS
-        ),
-        "language": _clean_optional_str(
-            payload.get("language"), field_name="language", max_len=16, default="auto"
-        )
-        or "auto",
-        "note_mode": _clean_optional_str(
-            payload.get("note_mode"), field_name="note_mode", max_len=32, default=""
-        ),
-        "generate_booklet": bool(payload.get("generate_booklet", True)),
-        "content_hash": _clean_optional_str(
-            payload.get("content_hash"), field_name="content_hash", max_len=128
-        ),
-    }
-    if out["media_type"] not in VALID_MEDIA_TYPES:
-        raise InvalidJobPayloadError(f"unsupported media_type {out['media_type']!r}")
-    if has_storage:
-        out["storage_path"] = _clean_storage_path(storage_val)
-    if source_ref_val is not None:
-        out["source_ref"] = _clean_plain_ref(source_ref_val, field_name="source_ref")
-    if payload.get("external_ref") is not None:
-        out["external_ref"] = _clean_plain_ref(
-            payload.get("external_ref"), field_name="external_ref"
-        )
-    return out
-
-
 def validate_presentation_booklet_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Normalize and validate a ``presentation_booklet`` job payload."""
     if not isinstance(payload, dict):
@@ -439,20 +372,19 @@ def validate_document_booklet_payload(payload: dict[str, Any]) -> dict[str, Any]
 
 PAYLOAD_VALIDATORS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     JOB_TYPE_TEXT_BOOKLET: validate_text_booklet_payload,
-    JOB_TYPE_MEDIA_TRANSCRIPTION: validate_media_transcription_payload,
-    JOB_TYPE_PRESENTATION_BOOKLET: validate_presentation_booklet_payload,
-    JOB_TYPE_DOCUMENT_BOOKLET: validate_document_booklet_payload,
 }
 
 
 def validate_job_payload(job_type: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize *payload* for a built-in ``job_type``."""
     key = str(job_type or "").strip().lower()
+    if key == JOB_TYPE_MEDIA_TRANSCRIPTION:
+        raise InvalidJobPayloadError(
+            "media_transcription jobs are prohibited; use local TinyASR"
+        )
     validator = PAYLOAD_VALIDATORS.get(key)
     if validator is None:
-        if not isinstance(payload, dict):
-            raise InvalidJobPayloadError("payload must be a JSON object")
-        return copy.deepcopy(payload)
+        raise InvalidJobPayloadError(f"unsupported durable job type: {key or 'empty'}")
     return validator(payload)
 
 
@@ -720,9 +652,6 @@ def register_default_handlers(
     settings: Settings,
     http_session: ClientSession,
     storage_root: Path | None = None,
-    media_handler: JobHandler | None = None,
-    presentation_handler: JobHandler | None = None,
-    document_handler: JobHandler | None = None,
     replace: bool = False,
 ) -> None:
     """Register transport-neutral built-in handlers on *registry*."""
@@ -736,27 +665,6 @@ def register_default_handlers(
         validator=validate_text_booklet_payload,
         replace=replace,
     )
-    if media_handler is not None:
-        registry.register(
-            JOB_TYPE_MEDIA_TRANSCRIPTION,
-            media_handler,
-            validator=validate_media_transcription_payload,
-            replace=replace,
-        )
-    if presentation_handler is not None:
-        registry.register(
-            JOB_TYPE_PRESENTATION_BOOKLET,
-            presentation_handler,
-            validator=validate_presentation_booklet_payload,
-            replace=replace,
-        )
-    if document_handler is not None:
-        registry.register(
-            JOB_TYPE_DOCUMENT_BOOKLET,
-            document_handler,
-            validator=validate_document_booklet_payload,
-            replace=replace,
-        )
 
 
 def _write_private_text(directory: Path, job_id: str, text: str) -> Path:
@@ -868,6 +776,10 @@ class JobSubmissionService:
         job types that are billed by their own worker.
         """
         clean_source = normalize_source(source)
+        if str(job_type or "").strip().lower() == JOB_TYPE_MEDIA_TRANSCRIPTION:
+            raise InvalidJobPayloadError(
+                "media_transcription jobs are prohibited; submit approved transcript text only"
+            )
         if check_banned and await self._db.is_banned(user_id):
             METRICS.record_job_rejected()
             raise UserBannedError(user_id)
@@ -1077,36 +989,8 @@ class JobSubmissionService:
         create_study_pack: bool = False,
         on_duplicate: str = "return",
     ) -> EnqueueResult:
-        payload: dict[str, Any] = {
-            "file_name": file_name,
-            "mime_type": mime_type,
-            "file_size": file_size,
-            "duration_seconds": duration_seconds,
-            "media_type": media_type,
-            "title": title,
-            "language": language,
-            "note_mode": note_mode,
-            "generate_booklet": generate_booklet,
-            "content_hash": content_hash,
-        }
-        if storage_path is not None:
-            payload["storage_path"] = storage_path
-        if source_ref is not None:
-            payload["source_ref"] = source_ref
-        return await self.submit_job(
-            user_id=user_id,
-            job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
-            payload=payload,
-            source=source,
-            priority=priority,
-            max_attempts=max_attempts,
-            idempotency_key=idempotency_key,
-            create_submission=create_submission,
-            submission_kind=media_type,
-            submission_filename=file_name,
-            create_study_pack=create_study_pack,
-            study_pack_source_type=media_type,
-            on_duplicate=on_duplicate,
+        raise RuntimeError(
+            "Server-side media transcription jobs are disabled; transcribe locally with TinyASR."
         )
 
     async def submit_presentation_job(

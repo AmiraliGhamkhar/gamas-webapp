@@ -20,12 +20,15 @@ export function statusChip(status: ModelStatus): { tone: "ok" | "brand" | "bad" 
   switch (status) {
     case "installed":
       return { tone: "ok", label: "ذخیره‌شده (نیاز به بارگذاری)" };
-    case "ready": return { tone: "ok", label: "مدل آماده است" };
+    case "ready": return { tone: "ok", label: "مدل و موتور بارگذاری‌شده" };
+    case "ephemeral": return { tone: "brand", label: "فقط در حافظهٔ موقت؛ آفلاین پایدار نیست" };
+    case "update-available": return { tone: "brand", label: "نسخهٔ جدید؛ نسخهٔ قبلی حفظ شده" };
     case "initializing": return { tone: "brand", label: "در حال راه‌اندازی مدل…" };
     case "error": return { tone: "bad", label: "خطای دریافت یا بارگذاری" };
     case "unsupported": return { tone: "bad", label: "مرورگر پشتیبانی نمی‌شود" };
     case "downloading":
       return { tone: "brand", label: "در حال دریافت…" };
+    case "verifying": return { tone: "brand", label: "در حال بررسی اندازه و SHA-256…" };
     case "partial":
       return { tone: "brand", label: "دریافت متوقف‌شده؛ قابل ادامه" };
     case "corrupt":

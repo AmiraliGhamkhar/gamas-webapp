@@ -32,6 +32,7 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
   const credits = useAsync(() => api.getMe(), []);
   const userId = credits.data?.user_id;
   const key = userId === undefined ? null : `gamas:booklet:${userId}`;
@@ -39,6 +40,13 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
   const locked = useRef(false);
   const revision = useRef(0);
   useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => {
+    const onlineNow = () => setOnline(true);
+    const offlineNow = () => setOnline(false);
+    window.addEventListener("online", onlineNow);
+    window.addEventListener("offline", offlineNow);
+    return () => { window.removeEventListener("online", onlineNow); window.removeEventListener("offline", offlineNow); };
+  }, []);
 
   // Restore by owner-scoped server lookup, even when no transcript draft is open.
   useEffect(() => {
@@ -122,7 +130,8 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
       options={[{ value: "pdf", label: "PDF" }, { value: "docx", label: "DOCX" }]} />
     <p>واژه‌ها: {toFa(wordCount)} · اعتبار: {credits.data ? formatCredit(credits.data.credit_seconds) : "—"}</p>
     <p className="text-sm">هزینه در سرور تعیین و هنگام ثبت رزرو می‌شود. آزمون جداگانه است.</p>
-    <Button variant="primary" disabled={disabled || busy || !key || (!!job && !terminal(job))} onClick={() => void act("create")}>
+    {!online && <p role="status">شما آفلاین هستید؛ رونوشت محلی حفظ شده است. برای ساخت کتابچه به اینترنت نیاز است و هیچ محتوایی خودکار ارسال نمی‌شود.</p>}
+    <Button variant="primary" disabled={!online || disabled || busy || !key || (!!job && !terminal(job))} onClick={() => void act("create")}>
       {busy ? "در حال ثبت…" : "تولید کتابچهٔ ابری"}
     </Button>
     {credits.error && <p role="alert">{credits.error}<Button onClick={credits.reload}>بررسی حساب</Button></p>}

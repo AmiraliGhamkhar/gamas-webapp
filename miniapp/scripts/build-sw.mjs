@@ -22,6 +22,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const SW_PLACEHOLDER = "__GAMAS_SW_VERSION__";
+export const SW_ASSET_PLACEHOLDER = "__GAMAS_SW_ASSET_URLS__";
 export const REQUIRED_DIST_FILES = [
   "index.html",
   "offline.html",
@@ -64,7 +65,7 @@ export function computeBuildId(entries, contents) {
   return hash.digest("hex").slice(0, 16);
 }
 
-export function stampServiceWorker(source, version) {
+export function stampServiceWorker(source, version, assetUrls = []) {
   if (!/^[a-f0-9]{8,64}$/.test(version)) {
     throw new Error(`SW version must be a hex string, got: ${version}`);
   }
@@ -72,7 +73,14 @@ export function stampServiceWorker(source, version) {
   if (occurrences !== 1) {
     throw new Error(`Expected exactly one ${SW_PLACEHOLDER} in sw.js, found ${occurrences}`);
   }
-  return source.replace(SW_PLACEHOLDER, version);
+  const assetOccurrences = source.split(SW_ASSET_PLACEHOLDER).length - 1;
+  if (assetOccurrences > 1) {
+    throw new Error(`Expected at most one ${SW_ASSET_PLACEHOLDER} in sw.js, found ${assetOccurrences}`);
+  }
+  const shellReady = assetOccurrences === 1
+    ? source.replace(SW_ASSET_PLACEHOLDER, JSON.stringify(JSON.stringify(assetUrls)).slice(1, -1))
+    : source;
+  return shellReady.replace(SW_PLACEHOLDER, version);
 }
 
 const REQUIRED_MANIFEST_FIELDS = [
@@ -153,7 +161,12 @@ export async function stampDist(distDir) {
   }
   const version = computeBuildId(entries, contents);
   const swPath = path.join(dist, "sw.js");
-  const stamped = stampServiceWorker(await fs.readFile(swPath, "utf8"), version);
+  const shellAssets = entries
+    .map((entry) => entry.path)
+    .filter((rel) => rel.startsWith("assets/") &&
+      !/\.(?:wasm|tzf|tpar|onnx)(?:\.gz)?$/i.test(rel))
+    .map((rel) => `/${rel}`);
+  const stamped = stampServiceWorker(await fs.readFile(swPath, "utf8"), version, shellAssets);
   await fs.writeFile(swPath, stamped);
   return version;
 }

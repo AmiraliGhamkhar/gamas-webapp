@@ -34,7 +34,7 @@ from typing import Any, Final
 
 import aiohttp
 
-from . import texts
+from .messages import REVIEW_STAGE_PLANNING, REVIEW_STAGE_RENDERING, REVIEW_STAGE_VALIDATING
 from .config import Settings
 from .llm import complete_json
 from .notes import (
@@ -770,7 +770,7 @@ async def generate_review_sheet(
         logger.info("review sheet skipped: booklet quality is %s", notes.quality_state)
         return None
     if announce is not None:
-        await announce(texts.REVIEW_STAGE_PLANNING)
+        await announce(REVIEW_STAGE_PLANNING)
     plan = await plan_review_sheet(
         notes, settings, session, duration_minutes=duration_minutes
     )
@@ -787,10 +787,10 @@ async def _render_review_plan(
     from .review_sheet_html import render_review_sheet_html, review_sheet_filename
 
     if announce is not None:
-        await announce(texts.REVIEW_STAGE_RENDERING)
+        await announce(REVIEW_STAGE_RENDERING)
     content = (await asyncio.to_thread(render_review_sheet_html, plan)).encode("utf-8")
     if announce is not None:
-        await announce(texts.REVIEW_STAGE_VALIDATING)
+        await announce(REVIEW_STAGE_VALIDATING)
     report = await asyncio.to_thread(inspect_review_html, content)
     if report.errors:
         raise ReviewSheetError("; ".join(report.errors[:5]))

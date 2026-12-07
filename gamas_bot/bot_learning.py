@@ -66,12 +66,12 @@ from .learning_html import (
     render_quiz_html,
 )
 from .llm import LLMContextOverflowError, LLMOutputBudgetError
+from .textnorm import to_persian_digits
 from .progress import (
     WORK_PROGRESS_HEADLINE,
     WorkProgress,
     completed_progress_text,
     progress_text,
-    to_persian_digits,
 )
 from .telegram_text import button_label
 from .titles import (

@@ -184,7 +184,7 @@ class WsgiIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         try:
             with (
-                mock.patch.object(webapp_api, "from_env", side_effect=fake_from_env),
+                mock.patch.object(webapp_api, "from_web_env", side_effect=fake_from_env),
                 mock.patch.object(webapp_api, "_env_file_stamp", return_value=("fixed",)),
             ):
                 webapp_api._env_settings_cache = None

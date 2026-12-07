@@ -103,7 +103,7 @@ class MediaStudyPackTests(BotPipelineTestCase):
         session = _SttAndLlmSession(
             {"choices": [{"message": {"content": sample_notes_json("جزوهٔ آزمون")}}]}
         )
-        await self.run_job(event, submission, session=session)
+        await self.run_job(event, submission, transcribe=self._raw(), session=session)
 
         row = await self.db.submission(submission)
         assert row is not None
@@ -150,7 +150,7 @@ class MediaStudyPackTests(BotPipelineTestCase):
         session = _SttAndLlmSession(
             {"choices": [{"message": {"content": sample_notes_json("جزوهٔ آزمون")}}]}
         )
-        await self.run_job(event, submission, session=session)
+        await self.run_job(event, submission, transcribe=self._raw(), session=session)
         before = await self.db.study_packs.study_pack_assets(USER_ID, pack_id)
         self.assertTrue(before)
 

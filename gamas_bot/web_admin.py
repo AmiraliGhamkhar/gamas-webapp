@@ -28,7 +28,7 @@ from .db import Database
 from .db_blog import BlogError
 from .db_core import PaymentSnapshotError, _rows
 from .db_jobs import DURABLE_JOB_STATUSES
-from .webapp_api import _json_response, _paging, _query_params, _read_json_body
+from .http_utils import _json_response, _paging, _query_params, _read_json_body
 
 _PREFIX = "/api/v1/admin/"
 

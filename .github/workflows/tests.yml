@@ -40,7 +40,59 @@ jobs:
       - name: Type check (incremental gate)
         run: python -m mypy
       - name: Byte-compile every module
-        run: python -m compileall -q gamas_bot scripts tests passenger_wsgi.py
+        run: python -m compileall -q gamas_bot scripts tests passenger_wsgi.py web_wsgi.py
+      - name: Build and install package in a clean virtual environment
+        run: |
+          python -m pip install build
+          python -m build --wheel
+          python -m venv /tmp/gamas-clean-venv
+          /tmp/gamas-clean-venv/bin/python -m pip install dist/*.whl
+          /tmp/gamas-clean-venv/bin/python -m pip uninstall -y Telethon cryptg
+          cd /tmp
+          /tmp/gamas-clean-venv/bin/python - <<'PY'
+          import importlib
+          import os
+          import pkgutil
+          import sys
+          from pathlib import Path
+
+          import gamas_bot
+          import gamas_bot.booklet
+          import gamas_bot.booklet.evidence
+          import gamas_bot.document
+
+          for name in (
+              "gamas_bot.webapp_api", "gamas_bot.web_auth", "gamas_bot.web_admin",
+              "gamas_bot.job_worker", "gamas_bot.billing", "gamas_bot.docx_export",
+              "gamas_bot.notes_pdf", "gamas_bot.notes_typst", "gamas_bot.notes",
+              "gamas_bot.doc_extract", "gamas_bot.fileio", "gamas_bot.protocols",
+              "gamas_bot.textnorm", "gamas_bot.bidi", "gamas_bot.http_utils",
+          ):
+              importlib.import_module(name)
+          for module in pkgutil.walk_packages(gamas_bot.booklet.__path__, "gamas_bot.booklet."):
+              importlib.import_module(module.name)
+          sys.path.insert(0, os.environ["GITHUB_WORKSPACE"])
+          import web_wsgi
+
+          package_root = Path(gamas_bot.__file__).resolve().parent
+          assert "site-packages" in str(package_root), package_root
+          assert not any(name == "telethon" or name.startswith("telethon.") for name in sys.modules)
+          print("clean wheel install imports web, worker and booklet modules without Telegram")
+          PY
+          cd "${GITHUB_WORKSPACE}"
+          DB_PATH=/tmp/gamas-ci-worker.sqlite3 TEMP_DIR=/tmp/gamas-ci-worker-tmp \
+            /tmp/gamas-clean-venv/bin/python -m gamas_bot.job_worker --once
+      - name: WSGI and standalone worker import smoke test
+        run: |
+          python - <<'PY'
+          import sys
+          import web_wsgi
+          import gamas_bot.job_worker
+
+          loaded_telegram = [name for name in sys.modules if name == "telethon" or name.startswith("telethon.")]
+          assert not loaded_telegram, f"web/worker imports loaded Telegram packages: {loaded_telegram}"
+          print("WSGI and standalone worker imports passed without loading Telethon")
+          PY
       - name: Migration integrity (fresh v3 database)
         run: |
           python - <<'PY'
@@ -89,3 +141,26 @@ jobs:
         run: |
           python -m pip install pip-audit
           python -m pip-audit -r requirements.txt
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: miniapp/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: miniapp
+        run: npm ci
+      - name: TypeScript project check
+        working-directory: miniapp
+        run: npx tsc -b
+      - name: Production build
+        working-directory: miniapp
+        run: npm run build
+      - name: Frontend tests
+        working-directory: miniapp
+        run: npm test

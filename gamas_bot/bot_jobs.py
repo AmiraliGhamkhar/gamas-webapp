@@ -81,7 +81,8 @@ from .presentations import (
     align_narration_to_slides,
     slides_outline,
 )
-from .progress import JobProgress, to_persian_digits
+from .progress import JobProgress
+from .textnorm import to_persian_digits
 from .stt import RawTranscript, STTError, largest_configured_upload
 from .telegram_text import render_pages
 from .telegram_transfer import UploadTooLargeError, _reported_upload_bytes
@@ -516,6 +517,8 @@ class JobPipelineMixin:
         raw_text: str | None = None,
     ) -> tuple[str, dict[str, Any], str | None]:
         """Build a strictly JSON-only normalized job payload (zero Telethon objects)."""
+        if job.kind != "text":
+            raise ValueError("only approved text_booklet inputs may be mirrored to the durable queue")
         msg = job.message
         chat_id = getattr(msg, "chat_id", None)
         msg_id = getattr(msg, "id", None)
@@ -600,6 +603,11 @@ class JobPipelineMixin:
         presentation_kind: str | None = None,
         raw_text: str | None = None,
     ) -> str | None:
+        # Telegram media remains in its legacy adapter lifecycle and must never
+        # be mirrored into the backend durable queue: that queue accepts only
+        # approved text jobs, never source media or transcription work.
+        if job.kind != "text":
+            return None
         jobs_repo = getattr(self.db, "jobs", None)
         if jobs_repo is None:
             return None
