@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { blog, type Article, type BlogPage } from "../services/blog";
 import type { BlogTaxonomy } from "../services/contracts";
-import { Markdown } from "../lib/markdown";
+import { Markdown, safeUrl } from "../lib/markdown";
 import { useSeo } from "../lib/seo";
 
 function date(value: string) {
@@ -19,10 +19,11 @@ function ArticleBody({ article }: { article: Article }) {
 }
 
 function CoverImage({ url, title }: { url: string | null; title: string }) {
-  if (!url) return null;
+  const safe = url ? safeUrl(url) : null;
+  if (!safe || safe.startsWith("mailto:")) return null;
   return (
     <img
-      src={url}
+      src={safe}
       alt={`کاور ${title}`}
       loading="lazy"
       decoding="async"

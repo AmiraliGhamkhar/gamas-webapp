@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import secrets
 from pathlib import Path
 
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -32,14 +33,21 @@ def save_private_asset(
     """
     root = Path(base_dir).resolve()
     target_dir = root / str(int(user_id)) / str(int(pack_id))
-    target_dir.mkdir(parents=True, exist_ok=True)
+    target_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for d in (root, target_dir.parent, target_dir):
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
     digest = hashlib.sha256(data).hexdigest()
     safe_name = f"{digest[:12]}_{_sanitize_filename(filename)}"
     target_path = (target_dir / safe_name).resolve()
     if not target_path.is_relative_to(root):
         raise ValueError("Invalid asset storage path")
     if not target_path.exists():
-        tmp_path = target_path.with_name(f".{safe_name}.{os.getpid()}.tmp")
+        tmp_path = target_path.with_name(
+            f".{safe_name}.{os.getpid()}.{secrets.token_hex(6)}.tmp"
+        )
         try:
             tmp_path.write_bytes(data)
             try:

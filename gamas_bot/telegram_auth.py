@@ -75,9 +75,18 @@ def validate_init_data(
         raise InitDataError("Invalid user JSON in initData") from exc
     if not isinstance(user, dict) or "id" not in user:
         raise InitDataError("Missing user.id in initData")
+    raw_uid = user["id"]
+    if isinstance(raw_uid, bool):
+        raise InitDataError("Invalid user.id in initData")
+    try:
+        uid = int(raw_uid)
+    except (TypeError, ValueError) as exc:
+        raise InitDataError("Invalid user.id in initData") from exc
+    if uid <= 0 or uid >= (1 << 63):
+        raise InitDataError("Invalid user.id range in initData")
 
     return {
-        "user_id": int(user["id"]),
+        "user_id": uid,
         "user": user,
         "auth_date": auth_date,
     }

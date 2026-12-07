@@ -5,7 +5,17 @@
  * redirects without fighting JSDOM's non-configurable `window.location`.
  */
 let navigatorImpl: (url: string) => void = (url: string) => {
-  window.location.assign(url);
+  const isSafeExternal = (url: string): boolean => {
+    try {
+      const parsed = new URL(url, window.location.origin);
+      return parsed.protocol === "https:" || parsed.protocol === "http:";
+    } catch {
+      return false;
+    }
+  };
+  if (isSafeExternal(url)) {
+    window.location.assign(url);
+  }
 };
 
 export function navigateToPaymentGateway(url: string): void {

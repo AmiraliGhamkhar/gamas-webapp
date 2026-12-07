@@ -1193,6 +1193,29 @@ class JobRepository:
                 await self._raise_lease_error_locked(str(job_id), wid, str(lease_token))
             return _row_to_record(rows[0])
 
+    async def assert_lease_active(
+        self,
+        job_id: str,
+        *,
+        worker_id: str,
+        lease_token: str,
+    ) -> None:
+        """Raise :class:`LeaseLostError` unless *(worker_id, lease_token)* owns a live lease."""
+        wid = _validate_worker_id(worker_id)
+        now_str = iso_utc_precise(self._now_dt())
+        rows = await _rows(
+            self._core.db,
+            "SELECT 1 FROM jobs "
+            "WHERE job_id = ? AND status = 'running' "
+            "  AND worker_id = ? AND lease_token = ? "
+            "  AND locked_until > ?",
+            (str(job_id), wid, str(lease_token), now_str),
+        )
+        if not rows:
+            raise LeaseLostError(
+                str(job_id), "worker lease expired or reassigned"
+            )
+
     async def update_progress(
         self,
         job_id: str,
@@ -1360,6 +1383,13 @@ class JobRepository:
                 await self._close_submission_on_terminal_failure_locked(
                     record, now_sec=iso(now_dt), now_str=now_str
                 )
+                refreshed = await _rows(
+                    self._core.db,
+                    f"SELECT {_JOB_COLUMNS} FROM jobs WHERE job_id = ?",
+                    (str(job_id),),
+                )
+                if refreshed:
+                    record = _row_to_record(refreshed[0])
                 logger.warning(
                     "durable_job_failed_max_attempts job_id=%s job_type=%s attempts=%d/%d error_code=%s",
                     record.job_id,
@@ -1461,6 +1491,13 @@ class JobRepository:
                 await self._close_submission_on_terminal_failure_locked(
                     record, now_sec=iso(now_dt), now_str=now_str
                 )
+                refreshed = await _rows(
+                    self._core.db,
+                    f"SELECT {_JOB_COLUMNS} FROM jobs WHERE job_id = ?",
+                    (str(job_id),),
+                )
+                if refreshed:
+                    record = _row_to_record(refreshed[0])
         logger.warning(
             "durable_job_failed job_id=%s job_type=%s attempts=%d/%d error_code=%s",
             record.job_id,
@@ -1535,6 +1572,13 @@ class JobRepository:
                 await self._close_submission_on_terminal_failure_locked(
                     record, now_sec=iso(now_dt), now_str=now_str
                 )
+                refreshed = await _rows(
+                    self._core.db,
+                    f"SELECT {_JOB_COLUMNS} FROM jobs WHERE job_id = ?",
+                    (str(job_id),),
+                )
+                if refreshed:
+                    record = _row_to_record(refreshed[0])
                 return record
 
             rows = list(
@@ -1768,6 +1812,13 @@ class JobRepository:
                             submission_error="worker lease expired after max attempts",
                             error_kind="cancelled",
                         )
+                        refreshed = await _rows(
+                            self._core.db,
+                            f"SELECT {_JOB_COLUMNS} FROM jobs WHERE job_id = ?",
+                            (jid,),
+                        )
+                        if refreshed:
+                            rec = _row_to_record(refreshed[0])
                         recovered.append(rec)
 
         if recovered:

@@ -676,6 +676,9 @@ class TextBookletProcessor:
         )
         from .booklet_output import persist_booklet_outputs
 
+        await ctx.db.jobs.assert_lease_active(
+            ctx.job.job_id, worker_id=ctx.worker_id, lease_token=ctx.lease_token
+        )
         outputs = await persist_booklet_outputs(
             ctx, notes, submission_id=submission_id, title=title,
             file_name=file_name, output_formats=request.output_formats,
@@ -683,7 +686,17 @@ class TextBookletProcessor:
         )
         ctx.ensure_active()
         if billed_seconds > 0 and hold_state in {"reserved", "held"}:
-            await ctx.db.settle_hold(submission_id, billed_seconds)
+            await ctx.db.settle_hold_for_job(
+                submission_id,
+                billed_seconds,
+                job_id=ctx.job.job_id,
+                worker_id=ctx.worker_id,
+                lease_token=ctx.lease_token,
+            )
+        else:
+            await ctx.db.jobs.assert_lease_active(
+                ctx.job.job_id, worker_id=ctx.worker_id, lease_token=ctx.lease_token
+            )
         await ctx.db.study_packs.study_pack_finalize(
             ctx.user_id, outputs["pack_id"], status="ready",
         )

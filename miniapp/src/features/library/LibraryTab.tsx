@@ -35,6 +35,7 @@ const STATUS_LABELS: Record<string, { label: string; tone: "neutral" | "brand" |
   processing: { label: "در حال پردازش", tone: "brand" },
   running: { label: "در حال پردازش", tone: "brand" },
   done: { label: "آماده", tone: "ok" },
+  ready: { label: "آماده", tone: "ok" },
   completed: { label: "آماده", tone: "ok" },
   partial: { label: "آماده با هشدار", tone: "brand" },
   failed: { label: "ناموفق", tone: "bad" },
@@ -298,7 +299,7 @@ function PackDetail({
           {pack.status === "failed" && (
             <div className="rounded-card border border-bad/25 bg-badSoft/40 p-4">
               <p className="text-xs leading-6 text-bad">
-                پردازش این بسته کامل نشد. فایل اصلی را دوباره در ربات بفرستید تا نسخهٔ
+                پردازش این بسته کامل نشد. می‌توانید درخواست را دوباره ثبت کنید تا نسخهٔ
                 سالم ساخته شود.
               </p>
             </div>

@@ -52,8 +52,14 @@ export async function shareLink(url: string, text?: string): Promise<ShareOutcom
   return (await copyText(url)) ? "copied" : "failed";
 }
 
-/** Open an external reference in a new tab, web-style. */
+/** Open an external reference in a new tab, web-style (http/https only). */
 export function openExternal(url: string): void {
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return;
+  } catch {
+    return;
+  }
   const link = document.createElement("a");
   link.href = url;
   link.target = "_blank";

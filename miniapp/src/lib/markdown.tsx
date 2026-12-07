@@ -188,18 +188,20 @@ export function renderInline(text: string, depth = 0): ReactNode[] {
     if (token.startsWith("`")) {
       push(<code className="rounded bg-surface2 px-1.5 py-0.5 text-[0.9em]" dir="ltr">{token.slice(1, -1)}</code>);
     } else if (token.startsWith("![")) {
-      const alt = token.slice(2, token.indexOf("]"));
-      const href = safeUrl(token.slice(token.indexOf("(") + 1, -1));
+      const split = token.indexOf("](");
+      const alt = split >= 2 ? token.slice(2, split) : "";
+      const href = split >= 2 ? safeUrl(token.slice(split + 2, -1)) : null;
       push(
-        href ? (
+        href && !href.startsWith("mailto:") ? (
           <img src={href} alt={alt} loading="lazy" className="my-2 max-w-full rounded-field" />
         ) : (
           token
         ),
       );
     } else if (token.startsWith("[")) {
-      const label = token.slice(1, token.indexOf("]"));
-      const href = safeUrl(token.slice(token.indexOf("(") + 1, -1));
+      const split = token.indexOf("](");
+      const label = split >= 1 ? token.slice(1, split) : "";
+      const href = split >= 1 ? safeUrl(token.slice(split + 2, -1)) : null;
       push(
         href ? (
           <a href={href} target="_blank" rel="noopener noreferrer nofollow">

@@ -87,15 +87,15 @@ class StudyPackRepository:
     ) -> int:
         now = _utc_now_iso()
         clean_title = (title or "").strip()[:200] or "بستهٔ مطالعاتی"
-        cur = await self._core.db.execute(
-            """
-            INSERT INTO study_packs(user_id, title, source_type, status, created_at, updated_at)
-            VALUES(?, ?, ?, ?, ?, ?)
-            """,
-            (int(user_id), clean_title, source_type, status, now, now),
-        )
-        await self._core.db.commit()
-        return int(cur.lastrowid)
+        async with self._core._transaction():
+            cur = await self._core.db.execute(
+                """
+                INSERT INTO study_packs(user_id, title, source_type, status, created_at, updated_at)
+                VALUES(?, ?, ?, ?, ?, ?)
+                """,
+                (int(user_id), clean_title, source_type, status, now, now),
+            )
+            return int(cur.lastrowid)
 
     async def study_pack_ensure(
         self,
@@ -190,13 +190,13 @@ class StudyPackRepository:
         self, user_id: int, pack_id: int, item_id: int
     ) -> bool:
         """Attach (or repoint) the durable library row this package came from."""
-        cur = await self._core.db.execute(
-            "UPDATE study_packs SET source_item_id = ?, updated_at = ? "
-            "WHERE pack_id = ? AND user_id = ? AND deleted_at IS NULL",
-            (int(item_id), _utc_now_iso(), int(pack_id), int(user_id)),
-        )
-        await self._core.db.commit()
-        return cur.rowcount > 0
+        async with self._core._transaction():
+            cur = await self._core.db.execute(
+                "UPDATE study_packs SET source_item_id = ?, updated_at = ? "
+                "WHERE pack_id = ? AND user_id = ? AND deleted_at IS NULL",
+                (int(item_id), _utc_now_iso(), int(pack_id), int(user_id)),
+            )
+            return cur.rowcount > 0
 
     async def study_pack_finalize(
         self,
@@ -212,20 +212,20 @@ class StudyPackRepository:
             raise ValueError(f"invalid study pack status {status!r}")
         if status == "processing":
             raise ValueError("a pack cannot be finalized as processing")
-        cur = await self._core.db.execute(
-            "UPDATE study_packs SET status = ?, error = ?, error_kind = ?, "
-            "updated_at = ? WHERE pack_id = ? AND user_id = ? AND deleted_at IS NULL",
-            (
-                status,
-                (error or "")[:500],
-                (error_kind or None),
-                _utc_now_iso(),
-                int(pack_id),
-                int(user_id),
-            ),
-        )
-        await self._core.db.commit()
-        return cur.rowcount > 0
+        async with self._core._transaction():
+            cur = await self._core.db.execute(
+                "UPDATE study_packs SET status = ?, error = ?, error_kind = ?, "
+                "updated_at = ? WHERE pack_id = ? AND user_id = ? AND deleted_at IS NULL",
+                (
+                    status,
+                    (error or "")[:500],
+                    (error_kind or None),
+                    _utc_now_iso(),
+                    int(pack_id),
+                    int(user_id),
+                ),
+            )
+            return cur.rowcount > 0
 
     async def study_pack_close_after_job(
         self,
@@ -241,20 +241,20 @@ class StudyPackRepository:
         when the job is over, the job did not complete, so the pack must not look
         ready. Any asset already attached stays attached.
         """
-        cur = await self._core.db.execute(
-            "UPDATE study_packs SET status = 'failed', error = ?, error_kind = ?, "
-            "updated_at = ? WHERE user_id = ? AND submission_id = ? "
-            "AND status = 'processing' AND deleted_at IS NULL",
-            (
-                (error or "processing did not complete")[:500],
-                (error_kind or "processing"),
-                _utc_now_iso(),
-                int(user_id),
-                int(submission_id),
-            ),
-        )
-        await self._core.db.commit()
-        return cur.rowcount > 0
+        async with self._core._transaction():
+            cur = await self._core.db.execute(
+                "UPDATE study_packs SET status = 'failed', error = ?, error_kind = ?, "
+                "updated_at = ? WHERE user_id = ? AND submission_id = ? "
+                "AND status = 'processing' AND deleted_at IS NULL",
+                (
+                    (error or "processing did not complete")[:500],
+                    (error_kind or "processing"),
+                    _utc_now_iso(),
+                    int(user_id),
+                    int(submission_id),
+                ),
+            )
+            return cur.rowcount > 0
 
     async def study_pack_get(
         self, user_id: int, pack_id: int
@@ -357,31 +357,31 @@ class StudyPackRepository:
 
     async def study_pack_delete(self, user_id: int, pack_id: int) -> bool:
         now = _utc_now_iso()
-        cur = await self._core.db.execute(
-            """
-            UPDATE study_packs
-            SET deleted_at = ?, updated_at = ?
-            WHERE pack_id = ? AND user_id = ? AND deleted_at IS NULL
-            """,
-            (now, now, int(pack_id), int(user_id)),
-        )
-        await self._core.db.commit()
-        return cur.rowcount > 0
+        async with self._core._transaction():
+            cur = await self._core.db.execute(
+                """
+                UPDATE study_packs
+                SET deleted_at = ?, updated_at = ?
+                WHERE pack_id = ? AND user_id = ? AND deleted_at IS NULL
+                """,
+                (now, now, int(pack_id), int(user_id)),
+            )
+            return cur.rowcount > 0
 
     async def study_pack_update_status(
         self, user_id: int, pack_id: int, status: str
     ) -> bool:
         now = _utc_now_iso()
-        cur = await self._core.db.execute(
-            """
-            UPDATE study_packs
-            SET status = ?, updated_at = ?
-            WHERE pack_id = ? AND user_id = ? AND deleted_at IS NULL
-            """,
-            (status, now, int(pack_id), int(user_id)),
-        )
-        await self._core.db.commit()
-        return cur.rowcount > 0
+        async with self._core._transaction():
+            cur = await self._core.db.execute(
+                """
+                UPDATE study_packs
+                SET status = ?, updated_at = ?
+                WHERE pack_id = ? AND user_id = ? AND deleted_at IS NULL
+                """,
+                (status, now, int(pack_id), int(user_id)),
+            )
+            return cur.rowcount > 0
 
     # ----------------------------------------------------------------- assets
     async def study_asset_add(
@@ -404,66 +404,65 @@ class StudyPackRepository:
         deduplicate by ``(pack_id, kind, source_kind, source_ref)``.
         """
         reference = str(source_ref or "").strip()
-        if reference:
-            existing = await self._core.db.execute_fetchall(
-                "SELECT asset_id FROM study_assets WHERE pack_id = ? AND user_id = ? "
-                "AND kind = ? AND source_kind = ? AND source_ref = ? LIMIT 1",
-                (int(pack_id), int(user_id), kind, source_kind, reference),
-            )
-            if existing:
-                await self._core.db.execute(
-                    "UPDATE study_assets SET title = ?, mime_type = ?, byte_size = ?, "
-                    "sha256 = CASE WHEN ? <> '' THEN ? ELSE sha256 END "
-                    "WHERE asset_id = ? AND user_id = ?",
-                    (
-                        (title or "").strip()[:200] or "فایل",
-                        mime_type,
-                        int(byte_size),
-                        sha256,
-                        sha256,
-                        int(existing[0]["asset_id"]),
-                        int(user_id),
-                    ),
+        async with self._core._transaction():
+            if reference:
+                existing = await self._core.db.execute_fetchall(
+                    "SELECT asset_id FROM study_assets WHERE pack_id = ? AND user_id = ? "
+                    "AND kind = ? AND source_kind = ? AND source_ref = ? LIMIT 1",
+                    (int(pack_id), int(user_id), kind, source_kind, reference),
                 )
-                await self._core.db.commit()
-                return int(existing[0]["asset_id"])
-        elif sha256:
-            existing = await self._core.db.execute_fetchall(
+                if existing:
+                    await self._core.db.execute(
+                        "UPDATE study_assets SET title = ?, mime_type = ?, byte_size = ?, "
+                        "sha256 = CASE WHEN ? <> '' THEN ? ELSE sha256 END "
+                        "WHERE asset_id = ? AND user_id = ?",
+                        (
+                            (title or "").strip()[:200] or "فایل",
+                            mime_type,
+                            int(byte_size),
+                            sha256,
+                            sha256,
+                            int(existing[0]["asset_id"]),
+                            int(user_id),
+                        ),
+                    )
+                    return int(existing[0]["asset_id"])
+            elif sha256:
+                existing = await self._core.db.execute_fetchall(
+                    """
+                    SELECT asset_id FROM study_assets
+                    WHERE pack_id = ? AND user_id = ? AND kind = ? AND sha256 = ?
+                    LIMIT 1
+                    """,
+                    (int(pack_id), int(user_id), kind, sha256),
+                )
+                if existing:
+                    return int(existing[0]["asset_id"])
+            now = _utc_now_iso()
+            clean_title = (title or "").strip()[:200] or "فایل"
+            cur = await self._core.db.execute(
                 """
-                SELECT asset_id FROM study_assets
-                WHERE pack_id = ? AND user_id = ? AND kind = ? AND sha256 = ?
-                LIMIT 1
+                INSERT INTO study_assets(
+                    pack_id, user_id, kind, title, storage_path,
+                    mime_type, byte_size, sha256, created_at, source_kind, source_ref
+                )
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (int(pack_id), int(user_id), kind, sha256),
+                (
+                    int(pack_id),
+                    int(user_id),
+                    kind,
+                    clean_title,
+                    storage_path,
+                    mime_type,
+                    int(byte_size),
+                    sha256,
+                    now,
+                    source_kind,
+                    reference,
+                ),
             )
-            if existing:
-                return int(existing[0]["asset_id"])
-        now = _utc_now_iso()
-        clean_title = (title or "").strip()[:200] or "فایل"
-        cur = await self._core.db.execute(
-            """
-            INSERT INTO study_assets(
-                pack_id, user_id, kind, title, storage_path,
-                mime_type, byte_size, sha256, created_at, source_kind, source_ref
-            )
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                int(pack_id),
-                int(user_id),
-                kind,
-                clean_title,
-                storage_path,
-                mime_type,
-                int(byte_size),
-                sha256,
-                now,
-                source_kind,
-                reference,
-            ),
-        )
-        await self._core.db.commit()
-        return int(cur.lastrowid)
+            return int(cur.lastrowid)
 
     async def study_pack_assets(
         self, user_id: int, pack_id: int
@@ -591,52 +590,51 @@ class StudyPackRepository:
                 "pending": len(pending),
                 "dry_run": 1,
             }
-        for row in pending:
-            user_id = int(row["user_id"])
-            submission_id = (
-                int(row["submission_id"]) if row["submission_id"] is not None else None
-            )
-            # One submission can own several delivered rows (a booklet and its
-            # Word copy). The first row's pack satisfies the rest, so the
-            # partial unique index on ``submission_id`` is never violated.
-            if submission_id is not None and (
-                await self.study_pack_get_for_submission(user_id, submission_id)
-                is not None
-            ):
-                skipped += 1
-                continue
-            now = _utc_now_iso()
-            await self._core.db.execute(
-                """
-                INSERT INTO study_packs(
-                    user_id, title, source_type, status, created_at, updated_at,
-                    submission_id, source_item_id
-                ) VALUES(?, ?, ?, 'ready', ?, ?, ?, ?)
-                """,
-                (
-                    user_id,
-                    (row["title"] or "بستهٔ مطالعاتی")[:200],
-                    str(
-                        row.get("submission_kind")
-                        or row["artifact_kind"]
-                        or row["kind"]
-                        or "upload"
+        async with self._core._transaction():
+            for row in pending:
+                user_id = int(row["user_id"])
+                submission_id = (
+                    int(row["submission_id"]) if row["submission_id"] is not None else None
+                )
+                # One submission can own several delivered rows (a booklet and its
+                # Word copy). The first row's pack satisfies the rest, so the
+                # partial unique index on ``submission_id`` is never violated.
+                if submission_id is not None and (
+                    await self.study_pack_get_for_submission(user_id, submission_id)
+                    is not None
+                ):
+                    skipped += 1
+                    continue
+                now = _utc_now_iso()
+                await self._core.db.execute(
+                    """
+                    INSERT INTO study_packs(
+                        user_id, title, source_type, status, created_at, updated_at,
+                        submission_id, source_item_id
+                    ) VALUES(?, ?, ?, 'ready', ?, ?, ?, ?)
+                    """,
+                    (
+                        user_id,
+                        (row["title"] or "بستهٔ مطالعاتی")[:200],
+                        str(
+                            row.get("submission_kind")
+                            or row["artifact_kind"]
+                            or row["kind"]
+                            or "upload"
+                        ),
+                        str(row["created_at"] or now),
+                        now,
+                        submission_id,
+                        int(row["item_id"]),
                     ),
-                    str(row["created_at"] or now),
-                    now,
-                    submission_id,
-                    int(row["item_id"]),
-                ),
-            )
-            created += 1
-        linked = 0
-        if created:
-            # A pack without its questions linked would still be invisible to
-            # Review, so the two halves always run together.
-            cursor = await self._core.db.execute(LINK_SESSION_PACKS_SQL)
-            linked = max(0, int(cursor.rowcount))
-        if created or linked:
-            await self._core.db.commit()
+                )
+                created += 1
+            linked = 0
+            if created:
+                # A pack without its questions linked would still be invisible to
+                # Review, so the two halves always run together.
+                cursor = await self._core.db.execute(LINK_SESSION_PACKS_SQL)
+                linked = max(0, int(cursor.rowcount))
         return {
             "scanned": scanned,
             "created": created,

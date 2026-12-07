@@ -148,12 +148,15 @@ def _sanitize_asset(asset: dict[str, Any]) -> dict[str, Any]:
 
 def _sanitize_payment(row: dict[str, Any]) -> dict[str, Any]:
     """Client-safe payment record; callback tokens and raw hashes stay server-only."""
+    raw_amount = row.get("amount_toman")
+    if raw_amount is None:
+        raw_amount = row.get("purchased_price")
     return {
         "payment_id": int(row["payment_id"]),
         "plan_code": str(row["plan_code"]),
         "status": str(row["status"]),
         "created_at": row["created_at"],
-        "amount_toman": int(row.get("amount_toman") if "amount_toman" in row else (row.get("purchased_price") or 0)),
+        "amount_toman": int(raw_amount or 0),
         "purchased_seconds": row.get("purchased_seconds"),
         "purchased_validity_days": row.get("purchased_validity_days"),
         "payment_channel": str(row.get("payment_channel") or "manual"),
@@ -173,12 +176,95 @@ def _sanitize_payment(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Permissions-Policy", "camera=(), geolocation=()"),
+)
+_INT64_MIN = -(1 << 63)
+_INT64_MAX = (1 << 63) - 1
+_STREAM_CHUNK_BYTES = 65_536
+_STREAM_THRESHOLD_BYTES = 262_144
+_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+def _safe_int64(raw: str) -> int | None:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if value < _INT64_MIN or value > _INT64_MAX:
+        return None
+    return value
+
+
+def _decode_path_info(raw: str) -> str:
+    """Decode PEP 3333 latin-1-wrapped UTF-8 PATH_INFO (keeps plain Unicode intact)."""
+    if not raw or raw.isascii():
+        return raw or "/"
+    try:
+        raw_bytes = raw.encode("latin-1")
+    except UnicodeEncodeError:
+        # Caller (e.g. direct WSGI test harness) already passed decoded Unicode.
+        return raw
+    try:
+        return raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
+
+
+def _parse_byte_range(header: str, total: int) -> tuple[int, int] | str | None:
+    """Parse one HTTP ``Range: bytes=...`` header.
+
+    Returns ``(start, end)`` (inclusive), ``"invalid"`` when the range cannot
+    be satisfied (416), or ``None`` when no single byte range was requested.
+    """
+    spec = header.strip()
+    if not spec or "," in spec:
+        return None
+    match = _RANGE_RE.fullmatch(spec)
+    if match is None:
+        return None
+    if total <= 0:
+        return "invalid"
+    start_s, end_s = match.group(1), match.group(2)
+    if not start_s and not end_s:
+        return "invalid"
+    if not start_s:
+        suffix = int(end_s)
+        if suffix <= 0:
+            return "invalid"
+        return max(0, total - suffix), total - 1
+    start = int(start_s)
+    if start >= total:
+        return "invalid"
+    end = total - 1 if not end_s else min(int(end_s), total - 1)
+    if end < start:
+        return "invalid"
+    return start, end
+
+
+def _stream_file_range(path: Path, start: int, length: int) -> Any:
+    """Yield *length* bytes from *path* starting at *start* in bounded chunks."""
+    with path.open("rb") as handle:
+        if start:
+            handle.seek(start)
+        remaining = length
+        while remaining > 0:
+            chunk = handle.read(min(_STREAM_CHUNK_BYTES, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+
 def _redirect_response(start_response: Callable, location: str) -> list[bytes]:
     headers = [
         ("Location", location),
         ("Content-Type", "text/plain; charset=utf-8"),
         ("Content-Length", "0"),
         ("Cache-Control", "no-store"),
+        *_SECURITY_HEADERS,
     ]
     start_response("303 See Other", headers)
     return [b""]
@@ -205,12 +291,14 @@ def _json_response(
     *,
     method: str = "GET",
     extra_headers: list[tuple[str, str]] | None = None,
+    cache_control: str = "no-store",
 ) -> list[bytes]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = [
         ("Content-Type", "application/json; charset=utf-8"),
         ("Content-Length", str(len(body))),
-        ("Cache-Control", "no-store"),
+        ("Cache-Control", cache_control),
+        *_SECURITY_HEADERS,
     ]
     if extra_headers:
         headers.extend(extra_headers)
@@ -635,6 +723,7 @@ def make_wsgi_app(
                     f"filename*=UTF-8''{quote(filename or _safe_filename(filename), safe='')}",
                 ),
                 ("Cache-Control", "private, no-store"),
+                *_SECURITY_HEADERS,
             ],
         )
         return [data]
@@ -866,18 +955,39 @@ def make_wsgi_app(
             )
             user = None
             if session is not None:
+                active_uid = session.user_id
                 user = asyncio.run(
                     _with_db(
                         cfg,
                         lambda db: web_auth.web_user_payload(
-                            db, session.user_id, admin_ids=cfg.admin_ids
+                            db, active_uid, admin_ids=cfg.admin_ids
                         ),
                     )
                 )
                 if user is None:
                     session = None
             csrf_token = _cookie_value(environ, web_auth.CSRF_COOKIE)
-            if not csrf_token:
+            if session is not None:
+                # Keep the readable CSRF cookie synchronized with the session's
+                # persisted digest so a dropped/stale cookie never wedges mutations.
+                if not csrf_token or not hmac.compare_digest(
+                    web_auth.token_digest(csrf_token), session.csrf_hash
+                ):
+                    csrf_token = asyncio.run(
+                        _with_db(
+                            cfg, lambda db: web_auth.rotate_session_csrf(db, raw)
+                        )
+                    )
+                    headers.append(
+                        _set_cookie(
+                            environ,
+                            web_auth.CSRF_COOKIE,
+                            csrf_token,
+                            http_only=False,
+                            max_age=web_auth.SESSION_TTL_DAYS * 86_400,
+                        )
+                    )
+            elif not csrf_token:
                 csrf_token = web_auth.new_token()
                 headers.append(
                     _set_cookie(
@@ -1005,20 +1115,37 @@ def make_wsgi_app(
             # no delivery provider is configured (or delivery fails) the
             # account simply stays unverified and the response says exactly
             # that — the client never pretends a message was sent.
+            # Outbound SMTP/HTTP runs outside ``_with_db`` so slow providers
+            # never stall other requests behind the DatabaseBroker lock.
             verification_sent = False
-            if otp_delivery is not None:
-                outcome = asyncio.run(
+            if otp_delivery is not None and user is not None:
+                reg_email = str(user["email"])
+                prepared = asyncio.run(
                     _with_db(
                         cfg,
-                        lambda db: web_auth.issue_otp(
+                        lambda db: web_auth.prepare_otp(
                             db,
                             purpose=web_auth.PURPOSE_EMAIL_VERIFICATION,
-                            identifier=user["email"],
-                            sender=otp_delivery,
+                            identifier=reg_email,
                         ),
                     )
                 )
-                verification_sent = bool(outcome.created and outcome.delivered)
+                if prepared is not None:
+                    otp_id, raw_code = prepared
+                    verification_sent = web_auth.deliver_otp_sync(
+                        otp_delivery,
+                        otp_id=otp_id,
+                        purpose=web_auth.PURPOSE_EMAIL_VERIFICATION,
+                        identifier=reg_email,
+                        code=raw_code,
+                    )
+                    if not verification_sent:
+                        asyncio.run(
+                            _with_db(
+                                cfg,
+                                lambda db: web_auth.cancel_undelivered_otp(db, otp_id),
+                            )
+                        )
             return _issue_session(
                 user,
                 status="201 Created",
@@ -1045,6 +1172,10 @@ def make_wsgi_app(
             raw = _cookie_value(environ, web_auth.SESSION_COOKIE)
             if raw:
                 asyncio.run(_with_db(cfg, lambda db: web_auth.revoke_session(db, raw)))
+            # Rotate to a fresh anonymous CSRF cookie rather than deleting it,
+            # so a user who logs out can immediately log back in or register
+            # without hitting a client-side csrf_required error.
+            anon_csrf = web_auth.new_token()
             return _json_response(
                 start_response,
                 "200 OK",
@@ -1054,7 +1185,11 @@ def make_wsgi_app(
                         environ, web_auth.SESSION_COOKIE, "", http_only=True, max_age=0
                     ),
                     _set_cookie(
-                        environ, web_auth.CSRF_COOKIE, "", http_only=False, max_age=0
+                        environ,
+                        web_auth.CSRF_COOKIE,
+                        anon_csrf,
+                        http_only=False,
+                        max_age=web_auth.SESSION_TTL_DAYS * 86_400,
                     ),
                 ],
             )
@@ -1100,17 +1235,31 @@ def make_wsgi_app(
                 _with_db(cfg, lambda db: web_auth.user_id_for_email(db, email))
             )
             if user_id is not None:
-                asyncio.run(
+                prepared = asyncio.run(
                     _with_db(
                         cfg,
-                        lambda db: web_auth.issue_otp(
+                        lambda db: web_auth.prepare_otp(
                             db,
                             purpose=web_auth.PURPOSE_EMAIL_VERIFICATION,
                             identifier=email,
-                            sender=otp_delivery,
                         ),
                     )
                 )
+                if prepared is not None:
+                    otp_id, raw_code = prepared
+                    if not web_auth.deliver_otp_sync(
+                        otp_delivery,
+                        otp_id=otp_id,
+                        purpose=web_auth.PURPOSE_EMAIL_VERIFICATION,
+                        identifier=email,
+                        code=raw_code,
+                    ):
+                        asyncio.run(
+                            _with_db(
+                                cfg,
+                                lambda db: web_auth.cancel_undelivered_otp(db, otp_id),
+                            )
+                        )
             return _json_response(start_response, "202 Accepted", {"status": "accepted"})
 
         # --- password recovery ------------------------------------------
@@ -1131,17 +1280,31 @@ def make_wsgi_app(
                 _with_db(cfg, lambda db: web_auth.user_id_for_email(db, email))
             )
             if user_id is not None:
-                asyncio.run(
+                prepared = asyncio.run(
                     _with_db(
                         cfg,
-                        lambda db: web_auth.issue_otp(
+                        lambda db: web_auth.prepare_otp(
                             db,
                             purpose=web_auth.PURPOSE_PASSWORD_RESET,
                             identifier=email,
-                            sender=otp_delivery,
                         ),
                     )
                 )
+                if prepared is not None:
+                    otp_id, raw_code = prepared
+                    if not web_auth.deliver_otp_sync(
+                        otp_delivery,
+                        otp_id=otp_id,
+                        purpose=web_auth.PURPOSE_PASSWORD_RESET,
+                        identifier=email,
+                        code=raw_code,
+                    ):
+                        asyncio.run(
+                            _with_db(
+                                cfg,
+                                lambda db: web_auth.cancel_undelivered_otp(db, otp_id),
+                            )
+                        )
             # Enumeration-resistant: identical answer for unknown emails.
             return _json_response(
                 start_response, "202 Accepted", {"status": "accepted"}
@@ -1170,6 +1333,12 @@ def make_wsgi_app(
             return _json_response(start_response, "200 OK", {"reset_token": grant})
 
         if sub == "password/reset":
+            # Validate the new password BEFORE consuming the one-use reset token
+            # so a typo/weak password does not force a brand-new recovery email.
+            try:
+                web_auth.validate_password(body.get("password"))
+            except web_auth.AuthError as exc:
+                return _auth_error(exc)
             email = asyncio.run(
                 _with_db(
                     cfg, lambda db: web_auth.consume_reset_grant(db, body.get("reset_token"))
@@ -1182,10 +1351,6 @@ def make_wsgi_app(
             user_id = asyncio.run(
                 _with_db(cfg, lambda db: web_auth.user_id_for_email(db, email))
             )
-            try:
-                web_auth.validate_password(body.get("password"))
-            except web_auth.AuthError as exc:
-                return _auth_error(exc)
             if user_id is None:
                 return _json_response(
                     start_response, "400 Bad Request", {"error": "invalid_token"}
@@ -1270,8 +1435,8 @@ def make_wsgi_app(
             start_response, "404 Not Found", {"error": "not found"}, method=method
         )
 
-    def app(environ: dict[str, Any], start_response: Callable) -> list[bytes]:
-        path = environ.get("PATH_INFO", "/") or "/"
+    def app(environ: dict[str, Any], start_response: Callable) -> Any:
+        path = _decode_path_info(str(environ.get("PATH_INFO", "/") or "/"))
         method = (environ.get("REQUEST_METHOD") or "GET").upper()
 
         if path in {"/api/health", "/api/v1/health"} and method in {"GET", "HEAD"}:
@@ -1306,7 +1471,11 @@ def make_wsgi_app(
 
         # Public blog reads are the only unauthenticated content routes. Drafts
         # and scheduled articles are filtered in the repository on both paths.
-        if method == "GET" and (path == "/api/v1/blog" or path.startswith("/api/v1/blog/")):
+        # Short public Cache-Control lets the PWA service worker retain recently
+        # viewed journal pages for offline reading without ever caching private APIs.
+        if method in {"GET", "HEAD"} and (
+            path == "/api/v1/blog" or path.startswith("/api/v1/blog/")
+        ):
             cfg = _get_settings()
             if path == "/api/v1/blog":
                 params = _query_params(environ)
@@ -1321,10 +1490,22 @@ def make_wsgi_app(
                         ),
                     )
                 )
-                return _json_response(start_response, "200 OK", payload)
+                return _json_response(
+                    start_response,
+                    "200 OK",
+                    payload,
+                    method=method,
+                    cache_control="public, max-age=60",
+                )
             if path == "/api/v1/blog/taxonomy":
                 payload = asyncio.run(_with_db(cfg, lambda db: db.blog.taxonomy()))
-                return _json_response(start_response, "200 OK", payload)
+                return _json_response(
+                    start_response,
+                    "200 OK",
+                    payload,
+                    method=method,
+                    cache_control="public, max-age=60",
+                )
             slug = path[len("/api/v1/blog/"):]
             # Slugs are generated from titles, so Persian letters are legal;
             # anything outside the slug grammar is an honest 404.
@@ -1333,15 +1514,25 @@ def make_wsgi_app(
                 or re.fullmatch(r"[0-9a-z\u0600-\u06ff]+(?:-[0-9a-z\u0600-\u06ff]+)*", slug)
                 is None
             ):
-                return _json_response(start_response, "404 Not Found", {"error": "not found"})
+                return _json_response(
+                    start_response, "404 Not Found", {"error": "not found"}, method=method
+                )
             article = asyncio.run(_with_db(cfg, lambda db: db.blog.published_by_slug(slug)))
             if article is None:
-                return _json_response(start_response, "404 Not Found", {"error": "not found"})
-            return _json_response(start_response, "200 OK", {"article": article})
+                return _json_response(
+                    start_response, "404 Not Found", {"error": "not found"}, method=method
+                )
+            return _json_response(
+                start_response,
+                "200 OK",
+                {"article": article},
+                method=method,
+                cache_control="public, max-age=60",
+            )
 
         # ``GET /api/v1/plans`` is a public catalog (API_CONTRACT.md): the web
         # pricing page shows real server prices without any credential.
-        if method == "GET" and path == "/api/v1/plans":
+        if method in {"GET", "HEAD"} and path == "/api/v1/plans":
             cfg = _get_settings()
 
             async def _plans(db: Database) -> dict[str, Any]:
@@ -1365,7 +1556,10 @@ def make_wsgi_app(
                 }
 
             return _json_response(
-                start_response, "200 OK", asyncio.run(_with_db(cfg, _plans))
+                start_response,
+                "200 OK",
+                asyncio.run(_with_db(cfg, _plans)),
+                method=method,
             )
 
         # Payment gateway browser callback (GET redirect from IPG).
@@ -1373,6 +1567,14 @@ def make_wsgi_app(
         # and verified server-to-server; never returns sensitive account/order
         # fields directly to unauthenticated callers — redirects to /app/wallet.
         if method == "GET" and path == "/api/v1/payments/callback":
+            if not _payment_limiter.allow(
+                f"cb:{str(environ.get('REMOTE_ADDR') or '')}"
+            ):
+                return _json_response(
+                    start_response,
+                    "429 Too Many Requests",
+                    {"error": "rate_limited"},
+                )
             cfg = _get_settings()
             params = _query_params(environ)
             token = str(params.get("token") or "").strip()
@@ -1498,7 +1700,7 @@ def make_wsgi_app(
             # ------------------------------------------------ Account APIs
             if path in {"/api/me", "/api/v1/me"} and method == "GET":
                 async def _me(db: Database) -> dict[str, Any]:
-                    await db.ensure_user(user_id, "")
+                    await db.ensure_user(int(user_id))
                     ident = await db.user_identity(user_id) or {}
                     # ``user_identity`` carries no credit balance, so reading one
                     # from it always produced 0. Ask the ledger instead: this is
@@ -1549,11 +1751,16 @@ def make_wsgi_app(
                     credit = int(await db.available_seconds(int(user_id)))
                     expiry_rows = list(await db.db.execute_fetchall(
                         """
-                        SELECT MIN(expires_at) AS expires_at
-                        FROM ledger
-                        WHERE user_id = ? AND kind = 'credit'
-                          AND expires_at IS NOT NULL
-                          AND julianday(expires_at) > julianday('now')
+                        SELECT MIN(l.expires_at) AS expires_at
+                        FROM ledger l
+                        WHERE l.user_id = ? AND l.kind = 'credit'
+                          AND l.expires_at IS NOT NULL
+                          AND julianday(l.expires_at) > julianday('now')
+                          AND l.seconds > COALESCE(
+                              (SELECT SUM(d.seconds) FROM debit_allocations d
+                               WHERE d.credit_id = l.id),
+                              0
+                          )
                         """,
                         (int(user_id),),
                     ))
@@ -1738,7 +1945,7 @@ def make_wsgi_app(
                     )
 
                 async def _admit(db: Database) -> Any:
-                    await db.ensure_user(int(user_id), "")
+                    await db.ensure_user(int(user_id))
                     service = JobSubmissionService.from_settings(
                         db, cfg, text_storage_dir=cfg.db_path.parent / "job_inputs",
                     )
@@ -1807,7 +2014,9 @@ def make_wsgi_app(
             action_match = _V1_JOB_ACTION_RE.match(path)
             if action_match and action_match.group(2) == "retry" and method == "POST":
                 async def _retry(db: Database) -> Any:
-                    return await JobSubmissionService.from_settings(db, cfg).retry_text_booklet(
+                    return await JobSubmissionService.from_settings(
+                        db, cfg, text_storage_dir=cfg.db_path.parent / "job_inputs",
+                    ).retry_text_booklet(
                         action_match.group(1), user_id=int(user_id),
                     )
                 try:
@@ -1883,7 +2092,7 @@ def make_wsgi_app(
 
             if path == "/api/v1/me/referrals" and method == "GET":
                 async def _refs(db: Database) -> dict[str, Any]:
-                    await db.ensure_user(user_id, "")
+                    await db.ensure_user(int(user_id))
                     rows = await db.db.execute_fetchall(
                         "SELECT COUNT(*) AS cnt FROM referrals WHERE referrer_id = ?",
                         (user_id,),
@@ -1954,7 +2163,7 @@ def make_wsgi_app(
                     )
 
                 async def _open_gateway_order(db: Database) -> tuple[dict[str, Any], bool, str]:
-                    await db.ensure_user(int(user_id), "")
+                    await db.ensure_user(int(user_id))
                     ident = await db.user_identity(int(user_id)) or {}
                     if ident.get("banned"):
                         raise UserBannedError("account is banned")
@@ -2076,7 +2285,12 @@ def make_wsgi_app(
 
             m_pay_item = _V1_PAYMENT_ITEM_RE.match(path)
             if m_pay_item and method == "GET":
-                requested_pid = int(m_pay_item.group(1))
+                parsed_pid = _safe_int64(m_pay_item.group(1))
+                if parsed_pid is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+                requested_pid = parsed_pid
 
                 async def _get_pay(db: Database) -> tuple[dict[str, Any] | None, int]:
                     await db.expire_stale_gateway_payments(user_id=int(user_id))
@@ -2100,8 +2314,21 @@ def make_wsgi_app(
 
             m_pay_action = _V1_PAYMENT_ACTION_RE.match(path)
             if m_pay_action and method == "POST":
-                requested_pid = int(m_pay_action.group(1))
+                parsed_action_pid = _safe_int64(m_pay_action.group(1))
+                if parsed_action_pid is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+                requested_pid = parsed_action_pid
                 action = m_pay_action.group(2)
+                if action == "verify" and not _payment_limiter.allow(
+                    f"pay_verify:{user_id}"
+                ):
+                    return _json_response(
+                        start_response,
+                        "429 Too Many Requests",
+                        {"error": "rate_limited"},
+                    )
 
                 pay_row = asyncio.run(
                     _with_db(cfg, lambda db: db.user_payment(int(user_id), requested_pid))
@@ -2206,20 +2433,31 @@ def make_wsgi_app(
                 source_type = str(body.get("source_type") or "upload")[:40]
 
                 async def _create(db: Database) -> dict[str, Any]:
-                    await db.ensure_user(user_id, "")
+                    await db.ensure_user(int(user_id))
+                    if await db.is_banned(int(user_id)):
+                        raise UserBannedError("account is banned")
                     pack_id = await db.study_packs.study_pack_create(
                         user_id, title, source_type=source_type
                     )
                     pack = await db.study_packs.study_pack_get(user_id, pack_id)
                     return {"pack": pack}
 
-                return _json_response(
-                    start_response, "201 Created", asyncio.run(_with_db(cfg, _create))
-                )
+                try:
+                    created_pack = asyncio.run(_with_db(cfg, _create))
+                except UserBannedError:
+                    return _json_response(
+                        start_response, "403 Forbidden", {"error": "user_banned"}
+                    )
+                return _json_response(start_response, "201 Created", created_pack)
 
             m_pack = _PACK_RE.match(path) or _V1_LIB_PACK_RE.match(path)
             if m_pack:
-                pack_id = int(m_pack.group(1))
+                parsed_pack_id = _safe_int64(m_pack.group(1))
+                if parsed_pack_id is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+                pack_id = parsed_pack_id
                 if method == "GET":
                     async def _get(db: Database) -> dict[str, Any] | None:
                         pack = await db.study_packs.study_pack_get(user_id, pack_id)
@@ -2257,7 +2495,12 @@ def make_wsgi_app(
 
             m_assets = _V1_LIB_ASSETS_RE.match(path)
             if m_assets and method == "GET":
-                pack_id = int(m_assets.group(1))
+                parsed_assets_pack_id = _safe_int64(m_assets.group(1))
+                if parsed_assets_pack_id is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+                pack_id = parsed_assets_pack_id
 
                 async def _list_assets(db: Database) -> list[dict[str, Any]] | None:
                     if await db.study_packs.study_pack_get(user_id, pack_id) is None:
@@ -2274,7 +2517,14 @@ def make_wsgi_app(
 
             m_v1_dl = _V1_LIB_DL_RE.match(path)
             if m_v1_dl and method == "GET":
-                pack_id, asset_id = int(m_v1_dl.group(1)), int(m_v1_dl.group(2))
+                parsed_dl_pack_id = _safe_int64(m_v1_dl.group(1))
+                parsed_dl_asset_id = _safe_int64(m_v1_dl.group(2))
+                if parsed_dl_pack_id is None or parsed_dl_asset_id is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+                pack_id = parsed_dl_pack_id
+                asset_id = parsed_dl_asset_id
 
                 async def _get_v1_asset(db: Database) -> dict[str, Any] | None:
                     asset = await db.study_packs.study_asset_get(user_id, asset_id)
@@ -2307,7 +2557,12 @@ def make_wsgi_app(
 
             m_dl = _ASSET_DL_RE.match(path)
             if m_dl and method == "GET":
-                asset_id = int(m_dl.group(1))
+                parsed_legacy_asset_id = _safe_int64(m_dl.group(1))
+                if parsed_legacy_asset_id is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+                asset_id = parsed_legacy_asset_id
 
                 async def _get_asset(db: Database) -> dict[str, Any] | None:
                     return await db.study_packs.study_asset_get(user_id, asset_id)
@@ -2401,7 +2656,12 @@ def make_wsgi_app(
 
             m_rq = _V1_REVIEW_Q_RE.match(path)
             if m_rq and method == "GET":
-                qid = int(m_rq.group(1))
+                parsed_qid = _safe_int64(m_rq.group(1))
+                if parsed_qid is None:
+                    return _json_response(
+                        start_response, "404 Not Found", {"error": "not found"}
+                    )
+                qid = parsed_qid
 
                 async def _r_q(db: Database) -> dict[str, Any] | None:
                     return await db.review.review_question(user_id, qid)
@@ -2523,20 +2783,20 @@ def make_wsgi_app(
                     signal = 2
 
                 async def _imp(db: Database) -> bool:
-                    exists = await db.db.execute_fetchall(
-                        "SELECT 1 FROM explore_questions WHERE question_id = ? AND status = 'approved'",
-                        (impression_qid,),
-                    )
-                    if not exists:
-                        return False
-                    await db.db.execute(
-                        """
-                        INSERT INTO explore_impressions(user_id, question_id, shown_at, dwell_ms, signal)
-                        VALUES(?, ?, ?, ?, ?)
-                        """,
-                        (user_id, impression_qid, _utc_now_iso(), dwell_ms, signal),
-                    )
-                    await db.db.commit()
+                    async with db._transaction():
+                        exists = await db.db.execute_fetchall(
+                            "SELECT 1 FROM explore_questions WHERE question_id = ? AND status = 'approved'",
+                            (impression_qid,),
+                        )
+                        if not exists:
+                            return False
+                        await db.db.execute(
+                            """
+                            INSERT INTO explore_impressions(user_id, question_id, shown_at, dwell_ms, signal)
+                            VALUES(?, ?, ?, ?, ?)
+                            """,
+                            (user_id, impression_qid, _utc_now_iso(), dwell_ms, signal),
+                        )
                     return True
 
                 if not asyncio.run(_with_db(cfg, _imp)):
@@ -2590,26 +2850,26 @@ def make_wsgi_app(
                     correct_idx = int(first["correct_index"])
                     is_correct = 1 if chosen == correct_idx else 0
                     now = _utc_now_iso()
-                    await db.db.execute(
-                        """
-                        INSERT INTO explore_impressions(user_id, question_id, shown_at, dwell_ms, signal, is_correct)
-                        VALUES(?, ?, ?, ?, 3, ?)
-                        """,
-                        (user_id, explore_answer_qid, now, max(0, dwell_ms), is_correct),
-                    )
                     points_awarded = 0
-                    if is_correct:
-                        ref_id = f"explore_q:{explore_answer_qid}"
-                        cur = await db.db.execute(
+                    async with db._transaction():
+                        await db.db.execute(
                             """
-                            INSERT OR IGNORE INTO reward_points_ledger(user_id, delta, reason, ref_id, created_at)
-                            VALUES(?, 10, 'explore_correct_answer', ?, ?)
+                            INSERT INTO explore_impressions(user_id, question_id, shown_at, dwell_ms, signal, is_correct)
+                            VALUES(?, ?, ?, ?, 3, ?)
                             """,
-                            (user_id, ref_id, now),
+                            (user_id, explore_answer_qid, now, max(0, dwell_ms), is_correct),
                         )
-                        if cur.rowcount > 0:
-                            points_awarded = 10
-                    await db.db.commit()
+                        if is_correct:
+                            ref_id = f"explore_q:{explore_answer_qid}"
+                            cur = await db.db.execute(
+                                """
+                                INSERT OR IGNORE INTO reward_points_ledger(user_id, delta, reason, ref_id, created_at)
+                                VALUES(?, 10, 'explore_correct_answer', ?, ?)
+                                """,
+                                (user_id, ref_id, now),
+                            )
+                            if cur.rowcount > 0:
+                                points_awarded = 10
                     # The citation travels with the answer result too, so a
                     # card answered before its feed payload was enriched still
                     # renders its source panel without a second round-trip.
@@ -2670,6 +2930,8 @@ def make_wsgi_app(
                     )
 
                 async def _redeem(db: Database) -> dict[str, Any]:
+                    if await db.is_banned(int(user_id)):
+                        raise UserBannedError("account is banned")
                     # The catalog, the rules, the debit and the credit grant all
                     # live in one transaction owned by the repository; the handler
                     # only translates the outcome. Client-supplied balances are
@@ -2685,6 +2947,10 @@ def make_wsgi_app(
 
                 try:
                     result = asyncio.run(_with_db(cfg, _redeem))
+                except UserBannedError:
+                    return _json_response(
+                        start_response, "403 Forbidden", {"error": "user_banned"}
+                    )
                 except Exception:  # noqa: BLE001 - the transaction rolled back
                     # Nothing was committed: no points were spent and no credit
                     # was granted, so this is the only honest answer.
@@ -2790,7 +3056,6 @@ def make_wsgi_app(
                                ".wasm", ".tzf", ".gz"}
                     if candidate.suffix.lower() not in allowed or (candidate.suffix.lower() == ".txt" and rel != "robots.txt"):
                         return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
-                    data = candidate.read_bytes()
                     ctype, _ = mimetypes.guess_type(str(candidate))
                     if candidate.suffix.lower() == ".webmanifest":
                         ctype = "application/manifest+json"
@@ -2823,35 +3088,83 @@ def make_wsgi_app(
                         cache_control = "public, max-age=31536000, immutable"
                     else:
                         cache_control = "public, max-age=3600"
-                    # Precompressed or on-the-fly gzip for text assets: the
-                    # Mini App bundle is ~270KB raw vs ~75KB compressed, and
-                    # mobile first-load latency is dominated by transfer.
+
+                    range_header = str(environ.get("HTTP_RANGE") or "").strip()
+                    stat = candidate.stat()
+                    total_size = stat.st_size
+                    # Check byte-range requests before gzip negotiation so
+                    # resumable TinyASR model/WASM downloads get honest 206 slices
+                    # without buffering 30+ MB in RAM.
+                    if range_header:
+                        parsed_range = _parse_byte_range(range_header, total_size)
+                        if parsed_range == "invalid":
+                            start_response(
+                                "416 Range Not Satisfiable",
+                                [
+                                    ("Content-Range", f"bytes */{total_size}"),
+                                    ("Accept-Ranges", "bytes"),
+                                    ("Content-Length", "0"),
+                                    *_SECURITY_HEADERS,
+                                ],
+                            )
+                            return [b""]
+                        if isinstance(parsed_range, tuple):
+                            start_pos, end_pos = parsed_range
+                            slice_len = end_pos - start_pos + 1
+                            headers = [
+                                ("Content-Type", ctype or "application/octet-stream"),
+                                ("Content-Length", str(slice_len)),
+                                ("Content-Range", f"bytes {start_pos}-{end_pos}/{total_size}"),
+                                ("Accept-Ranges", "bytes"),
+                                ("Cache-Control", cache_control),
+                                ("Vary", "Accept-Encoding"),
+                                *_SECURITY_HEADERS,
+                            ]
+                            start_response("206 Partial Content", headers)
+                            if method == "HEAD":
+                                return [b""]
+                            return _stream_file_range(candidate, start_pos, slice_len)
+
+                    # Precompressed or on-the-fly gzip for text assets: check
+                    # precompressed ``.gz`` sibling BEFORE reading the raw file.
                     encoding: str | None = None
+                    serve_path = candidate
+                    data: bytes | None = None
                     if _accepts_gzip(str(environ.get("HTTP_ACCEPT_ENCODING") or "")):
                         gz_sibling = candidate.with_name(candidate.name + ".gz")
                         if gz_sibling.is_file() and gz_sibling.resolve().is_relative_to(dist_dir.resolve()):
-                            data = gz_sibling.read_bytes()
+                            serve_path = gz_sibling
+                            total_size = gz_sibling.stat().st_size
                             encoding = "gzip"
                         elif (
                             candidate.suffix.lower() in _COMPRESSIBLE_SUFFIXES
-                            and len(data) >= _GZIP_MIN_BYTES
+                            and total_size >= _GZIP_MIN_BYTES
                         ):
-                            stat = candidate.stat()
+                            raw_data = candidate.read_bytes()
                             data = _gzip_bytes(
-                                data,
+                                raw_data,
                                 (str(candidate), stat.st_mtime_ns, stat.st_size),
                             )
+                            total_size = len(data)
                             encoding = "gzip"
                     headers = [
                         ("Content-Type", ctype or "application/octet-stream"),
-                        ("Content-Length", str(len(data))),
+                        ("Content-Length", str(total_size)),
+                        ("Accept-Ranges", "bytes"),
                         ("Cache-Control", cache_control),
                         ("Vary", "Accept-Encoding"),
+                        *_SECURITY_HEADERS,
                     ]
                     if encoding is not None:
                         headers.append(("Content-Encoding", encoding))
                     start_response("200 OK", headers)
-                    return [b"" if method == "HEAD" else data]
+                    if method == "HEAD":
+                        return [b""]
+                    if data is not None:
+                        return [data]
+                    if total_size > _STREAM_THRESHOLD_BYTES:
+                        return _stream_file_range(serve_path, 0, total_size)
+                    return [serve_path.read_bytes()]
             # A deployed Python app without a built frontend should fail clearly,
             # not with a misleading JSON 404 from the API router.
             return _json_response(

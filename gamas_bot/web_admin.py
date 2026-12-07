@@ -68,7 +68,10 @@ def _int(value: Any, code: str = "invalid_payload") -> int:
             value = int(str(value))
         except (TypeError, ValueError):
             raise _RouteError(code) from None
-    return int(value)
+    result = int(value)
+    if result < -(1 << 63) or result >= (1 << 63):
+        raise _RouteError(code)
+    return result
 
 
 def _period_start(period: Any) -> str | None:
@@ -109,8 +112,15 @@ async def _actor_display_name(db: Database, user_id: int) -> str:
 
 
 async def _user_rows(
-    db: Database, where: str, params: tuple[Any, ...], limit: int, offset: int
+    db: Database,
+    where: str,
+    params: tuple[Any, ...],
+    limit: int,
+    offset: int,
+    *,
+    admin_ids: Any = (),
 ) -> list[dict[str, Any]]:
+    admin_set = {int(uid) for uid in (admin_ids or ())}
     rows = await _rows(
         db.read_db,
         "SELECT u.telegram_id, u.joined_at, u.last_seen_at, u.banned, "
@@ -136,7 +146,11 @@ async def _user_rows(
             "display_name": str(row[6]),
             "last_name": str(row[7]),
             "email": str(row[8]),
-            "role": str(row[9]) if row[9] in web_rbac.ROLES else web_rbac.ROLE_USER,
+            "role": (
+                web_rbac.ROLE_SUPER
+                if int(row[0]) in admin_set
+                else (str(row[9]) if row[9] in web_rbac.ROLES else web_rbac.ROLE_USER)
+            ),
             "available_seconds": int(row[10] or 0),
         }
         for row in rows
@@ -157,8 +171,8 @@ async def _user_total(db: Database, where: str, params: tuple[Any, ...]) -> int:
 def _payment_projection(row: dict[str, Any]) -> dict[str, Any]:
     """Client-safe payment fields; receipt paths and gateway secrets stay."""
     return {
-        "payment_id": int(row.get("payment_id")),
-        "user_id": int(row.get("user_id")),
+        "payment_id": int(row.get("payment_id") or 0),
+        "user_id": int(row.get("user_id") or 0),
         "plan_code": str(row.get("plan_code") or ""),
         "status": str(row.get("status") or ""),
         "payment_channel": str(row.get("payment_channel") or "manual"),
@@ -206,7 +220,7 @@ async def _h_users(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
     query = str(ctx.params.get("q") or "").strip()
     if query:
         token = query.lower().lstrip("@")
-        escaped = token.replace("%", r"\%").replace("_", r"\_")
+        escaped = token.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
         like = f"%{escaped}%"
         where = (
             "u.telegram_id = ? OR LOWER(COALESCE(u.username, '')) LIKE ? ESCAPE '\\' "
@@ -214,19 +228,27 @@ async def _h_users(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
             "OR LOWER(COALESCE(w.email, '')) LIKE ? ESCAPE '\\'"
         )
         try:
-            params: tuple[Any, ...] = (int(query), like, like, like)
+            parsed_q = int(query)
+            if parsed_q < -(1 << 63) or parsed_q >= (1 << 63):
+                params: tuple[Any, ...] = (query, like, like, like)
+            else:
+                params = (parsed_q, like, like, like)
         except ValueError:
             params = (query, like, like, like)
     else:
         where, params = "1 = 1", ()
-    users = await _user_rows(db, where, params, limit, offset)
+    users = await _user_rows(
+        db, where, params, limit, offset, admin_ids=ctx.cfg.admin_ids
+    )
     total = await _user_total(db, where, params)
     return "200 OK", {"users": users, "limit": limit, "offset": offset, "total": total}
 
 
 async def _h_user_detail(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
     target = _int(ctx.groups[0])
-    users = await _user_rows(db, "u.telegram_id = ?", (target,), 1, 0)
+    users = await _user_rows(
+        db, "u.telegram_id = ?", (target,), 1, 0, admin_ids=ctx.cfg.admin_ids
+    )
     if not users:
         return "404 Not Found", {"error": "not_found"}
     events = await db.financial_events(target, limit=20, offset=0)
@@ -235,10 +257,15 @@ async def _h_user_detail(ctx: _Context, db: Database) -> tuple[str, dict[str, An
 
 async def _h_user_role(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
     target = _int(ctx.groups[0])
+    if not await db.user_exists(target):
+        return "404 Not Found", {"error": "not_found"}
+    raw_role = ctx.body.get("role")
+    if not isinstance(raw_role, str):
+        raise _RouteError("invalid_role")
     result = await web_rbac.set_user_role(
         db,
         target_id=target,
-        new_role=ctx.body.get("role"),
+        new_role=raw_role,
         actor_id=ctx.user_id,
         actor_role=ctx.role,
         admin_ids=ctx.cfg.admin_ids,
@@ -247,10 +274,11 @@ async def _h_user_role(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]
 
 
 async def _h_user_ban(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
-    if "banned" not in ctx.body:
+    raw_banned = ctx.body.get("banned")
+    if not isinstance(raw_banned, bool):
         raise _RouteError("invalid_payload")
     target = _int(ctx.groups[0])
-    banned = bool(ctx.body.get("banned"))
+    banned = raw_banned
     if target == int(ctx.user_id):
         raise _RouteError("self_ban", 403)
     users = await _user_rows(db, "u.telegram_id = ?", (target,), 1, 0)
@@ -622,6 +650,8 @@ def handle(
     params = _query_params(environ)
 
     async def _dispatch(db: Database) -> tuple[str, dict[str, Any]]:
+        if await db.is_banned(int(user_id)):
+            return "403 Forbidden", {"error": "user_banned"}
         role = await web_rbac.effective_role(db, user_id, admin_ids=cfg.admin_ids)
         if not web_rbac.has_role(role, web_rbac.ROLE_ADMIN):
             return "403 Forbidden", {"error": "forbidden"}

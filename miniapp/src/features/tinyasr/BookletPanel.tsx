@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api, ApiError, saveBlob, type BookletJob, type StudyAsset } from "../../services/api";
 import { useAsync } from "../../lib/useAsync";
 import { toFa, formatCredit } from "../../lib/format";
+import { sha256Hex } from "../../tinyasr/integrity";
 import { Button, Card, SectionTitle, Segmented } from "../../ui/primitives";
 
 const terminal = (job: BookletJob) => ["completed", "failed", "cancelled"].includes(job.status);
@@ -12,6 +13,7 @@ function errorText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "insufficient_balance") return "اعتبار کافی نیست. لطفاً اعتبار حساب را افزایش دهید.";
     if (error.code === "queue_capacity") return "ظرفیت صف تکمیل است؛ کمی بعد دوباره تلاش کنید.";
+    if (error.code === "user_banned") return "دسترسی این حساب محدود شده است.";
     if (error.kind === "network") return "ارتباط قطع شد. با همان متن دوباره تلاش کنید؛ شناسهٔ ثابت از ثبت تکراری جلوگیری می‌کند.";
     if (error.status === 401) return "برای ادامه وارد حساب شوید.";
   }
@@ -67,7 +69,11 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
           const pack = await api.getPack(current.result_reference.pack_id, controller.signal);
           if (!controller.signal.aborted) setAssets(pack.assets);
         }
-        if (!terminal(current)) timer = setTimeout(poll, delay);
+        if (terminal(current)) {
+          credits.reload();
+        } else {
+          timer = setTimeout(poll, delay);
+        }
       } catch (failure) {
         if (controller.signal.aborted) return;
         setError(errorText(failure));
@@ -93,14 +99,14 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
         if (!body.raw_text || bytes.length > 1_000_000 || body.title.length > 200) {
           setError("متن خالی، عنوان بیش از ۲۰۰ نویسه یا حجم درخواست بیش از حد مجاز است."); return;
         }
-        const digest = await crypto.subtle.digest("SHA-256", bytes);
-        const idempotency_key = "web:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+        const idempotency_key = "web:" + (await sha256Hex(bytes));
         response = await api.createBookletJob({ ...body, idempotency_key }, controller.signal);
       } else if (action === "retry" && job) response = await api.retryJob(job.job_id, controller.signal);
       else if (job) response = await api.cancelJob(job.job_id, controller.signal);
       if (!response || controller.signal.aborted) return;
       remember(key, response.job.job_id); setAssets([]); setJob(response.job);
       setJobId(response.job.job_id); setRefresh(v => v + 1);
+      credits.reload();
     } catch (failure) { if (!controller.signal.aborted) setError(errorText(failure)); }
     finally { locked.current = false; if (!controller.signal.aborted) setBusy(false); }
   }
@@ -122,7 +128,7 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
     {credits.error && <p role="alert">{credits.error}<Button onClick={credits.reload}>بررسی حساب</Button></p>}
     {error && <p role="alert">{error}</p>}
     {job && <div role="status" className="space-y-2">
-      <p>{labels[job.status]} · <span dir="ltr">{job.job_id}</span></p>
+      <p>{labels[job.status]} · <span dir="ltr">{job.job_id}</span>{!terminal(job) && typeof job.progress === "number" ? ` · ${toFa(Math.max(0, Math.min(100, Math.round(job.progress))))}٪` : ""}</p>
       {job.progress_message && <p>{job.progress_message}</p>}
       <p dir="ltr">{job.stage}</p>
       {job.reserved_seconds > 0 && <p>اعتبار رزروشده: {formatCredit(job.reserved_seconds)}</p>}

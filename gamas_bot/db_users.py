@@ -140,6 +140,12 @@ class UsersRepositoryMixin(DatabaseCore):
                 "UPDATE users SET banned = ? WHERE telegram_id = ?",
                 (int(banned), telegram_id),
             )
+            if banned:
+                await self.db.execute(
+                    "UPDATE web_sessions SET revoked_at = ? "
+                    "WHERE user_id = ? AND revoked_at IS NULL",
+                    (now, telegram_id),
+                )
             if admin_id is not None:
                 await self.db.execute(
                     "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "

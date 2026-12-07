@@ -274,14 +274,16 @@ async def load_session(db: Database, raw_token: str) -> Session | None:
     if not raw_token:
         return None
     rows = await db.db.execute_fetchall(
-        "SELECT user_id, csrf_hash, created_at, last_seen_at, expires_at,"
-        " revoked_at FROM web_sessions WHERE token_hash = ?",
+        "SELECT s.user_id, s.csrf_hash, s.created_at, s.last_seen_at, s.expires_at,"
+        " s.revoked_at, u.banned"
+        " FROM web_sessions s JOIN users u ON u.telegram_id = s.user_id"
+        " WHERE s.token_hash = ?",
         (token_digest(raw_token),),
     )
     row = next(iter(rows), None)
     if row is None:
         return None
-    if row["revoked_at"]:
+    if row["revoked_at"] or row["banned"]:
         return None
     now = datetime.now(timezone.utc)
     expires = _parse_time(row["expires_at"])
@@ -306,6 +308,16 @@ async def revoke_session(db: Database, raw_token: str) -> None:
         "UPDATE web_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
         (_utc_now(), token_digest(raw_token)),
     )
+
+
+async def rotate_session_csrf(db: Database, raw_token: str) -> str:
+    """Mint a new CSRF token and bind its digest to the active session row."""
+    csrf = new_token()
+    await db._write(
+        "UPDATE web_sessions SET csrf_hash = ? WHERE token_hash = ? AND revoked_at IS NULL",
+        (token_digest(csrf), token_digest(raw_token)),
+    )
+    return csrf
 
 
 async def revoke_user_sessions(
@@ -450,23 +462,42 @@ async def authenticate_password(
     )
     row = next(iter(rows), None)
     if row is None:
-        # Equalize the unknown-email timing path with the wrong-password one.
-        verify_password(password_norm or "x", hash_password("timing-equalizer"))
+        # Equalize the unknown-email timing path with one scrypt verification
+        # against a cached dummy digest (avoids double-hashing per probe).
+        verify_password(password_norm or "x", _dummy_code_hash())
         raise AuthError("invalid_credentials", 401)
 
+    now_dt = datetime.now(timezone.utc)
     locked_until = _parse_time(row["locked_until"])
-    if locked_until is not None and locked_until > datetime.now(timezone.utc):
+    if locked_until is not None and locked_until > now_dt:
         raise AuthError("locked", 429)
 
     if not verify_password(password_norm, str(row["password_hash"])):
-        attempts = int(row["failed_attempts"] or 0) + 1
-        lock = _utc_after(LOGIN_LOCK_SECONDS) if attempts >= MAX_FAILED_LOGINS else None
-        await db._write(
-            "UPDATE web_accounts SET failed_attempts = ?, locked_until = ?, updated_at = ?"
-            " WHERE user_id = ?",
-            (attempts, lock, _utc_now(), int(row["user_id"])),
-        )
+        async with db._transaction():
+            cur_rows = await db.db.execute_fetchall(
+                "SELECT failed_attempts, locked_until FROM web_accounts WHERE user_id = ?",
+                (int(row["user_id"]),),
+            )
+            cur = next(iter(cur_rows), None)
+            prev_lock = _parse_time(cur["locked_until"]) if cur else None
+            # After a lockout expires, start a fresh attempt window instead of
+            # locking again on the very first mistyped password forever.
+            base = (
+                0
+                if (prev_lock is not None and prev_lock <= now_dt)
+                else int((cur["failed_attempts"] if cur else 0) or 0)
+            )
+            attempts = base + 1
+            lock = _utc_after(LOGIN_LOCK_SECONDS) if attempts >= MAX_FAILED_LOGINS else None
+            await db.db.execute(
+                "UPDATE web_accounts SET failed_attempts = ?, locked_until = ?, updated_at = ?"
+                " WHERE user_id = ?",
+                (attempts, lock, _utc_now(), int(row["user_id"])),
+            )
         raise AuthError("invalid_credentials", 401)
+
+    if row["banned"]:
+        raise AuthError("user_banned", 403)
 
     await db._write(
         "UPDATE web_accounts SET failed_attempts = 0, locked_until = NULL, updated_at = ?"
@@ -516,6 +547,98 @@ class OtpOutcome:
     delivered: bool
 
 
+async def prepare_otp(
+    db: Database,
+    *,
+    purpose: str,
+    identifier: str,
+    cooldown: bool = True,
+) -> tuple[int, str] | None:
+    """Atomically check cooldown/hourly quota and persist a new OTP code.
+
+    Returns ``(otp_id, raw_code)`` when a new code should be delivered, or
+    ``None`` when suppressed by cooldown or hourly quota. Keeping network
+    delivery out of this function allows callers (like WSGI handlers sharing
+    ``DatabaseBroker``) to release the DB lock before performing SMTP/HTTP I/O.
+    """
+    identifier_norm = str(identifier or "").strip().lower()
+    code = "".join(secrets.choice(string.digits) for _ in range(6))
+    code_hash = _digest_secret(code)
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    window_start = (now_dt - timedelta(seconds=OTP_ISSUE_WINDOW_SECONDS)).isoformat()
+    expires = (now_dt + timedelta(seconds=OTP_TTL_SECONDS)).isoformat()
+
+    async with db._transaction():
+        if cooldown:
+            rows = await db.db.execute_fetchall(
+                "SELECT created_at FROM web_otp_codes WHERE purpose = ? AND identifier = ?"
+                " AND consumed_at IS NULL ORDER BY otp_id DESC LIMIT 1",
+                (purpose, identifier_norm),
+            )
+            latest = next(iter(rows), None)
+            created = _parse_time(latest["created_at"]) if latest else None
+            if created is not None and (
+                now_dt - created
+            ).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
+                return None
+
+        rows = await db.db.execute_fetchall(
+            "SELECT COUNT(*) AS recent FROM web_otp_codes WHERE purpose = ?"
+            " AND identifier = ? AND created_at >= ?",
+            (purpose, identifier_norm, window_start),
+        )
+        recent = next(iter(rows), None)
+        if recent is not None and int(recent["recent"] or 0) >= OTP_MAX_ISSUES_PER_HOUR:
+            logger.warning("otp issue budget exhausted (purpose=%s)", purpose)
+            return None
+
+        await db.db.execute(
+            "UPDATE web_otp_codes SET consumed_at = ? WHERE purpose = ?"
+            " AND identifier = ? AND consumed_at IS NULL",
+            (now, purpose, identifier_norm),
+        )
+        cur = await db.db.execute(
+            "INSERT INTO web_otp_codes(purpose, identifier, code_hash, created_at,"
+            " expires_at) VALUES (?, ?, ?, ?, ?)",
+            (purpose, identifier_norm, code_hash, now, expires),
+        )
+        otp_id = int(cur.lastrowid or 0)
+    return otp_id, code
+
+
+async def cancel_undelivered_otp(db: Database, otp_id: int) -> None:
+    """Invalidate an OTP whose outbound delivery failed so it does not trigger cooldown."""
+    await db._write(
+        "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ? AND consumed_at IS NULL",
+        (_utc_now(), int(otp_id)),
+    )
+
+
+def deliver_otp_sync(
+    sender: OtpSender,
+    *,
+    otp_id: int,
+    purpose: str,
+    identifier: str,
+    code: str,
+) -> bool:
+    """Invoke synchronous SMTP/HTTP delivery without ever raising or logging ``code``."""
+    try:
+        delivered = bool(
+            sender.send(
+                to_email=str(identifier or "").strip().lower(),
+                purpose=purpose,
+                code=code,
+            )
+        )
+    except Exception:  # noqa: BLE001 - a broken provider must not 500 the API
+        delivered = False
+    if not delivered:
+        logger.warning("otp delivery failed (otp_id=%s purpose=%s)", otp_id, purpose)
+    return delivered
+
+
 async def issue_otp(
     db: Database,
     *,
@@ -534,61 +657,17 @@ async def issue_otp(
     identifier_norm = str(identifier or "").strip().lower()
     if sender is None:
         return OtpOutcome(created=False, delivered=False)
-    if cooldown:
-        rows = await db.db.execute_fetchall(
-            "SELECT created_at FROM web_otp_codes WHERE purpose = ? AND identifier = ?"
-            " AND consumed_at IS NULL ORDER BY otp_id DESC LIMIT 1",
-            (purpose, identifier_norm),
-        )
-        latest = next(iter(rows), None)
-        created = _parse_time(latest["created_at"]) if latest else None
-        if created is not None and (
-            datetime.now(timezone.utc) - created
-        ).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
-            return OtpOutcome(created=False, delivered=True)
-
-    # Per-account issue budget: the cooldown spaces codes out, this caps the
-    # hourly total (counted over every code, consumed or not). Exceeding it is
-    # answered exactly like the cooldown — nothing observable differs.
-    rows = await db.db.execute_fetchall(
-        "SELECT COUNT(*) AS recent FROM web_otp_codes WHERE purpose = ?"
-        " AND identifier = ? AND created_at >= ?",
-        (purpose, identifier_norm, _utc_after(-OTP_ISSUE_WINDOW_SECONDS)),
+    prepared = await prepare_otp(
+        db, purpose=purpose, identifier=identifier_norm, cooldown=cooldown
     )
-    recent = next(iter(rows), None)
-    if recent is not None and int(recent["recent"] or 0) >= OTP_MAX_ISSUES_PER_HOUR:
-        logger.warning("otp issue budget exhausted (purpose=%s)", purpose)
+    if prepared is None:
         return OtpOutcome(created=False, delivered=True)
-
-    code = "".join(secrets.choice(string.digits) for _ in range(6))
-    code_hash = _digest_secret(code)
-    now = _utc_now()
-    async with db._transaction():
-        await db.db.execute(
-            "UPDATE web_otp_codes SET consumed_at = ? WHERE purpose = ?"
-            " AND identifier = ? AND consumed_at IS NULL",
-            (now, purpose, identifier_norm),
-        )
-        cur = await db.db.execute(
-            "INSERT INTO web_otp_codes(purpose, identifier, code_hash, created_at,"
-            " expires_at) VALUES (?, ?, ?, ?, ?)",
-            (
-                purpose,
-                identifier_norm,
-                code_hash,
-                now,
-                _utc_after(OTP_TTL_SECONDS),
-            ),
-        )
-        otp_id = cur.lastrowid
-    try:
-        delivered = bool(
-            sender.send(to_email=identifier_norm, purpose=purpose, code=code)
-        )
-    except Exception:  # noqa: BLE001 - a broken provider must not 500 the API
-        delivered = False
+    otp_id, code = prepared
+    delivered = deliver_otp_sync(
+        sender, otp_id=otp_id, purpose=purpose, identifier=identifier_norm, code=code
+    )
     if not delivered:
-        logger.warning("otp delivery failed (otp_id=%s purpose=%s)", otp_id, purpose)
+        await cancel_undelivered_otp(db, otp_id)
     return OtpOutcome(created=True, delivered=delivered)
 
 
