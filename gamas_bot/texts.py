@@ -24,6 +24,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
+from .messages import DOCUMENT_SCANNED_NOTICE
+
 # --------------------------------------------------------------------- buttons
 BTN_LIBRARY: Final = "کتابخانه"
 BTN_WALLET: Final = "اعتبار"
@@ -61,9 +63,6 @@ BTN_GET_BOOKLET: Final = "دریافت جزوه PDF"
 BTN_GET_DOCX: Final = "دریافت نسخه Word"
 BTN_GET_REVIEW_HTML: Final = "🌐 دریافت جزوه مرور تعاملی HTML"
 DELIVERY_ROW_REVIEW_HTML: Final = "جزوهٔ مرور تعاملی HTML (آفلاین) آماده است."
-REVIEW_STAGE_PLANNING: Final = "طراحی جزوهٔ مرور تعاملی"
-REVIEW_STAGE_RENDERING: Final = "ساخت فایل HTML"
-REVIEW_STAGE_VALIDATING: Final = "بررسی ساختار و امنیت HTML"
 NOTICE_REVIEW_HTML: Final = "\n\nنکته: جزوهٔ مرور تعاملی HTML آماده نشد؛ فایل‌های دیگر جزوه سالم هستند."
 NOTICE_REVIEW_HTML_STORAGE: Final = "\n\nنکته: ذخیرهٔ جزوهٔ مرور تعاملی HTML انجام نشد."
 BTN_GET_TRANSCRIPT: Final = "خواندن متن خام در گفتگو"
@@ -85,22 +84,12 @@ PRESENTATION_PROCESSING_NOTICE: Final = (
     "متن اسلایدها استخراج می‌شود؛ صدای ارائه خودکار پردازش نمی‌شود و فقط با دکمهٔ "
     "«🎧 پردازش صدای ارائه» آغاز می‌شود."
 )
-DOCUMENT_SCANNED_NOTICE: Final = (
-    "PDF اسکن‌شده یا عکس سند قابل‌خواندن نیست؛ "
-    "لطفاً نسخهٔ متنی PDF یا فایل Word بفرستید."
-)
 DOCUMENT_PHOTO_UNSUPPORTED: Final = (
     "📷 عکس سند پشتیبانی نمی‌شود.\n"
     "PDF متنی یا فایل Word دارای متن بفرستید؛ عکس‌های داخل Word/PowerPoint خوانده نمی‌شوند."
 )
 DOCUMENT_EMBEDDED_IMAGES_NOTICE: Final = (
     "تصویرهای داخل Word یا PowerPoint استخراج نمی‌شوند."
-)
-DOCUMENT_WORD_NO_TEXT: Final = (
-    "متن قابل‌استخراجی در این Word پیدا نشد؛ نسخهٔ دارای متن بفرستید."
-)
-DOCUMENT_PRESENTATION_NO_TEXT: Final = (
-    "متن قابل‌استخراجی در اسلایدها پیدا نشد."
 )
 DOCUMENT_EXTRACTION_EMPTY: Final = (
     "متن قابل‌استخراجی از این سند پیدا نشد؛ اگر فایل تصویری یا اسکن‌شده است، "
@@ -251,7 +240,7 @@ def delivery_screen(
     has_learning_item: bool = True,
 ) -> str:
     """Describe only the artifacts and actions exposed by this message."""
-    from .progress import to_persian_digits
+    from .textnorm import to_persian_digits
 
     lines = [DELIVERY_READY_HEADER.format(reference=reference), ""]
     if speakers is not None:

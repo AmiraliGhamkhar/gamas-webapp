@@ -29,6 +29,7 @@ from gamas_bot.config import Settings
 from gamas_bot.db import MIGRATIONS_DIR, Database
 from gamas_bot.db_core import BINARY_ARTIFACT_KINDS
 from gamas_bot.llm import LLMError
+from gamas_bot.messages import REVIEW_STAGE_PLANNING, REVIEW_STAGE_RENDERING, REVIEW_STAGE_VALIDATING
 from gamas_bot.notes import (
     QUALITY_DEGRADED,
     QUALITY_RECOVERED,
@@ -396,7 +397,7 @@ class PlanningCallTests(unittest.IsolatedAsyncioTestCase):
             )
         assert result is not None
         self.assertEqual(
-            stages, [texts.REVIEW_STAGE_PLANNING, texts.REVIEW_STAGE_RENDERING, texts.REVIEW_STAGE_VALIDATING]
+            stages, [REVIEW_STAGE_PLANNING, REVIEW_STAGE_RENDERING, REVIEW_STAGE_VALIDATING]
         )
         self.assertTrue(result.filename.endswith("GMS-7.html"))
         self.assertEqual(inspect_review_html(result.content).errors, ())

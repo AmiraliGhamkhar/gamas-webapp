@@ -109,7 +109,7 @@ from .notes_evidence import (
     sentence_coverage,
     split_sentences,
 )
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .semantic_segments import (
     SemanticRecovery,
     SemanticSource,

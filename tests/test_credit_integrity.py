@@ -101,17 +101,19 @@ class PricingAuthorityTests(_Base):
         self.assertEqual(payload["requested_seconds"], 5)
         self.assertNotEqual(booklet_price_seconds(payload), 5)
 
-    async def test_presentation_and_document_jobs_reserve_nothing_at_admission(self) -> None:
-        # Only booklet text jobs are priced at admission; other types reserve
-        # through their own measured path and must not be double-charged.
-        result = await self.service.submit_presentation_job(
-            user_id=100,
-            file_name="deck.pptx",
-            source_ref={"document_id": 1},
-        )
-        self.assertEqual(result.job.reserved_seconds, 0)
-        self.assertEqual(result.job.billing_status, "none")
-        self.assertEqual(await self.job_count(100), 1)
+    async def test_unimplemented_job_types_cannot_be_admitted(self) -> None:
+        # These operations have no production handler/frontend contract yet.
+        for submit in (
+            self.service.submit_presentation_job(
+                user_id=100, file_name="deck.pptx", source_ref={"document_id": 1}
+            ),
+            self.service.submit_document_job(
+                user_id=100, file_name="notes.pdf", document_id=1
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "unsupported durable job type"):
+                await submit
+        self.assertEqual(await self.job_count(100), 0)
 
 
 class AtomicAdmissionTests(_Base):

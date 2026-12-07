@@ -19,11 +19,21 @@ import logging
 import time
 from typing import Any, Awaitable, Callable
 
-from telethon.errors import FloodWaitError
-
 from . import texts
+from .textnorm import to_persian_digits
 
 logger = logging.getLogger(__name__)
+
+
+def _flood_wait_seconds(error: BaseException) -> float | None:
+    """Read a Telethon flood-wait duration without importing its package."""
+    seconds = getattr(error, "seconds", None)
+    if any(cls.__name__ == "FloodWaitError" for cls in type(error).__mro__) and isinstance(
+        seconds, (int, float)
+    ):
+        return float(seconds)
+    return None
+
 
 #: Spinner rendered next to the percentage; one frame per published update.
 SPINNER_FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
@@ -46,7 +56,6 @@ STAGE_EMOJI: tuple[tuple[int, str], ...] = (
 )
 
 BAR_WIDTH = 12
-PERSIAN_DIGIT_TABLE = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 #: First line of the bar.  File jobs and short user actions (quiz, document extraction, Free Office) are different products, so each one gets
 #: its own headline instead of telling a user that a «فایل» is being processed
@@ -64,11 +73,6 @@ ANIMATION_INTERVAL_SECONDS = 5.0
 ANIMATION_MAX_BACKOFF = 6
 #: Hard stop for the ticker; a job must never leak animation edits forever.
 ANIMATION_MAX_RUNTIME_SECONDS = 6 * 3600
-
-
-def to_persian_digits(value: int | str) -> str:
-    """Render digits with Persian numerals, which read naturally in RTL text."""
-    return str(value).translate(PERSIAN_DIGIT_TABLE)
 
 
 def stage_emoji(percent: int) -> str:
@@ -327,11 +331,19 @@ class JobProgress:
                     self.submission_id,
                     self.percent,
                 )
-            except FloodWaitError as exc:
+            except Exception as exc:
+                seconds = _flood_wait_seconds(exc)
+                if seconds is None:
+                    logger.warning(
+                        "Could not update progress submission_id=%s",
+                        self.submission_id,
+                        exc_info=True,
+                    )
+                    return
                 # A progress update is not worth blocking a worker for a long
                 # Telegram flood wait. Retry only short waits; the job continues.
-                if exc.seconds <= 5:
-                    await asyncio.sleep(exc.seconds + 0.2)
+                if seconds <= 5:
+                    await asyncio.sleep(seconds + 0.2)
                     try:
                         await self._edit_or_respond(text)
                         self._last_text = text
@@ -348,14 +360,8 @@ class JobProgress:
                     logger.warning(
                         "Progress update skipped due to flood wait submission_id=%s seconds=%s",
                         self.submission_id,
-                        exc.seconds,
+                        seconds,
                     )
-            except Exception:
-                logger.warning(
-                    "Could not update progress submission_id=%s",
-                    self.submission_id,
-                    exc_info=True,
-                )
 
     async def _edit_or_respond(self, text: str) -> None:
         if self.message is not None and callable(getattr(self.message, "edit", None)):
@@ -482,15 +488,17 @@ class WorkProgress:
         try:
             await self.editor(text)
             self._last_text = text
-        except FloodWaitError as exc:
-            # A decorative frame is never worth blocking a worker or a
-            # generation slot; the next frame carries the newer state anyway.
-            logger.warning(
-                "work progress skipped due to flood wait submission_id=%s seconds=%s",
-                self.submission_id,
-                exc.seconds,
-            )
-        except Exception:
+        except Exception as exc:
+            seconds = _flood_wait_seconds(exc)
+            if seconds is not None:
+                # A decorative frame is never worth blocking a worker or a
+                # generation slot; the next frame carries the newer state anyway.
+                logger.warning(
+                    "work progress skipped due to flood wait submission_id=%s seconds=%s",
+                    self.submission_id,
+                    seconds,
+                )
+                return
             logger.debug(
                 "work progress edit failed submission_id=%s",
                 self.submission_id,

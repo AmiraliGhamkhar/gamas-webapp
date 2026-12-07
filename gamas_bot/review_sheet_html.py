@@ -42,7 +42,7 @@ from .html_security import (
 from .html_security import script_hash as script_hash
 from .notes import QUALITY_VERIFIED
 from .pdf_common import BOLD_FILE, REGULAR_FILE, find_font
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .review_sheet import ReviewSection, ReviewSheetPlan, ReviewUnit
 
 

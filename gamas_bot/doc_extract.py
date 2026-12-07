@@ -34,10 +34,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
-from . import texts
+from .messages import DOCUMENT_PRESENTATION_NO_TEXT, DOCUMENT_SCANNED_NOTICE, DOCUMENT_WORD_NO_TEXT
 from .learning import MAX_MODEL_INPUT_CHARS
 from .document_model import normalize_source_text
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 
 logger = logging.getLogger(__name__)
 
@@ -369,7 +369,7 @@ def _docx_sections(path: Path, *, max_unpacked_bytes: int = OFFICE_UNPACKED_MAX_
     flush()
 
     if not sections:
-        raise DocExtractError(texts.DOCUMENT_WORD_NO_TEXT)
+        raise DocExtractError(DOCUMENT_WORD_NO_TEXT)
     # Word has no reliable page count without rendering; heading/paragraph
     # blocks are the navigable unit, so that is what we report.
     return tuple(sections), len(sections)
@@ -451,12 +451,12 @@ def _pptx_sections(path: Path, *, max_chars: int, max_unpacked_bytes: int = OFFI
         raise DocExtractError("خواندن متن اسلایدهای این ارائه ناموفق بود.") from exc
     sections = list(sections_from_slides(slides, max_chars=max_chars))
     if not sections:
-        raise EmptyPresentationTextError(texts.DOCUMENT_PRESENTATION_NO_TEXT)
+        raise EmptyPresentationTextError(DOCUMENT_PRESENTATION_NO_TEXT)
     return tuple(sections), len(slides)
 
 
 #: The message used when a scan is refused (no text layer to read).
-SCANNED_PDF_MESSAGE = texts.DOCUMENT_SCANNED_NOTICE
+SCANNED_PDF_MESSAGE = DOCUMENT_SCANNED_NOTICE
 
 
 def extract_document(

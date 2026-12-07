@@ -387,9 +387,9 @@ describe("AsrSession without a browser", () => {
     await session.installModel("en-fa");
     expect(worker.messages[0].message).toMatchObject({ type: "init", threads: 1 });
     expect(worker.messages.some((m) => (m.message as { type: string }).type === "model")).toBe(true);
-    expect(await repo.getMetadata("asr:en-fa")).not.toBeNull();
-    expect(await repo.getBytes("asr:en-fa")).not.toBeNull();
-    expect(session.loadedModelKey).toBe("asr:en-fa");
+    expect(session.loadedModelKey).toContain("asr:en-fa:v");
+    expect(await repo.getMetadata(session.loadedModelKey!)).not.toBeNull();
+    expect(await repo.getBytes(session.loadedModelKey!)).not.toBeNull();
 
     const result = await session.transcribePcm(
       { pcm: new Float32Array(16000), durationSec: 1, sampleRate: 16000 },
@@ -397,6 +397,21 @@ describe("AsrSession without a browser", () => {
     );
     expect(result.transcript.text).toBe("سلام");
     expect(result.lang).toBe("fa");
+  });
+
+  it("keeps a verified prior model intact while a replacement is downloaded", async () => {
+    const previous = manifestBytes();
+    const replacement = { ...previous, asr: new Uint8Array([8, 7, 6, 5, 4]) };
+    const repo = await TinyAsrRepository.create();
+    const priorSession = new AsrSession(repo, testManifest(previous), () => new FakeWorker(), fakeFetchFor(previous));
+    await priorSession.installModel("en-fa");
+    const priorKey = priorSession.loadedModelKey!;
+    const priorBytes = await repo.getBytes(priorKey);
+    const replacementSession = new AsrSession(repo, testManifest(replacement), () => new FakeWorker(), fakeFetchFor(replacement));
+    await replacementSession.installModel("en-fa");
+    expect(replacementSession.loadedModelKey).not.toBe(priorKey);
+    expect(await repo.getBytes(priorKey)).toEqual(priorBytes);
+    expect(await repo.getBytes(replacementSession.loadedModelKey!)).toEqual(replacement.asr);
   });
 
   it("propagates a worker failure as a retryable error", async () => {

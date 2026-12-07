@@ -22,7 +22,7 @@ from collections.abc import Iterable
 from difflib import SequenceMatcher
 from typing import Any
 
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 
 logger = logging.getLogger("gamas_bot.learning")
 

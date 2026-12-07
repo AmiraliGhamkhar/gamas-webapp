@@ -129,7 +129,7 @@ class ReceiptBookkeepingTests(_BotHarness):
         path = self.settings.receipt_dir / "receipt-utc-old.jpg"
         path.write_bytes(b"jpeg")
         os.utime(path, (1, 1))
-        with mock.patch("gamas_bot.bot_wallet.datetime", wraps=datetime) as clock:
+        with mock.patch("gamas_bot.maintenance.datetime", wraps=datetime) as clock:
             await self.bot._cleanup_expired_receipts()
         clock.now.assert_called_once_with(timezone.utc)
         clock.fromtimestamp.assert_called_once_with(1.0, timezone.utc)

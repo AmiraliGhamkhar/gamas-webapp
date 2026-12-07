@@ -71,7 +71,7 @@ from .document.assets import optional as optional_asset
 from .document.rtl import parse_emphasis_spans, strip_emphasis_markers
 from .document.theme import THEME
 from .mdblocks import heading_level, parse_blocks
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .notes import NoteSection, NoteTable, PracticeQuestion, StructuredNotes
 from .textnorm import normalize_display
 

@@ -185,19 +185,6 @@ def classify_job_exception(
     if exc_module.startswith("aiohttp"):
         return True, "http_transport", DEFAULT_TRANSIENT_ERROR_FA, _extract_retry_after(exc)
 
-    if exc_module == "gamas_bot.stt":
-        if exc_type_name == "STTTransientError":
-            return True, "stt_transient", DEFAULT_TRANSIENT_ERROR_FA, _extract_retry_after(exc)
-        if exc_type_name in {
-            "STTConfigurationError",
-            "STTAuthenticationError",
-            "STTQuotaError",
-            "STTInvalidInputError",
-            "STTRequestError",
-        }:
-            return False, "stt_permanent", DEFAULT_TERMINAL_ERROR_FA, None
-        return True, "stt_error", DEFAULT_TRANSIENT_ERROR_FA, _extract_retry_after(exc)
-
     if exc_module == "gamas_bot.llm":
         if exc_type_name in {"LLMTransientError", "_TTFBTimeoutError"}:
             return True, "llm_transient", DEFAULT_TRANSIENT_ERROR_FA, _extract_retry_after(exc)
@@ -359,6 +346,8 @@ class JobHandlerRegistry:
         key = str(job_type or "").strip().lower()
         if not key:
             raise ValueError("job_type must be non-empty")
+        if key == "media_transcription":
+            raise ValueError("media_transcription handlers are prohibited; TinyASR runs on-device")
         if key in self._specs and not replace:
             raise ValueError(f"job handler already registered for {key!r}")
         self._specs[key] = JobHandlerSpec(job_type=key, handler=handler, validator=validator)
@@ -1159,7 +1148,7 @@ async def _run_standalone_worker(
         keepalive_timeout=float(settings.llm_connector_keepalive),
     )
     http_session = aiohttp.ClientSession(
-        timeout=aiohttp.ClientTimeout(total=None, sock_read=settings.stt_job_timeout),
+        timeout=aiohttp.ClientTimeout(total=None, sock_read=settings.note_request_timeout),
         connector=connector,
     )
     registry = JobHandlerRegistry()
@@ -1215,23 +1204,46 @@ async def _run_standalone_worker(
 
 def main(argv: list[str] | None = None) -> None:
     """Entry point for running a standalone transport-neutral durable job worker."""
-    from .config import from_env
+    from .config import from_web_env
     from .logging_config import configure_logging
 
     args = sys.argv[1:] if argv is None else list(argv)
     once = "--once" in args
     sync_plans = "--sync-plans" in args
+    maintenance_only = "--maintenance" in args
+    seed_explore = "--seed-explore" in args
+    if maintenance_only or seed_explore:
+        from .maintenance import maintenance_cli
+        if hasattr(os, "umask"):
+            os.umask(0o077)
+        configure_logging()
+        settings = from_web_env()
+        configure_logging(settings)
+        try:
+            result = asyncio.run(maintenance_cli(settings, seed=seed_explore))
+            logger.info("standalone maintenance complete: %s", result)
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            raise SystemExit(0)
+        return
     if hasattr(os, "umask"):
         os.umask(0o077)
     configure_logging()
-    settings = from_env()
+    settings = from_web_env()
     configure_logging(settings)
+    from .instance_lock import AlreadyRunningError, InstanceLock
+    lock = InstanceLock(settings.db_path.parent / "gamas-job-worker.lock")
     try:
+        lock.acquire()
         code = asyncio.run(
             _run_standalone_worker(settings, once=once, sync_plans=sync_plans)
         )
+    except AlreadyRunningError as exc:
+        logger.error("standalone worker already active: %s", exc)
+        code = 2
     except (KeyboardInterrupt, asyncio.CancelledError):
         code = 0
+    finally:
+        lock.release()
     raise SystemExit(code)
 
 

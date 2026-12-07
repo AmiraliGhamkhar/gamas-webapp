@@ -26,7 +26,7 @@ from .document.assets import booklet_text, optional as optional_asset, topic_for
 from .document.layout import pdf_frame
 from .document.rtl import parse_emphasis_spans, strip_emphasis_markers
 from .notes import NoteSection, NoteTable, PracticeQuestion, StructuredNotes
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .textnorm import normalize_display
 
 if TYPE_CHECKING:

@@ -13,7 +13,7 @@ from PIL import Image
 
 from gamas_bot.bot import GamasBot
 from gamas_bot.db import Database
-from gamas_bot.progress import to_persian_digits
+from gamas_bot.textnorm import to_persian_digits
 from tests.support import FakeJobEvent, FakeTelegramClient, make_settings
 from tests.test_bot import FakeCallbackEvent, FakeMessageEvent
 

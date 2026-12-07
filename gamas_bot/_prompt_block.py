@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 
 #: Characters of each chunk opening used for the deterministic topic digest.
 CONTEXT_HEAD_CHARS: Final = 220

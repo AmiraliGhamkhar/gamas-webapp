@@ -38,7 +38,7 @@ from .intake import (
     is_pending_payment_review,
 )
 from .metrics import METRICS
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .telegram_text import button_label
 
 if TYPE_CHECKING:

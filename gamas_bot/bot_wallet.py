@@ -45,7 +45,7 @@ from .intake import (
     is_open_payment,
     is_pending_payment_review,
 )
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .telegram_text import button_label
 from .telegram_transfer import DiskSpaceError
 
@@ -712,115 +712,23 @@ class WalletWorkflowMixin:
                     )
         await self._show_admin_payment_detail(event, payment_id)  # type: ignore[attr-defined]
 
-    async def _receipt_cleanup_loop(self) -> None:
-        """Delete reviewed receipts after the retention window."""
-        last_optimize = None
-        while True:
-            try:
-                await self._cleanup_expired_receipts()
-                await self._cleanup_retained_data()
-                now = self.deps.monotonic()
-                optimize = last_optimize is None or now - last_optimize >= 7 * 86400
-                await self.db.maintenance(optimize=optimize)
-                if optimize:
-                    last_optimize = now
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                METRICS.record_retention_error()
-                logger.warning("receipt cleanup or maintenance failed", exc_info=True)
-            await asyncio.sleep(24 * 3600)
-
     async def _cleanup_retained_data(self) -> dict[str, int]:
-        totals = {}
-        for kind, days in (("documents", self.settings.document_retention_days),
-                           ("learning", self.settings.learning_retention_days),
-                           ("audit", self.settings.audit_retention_days),
-                           ("holds", self.settings.holds_retention_days)):
-            total = 0
-            if days > 0:
-                for _ in range(10):
-                    try:
-                        count = await self.db.expire_retained_data(kind, days, batch=500)
-                    except sqlite3.Error:
-                        METRICS.record_retention_error()
-                        logger.warning("retention sweep failed kind=%s", kind)
-                        break
-                    total += count
-                    if count < 500:
-                        break
-            totals[kind] = total
-        return totals
+        """Compatibility delegate to transport-neutral retention service."""
+        from .maintenance import cleanup_retained_data
 
-    async def _transcript_cleanup_loop(self) -> None:
-        """Delete finished transcripts after the retention window (audit F-10)."""
-        if self.settings.transcript_retention_days <= 0:
-            return
-        while True:
-            try:
-                await self._cleanup_expired_transcripts()
-                await asyncio.sleep(24 * 3600)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                logger.warning("transcript cleanup failed", exc_info=True)
+        return await cleanup_retained_data(self.db, self.settings)
 
     async def _cleanup_expired_transcripts(self) -> int:
-        """Delete expired transcript rows in bounded batches; returns the count."""
-        days = self.settings.transcript_retention_days
-        if days <= 0:
-            return 0
-        removed = 0
-        for _ in range(self.TRANSCRIPT_CLEANUP_BATCHES):
-            batch = await self.db.expire_transcriptions(older_than_days=days)
-            removed += batch
-            if batch == 0:
-                break
-        if removed:
-            await self.db.audit(
-                0, "transcript_expired", f"deleted:{removed} days:{days}"
-            )
-            logger.info(
-                "removed %d expired transcriptions (retention %d days)", removed, days
-            )
-        return removed
+        """Compatibility delegate to transport-neutral transcript retention."""
+        from .maintenance import cleanup_transcripts
+
+        return await cleanup_transcripts(
+            self.db, self.settings.transcript_retention_days,
+            batches=self.TRANSCRIPT_CLEANUP_BATCHES,
+        )
 
     async def _cleanup_expired_receipts(self) -> None:
-        if not await run_file_io(self.settings.receipt_dir.is_dir):
-            return
-        cutoff = datetime.now(timezone.utc) - timedelta(days=self.settings.receipt_retention_days)
-        protected = {
-            payment["receipt_path"]
-            for payment in await self.db.pending_payments()
-            if payment.get("receipt_path")
-        }
-        removed: list[str] = []
-        paths = await run_file_io(
-            lambda: list(self.settings.receipt_dir.glob("receipt-*.jpg"))
-        )
-        for path in paths:
-            try:
-                if str(path) in protected:
-                    continue
-                if not await run_file_io(
-                    _is_safe_receipt_path, self.settings.receipt_dir, path
-                ):
-                    logger.warning(
-                        "skipping unsafe receipt path=%s", _sanitize_log_value(path)
-                    )
-                    continue
-                if (
-                    datetime.fromtimestamp((await run_file_io(path.stat)).st_mtime, timezone.utc)
-                    < cutoff
-                ):
-                    await run_file_io(path.unlink, missing_ok=True)
-                    removed.append(str(path))
-            except OSError:
-                continue
-        if removed:
-            cleared = await self.db.forget_receipts(removed)
-            logger.info(
-                "removed %d expired receipts (%d payment references cleared)",
-                len(removed),
-                cleared,
-            )
+        """Compatibility delegate to transport-neutral receipt retention."""
+        from .maintenance import cleanup_receipts
+
+        await cleanup_receipts(self.db, self.settings)

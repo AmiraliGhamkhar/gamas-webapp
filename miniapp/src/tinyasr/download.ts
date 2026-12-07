@@ -41,6 +41,7 @@ export interface DownloadTarget {
 export interface DownloadOptions {
   signal?: AbortSignal;
   onProgress?: (progress: DownloadProgress) => void;
+  onVerifying?: () => void;
   /** Continue an interrupted download with a ranged request. Default true. */
   resume?: boolean;
   /** Re-hash an already stored file instead of trusting its metadata. */
@@ -63,6 +64,20 @@ export class ModelDownloader {
     target: DownloadTarget,
     options: DownloadOptions = {},
   ): Promise<DownloadOutcome> {
+    // Serialize same-key downloads across tabs where Web Locks is supported;
+    // partial bytes and atomic promotion otherwise could race each other.
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    if (locks?.request) {
+      return locks.request(`gamas-tinyasr:${target.key}`, { mode: "exclusive" },
+        () => this.downloadUnlocked(target, options));
+    }
+    return this.downloadUnlocked(target, options);
+  }
+
+  private async downloadUnlocked(
+    target: DownloadTarget,
+    options: DownloadOptions,
+  ): Promise<DownloadOutcome> {
     const { signal, onProgress, resume = true } = options;
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -83,6 +98,7 @@ export class ModelDownloader {
       const existing = await this.repo.getBytes(target.key);
       if (existing && existing.byteLength === target.size && existing.byteLength > 0) {
         const exactMetadata = meta && !meta.partSize && meta.version === target.version && meta.sha256 === target.sha256;
+        options.onVerifying?.();
         if ((options.verifyExisting === false && exactMetadata) || (await sha256Hex(existing)) === target.sha256) {
           // Recover metadata after eviction/version changes without downloading
           // bytes that already match the current pinned manifest exactly.
@@ -232,6 +248,7 @@ export class ModelDownloader {
           message: "size mismatch",
         };
       }
+      options.onVerifying?.();
       const actual = await sha256Hex(bytes);
       if (actual !== target.sha256) {
         await this.repo.deletePart(target.key);
@@ -260,8 +277,11 @@ export class ModelDownloader {
       report(bytes.byteLength, target.size);
       return { status: "completed", loaded: bytes.byteLength, total: target.size };
     } catch (error) {
+      const storageError = error instanceof DOMException && error.name === "QuotaExceededError";
       return { status: "error", loaded: 0, total: target.size,
-        message: error instanceof Error ? error.message : "browser storage or network failed" };
+        message: storageError
+          ? "فضای ذخیره‌سازی دستگاه کافی نیست؛ فضای آزاد کنید و دوباره تلاش کنید."
+          : error instanceof Error ? error.message : "ذخیره‌سازی مرورگر یا شبکه با خطا مواجه شد" };
     } finally {
       signal?.removeEventListener("abort", onAbort);
     }

@@ -46,12 +46,12 @@ const memory = new Map<string, TranscriptDraft>();
 
 function put(db: IDBDatabase | null, draft: TranscriptDraft): Promise<void> {
   if (db) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
       tx.objectStore(STORE).put(draft);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("پیش‌نویس در فضای مرورگر ذخیره نشد"));
+      tx.onabort = () => reject(tx.error ?? new Error("ذخیرهٔ پیش‌نویس لغو شد"));
     });
   }
   memory.set(draft.id, draft);
@@ -93,6 +93,13 @@ function remove(db: IDBDatabase | null, id: string): Promise<void> {
   }
   memory.delete(id);
   return Promise.resolve();
+}
+
+export async function draftStoragePersistent(): Promise<boolean> {
+  const db = await openDb();
+  if (!db) return false;
+  db.close();
+  return true;
 }
 
 export async function saveDraft(draft: TranscriptDraft): Promise<void> {

@@ -178,6 +178,8 @@ Legacy v2 data import is exceptional: read
 | Transcript text | kept (`TRANSCRIPT_RETENTION_DAYS=0`) |
 | Media-submission PDF, DOCX and review HTML | Stored in the SQLite database; include them in database backups |
 | Job temporary files | cleaned after each job, stale work swept at startup |
+| Durable job input payloads/files | terminal job rows and private `job_inputs/` copies are pruned after 90 days; active/retryable inputs are never selected |
+| Generated Library PDF/DOCX artifacts | retained until explicit Library/user deletion or an operator retention policy is applied; include SQLite in backups |
 | Uploaded-document text cache | kept (`DOCUMENT_RETENTION_DAYS=0`) |
 | Quizzes, audits, released holds | kept within their retention settings |
 

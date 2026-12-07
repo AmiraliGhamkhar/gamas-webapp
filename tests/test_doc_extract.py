@@ -35,7 +35,7 @@ from gamas_bot.doc_extract import (
     sha256_file,
 )
 from gamas_bot.learning import MAX_MODEL_INPUT_CHARS
-from gamas_bot.progress import to_persian_digits
+from gamas_bot.textnorm import to_persian_digits
 
 
 def make_pdf_bytes(

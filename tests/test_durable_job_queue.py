@@ -205,21 +205,37 @@ class StateMachineAndValidationTests(unittest.TestCase):
                 JOB_TYPE_MEDIA_TRANSCRIPTION,
                 {"file_name": "a.mp3"},  # missing storage_path and source_ref
             )
-        ok_media = validate_job_payload(
-            JOB_TYPE_MEDIA_TRANSCRIPTION,
-            {"file_name": "dir/sub/lecture.mp3", "storage_path": "uploads/lecture.mp3", "media_type": "audio"},
-        )
-        self.assertEqual(ok_media["file_name"], "lecture.mp3")
-        ok_pres = validate_job_payload(
-            JOB_TYPE_PRESENTATION_BOOKLET,
-            {"file_name": "slides.pptx", "storage_path": "uploads/slides.pptx", "slide_count": 12},
-        )
-        self.assertEqual(ok_pres["slide_count"], 12)
-        ok_doc = validate_job_payload(
-            JOB_TYPE_DOCUMENT_BOOKLET,
-            {"document_id": 42, "file_name": "notes.pdf"},
-        )
-        self.assertEqual(ok_doc["document_id"], 42)
+        with self.assertRaises(InvalidJobPayloadError):
+            validate_job_payload(
+                JOB_TYPE_MEDIA_TRANSCRIPTION,
+                {"file_name": "dir/sub/lecture.mp3", "storage_path": "uploads/lecture.mp3", "media_type": "audio"},
+            )
+        for unsupported in (JOB_TYPE_PRESENTATION_BOOKLET, JOB_TYPE_DOCUMENT_BOOKLET):
+            with self.assertRaises(InvalidJobPayloadError):
+                validate_job_payload(unsupported, {"file_name": "input.bin"})
+
+    def test_media_transcription_handler_registration_is_rejected(self) -> None:
+        async def handler(_ctx):
+            return None
+
+        with self.assertRaisesRegex(ValueError, "media_transcription"):
+            JobHandlerRegistry().register("media_transcription", handler)
+
+    async def test_media_transcription_cannot_enter_durable_queue(self) -> None:
+        with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
+            await self.db.jobs.enqueue(
+                user_id=1001,
+                job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
+                payload={"storage_path": "uploads/audio.wav"},
+            )
+        with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
+            await self.db.jobs.enqueue_with_submission(
+                user_id=1001,
+                job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
+                submission_kind="audio",
+                filename="audio.wav",
+                payload={"storage_path": "uploads/audio.wav"},
+            )
 
     def test_exception_classifier(self) -> None:
         self.assertTrue(classify_job_exception(TransientJobError("retry"))[0])
@@ -228,7 +244,9 @@ class StateMachineAndValidationTests(unittest.TestCase):
         self.assertTrue(classify_job_exception(ConnectionError("c"))[0])
         self.assertTrue(classify_job_exception(LLMTransientError("rate limit"))[0])
         self.assertFalse(classify_job_exception(LLMAuthError("bad key"))[0])
-        self.assertTrue(classify_job_exception(STTTransientError("503"))[0])
+        # The durable web worker has no STT retry path; recognition exceptions
+        # are treated as terminal internal errors, never a server ASR fallback.
+        self.assertFalse(classify_job_exception(STTTransientError("503"))[0])
         self.assertFalse(classify_job_exception(STTAuthenticationError("401"))[0])
         self.assertFalse(classify_job_exception(InsufficientBalanceError(0, 600))[0])
         self.assertFalse(classify_job_exception(UserBannedError(1))[0])
@@ -1264,16 +1282,8 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         tg_sub = await self.db.create_submission(1001, "audio", "voice.ogg")
         tg_job = Job(tg_sub, 1001, "audio", "voice.ogg", message=event.message, duration_hint=42.0)
         durable_id = await bot._mirror_durable_enqueue(tg_job)
-        self.assertIsNotNone(durable_id)
-        assert durable_id is not None
-
-        stored = await self.db.jobs.get(durable_id)
-        assert stored is not None
-        self.assertEqual(stored.source, "telegram")
-        self.assertEqual(stored.job_type, JOB_TYPE_MEDIA_TRANSCRIPTION)
-        self.assertEqual(stored.payload["source_ref"]["channel"], "telegram")
-        self.assertEqual(stored.payload["source_ref"]["message_id"], event.message.id)
-        self.assertEqual(stored.payload["duration_seconds"], 42)
+        self.assertIsNone(durable_id)
+        self.assertEqual(await self.db.jobs.list_for_user(1001), [])
 
         # Submit into legacy queue and shut down bot: Telegram queued job cancels, web durable job survives!
         bot.queue.submit(tg_job)
@@ -1282,12 +1292,10 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         # Reconnect fresh DB handle because bot.shutdown() closes self.db.
         self.db = Database(self.db_path, clock=self.clock)
         await self.db.connect()
-        tg_after = await self.db.jobs.get(durable_id)
         web_after = await self.db.jobs.get(web_job.job.job_id)
-        assert tg_after and web_after
-        self.assertEqual(tg_after.status, "cancelled")
-        self.assertEqual(tg_after.error_code, "bot_shutdown")
+        assert web_after
         self.assertEqual(web_after.status, "queued")
+        self.assertEqual(await self.db.jobs.list_for_user(1001), [])
 
     async def test_telegram_run_job_syncs_durable_mirror_complete_and_fail(self) -> None:
         settings = make_settings(db_path=self.db_path, temp_dir=self.tmp / "tmp")
@@ -1327,26 +1335,17 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rec_bad.status, "failed")
         self.assertEqual(rec_bad.attempts, 1)
 
-    async def test_expired_lease_with_transcript_marks_submission_partial(self) -> None:
-        res = await self.db.jobs.enqueue_with_submission(
-            user_id=1001,
-            job_type="media_transcription",
-            submission_kind="audio",
-            filename="partial.mp3",
-            payload={"file_name": "partial.mp3", "storage_path": "uploads/partial.mp3"},
-            max_attempts=1,
-        )
-        sub_id = int(res.job.submission_id or 0)
-        await self.db.jobs.claim_next(worker_id="crashed-w", lease_seconds=10.0)
-        await self.db.save_transcription(sub_id, engine="deepgram", text="متن ضبط‌شده", notes_json="")
-        self.clock.advance(20.0)
-
-        recovered = await self.db.jobs.recover_expired_leases()
-        self.assertEqual(len(recovered), 1)
-        self.assertEqual(recovered[0].status, "failed")
-        sub = await self.db.submission(sub_id)
-        assert sub is not None
-        self.assertEqual(sub.status, "partial")
+    async def test_expired_lease_recovery_does_not_admit_media_transcription(self) -> None:
+        with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
+            await self.db.jobs.enqueue_with_submission(
+                user_id=1001,
+                job_type="media_transcription",
+                submission_kind="audio",
+                filename="partial.mp3",
+                payload={"file_name": "partial.mp3", "storage_path": "uploads/partial.mp3"},
+                max_attempts=1,
+            )
+        self.assertEqual(await self.db.jobs.list_for_user(1001), [])
 
     async def test_transaction_retries_transient_begin_immediate_lock(self) -> None:
         original_execute = self.db.db.execute

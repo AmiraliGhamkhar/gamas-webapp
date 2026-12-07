@@ -50,7 +50,7 @@ from typing import Any
 from .document.theme import THEME
 from .docx_export import ACCENT_HEX, ACCENT_SOFT_HEX, portable_text, sanitize_filename_part
 from .mdblocks import TextBlock, parse_blocks
-from .progress import to_persian_digits
+from .textnorm import to_persian_digits
 from .textnorm import normalize_display
 
 logger = logging.getLogger(__name__)

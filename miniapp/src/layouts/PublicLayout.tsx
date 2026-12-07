@@ -22,6 +22,7 @@ export function PublicLayout() {
           <nav className="site-nav" aria-label={english ? "Main navigation" : "ناوبری اصلی"}>
             <NavLink to="/features">{english ? "Features" : "امکانات"}</NavLink><NavLink to="/pricing">{english ? "Pricing" : "تعرفه‌ها"}</NavLink>
             <NavLink to="/blog">{english ? "Journal" : "مجله آموزشی"}</NavLink><NavLink to="/faq">{english ? "FAQ" : "پرسش‌های متداول"}</NavLink>
+            <NavLink to="/transcribe">{english ? "Local transcription" : "رونوشت آفلاین"}</NavLink>
           </nav>
           <div className="header-actions">
             <Link className="language-link" to={english ? "/" : "/en"} aria-label={english ? "Switch to Persian" : "English"}>{english ? "فا" : "EN"}</Link>

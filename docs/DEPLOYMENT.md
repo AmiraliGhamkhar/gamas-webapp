@@ -5,6 +5,53 @@ WSGI app (Mini App + API) on the same host. Supported platforms: **shared Linux
 hosting (cPanel)** and **Windows (PowerShell)**. There is no separate Node.js
 production server, no web framework, and no external database.
 
+## Telegram-independent initialization and maintenance
+
+Explore data and retention are managed outside Passenger/WSGI and do not require
+Telegram. After deploying a fresh database, initialize the curated Explore bank
+once with the same environment and database path as the web app:
+
+```sh
+.venv/bin/python -m scripts.gamas_maintenance --seed-explore
+```
+
+The seed operation is transactional and idempotent. Schedule maintenance daily
+(or at a frequency appropriate to your retention settings):
+
+```sh
+.venv/bin/python -m scripts.gamas_maintenance --maintenance
+```
+
+This performs bounded retained-data/transcript/receipt/session/OTP cleanup,
+expires stale gateway payments, prunes old terminal jobs, and checkpoints the
+SQLite WAL. It uses the same repository and configured database as the web app.
+For a worker-hosted operation, `python -m gamas_bot.job_worker --maintenance`
+performs the same sweep; `--seed-explore` also seeds before maintenance.
+Passenger imports and serves requests only; do not put these commands in WSGI
+startup hooks.
+
+### cPanel scheduled maintenance and worker supervision
+
+Use cPanel Cron Jobs for the daily maintenance command above. For the durable
+worker, use the cPanel **Terminal** / supported background-process interface to
+start `.../.venv/bin/python -m gamas_bot.job_worker` and configure the host's
+process monitor/watchdog to restart that exact command if it exits. If the
+provider does not permit persistent processes, schedule
+`.../.venv/bin/python -m gamas_bot.job_worker --once` at a frequent interval
+with an execution window adequate for a job (the worker safely exits if another
+worker owns its lock). Do not use a web request or Passenger startup as a
+watchdog. Worker shutdown is signal-aware and releases in-flight leases for
+safe retry; OS lock ownership is released on process exit/crash.
+
+### systemd worker supervision
+
+On a systemd host, install `deploy/gamas-job-worker.service` after adapting its
+user, checkout, environment and writable data paths. Enable it with
+`systemctl enable --now gamas-job-worker`; systemd restarts unexpected exits and
+SIGTERM triggers graceful worker shutdown. Schedule
+`scripts.gamas_maintenance --maintenance` separately with a systemd timer or
+cron; maintenance is not coupled to worker or Telegram availability.
+
 ## Web booklet worker status
 
 The Web API durably admits transcript-only jobs; a separate process executes

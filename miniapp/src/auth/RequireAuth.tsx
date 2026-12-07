@@ -31,6 +31,13 @@ export function RequireAuth({
   if (status === "loading") return <AuthLoading />;
 
   if (status === "anonymous") {
+    // TinyASR and local drafts do not require an account or backend. If a
+    // protected TinyASR URL is reloaded offline, route to its public local-only
+    // entry instead of trapping the user behind session restoration.
+    if (error && typeof navigator !== "undefined" && !navigator.onLine &&
+        (location.pathname === "/app/tinyasr" || location.pathname === "/app/tinyasr-models")) {
+      return <Navigate to={location.pathname.endsWith("models") ? "/transcribe/models" : "/transcribe"} replace />;
+    }
     if (error) {
       // Session restoration itself failed — offer a retry, not a redirect
       // loop to a login page that would fail the same way.

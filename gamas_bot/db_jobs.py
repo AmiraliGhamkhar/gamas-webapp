@@ -615,6 +615,8 @@ class JobRepository:
         """
         uid = _validate_user_id(user_id)
         jtype = str(job_type or "").strip().lower()
+        if jtype == "media_transcription":
+            raise InvalidJobPayloadError("media_transcription jobs are prohibited; use local TinyASR")
         if not _JOB_TYPE_RE.fullmatch(jtype):
             raise InvalidJobPayloadError(f"invalid job_type: {job_type!r}")
         src = str(source or "web").strip().lower()
@@ -756,6 +758,8 @@ class JobRepository:
         """
         uid = _validate_user_id(user_id)
         jtype = str(job_type or "").strip().lower()
+        if jtype == "media_transcription":
+            raise InvalidJobPayloadError("media_transcription jobs are prohibited; use local TinyASR")
         if not _JOB_TYPE_RE.fullmatch(jtype):
             raise InvalidJobPayloadError(f"invalid job_type: {job_type!r}")
         src = str(source or "web").strip().lower()
@@ -2101,6 +2105,31 @@ class JobRepository:
                 "elapsed_seconds": round(elapsed, 3),
             }
         return out
+
+    async def expired_input_paths(self, *, older_than_days: int, batch: int = 500) -> list[str]:
+        """Return input paths for old terminal jobs only; active/retryable inputs survive."""
+        if older_than_days <= 0:
+            return []
+        cutoff = iso_utc_precise(self._now_dt() - timedelta(days=int(older_than_days)))
+        rows = await _rows(
+            self._core.read_db,
+            "SELECT status, finished_at, payload FROM jobs ORDER BY finished_at LIMIT 10000",
+        )
+        candidates: set[str] = set()
+        in_use: set[str] = set()
+        for row in rows:
+            try:
+                payload = json.loads(str(row["payload"]))
+            except (TypeError, ValueError):
+                continue
+            path = payload.get("storage_path") if isinstance(payload, dict) else None
+            if not isinstance(path, str) or not path:
+                continue
+            if row["status"] not in ("completed", "failed", "cancelled"):
+                in_use.add(path)
+            elif row["finished_at"] and str(row["finished_at"]) < cutoff and len(candidates) < max(1, min(500, int(batch))):
+                candidates.add(path)
+        return sorted(candidates - in_use)
 
     async def prune_terminal(
         self, *, older_than_days: int, batch: int = 500

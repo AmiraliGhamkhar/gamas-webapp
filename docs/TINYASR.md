@@ -76,7 +76,31 @@ responses are refused. Checkpoints grow geometrically to avoid repeatedly
 copying/writing the full growing buffer every megabyte.
 The browser HTTP cache is never treated as permanent storage.
 
-Transcript drafts live in a separate IndexedDB database and are never uploaded.
+Transcript drafts live in a separate IndexedDB database and are never uploaded. The editor autosaves a debounced local draft and the draft list restores it after reload; if IndexedDB is unavailable, the UI explicitly warns that the in-memory draft will be lost when the page closes.
+
+Installation requests `navigator.storage.persist()` where supported and checks
+`navigator.storage.estimate()` before downloads. OPFS is preferred, IndexedDB is
+the persistent fallback, and memory is explicitly marked ephemeral (never
+called offline-ready). Browser persistence is best-effort, not a guarantee:
+users, browser policy, private browsing, OS pressure, or quota can still remove
+data. Insufficient quota is reported and never produces a ready model.
+
+Assets use content-addressed, versioned repository keys. An update downloads to
+its own partial/final key and cannot overwrite the previous verified model;
+the previous data remains until the user clears local model storage. Same-key
+concurrent downloads serialize through Web Locks when the browser supports it.
+The ready indicator is only set after the selected WASM runtime and all model
+support files pass integrity checks and the WASM worker/model handshake succeeds.
+
+The PWA build injects all built `/assets/*` shell chunks into the new service
+worker's precache list (excluding TinyASR/model binaries). The worker keeps
+private/auth APIs network-only and bypasses model paths and Range requests;
+OPFS/IndexedDB is the only authoritative model store. On the first model install,
+network access is required. After install, `/transcribe` and `/transcribe/models`
+are public, local-only routes so offline reload does not depend on cookie-session
+restoration; protected `/app/tinyasr*` paths redirect to those local routes when
+offline session restoration fails. Booklet generation remains an explicit,
+online-only action and is disabled offline; reconnecting never submits a draft.
 
 ## License
 
@@ -169,9 +193,12 @@ or crashing cannot turn partial transcript events into a successful file result.
 
 ## Tests, compatibility matrix and measurements
 
-The latest automated run: **120 frontend tests passed**; TypeScript/Vite production
-build passed. Relevant suites are `tinyasr.test.ts`, `tinyasr_production.test.ts`,
-`tinyasr_worker.test.ts`, and the transcript-only `booklet_jobs.test.tsx`.
+The automated suites include tests for verified reuse/resume, integrity mismatch,
+corrupted data, OPFS and IndexedDB storage, volatile fallback labeling, quota
+errors, update-key isolation, offline route reload, transcript autosave, offline
+booklet blocking, and transcript-only API submission. Relevant suites are
+`tinyasr.test.ts`, `tinyasr_production.test.ts`, `tinyasr_worker.test.ts`,
+`tinyasr_offline_route.test.tsx`, and `booklet_jobs.test.tsx`.
 `fake-indexeddb` is a test-only dependency used to execute real IndexedDB schema
 operations and repository recreation. Network, WebAudio, OPFS handles, Worker and
 WASM ABI behavior are simulated where browser/device execution is unavailable.

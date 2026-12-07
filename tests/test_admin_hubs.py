@@ -110,7 +110,7 @@ class AdminHubTests(unittest.IsolatedAsyncioTestCase):
         await self.bot._handle_callback(filtered)
         text = filtered.edits[-1]["text"]
         self.assertIn("تأییدشده", text)
-        from gamas_bot.progress import to_persian_digits
+        from gamas_bot.textnorm import to_persian_digits
 
         self.assertIn(f"#{to_persian_digits(approved)}", text)
         self.assertNotIn(f"#{to_persian_digits(rejected)}", text)

@@ -53,9 +53,9 @@ export function TinyAsrModelsPage() {
 
       <Group title="مدل‌های قابل نصب">
         {tiny.models.map((view) => {
-          const downloading = view.status === "downloading" && view.progress;
-          const outdated =
-            !!view.meta && view.meta.version !== builtinManifest().apiVersion;
+          const downloading = ["downloading", "verifying"].includes(view.status) && view.progress;
+          const outdated = view.status === "update-available" ||
+            (!!view.meta && view.meta.version !== builtinManifest().apiVersion);
           return (
             <div key={view.def.id} className="px-4 py-3.5">
               <Row
@@ -110,7 +110,7 @@ export function TinyAsrModelsPage() {
                           : "دریافت مدل"}
                   </Button>
                 )}
-                {(view.status === "installed" || view.status === "ready") && (
+                {(view.status === "installed" || view.status === "ready" || view.status === "ephemeral") && (
                   <>
                     <Button
                       variant="ghost"
@@ -207,7 +207,7 @@ export function TinyAsrModelsPage() {
           upstream {TINYASR_COMMIT.slice(0, 12)}
         </p>
         <p>
-          <Link to="/app/tinyasr" className="text-brand hover:underline">
+          <Link to="/transcribe" className="text-brand hover:underline">
             رفتن به تشخیص گفتار محلی
           </Link>
         </p>
