@@ -168,8 +168,11 @@ class MigrationSchemaTests(unittest.IsolatedAsyncioTestCase):
             hit[1]
             for hit in await self.db.db.execute_fetchall("PRAGMA table_info(free_uses)")
         }
+        # Migration 052 adds a nullable canonical-owner bridge; it must not
+        # rewrite or remove the historical key while the cutover is pending.
         self.assertEqual(
-            columns, {"user_id", "free_quiz_used", "quiz_claim", "updated_at"}
+            columns,
+            {"user_id", "free_quiz_used", "quiz_claim", "updated_at", "canonical_user_id"},
         )
         # A document cannot claim a source type the extractor cannot produce.
         with self.assertRaises(sqlite3.IntegrityError):

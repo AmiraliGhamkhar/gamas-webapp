@@ -44,7 +44,6 @@ _STANDARD_LOG_LEVELS: dict[str, int] = {
     if isinstance(value, int)
 }
 
-_BOT_TOKEN_URL_RE = re.compile(r"bot\d{5,}:[A-Za-z0-9_-]{10,}")
 _BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
 _GOOGLE_API_KEY_RE = re.compile(
     r"(x-goog-api-key['\":=\s]+)[A-Za-z0-9._~+/=-]{8,}",
@@ -92,8 +91,6 @@ def collect_configured_secrets(settings: Settings | None) -> tuple[str, ...]:
     if settings is not None:
         candidates.extend(
             [
-                settings.bot_token,
-                settings.api_hash,
                 settings.speechmatics_api_key,
                 settings.deepgram_api_key,
                 settings.stt_openai_api_key,
@@ -104,8 +101,6 @@ def collect_configured_secrets(settings: Settings | None) -> tuple[str, ...]:
         )
     else:
         for env_key in (
-            "TELEGRAM_BOT_TOKEN",
-            "TELEGRAM_API_HASH",
             "SPEECHMATICS_API_KEY",
             "DEEPGRAM_API_KEY",
             "STT_OPENAI_API_KEY",
@@ -129,7 +124,6 @@ def redact_log_secrets(text: str, secrets: Sequence[str] = ()) -> str:
     for secret in secrets:
         if secret and secret in redacted:
             redacted = redacted.replace(secret, "[REDACTED]")
-    redacted = _BOT_TOKEN_URL_RE.sub("bot[REDACTED]", redacted)
     redacted = _BEARER_TOKEN_RE.sub(r"\1[REDACTED]", redacted)
     redacted = _GOOGLE_API_KEY_RE.sub(r"\1[REDACTED]", redacted)
     return redacted
@@ -395,7 +389,6 @@ def configure_logging(
 
     logging.basicConfig(level=level, handlers=handlers, force=True)
     logging.captureWarnings(True)
-    logging.getLogger("telethon").setLevel(max(level, logging.WARNING))
     logging.getLogger("aiohttp").setLevel(max(level, logging.WARNING))
 
     if file_open_error is not None:

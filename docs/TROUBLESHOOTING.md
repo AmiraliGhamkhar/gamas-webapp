@@ -1,92 +1,18 @@
 # Troubleshooting
 
-Always use the interpreter that runs the bot, from the repository root.
+## Startup and deployment
 
-```powershell
-.\.venv\Scripts\python.exe -m gamas_bot --check
-```
-
-```bash
-python -m gamas_bot --check
-python -m scripts.cpanel_preflight
-python scripts/ensure_running.py status
-tail -n 80 data/logs/launcher.err
-```
-
-## Startup and host
-
-| Symptom | Fix |
+| Symptom | Check |
 | --- | --- |
-| `py`/`python` not found | Install Python 3.11–3.13, reopen the shell; on cPanel use the host's interpreter path |
-| PowerShell blocks activation | Call `.\.venv\Scripts\python.exe` directly — no policy change needed |
-| Missing packages | Reinstall `requirements.txt` with the **same** interpreter |
-| `pip install` fails on `av`/`lxml` | 64-bit Python 3.11–3.13; old cPanel Linux needs CloudLinux/AlmaLinux 8+ |
-| `--check` prints `FAIL` | Fill Telegram credentials, numeric `ADMIN_IDS`, one STT key |
-| `misconfigured` from the launcher | The same failures as `--check`; read `data/logs/launcher.err` |
-| `throttled` | A failed start happened < 45 s ago; fix the cause, then `--force` |
-| Exit code `3` / duplicate instance | Another copy holds the session lock; stop it, never delete the lock |
-| Process vanishes without traceback | Host CPU/RAM/process limit; lower jobs/media/note concurrency or change hosting |
-| Cron does nothing | Absolute interpreter and script paths; check `launcher.err` |
-| Bot restarts during maintenance | Cron / scheduled task / uptime monitor still enabled — pause them |
-| Permission or path failure | Private paths outside web roots; `chmod 600 .env`, `chmod 700 data` |
+| WSGI shows a 500 page or the SPA fails on a deep link | Confirm `miniapp/dist` exists, the host mounts `passenger_wsgi.py` at `/`, and rewrite/fallback rules preserve same-origin `/api/v1/*` requests. |
+| Private API returns `401` | Sign in again; confirm the browser sends the `gamas_session` cookie and requests use the same HTTPS origin. |
+| Mutations return `403 csrf` | Refresh the web session endpoint and send the current `gamas_csrf` cookie value in `X-CSRF-Token`. Avoid cross-origin API hosting unless cookies/CSRF are deliberately configured. |
+| Admin routes return `403` | Grant an appropriate role using an existing super-admin account, or configure the web account's internal ID in `ADMIN_IDS`. Do not use legacy Telegram IDs. |
+| Worker service exits immediately | Inspect worker logs, `.env`, database path/permissions and the worker lock. Use `python -m gamas_bot.job_worker --once` with an isolated test DB for a non-production smoke test. |
+| Jobs remain queued | Confirm the standalone worker is running against the same `DB_PATH` and private storage roots as WSGI; inspect queue capacity, provider health and expired leases. |
+| Job fails with provider error | Check configured Gemini/AvalAI/OpenRouter routes, credentials, provider limits and network reachability. Raw audio/video is not accepted by this queue. |
+| Uploaded document has no extractable text | The backend extracts text layers from supported documents; scanned/image-only PDFs are not OCRed. Try a text-bearing PDF, DOCX or PPTX. |
+| OTP verification/recovery returns `delivery_unavailable` | Configure `GAMAS_OTP_PROVIDER` and its SMTP/HTTP settings; development outbox is not accepted in production. |
+| Payment status is unresolved | Use the authenticated payment history/details and retry verification through the supported flow; callback query parameters alone are never proof of payment. |
 
-## Telegram and delivery
-
-| Symptom | Fix |
-| --- | --- |
-| No response to `/start` | Wrong token, no network, competing instance, or membership gate — check the log |
-| Membership prompt loops | Bot must be a channel **admin**; verify a non-admin account; `SUBSCRIPTION_CHANNEL` must resolve |
-| Members blocked wrongly | Infrastructure errors fail open and alert admins — check those alerts and the bot's admin role |
-| Upload refused | Over `MAX_FILE_SIZE`/`MAX_MEDIA_DURATION_SECONDS`; unmeasurable audio is refused before charging |
-| Results screen offers a transcript but no booklet | No note provider key, or provider/quality failure — the stored transcription stays charged by design |
-## Providers
-
-| Symptom | Fix |
-| --- | --- |
-| `401`/`403`/`402`/`429` | Key, entitlement, balance or rate limit; configure a fallback instead of raising limits blindly |
-| `finish_reason=length` / empty booklet | Output budget exhausted; the answer is rejected, not delivered. Check `NOTE_MAX_OUTPUT_TOKENS`, restart |
-| Old process sends 16 384 tokens although `.env` says 32 768 | Settings load at startup only; compare the log's `requested_output_tokens` with `--show-config`, then restart |
-| Metadata probe passes, generation fails | Different checks — only `--generate` proves generation, and it costs quota |
-| Gemini HTTP 400 `INVALID_ARGUMENT` with structured output | Set `NOTE_STRUCTURED_OUTPUT=0` (tested profile), restart, re-probe; one bounded schema-dropping retry exists |
-| Legacy provider settings warning | Removed-provider keys/slots are ignored from both environment and `.env`; configure only Gemini, AvalAI or OpenRouter. Never paste keys into diagnostics |
-| Provider order looks wrong after editing `.env` | `--show-config` shows the configured chain; task policy may reorder primaries and OpenRouter stays last. Only dedicated provider settings are active; removed generic `NOTE_*` settings are ignored |
-| Persian Deepgram error | Use `STT_LANGUAGE=fa` with `DEEPGRAM_MODEL=nova-3` |
-| `unsupported_claims` appears in a note audit | A generated sentence has little source vocabulary. The pipeline repairs or removes it, re-audits, and uses the source-only fallback if needed; an unsafe draft is never rendered. Check `note repair` and `note audit outcome` counts |
-| `error_kind=notes_incomplete` or `booklet_partial` but the booklet exists | The bounded repair could not restore every source number/term, or several safe-result notices were aggregated. The booklet is delivered as `partial` on purpose; check `note delivered incomplete reason=…` |
-| `error_kind=notification` | The final results reply failed. The transcription/artifacts remain stored and the job is not marked `done`; retry the chat or use the submission reference if available |
-| `error_kind=notes_quality` | No safe booklet survived the final evidence gate and recovery path. The transcript remains available; inspect the source and repair/fallback counts, and do not disable grounding to raise success |
-| `error_kind=notes_structure` or only the raw transcript is offered | The final structure did not pass mandatory checks and no safe renderable outline was available. Check whether the source transcript is non-empty and inspect structure-fallback counts |
-| Booklet succeeds but a number is missing | Recall is a repair/completeness signal, not a safety rejection. The safe booklet is delivered as `partial`; inspect the missing-number notice and `note repair` counts |
-| A configured provider was never called | Check provider credentials, task-specific ordering, cooldowns, quota capacity and the sanitized provider-failure details; OpenRouter is always last |
-| Provider error has no useful reason | Failure lines can include `detail=`: HTTP status, error code and request id, reduced to printable ASCII. Provider wording that is not ASCII is dropped on purpose, because it may be echoed lecture text. The user-facing text intentionally keeps class names only |
-| Job appears stuck in `validating_notes` / `compiling_notes` | Those are real stages, not queue stalls: the note pipeline reports them while it audits evidence and runs the editorial compile. Repair is bounded to two attempts, then the gate decides. `compiling_notes` is only reported when the compile will actually run, so `NOTE_COMPILE=false` never shows it |
-| Speechmatics 403 | Two different causes now read differently: «دسترسی حساب … مجاز نیست» means subscription/permission, «اعتبارنامه را نپذیرفت» means the key itself. Both put the provider on cooldown and fail over to the next `STT_PROVIDERS` entry |
-| Long provider timeouts on a slow free tier | Keep the conservative output budget; adjust `NOTE_REQUEST_TIMEOUT_SECONDS` only with evidence. An ambiguous timeout stops automatic retry and failover to avoid duplicate generation |
-
-## Documents and Office
-
-| Symptom | Fix |
-| --- | --- |
-| `.doc` refused | Save as `.docx`; legacy `.ppt`/`.pps`/`.pot` is converted automatically |
-| Large source refused | Split it; limits refuse overflow instead of truncating |
-| Scan or photo refused | Only the PDF text layer is read; send a text PDF or a Word file instead of a scan or photo |
-| Word layout or font looks wrong | Install Vazirmatn from `assets/fonts/`; check in Microsoft Word |
-| Excel cell shows a formula | Values are literal strings by design; nothing is calculated |
-| Narration never starts | It needs the explicit **🎧 پردازش صدای ارائه** button, not the upload |
-
-## Billing and accounts
-
-| Symptom | Fix |
-| --- | --- |
-| Receipt uploaded, no credit | A human admin must approve the order; see the wallet history |
-| Balance differs from the sum of history | Ledger is authoritative; the cache refreshes on read after the next expiry — report it, do not edit rows |
-| Paid generation failed, no refund | Check the pending charge; refunds are automatic once, recoverable at startup |
-| Quiz refused | Admission caps: one active quiz and 3 sessions/hour — or insufficient credit |
-
-## What to include in a support request
-
-Failing command, Python version, redacted error, `GMS-#####` job reference and
-the UTC timestamp. Never send `.env`, sessions, receipts, keys or transcript text.
-
-Logs and backups: [Operations](OPERATIONS.md) · settings:
-[Configuration](CONFIGURATION.md) · providers: [Providers](PROVIDERS.md).
+Run `python scripts/cpanel_preflight.py --offline` for runtime/configuration diagnostics. The preflight does not contact Telegram services.

@@ -1,14 +1,13 @@
-"""Single-instance guard for the bot process.
+"""Single-instance guard for the standalone booklet worker.
 
-Two copies of the bot sharing one Telegram session and one SQLite file would
-both answer every message, corrupt the session, and delete each other's
-temporary job folders at startup. That is an easy mistake on shared hosting
-where a cron watchdog, a web-triggered launcher and an operator's SSH shell can
-all start the bot.
+Running multiple workers against one SQLite database can consume capacity
+unexpectedly and increase file/provider contention. The worker acquires this
+OS lock before entering its claim loop. It does not lock the WSGI process; web
+and worker services are intentionally separate.
 
-The guard is an OS file lock. The kernel drops it when the process exits for
-*any* reason (including ``kill -9`` or an out-of-memory kill), so a crash can
-never leave a stale lock behind, unlike a PID file.
+The kernel drops the lock when its process exits for any reason (including
+``kill -9`` or an out-of-memory kill), so a crash cannot leave a stale lock
+behind, unlike a PID-file-only scheme.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ _WINDOWS_LOCK_OFFSET = 0x10000
 
 
 class AlreadyRunningError(RuntimeError):
-    """Another process already holds the instance lock."""
+    """Another worker process already holds the instance lock."""
 
 
 class InstanceLock:
@@ -62,7 +61,7 @@ class InstanceLock:
         except OSError as exc:
             os.close(fd)
             raise AlreadyRunningError(
-                f"another Gamas Bot instance holds the lock {self.path}"
+                f"another Gamas booklet worker holds the lock {self.path}"
             ) from exc
         self._fd = fd
         try:
@@ -91,7 +90,7 @@ class InstanceLock:
         self.acquire()
         return self
 
-    def __exit__(self, *_exc_info: object) -> None:
+    def __exit__(self, *exc_info: object) -> None:
         self.release()
 
 

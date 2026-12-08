@@ -107,20 +107,17 @@ class LoggingConfigTests(unittest.TestCase):
             self.assertIn("could not open LOG_FILE", buf.getvalue())
 
     def test_secret_redaction_scrubs_configured_secrets_and_bearer_tokens_in_plain_and_json(self) -> None:
-        bot_tok = "123456789:AAHxyz_SecretBotTokenValue1234567890"
         api_key = "sk_abcdefghijklmnopqrstuvwxyz123456"
         redacted = redact_log_secrets(
-            f"https://api.telegram.org/bot{bot_tok}/getMe Authorization: Bearer {api_key}",
-            (bot_tok, api_key),
+            f"upstream Authorization: Bearer {api_key}",
+            (api_key,),
         )
-        self.assertNotIn(bot_tok, redacted)
         self.assertNotIn(api_key, redacted)
 
         with tempfile.TemporaryDirectory() as tmp:
             log_path = Path(tmp) / "json.log"
             buf = io.StringIO()
             settings = make_settings(
-                bot_token=bot_tok,
                 stt_openai_api_key=api_key,
                 log_format="json",
                 log_file=log_path,
@@ -128,14 +125,13 @@ class LoggingConfigTests(unittest.TestCase):
             configure_logging(settings, stream=buf)
             log = logging.getLogger("gamas_bot.scrub_test")
             try:
-                raise RuntimeError(f"upstream failed key={api_key} url=bot{bot_tok}")
+                raise RuntimeError(f"upstream failed key={api_key}")
             except RuntimeError:
-                log.exception("caught error with %s", bot_tok)
+                log.exception("caught error with %s", api_key)
 
             for handler in logging.getLogger().handlers:
                 handler.flush()
             raw = log_path.read_text(encoding="utf-8").strip()
-            self.assertNotIn(bot_tok, raw)
             self.assertNotIn(api_key, raw)
             parsed = json.loads(raw.splitlines()[-1])
             self.assertEqual(parsed["level"], "ERROR")
@@ -184,7 +180,6 @@ class LoggingConfigTests(unittest.TestCase):
 
         buf = io.StringIO()
         configure_logging(make_settings(log_level="INFO", log_file=None), stream=buf)
-        self.assertEqual(logging.getLogger("telethon").level, logging.WARNING)
         self.assertEqual(logging.getLogger("aiohttp").level, logging.WARNING)
 
 

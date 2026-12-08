@@ -25,7 +25,7 @@ Concurrency & reliability guarantees:
   capacity or creating orphan rows; per-user and global caps are checked inside
   the same ``BEGIN IMMEDIATE`` transaction as the insert.
 * **Zero transport coupling**: payloads are strictly bounded JSON objects; no
-  Telethon events, messages, or file handles are ever accepted or stored.
+  transport events, messages, or live file handles are accepted or stored.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ DURABLE_JOB_STATUSES: tuple[str, ...] = (
 ACTIVE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "running", "retry_wait"})
 CLAIMABLE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "retry_wait"})
 TERMINAL_DURABLE_STATUSES: frozenset[str] = frozenset({"completed", "failed", "cancelled"})
-VALID_JOB_SOURCES: frozenset[str] = frozenset({"web", "telegram", "system"})
+VALID_JOB_SOURCES: frozenset[str] = frozenset({"web", "system"})
 
 VALID_JOB_TRANSITIONS: dict[str, frozenset[str]] = {
     "queued": frozenset({"running", "cancelled"}),

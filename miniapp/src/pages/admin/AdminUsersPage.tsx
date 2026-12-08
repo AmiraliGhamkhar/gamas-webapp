@@ -84,7 +84,7 @@ export function AdminUsersPage() {
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="ایمیل، نام کاربری یا شناسه…"
+          placeholder="ایمیل، نام نمایشی یا شناسه…"
           aria-label="جست‌وجوی کاربر"
           className="min-h-[44px] flex-1 rounded-field border border-line bg-surface px-3 text-sm text-text placeholder:text-faint focus:border-brand/50 focus:outline-none"
         />
@@ -121,7 +121,7 @@ export function AdminUsersPage() {
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="truncate text-sm font-medium text-text">
-                    {item.display_name || item.username || item.email}
+                    {item.display_name || item.email}
                   </span>
                   <Chip tone={roleTone(item.role)}>{ROLE_LABEL[item.role]}</Chip>
                   {item.banned && <Chip tone="bad">ممنوع</Chip>}

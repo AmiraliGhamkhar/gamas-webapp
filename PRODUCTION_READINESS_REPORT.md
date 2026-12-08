@@ -1,5 +1,12 @@
 # Gamas WebApp — Independent Final Production Readiness Audit Report (`PROMPT 12`)
 
+> **Historical audit snapshot (2026-12-07, earlier checkout/branch).** Its
+> readiness decision and findings are not current deployment evidence; source
+> entry points, migration state and test coverage have since changed. Consult
+> [current architecture](ARCHITECTURE.md), [deployment](docs/DEPLOYMENT.md),
+> [web migration audit](docs/WEB_MIGRATION_AUDIT.md) and [testing](docs/TESTING.md).
+> Do not use this report as a current release gate.
+
 - **Repository:** `AmiraliGhamkhar/gamas-webapp`
 - **Audit Branch:** `arena/111e8032-gamas-webapp` (branched from `main` at `926e65d827d7214f7e5927afc1367ae7e6da4316`)
 - **Audit Date:** 2026-12-07 (UTC)

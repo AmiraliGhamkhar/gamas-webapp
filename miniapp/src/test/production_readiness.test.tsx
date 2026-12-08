@@ -142,7 +142,6 @@ describe("PROMPT 12 production readiness frontend regressions", () => {
     await waitFor(() => {
       expect(screen.getByText(/پردازش این بسته کامل نشد/)).toBeTruthy();
     });
-    expect(screen.queryByText(/در ربات بفرستید/)).toBeNull();
   });
 
   it("does not show deleted note when delete confirm is cancelled in AdminBlogEditorPage", async () => {

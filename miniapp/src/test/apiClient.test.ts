@@ -14,9 +14,8 @@ describe("browser API client", () => {
     const data = await new ApiClient().json<{ articles: unknown[] }>("/api/v1/blog", { signal: controller.signal });
     expect(data.articles).toEqual([]);
     expect(fetcher).toHaveBeenCalledWith("/api/v1/blog", expect.objectContaining({ credentials: "include", signal: controller.signal }));
-    // Session auth is cookie-based; no Telegram or bearer header is ever sent.
+    // Session auth uses browser cookies; the client never injects bearer tokens.
     const headers = fetcher.mock.calls[0][1].headers as Headers;
-    expect(headers.has("X-Telegram-Init-Data")).toBe(false);
     expect(headers.has("Authorization")).toBe(false);
   });
 

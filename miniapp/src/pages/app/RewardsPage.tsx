@@ -125,7 +125,7 @@ export function RewardsPage() {
           <EmptyState
             emblem="capsule"
             title="در حال حاضر جایزه‌ای فعال نیست"
-            description="جوایز جدید به‌زودی در همین بخش نمایش داده می‌شوند."
+            description="هنوز جایزه‌ای برای تبدیل امتیاز تعریف نشده است."
           />
         )}
         {items.length > 0 && (

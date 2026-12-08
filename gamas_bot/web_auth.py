@@ -391,6 +391,7 @@ async def create_web_account(
     email: Any,
     password: Any,
     display_name: Any = "",
+    referral_code: Any = "",
 ) -> dict[str, Any]:
     """Register a web account in one transaction and return its payload.
 
@@ -437,6 +438,16 @@ async def create_web_account(
             (legacy_id, email_norm, password_hash, now, now),
         )
         user = _user_payload(legacy_id, email_norm, name, False, False)
+
+    code = str(referral_code or "").strip().upper()
+    if code:
+        try:
+            await db.attribute_referral(legacy_id, code)
+        except Exception:
+            # Account creation is authoritative; a referral accounting failure
+            # must not strand an otherwise valid new account. The operation is
+            # idempotent and can be retried by an operational repair if needed.
+            logger.exception("web registration referral attribution failed")
     return user
 
 

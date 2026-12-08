@@ -1,7 +1,7 @@
 """Transport-neutral durable job worker pool with leases, heartbeats, and retries.
 
-Drains the SQLite-backed ``jobs`` table (:mod:`gamas_bot.db_jobs`) with zero
-dependency on Telegram or Telethon. Suitable for running:
+Drains the SQLite-backed ``jobs`` table (:mod:`gamas_bot.db_jobs`) as an
+independent process. Suitable for running:
 
 * as a standalone worker process (``python -m gamas_bot.job_worker``),
 * embedded alongside another asyncio service sharing the same WAL database, or
@@ -179,7 +179,7 @@ def classify_job_exception(
     if isinstance(exc, (ValueError, TypeError, KeyError)):
         return False, "invalid_input", DEFAULT_INVALID_PAYLOAD_FA, None
 
-    # Check already-imported or domain exception hierarchies without touching Telethon.
+    # Check imported/domain exception hierarchies without importing adapters.
     exc_type_name = type(exc).__name__
     exc_module = type(exc).__module__
     if exc_module.startswith("aiohttp"):
@@ -1095,10 +1095,10 @@ class DurableJobWorker:
 
 
 async def sync_plans_from_settings(db: Any, settings: Settings) -> int:
-    """Sync the purchasable standard plan catalog into SQLite without Telegram.
+    """Sync the purchasable standard plan catalog into SQLite.
 
-    Mirrors the catalog sync previously performed only by ``GamasBot.start()``,
-    so standalone web + worker deployments expose priced plans immediately.
+    Keep plan-catalog refresh available as a standalone operation, so web and
+    worker deployments expose configured prices immediately.
     """
     from .billing import plan_catalog
 
@@ -1223,7 +1223,7 @@ def main(argv: list[str] | None = None) -> None:
             result = asyncio.run(maintenance_cli(settings, seed=seed_explore))
             logger.info("standalone maintenance complete: %s", result)
         except (KeyboardInterrupt, asyncio.CancelledError):
-            raise SystemExit(0)
+            raise SystemExit(0) from None
         return
     if hasattr(os, "umask"):
         os.umask(0o077)

@@ -60,7 +60,6 @@ import type {
   RewardCatalogItem,
   SessionResponse,
   SessionUser,
-  SubscriptionResponse,
 } from "./contracts";
 
 export * from "./contracts";
@@ -89,7 +88,7 @@ export const api = {
     /** Session restoration: answers 200 with `authenticated: false` when anonymous. */
     session: (signal?: AbortSignal) =>
       apiClient.json<SessionResponse>("/api/v1/auth/session", { signal }),
-    register: (input: { email: string; password: string; display_name?: string }) =>
+    register: (input: { email: string; password: string; display_name?: string; referral_code?: string }) =>
       apiClient.json<AuthSessionResponse>("/api/v1/auth/register", {
         method: "POST",
         body: input,
@@ -135,8 +134,6 @@ export const api = {
 
   // ---------------------------------------------------------------- account
   getMe: (signal?: AbortSignal) => apiClient.json<MeResponse>("/api/v1/me", { signal }),
-  getSubscription: (signal?: AbortSignal) =>
-    apiClient.json<SubscriptionResponse>("/api/v1/me/subscription", { signal }),
   getCredits: (signal?: AbortSignal) =>
     apiClient.json<CreditsResponse>("/api/v1/me/credits", { signal }),
   getPlan: (signal?: AbortSignal) =>
@@ -188,7 +185,7 @@ export const api = {
     apiClient.json<PackListResponse>(packListPath(limit, offset), { signal }),
   /** Job creation: opens a Study Pack ingestion job (status is on the pack). */
   createPack: (input: PackCreateRequest) =>
-    apiClient.json<{ pack: PackDetailResponse["pack"] }>("/api/packs", {
+    apiClient.json<{ pack: PackDetailResponse["pack"] }>("/api/v1/library", {
       method: "POST",
       body: input,
     }),

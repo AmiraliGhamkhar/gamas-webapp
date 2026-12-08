@@ -5,7 +5,7 @@ Why this module exists:
 * **Interface Segregation (ISP)** — callers that only read user bans, settle a
   billing hold, or manage support tickets declare narrow protocol contracts
   rather than depending on the full 80+-method :class:`gamas_bot.db.Database`
-  surface or the :class:`gamas_bot.bot.GamasBot` orchestrator.
+  surface or a web/request orchestrator.
 * **Dependency Inversion (DIP)** — high-level workflows depend on abstract
   provider dialects, STT adapters, clocks, and persistence slices rather than
   concrete HTTP payloads or SQLite internals.

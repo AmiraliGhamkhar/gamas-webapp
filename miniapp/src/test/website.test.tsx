@@ -81,7 +81,7 @@ describe("standalone public website", () => {
     expect(screen.getByText(/49٬000|۴۹/)).toBeTruthy();
   });
 
-  it("sends anonymous visitors from /app to the web login, not a bot", async () => {
+  it("sends anonymous visitors from /app to the web login", async () => {
     stubSession();
     visit("/app");
     expect(await screen.findByRole("heading", { name: "ورود به گاماس" })).toBeTruthy();

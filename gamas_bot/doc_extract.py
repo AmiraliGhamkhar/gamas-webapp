@@ -10,7 +10,7 @@ Design rules:
 
 * **Pure-ish and blocking.** Every ``extract_*`` function is synchronous and
   CPU/disk bound; callers run them through ``fileio.run_file_io`` so the
-  Telethon event loop never stalls.
+  service event loop never stalls.
 * **Text layer only.** A scanned PDF (a text-less image container) and an
   uploaded photo are refused with an explicit Persian message; no page image
   ever leaves the host for recognition.

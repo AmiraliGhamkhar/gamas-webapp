@@ -3,7 +3,7 @@
 The quiz feature turns an archived booklet text into strictly validated
 Persian JSON through :mod:`gamas_bot.llm`. This module keeps every prompt,
 schema and clamp in one place so the bot layer only orchestrates billing and
-screens, and the rules can be unit-tested without Telethon.
+screens, and the rules can be unit-tested independently from the web transport.
 
 Nothing here performs I/O: functions are pure validators/parsers, which keeps
 the billing-then-generation discipline in ``bot.py`` easy to follow.

@@ -59,19 +59,11 @@ export interface MeResponse {
   reward_points: number;
   free_uses: { quiz?: boolean };
   banned: boolean;
-  /** Bot username (no @) — the documented referral link format uses it. */
-  bot_username: string;
-}
-
-export interface SubscriptionResponse {
-  required_channel: string | null;
-  channel_url: string | null;
-  required: boolean;
 }
 
 export interface ReferralsResponse {
   invited_count: number;
-  /** Stable bot-side attribution code, not the Telegram user id. */
+  /** Stable account referral code. */
   referral_code: string;
 }
 
@@ -423,9 +415,7 @@ export interface AdminUserItem {
   last_seen_at?: string | null;
   banned: boolean;
   is_unlimited: boolean;
-  username: string;
   display_name: string;
-  last_name?: string;
   email: string;
   role: UserRole;
   available_seconds: number;

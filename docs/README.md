@@ -8,7 +8,7 @@ Read current behavior here; archived material is not an instruction source.
 | --- | --- |
 | User workflows and supported features | [Features](FEATURES.md) |
 | Runtime components, entry points and data flow | [Architecture](../ARCHITECTURE.md) |
-| Telegram Mini App visual and interaction rules | [Mini App design](../miniapp/DESIGN.md) |
+| Browser application visual and interaction rules | [Mini App design](../miniapp/DESIGN.md) |
 | Booklet generation, budgets, verification and failure behavior | [Booklet pipeline](BOOKLET_PIPELINE.md) |
 | Booklet PDF/DOCX visual system | [Booklet design](BOOKLET_DESIGN.md) |
 | HTTP routes and payload contracts | [API contract](../API_CONTRACT.md) |
@@ -26,6 +26,7 @@ Read current behavior here; archived material is not an instruction source.
 | Admin commands, moderation and support | [Admin](ADMIN.md) |
 | Prices, credit ledger and payment flow | [Billing](BILLING.md) |
 | Security and privacy controls | [Security](SECURITY.md) |
+| Canonical identity bridge, reconciliation, and cutover/recovery gates | [Identity cutover](IDENTITY_CUTOVER.md) |
 | Test and CI gates | [Testing](TESTING.md) |
 | Local development and code map | [Development](DEVELOPMENT.md) |
 | Symptom-based help | [Troubleshooting](TROUBLESHOOTING.md) |

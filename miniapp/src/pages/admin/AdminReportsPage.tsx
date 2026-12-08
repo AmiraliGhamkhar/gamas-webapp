@@ -7,7 +7,7 @@ import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
 type Period = "7d" | "30d" | "all";
 
-/** `GET /api/v1/admin/reports` — the same reporting repository the bot uses. */
+/** `GET /api/v1/admin/reports` — server-generated operational reports. */
 export function AdminReportsPage() {
   const [period, setPeriod] = useState<Period>("7d");
   const reports = useAsync(() => api.admin.reports(period), [period]);
@@ -18,7 +18,7 @@ export function AdminReportsPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="گزارش‌ها"
-        subtitle="گزارش عملیاتی واقعی؛ همان مخزن گزارش ربات"
+        subtitle="گزارش عملیاتی زنده از داده‌های برنامه"
         actions={
           <Segmented
             ariaLabel="بازهٔ گزارش"

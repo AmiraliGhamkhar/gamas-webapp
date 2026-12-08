@@ -1,9 +1,8 @@
 /**
  * Web-native sharing and clipboard helpers.
  *
- * The web build shares through the browser (Web Share API / clipboard), never
- * through a messenger client's own sheet or link handler. Every helper reports
- * its outcome so the caller can show honest feedback instead of assuming.
+ * Share through browser APIs (Web Share / clipboard) and report the outcome
+ * so callers can show honest feedback rather than assuming success.
  */
 
 export type ShareOutcome = "shared" | "copied" | "failed";

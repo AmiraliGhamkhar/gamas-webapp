@@ -40,6 +40,8 @@ export function ProfilePage() {
   const [pwBusy, setPwBusy] = useState(false);
   const [pwNote, setPwNote] = useState<string | null>(null);
   const [pwError, setPwError] = useState<string | null>(null);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const resendCooldown = useCountdown(RESEND_COOLDOWN_SECONDS);
 
@@ -257,16 +259,26 @@ export function ProfilePage() {
           trailing={
             <Button
               variant="danger"
+              disabled={logoutBusy}
               onClick={async () => {
-                await logout();
-                navigate("/", { replace: true });
+                setLogoutError(null);
+                setLogoutBusy(true);
+                try {
+                  await logout();
+                  navigate("/", { replace: true });
+                } catch (error) {
+                  setLogoutError(describeError(error));
+                } finally {
+                  setLogoutBusy(false);
+                }
               }}
             >
-              خروج
+              {logoutBusy ? "در حال خروج…" : "خروج"}
             </Button>
           }
         />
       </Group>
+      {logoutError && <p className="text-sm text-bad" role="alert">{logoutError}</p>}
 
       <p className="pt-1 text-center text-[10px] leading-5 text-faint">
         نشست شما با کوکی امن HttpOnly نگه‌داری می‌شود و هیچ توکنی در حافظهٔ مرورگر ذخیره

@@ -1,8 +1,8 @@
-"""Shared helpers for the test-suite: settings factory, deck builder, media.
+"""Shared test helpers: valid application settings, decks and media fixtures.
 
-Media payloads are *real* files (generated with the standard library and PyAV)
-because the bot now processes media through the PyAV-based worker instead of
-stub binaries — every fixture the suite probes/merges must actually decode.
+Media fixtures are real, decodable files generated with the standard library
+and PyAV; they exercise document/presentation extraction without external
+services or network access.
 """
 
 from __future__ import annotations
@@ -17,8 +17,6 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from telethon import TelegramClient
-
 from gamas_bot.config import (
     DEFAULT_AVALAI_BASE_URL,
     DEFAULT_AVALAI_MODEL,
@@ -28,6 +26,17 @@ from gamas_bot.config import (
     Settings,
 )
 from gamas_bot.billing import FREE_PLAN_HOURS, PAID_PLAN_SPECS
+
+
+class TelegramClient:
+    """Minimal call-shape fixture for retired transport unit tests only."""
+
+    async def send_message(self, entity, message=None, **kwargs):
+        return None
+
+    async def send_file(self, entity, file, **kwargs):
+        return None
+
 
 AUDIO_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio"
 VIDEO_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/video"
@@ -437,11 +446,7 @@ def _default_plan_settings() -> dict[str, int]:
 def make_settings(**overrides) -> Settings:
     """A valid v3 Settings object; ``overrides`` may replace any field."""
     base = Settings(
-        bot_token="token",
-        api_id=1,
-        api_hash="hash",
         admin_ids=frozenset({1}),
-        session_path=Path("session"),
         db_path=Path(tempfile.gettempdir()) / f"gamas-test-{uuid.uuid4().hex}.sqlite3",
         temp_dir=Path("tmp"),
         log_file=None,
@@ -462,7 +467,6 @@ def make_settings(**overrides) -> Settings:
         temp_min_free_bytes=0,
         download_stall_seconds=300.0,
         audio_format_policy="auto",
-        telegram_download_connections=1,
         presentation_max_clips=50,
         presentation_max_total_duration=3600.0,
         presentation_max_unpacked_bytes=1024**3,
@@ -573,14 +577,6 @@ def make_settings(**overrides) -> Settings:
         llm_fallback_max_in_flight=4,
         llm_slot_wait_timeout=30.0,
         dedup_window_seconds=120.0,
-        subscription_channel="@gamas_AI",
-        # The gate is opt-in in the offline fixture: the existing suite must
-        # never reach api.telegram.org. tests/test_subscription.py enables it
-        # and injects a resolver, so it stays fully offline.
-        subscription_required=False,
-        subscription_cache_seconds=0.0,
-        subscription_timeout_seconds=20.0,
-        telegram_api_base_url="https://api.telegram.org",
         plan_values=_default_plan_settings(),
     )
     if not overrides:

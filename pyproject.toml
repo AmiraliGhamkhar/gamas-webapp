@@ -1,31 +1,28 @@
-# Canonical project definition for Gamas Bot.
+# Canonical project definition for the standalone Gamas Web Application.
 #
 # ``[project].dependencies`` below is the single source of truth for runtime
 # requirements. ``requirements.txt`` is generated from it by
-# ``python -m scripts.sync_requirements`` so a cPanel/Passenger deployment that
-# still runs ``pip install -r requirements.txt`` cannot drift from the
+# ``python -m scripts.sync_requirements`` so a WSGI/worker deployment that
+# runs ``pip install -r requirements.txt`` cannot drift from the
 # canonical list; the CI step ``python -m scripts.sync_requirements --check``
 # fails the build when they disagree.
 #
-# This project is an *application*: it is deployed in place (Passenger/wsgi or
-# systemd) rather than installed from an index, which is why the runtime
-# dependencies are pinned with bounded ranges instead of exact versions.
+# This project is an *application*: it is deployed in place (WSGI host plus a
+# separately supervised worker) rather than installed from an index, which is
+# why the runtime dependencies are pinned with bounded ranges instead of exact versions.
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gamas-bot"
+name = "gamas-webapp"
 version = "3.0.0"
-description = "Persian study-note bot: lecture audio/video/PowerPoint -> structured RTL Word booklet"
+description = "Standalone Persian-first web application for browser-based study and booklet generation"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Proprietary" }
+license = "LicenseRef-Proprietary"
 dependencies = [
-    # Telegram transport (with C-accelerated MTProto AES-IGE via cryptg).
-    "Telethon>=1.45,<2.0",
-    "cryptg>=0.4.0,<1.0",
     # Async HTTP (provider calls) and async SQLite.
     "aiohttp>=3.14,<4.0",
     "orjson>=3.10,<4.0",
@@ -69,10 +66,9 @@ dev = [
     "PyMuPDF>=1.24,<2.0",
 ]
 
-[project.scripts]
-gamas-bot = "gamas_bot.__main__:main"
-
 [tool.setuptools.packages.find]
+# Retain the legacy import namespace until every app/test/migration/tool reference
+# is explicitly migrated; this does not install a Telegram client.
 include = ["gamas_bot", "gamas_bot.*"]
 
 [tool.ruff]

@@ -26,6 +26,7 @@ export interface AuthContextValue {
     email: string;
     password: string;
     display_name?: string;
+    referral_code?: string;
   }) => Promise<SessionUser>;
   logout: () => Promise<void>;
   requestRecovery: (email: string) => Promise<void>;
@@ -116,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const register = useCallback(
-    async (input: { email: string; password: string; display_name?: string }) => {
+    async (input: { email: string; password: string; display_name?: string; referral_code?: string }) => {
       const result = await api.auth.register(input);
       adopt(result.user, result.csrf_token);
       return result.user;
@@ -127,15 +128,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await api.auth.logout();
-    } finally {
-      // Server rotates a fresh non-HttpOnly anonymous gamas_csrf cookie on
-      // logout; clearing the override lets apiClient read the rotated cookie.
-      apiClient.setCsrfToken(null);
-      if (!mounted.current) return;
-      setUser(null);
-      setExpired(false);
-      setStatus("anonymous");
+    } catch (err) {
+      // A 401 means the server no longer recognizes this session; the shared
+      // unauthorized hook already clears the local identity. A network/5xx
+      // failure is different: keep the signed-in UI and let the user retry,
+      // rather than reporting a successful logout while the cookie is live.
+      if (!(err instanceof ApiError && err.status === 401)) throw err;
     }
+    // The server rotates a fresh anonymous CSRF cookie after logout. Clearing
+    // the override lets apiClient read that value on the next public action.
+    apiClient.setCsrfToken(null);
+    if (!mounted.current) return;
+    setUser(null);
+    setExpired(false);
+    setStatus("anonymous");
   }, []);
 
   const requestRecovery = useCallback(async (email: string) => {

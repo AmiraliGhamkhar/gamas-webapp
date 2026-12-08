@@ -1236,7 +1236,7 @@ def read_presentation(
 async def load_presentation(
     path: Path, media_dir: Path, settings: Settings
 ) -> PresentationContent:
-    """Async wrapper so ZIP/XML work never blocks the Telethon event loop."""
+    """Async wrapper so ZIP/XML work never blocks the service event loop."""
     # Cancelling to_thread does not stop its worker. Join it before the caller
     # removes the job directory, otherwise extraction can recreate private files.
     worker = asyncio.create_task(asyncio.to_thread(read_presentation, path, media_dir, settings))

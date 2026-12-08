@@ -29,7 +29,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-PROG = "gamas-bot media worker"
+PROG = "gamas media worker"
 
 # Local-only inputs. Mirrors the old ``-protocol_whitelist file,pipe`` flag.
 INPUT_PROTOCOL_OPTIONS = {"protocol_whitelist": "file,pipe"}

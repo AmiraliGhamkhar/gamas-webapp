@@ -3,8 +3,6 @@
 import io
 import json
 import unittest
-from unittest.mock import patch
-
 import web_wsgi
 
 
@@ -22,9 +20,8 @@ def request(path: str) -> tuple[str, dict]:
 
 
 class WebEntryTests(unittest.TestCase):
-    def test_health_does_not_start_bot(self):
-        with patch("gamas_bot.launcher.ensure_running", side_effect=AssertionError("bot started")):
-            status, body = request("/api/health")
+    def test_health_works_without_any_transport_startup(self):
+        status, body = request("/api/health")
         self.assertEqual(status, "200 OK")
         self.assertEqual(body, {"status": "ok"})
 

@@ -28,7 +28,6 @@ const ROUTES: Record<string, unknown> = {
     reward_points: 120,
     free_uses: { quiz: false },
     banned: false,
-    bot_username: "GamasBot",
   },
   "/api/v1/rewards/balance": { balance: 120, history: [] },
   "/api/v1/rewards/catalog": {

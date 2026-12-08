@@ -9,18 +9,18 @@ import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 /**
  * Referral information. The stable code and its documented link format come
  * from the API; sharing happens through the browser (Web Share API / web
- * clipboard), never through a messenger client's own sheet.
+ * clipboard).
  */
 export function ReferralsPage() {
-  const me = useAsync(api.getMe, []);
   const refs = useAsync(api.getReferrals, []);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const code = refs.data?.referral_code ?? "";
-  const botUsername = (me.data?.bot_username || "").replace(/^@/, "");
-  // The contract's documented link format for the stable code.
-  const inviteLink =
-    code && botUsername ? `https://t.me/${botUsername}?start=ref_${code}` : "";
+  // Referral URLs are normal web routes; attribution is submitted during
+  // account registration and uses browser-native sharing only.
+  const inviteLink = code
+    ? `${window.location.origin}/register?ref=${encodeURIComponent(code)}`
+    : "";
 
   const flash = (message: string) => {
     setFeedback(message);

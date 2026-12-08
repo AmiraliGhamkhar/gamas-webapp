@@ -93,7 +93,7 @@ PAYMENT_BANK_NAME=...
 4. Approval, credit and audit commit together; notifications never repeat it.
 
 One open order per user; cancelling before the receipt is allowed and payment
-history stays. Admin procedure: [Admin](ADMIN.md#payments-review).
+history stays. Admin procedure: [Admin](ADMIN.md#administration).
 
 ## Refunds
 

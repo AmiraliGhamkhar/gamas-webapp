@@ -1,8 +1,7 @@
-"""Passenger WSGI entry point for the root-mounted web frontend and API.
+"""Passenger WSGI entry point for the standalone web frontend and private API.
 
-This entry point never launches the Telegram bot or a background worker.
-The current frontend and private API still require Telegram authentication;
-root mounting does not by itself make them an independent web application.
+The independent booklet worker is managed separately and is never launched by
+Passenger request handling.
 """
 
 from __future__ import annotations

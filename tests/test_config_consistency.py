@@ -104,7 +104,6 @@ DOCUMENTED_DEFAULTS: tuple[tuple[str, str, str], ...] = (
     ("MAX_STT_RESPONSE_BYTES", "max_stt_response_bytes", "int"),
     ("TEMP_MIN_FREE_BYTES", "temp_min_free_bytes", "int"),
     ("DOWNLOAD_STALL_SECONDS", "download_stall_seconds", "float"),
-    ("TELEGRAM_DOWNLOAD_CONNECTIONS", "telegram_download_connections", "int"),
     ("AUDIO_FORMAT_POLICY", "audio_format_policy", "str"),
     ("STT_STATUS_LONG_POLL", "stt_status_long_poll", "float"),
     ("STT_PROVIDERS", "stt_providers", "csv"),
@@ -183,11 +182,6 @@ DOCUMENTED_DEFAULTS: tuple[tuple[str, str, str], ...] = (
     ("AUDIT_RETENTION_DAYS", "audit_retention_days", "int"),
     ("HOLDS_RETENTION_DAYS", "holds_retention_days", "int"),
 
-    ("SUBSCRIPTION_CHANNEL", "subscription_channel", "str"),
-    ("SUBSCRIPTION_REQUIRED", "subscription_required", "bool"),
-    ("SUBSCRIPTION_CACHE_SECONDS", "subscription_cache_seconds", "float"),
-    ("SUBSCRIPTION_TIMEOUT_SECONDS", "subscription_timeout_seconds", "float"),
-    ("TELEGRAM_API_BASE_URL", "telegram_api_base_url", "str"),
 )
 
 #: v2 provider-platform settings that no longer exist in the code. Documentation
@@ -557,33 +551,24 @@ class RemovedMiniAppTests(unittest.TestCase):
 class RemovedLeaderboardTests(unittest.TestCase):
     """The leaderboard and unused Studio revision table are gone."""
 
-    def test_leaderboard_ui_and_db_symbols_are_absent(self):
-        from gamas_bot import bot, bot_learning, bot_ui, db_core, db_learning, texts
+    def test_removed_transport_modules_are_not_importable(self):
+        import importlib.util
 
-        for name in (
-            "BTN_LEADERBOARD",
-            "BTN_LEADERBOARD_LEGACY",
-            "BTN_ADMIN_TOP_USERS",
-            "INVALID_GIFT",
-            "LEADERBOARD_EMPTY_RAW_ONLY",
-            "leaderboard_empty",
+        for module in (
+            "gamas_bot.bot",
+            "gamas_bot.bot_learning",
+            "gamas_bot.bot_ui",
+            "gamas_bot.telegram_auth",
+            "gamas_bot.telegram_transfer",
+            "gamas_bot.telegram_text",
+            "gamas_bot.texts",
         ):
-            with self.subTest(module="texts", name=name):
-                self.assertFalse(hasattr(texts, name))
-        for name in ("LEADERBOARD_EMPTY", "LEADERBOARD_FALLBACK_NAME"):
-            with self.subTest(module="bot_ui", name=name):
-                self.assertFalse(hasattr(bot_ui, name))
-                self.assertFalse(hasattr(bot, name))
-        for name in (
-            "_show_leaderboard",
-            "_admin_board",
-            "_admin_gift_pick",
-            "_admin_gift_confirm",
-            "_gift_plan",
-            "_admin_gift_execute",
-        ):
-            with self.subTest(module="bot_learning", name=name):
-                self.assertFalse(hasattr(bot_learning.LearningWorkflowMixin, name))
+            with self.subTest(module=module):
+                self.assertIsNone(importlib.util.find_spec(module))
+
+    def test_retired_leaderboard_and_revision_symbols_are_absent(self):
+        from gamas_bot import db_core, db_learning
+
         for name in ("leaderboard_top", "leaderboard_rank", "leaderboard_admin_top"):
             with self.subTest(module="db_learning", name=name):
                 self.assertFalse(hasattr(db_learning.LearningRepositoryMixin, name))
