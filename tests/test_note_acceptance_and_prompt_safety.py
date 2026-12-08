@@ -10,11 +10,9 @@ import json
 import unittest
 from unittest import mock
 
-from gamas_bot import llm
-from gamas_bot.bot_jobs import JobPipelineMixin
-from gamas_bot.jobs import Job
-from gamas_bot.config import MAX_NOTE_REPAIR_BUDGET
-from gamas_bot.notes import structure_document
+from gamas import llm
+from gamas.config import MAX_NOTE_REPAIR_BUDGET
+from gamas.notes import structure_document
 from tests.support import make_settings
 
 CLEAN_LECTURE = (
@@ -45,7 +43,7 @@ class FinalAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings(
             note_strict_grounding=True, note_quality_gate="repair", note_compile=False
         )
-        with mock.patch("gamas_bot.notes.complete_json", new=fake_complete_json):
+        with mock.patch("gamas.notes.complete_json", new=fake_complete_json):
             notes = await structure_document(source, settings, object())
         self.assertEqual(notes.quality_state, "RECOVERED")
         self.assertNotIn("aspirin", notes.to_json().lower())
@@ -61,7 +59,7 @@ class FinalAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings(
             note_strict_grounding=True, note_quality_gate="warn", note_compile=False
         )
-        with mock.patch("gamas_bot.notes.complete_json", new=fake_complete_json):
+        with mock.patch("gamas.notes.complete_json", new=fake_complete_json):
             notes = await structure_document(source, settings, object())
         self.assertTrue(notes.has_content)
 
@@ -89,7 +87,7 @@ class FinalAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings(
             note_strict_grounding=True, note_quality_gate="repair", note_compile=False
         )
-        with mock.patch("gamas_bot.notes.complete_json", new=fake_complete_json):
+        with mock.patch("gamas.notes.complete_json", new=fake_complete_json):
             notes = await structure_document(source, settings, object())
         self.assertTrue(notes.has_content)
         self.assertLessEqual(repair_calls, MAX_NOTE_REPAIR_BUDGET)
@@ -97,23 +95,6 @@ class FinalAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(notes.verification_report.repair_calls, 1)
 
 
-class JobStageReportingTests(unittest.IsolatedAsyncioTestCase):
-    async def test_note_stages_become_real_job_states(self):
-        job = Job(submission_id=3, user_id=7, kind="audio", filename="a.mp3")
-        job.transition_to("generating_notes")
-        progress = mock.AsyncMock()
-        stage = JobPipelineMixin._note_stage_callback(object(), job, progress)
-
-        await stage("validating")
-        self.assertEqual(job.state, "validating_notes")
-        progress.update.assert_awaited_with(88, mock.ANY)
-
-        await stage("compiling")
-        self.assertEqual(job.state, "compiling_notes")
-        progress.update.assert_awaited_with(91, mock.ANY)
-
-        await stage("unknown-stage")
-        self.assertEqual(job.state, "compiling_notes")
 
 
 class _Response:
@@ -187,7 +168,7 @@ class PromptRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("[REDACTED]", prompt)
 
     async def test_normalized_mixed_educational_prompt_masks_only_fake_credentials(self):
-        from gamas_bot.document_model import NormalizedDocument
+        from gamas.document_model import NormalizedDocument
 
         fake_key = "sk-or-v1-abcdefghijklmno123456789"
         fake_token = "123456:AAEAAabcdeFGHIJKLMNopqrs12345"
@@ -222,17 +203,16 @@ class PromptSecretProtectionTests(unittest.TestCase):
             "avalai": "configured-avalai-secret-123",
             "gemini": "configured-gemini-secret-456",
             "openrouter": "configured-openrouter-secret-789",
+            "deepgram": "configured-deepgram-secret-321",
         }
-        telegram_token = "123456:AAEAAabcdeFGHIJKLMNopqrs12345"
-        api_hash = "configured-telegram-api-hash"
+        bot_like_token = "123456:AAEAAabcdeFGHIJKLMNopqrs12345"
         environment_secret = "custom-environment-secret-value"
         settings = make_settings(
             note_providers=("avalai",),
             avalai_api_key=provider_secrets["avalai"],
             gemini_api_key=provider_secrets["gemini"],
             openrouter_api_key=provider_secrets["openrouter"],
-            bot_token=telegram_token,
-            api_hash=api_hash,
+            deepgram_api_key=provider_secrets["deepgram"],
         )
         user = "\n".join(
             (
@@ -240,9 +220,8 @@ class PromptSecretProtectionTests(unittest.TestCase):
                 "PASSWORD=hunter2",
                 "Authorization: Bearer provider-token-abcdefghi",
                 "OpenRouter token sk-or-v1-abcdefghijklmnopqrstu",
-                f"Telegram token {telegram_token}",
-                f"Inactive provider keys: {provider_secrets['gemini']} {provider_secrets['openrouter']}",
-                f"Telegram hash: {api_hash}",
+                f"Bot-format token {bot_like_token}",
+                f"Inactive provider keys: {provider_secrets['gemini']} {provider_secrets['openrouter']} {provider_secrets['deepgram']}",
                 f"Other environment value: {environment_secret}",
                 "DATABASE_URL=postgres://service:db-secret@example.invalid/app",
                 "Educational example: Patient ID 1234567890, Dr. Ahmadi, patient@example.org.",
@@ -260,8 +239,7 @@ class PromptSecretProtectionTests(unittest.TestCase):
         prompt = json.dumps(payload, ensure_ascii=False)
         for secret in (
             *provider_secrets.values(),
-            telegram_token,
-            api_hash,
+            bot_like_token,
             environment_secret,
             "generic-api-secret-123",
             "hunter2",
@@ -291,7 +269,7 @@ class ProviderDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         session = _Session([rejection, answer])
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             result = await llm.complete(
                 session,
                 make_settings(
@@ -341,7 +319,7 @@ class ProseClaimGateTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings(
             note_strict_grounding=True, note_quality_gate="repair", note_compile=False
         )
-        with mock.patch("gamas_bot.notes.complete_json", new=fake_complete_json):
+        with mock.patch("gamas.notes.complete_json", new=fake_complete_json):
             notes = await structure_document(self.SOURCE, settings, object())
         # Retain the verified portion of the affected section.
         self.assertEqual(notes.quality_state, "DEGRADED")
@@ -360,7 +338,7 @@ class CompleteBookletGateTests(unittest.IsolatedAsyncioTestCase):
             reasons.append(reason)
 
         settings = make_settings(note_strict_grounding=False, note_completeness_fill=False, note_compile=False)
-        with mock.patch("gamas_bot.notes.complete_json", new=mock.AsyncMock(return_value=payload)):
+        with mock.patch("gamas.notes.complete_json", new=mock.AsyncMock(return_value=payload)):
             notes = await structure_document(source, settings, object(), on_incomplete=on_incomplete)
         self.assertFalse(notes.verification_report.passed)
         self.assertEqual(reasons, ["missing_numbers"])
@@ -383,7 +361,7 @@ class CompleteBookletGateTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings(
             note_strict_grounding=True, note_quality_gate="repair", note_compile=False
         )
-        with mock.patch("gamas_bot.notes.complete_json", new=fake_complete_json):
+        with mock.patch("gamas.notes.complete_json", new=fake_complete_json):
             notes = await structure_document(
                 source, settings, object(), on_incomplete=on_incomplete
             )
@@ -411,7 +389,7 @@ class CompileStageNotificationTests(unittest.IsolatedAsyncioTestCase):
             note_chunk_chars=300,
         )
         source = (CLEAN_LECTURE + " ") * 12
-        with mock.patch("gamas_bot.notes.complete_json", new=fake_complete_json):
+        with mock.patch("gamas.notes.complete_json", new=fake_complete_json):
             await structure_document(source, settings, object(), on_stage=on_stage)
         self.assertNotIn("compiling", stages)
 
@@ -435,7 +413,7 @@ class ProviderEchoRedactionTests(unittest.IsolatedAsyncioTestCase):
             gemini_api_key="g-test",
         )
         session = _Session([rejection, answer])
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             result = await llm.complete(
                 session, settings, system="S", user="نفرون واحد عملکردی کلیه",
                 task="BOOKLET_GENERATION",

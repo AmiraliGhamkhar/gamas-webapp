@@ -11,7 +11,7 @@ summarized in [Architecture](../ARCHITECTURE.md); routes are specified in
 `passenger_wsgi.py` imports `web_wsgi.application`. The WSGI API authenticates
 web sessions, authorizes owners, validates and admits a bounded text booklet job
 to the durable SQLite queue. It does **not** execute generation in the request.
-A separately supervised `python -m gamas_bot.job_worker` claims work, calls the
+A separately supervised `python -m gamas.job_worker` claims work, calls the
 reusable booklet pipeline, validates PDF/DOCX output, persists private artifacts
 and settles the associated credit reservation. Owner-scoped Library routes
 serve completed files. See [Deployment](DEPLOYMENT.md) and

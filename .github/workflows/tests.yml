@@ -40,7 +40,7 @@ jobs:
       - name: Type check (incremental gate)
         run: python -m mypy
       - name: Byte-compile every module
-        run: python -m compileall -q gamas_bot scripts tests passenger_wsgi.py web_wsgi.py
+        run: python -m compileall -q gamas scripts tests passenger_wsgi.py web_wsgi.py
       - name: Build and install package in a clean virtual environment
         run: |
           python -m pip install build
@@ -56,25 +56,25 @@ jobs:
           import sys
           from pathlib import Path
 
-          import gamas_bot
-          import gamas_bot.booklet
-          import gamas_bot.booklet.evidence
-          import gamas_bot.document
+          import gamas
+          import gamas.booklet
+          import gamas.booklet.evidence
+          import gamas.document
 
           for name in (
-              "gamas_bot.webapp_api", "gamas_bot.web_auth", "gamas_bot.web_admin",
-              "gamas_bot.job_worker", "gamas_bot.billing", "gamas_bot.docx_export",
-              "gamas_bot.notes_pdf", "gamas_bot.notes_typst", "gamas_bot.notes",
-              "gamas_bot.doc_extract", "gamas_bot.fileio", "gamas_bot.protocols",
-              "gamas_bot.textnorm", "gamas_bot.bidi", "gamas_bot.http_utils",
+              "gamas.webapp_api", "gamas.web_auth", "gamas.web_admin",
+              "gamas.job_worker", "gamas.billing", "gamas.docx_export",
+              "gamas.notes_pdf", "gamas.notes_typst", "gamas.notes",
+              "gamas.doc_extract", "gamas.fileio", "gamas.protocols",
+              "gamas.textnorm", "gamas.bidi", "gamas.http_utils",
           ):
               importlib.import_module(name)
-          for module in pkgutil.walk_packages(gamas_bot.booklet.__path__, "gamas_bot.booklet."):
+          for module in pkgutil.walk_packages(gamas.booklet.__path__, "gamas.booklet."):
               importlib.import_module(module.name)
           sys.path.insert(0, os.environ["GITHUB_WORKSPACE"])
           import web_wsgi
 
-          package_root = Path(gamas_bot.__file__).resolve().parent
+          package_root = Path(gamas.__file__).resolve().parent
           assert "site-packages" in str(package_root), package_root
           requirements = importlib.metadata.distribution("gamas-webapp").requires or []
           forbidden = ("telethon", "cryptg")
@@ -87,13 +87,13 @@ jobs:
           PY
           cd "${GITHUB_WORKSPACE}"
           DB_PATH=/tmp/gamas-ci-worker.sqlite3 TEMP_DIR=/tmp/gamas-ci-worker-tmp \
-            /tmp/gamas-clean-venv/bin/python -m gamas_bot.job_worker --once
+            /tmp/gamas-clean-venv/bin/python -m gamas.job_worker --once
       - name: WSGI and standalone worker import smoke test
         run: |
           python - <<'PY'
           import sys
           import web_wsgi
-          import gamas_bot.job_worker
+          import gamas.job_worker
 
           loaded_telegram = [name for name in sys.modules if name == "telethon" or name.startswith("telethon.")]
           assert not loaded_telegram, f"web/worker imports loaded Telegram packages: {loaded_telegram}"
@@ -106,7 +106,7 @@ jobs:
           import tempfile
           from pathlib import Path
 
-          from gamas_bot.db import APPLICATION_TABLES, Database, MIGRATIONS_DIR
+          from gamas.db import APPLICATION_TABLES, Database, MIGRATIONS_DIR
 
           async def main() -> None:
               with tempfile.TemporaryDirectory() as tmp:
@@ -136,32 +136,10 @@ jobs:
 
           asyncio.run(main())
           PY
-      - name: Run maintained web and domain regressions
-        run: >-
-          python -m pytest -q
-          tests/test_import_smoke.py
-          tests/test_identity_reconciliation.py
-          tests/test_cpanel_preflight.py
-          tests/test_web_auth.py
-          tests/test_web_auth_hardening.py
-          tests/test_web_payments.py
-          tests/test_web_booklet_journey.py
-          tests/test_web_admin.py
-          tests/test_blog_api.py
-          tests/test_blog_cms.py
-          tests/test_transport_neutral_maintenance.py
-          tests/test_receipt_files.py
-          tests/test_booklet_service.py
-          tests/test_booklet_rendering.py
-          tests/test_document_model.py
-          tests/test_docx_export.py
-          tests/test_doc_extract.py
-          tests/test_notes.py
-          tests/test_note_provider_compatibility.py
-          tests/test_llm.py
-          tests/test_normalized_source.py
+      - name: Run full offline regression suite
+        run: python -m pytest -q
       - name: Media worker dependency smoke test
-        run: python -m gamas_bot.media_worker check
+        run: python -m gamas.media_worker check
       - name: Dependency security audit (advisory)
         continue-on-error: true
         run: |
@@ -177,16 +155,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: miniapp/package-lock.json
+          cache-dependency-path: web/package-lock.json
       - name: Install frontend dependencies
-        working-directory: miniapp
+        working-directory: web
         run: npm ci
       - name: TypeScript project check
-        working-directory: miniapp
+        working-directory: web
         run: npx tsc -b
       - name: Production build
-        working-directory: miniapp
+        working-directory: web
         run: npm run build
       - name: Frontend tests
-        working-directory: miniapp
+        working-directory: web
         run: npm test

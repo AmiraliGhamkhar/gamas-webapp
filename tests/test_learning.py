@@ -1,13 +1,12 @@
 """Tests for the learning loop: quiz engine, flashcards and content helpers.
 
-The LLM is faked at the ``gamas_bot.bot.complete_json`` seam exactly like the
+The LLM is faked at the ``gamas.bot.complete_json`` seam exactly like the
 note pipeline tests fake their generators, so every billing/refund guarantee
 runs against a real temporary database with no network.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import random
 import sqlite3
@@ -16,26 +15,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot.db import MIGRATIONS_DIR
+from gamas.db import MIGRATIONS_DIR
 
-from gamas_bot.bot import (
-    GamasBot, LEARNING_NO_CREDIT, QUIZ_START_GUIDANCE,
-)
-from gamas_bot.db import Database
-from gamas_bot.learning import (
+from gamas.db import Database
+from gamas.learning import (
     MAX_QUESTION_CHARS,
     QUIZ_SCHEMA,
     normalize_content_text,
     parse_quiz_payload,
     quiz_system_prompt,
 )
-from gamas_bot.llm import LLMContextOverflowError, LLMError
-from tests.support import (
-    FakeCallbackEvent,
-    FakeTelegramClient,
-    make_settings,
-)
-from tests.test_bot import FakeMessageEvent, menu_payloads
 
 OWNER = 555
 OTHER = 999
@@ -88,7 +77,7 @@ class LearningHelperTests(unittest.TestCase):
                 }
             ]
         }
-        with mock.patch("gamas_bot.learning.logger.info") as log_info:
+        with mock.patch("gamas.learning.logger.info") as log_info:
             self.assertEqual(parse_quiz_payload(payload, 1), [])
         extra = log_info.call_args.kwargs["extra"]
         self.assertEqual(extra["quiz_rejected_duplicate_option"], 1)
@@ -102,7 +91,7 @@ class LearningHelperTests(unittest.TestCase):
                 {"options": ["یک", "دو", "سه", "چهار"], "correct": 0}
             ]
         }
-        with mock.patch("gamas_bot.learning.logger.info") as log_info:
+        with mock.patch("gamas.learning.logger.info") as log_info:
             self.assertEqual(parse_quiz_payload(payload, 1), [])
         extra = log_info.call_args.kwargs["extra"]
         self.assertEqual(extra["quiz_rejected_question"], 1)
@@ -162,7 +151,7 @@ class LearningHelperTests(unittest.TestCase):
              "correct": i, "explain": "reason", "source": "بخش ۱", "difficulty": "medium"}
             for i in (1, 2, 3)
         ]}
-        with self.assertLogs("gamas_bot.learning", level="DEBUG") as logs:
+        with self.assertLogs("gamas.learning", level="DEBUG") as logs:
             self.assertEqual(parse_quiz_payload(payload, 3), [])
         self.assertEqual(
             sum("dropped quiz item with invalid option shape" in line for line in logs.output),
@@ -173,39 +162,6 @@ class LearningHelperTests(unittest.TestCase):
         parsed = parse_quiz_payload(quiz_payload(10), 3, rng=random.Random(1))
         self.assertEqual(len(parsed), 3)
 
-class NameCaptureTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        root = Path(self._tmp.name)
-        self.settings = make_settings(db_path=root / "names.db", temp_dir=root / "tmp")
-        self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
-        self.db = Database(self.settings.db_path)
-        await self.db.connect()
-        self.bot = GamasBot(self.settings)
-        self.bot.db = self.db
-
-    async def asyncTearDown(self):
-        await self.bot.shutdown()
-        await self.db.close()
-        self._tmp.cleanup()
-
-    async def test_first_name_is_captured_bounded_and_optional(self):
-        event = FakeMessageEvent(OWNER, "سلام", first_name="  نگار  ")
-        await self.bot._handle_message(event)
-        identity = await self.db.user_identity(OWNER)
-        self.assertEqual(identity["first_name"], "نگار")
-        # An event without a sender (older Telethon, test doubles) never breaks.
-        bare = FakeMessageEvent(OTHER, "سلام")
-        bare.sender = None
-        await self.bot._handle_message(bare)
-        identity = await self.db.user_identity(OTHER)
-        self.assertEqual(identity["first_name"], "")
-
-    async def test_long_name_is_bounded(self):
-        event = FakeMessageEvent(OWNER, "سلام", first_name="گ" * 100)
-        await self.bot._handle_message(event)
-        identity = await self.db.user_identity(OWNER)
-        self.assertEqual(len(identity["first_name"]), 64)
 
 
 class QuizDatabaseTests(unittest.IsolatedAsyncioTestCase):
@@ -368,435 +324,6 @@ class QuizDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session["score"], 10)
 
 
-class QuizFlowTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        root = Path(self._tmp.name)
-        self.settings = make_settings(
-            db_path=root / "flow.db",
-            temp_dir=root / "tmp",
-            # Generation flow tests build a fake avalai route behind the mocked
-            # complete_json (see FlashcardFlowTests).
-            avalai_api_key="avalai-test-key",
-            quiz_cost_seconds_per_question=60,
-        )
-        self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
-        self.db = Database(self.settings.db_path)
-        await self.db.connect()
-        self.bot = GamasBot(self.settings)
-        self.bot.db = self.db
-        self.client = FakeTelegramClient()
-        self.bot.client = self.client
-        await self.db.ensure_user(OWNER)
-        await self.db.add_credit(OWNER, 3600, note="test", validity_days=30)
-        self.item_id = await self.db.library_add(
-            OWNER, "booklet", 10, 20, None, title="جزوهٔ آزمون"
-        )
-        await self.db.library_set_content(self.item_id, "متن کامل جزوه برای ساخت آزمون")
-
-    async def asyncTearDown(self):
-        await self.bot.shutdown()
-        await self.db.close()
-        self._tmp.cleanup()
-
-    def _event(self, data: bytes, user_id: int = OWNER) -> FakeCallbackEvent:
-        event = FakeCallbackEvent(self.client, data=data, chat_id=user_id)
-        event.client = self.client
-        return event
-
-    async def spend_free_try(self, kind: str = "quiz") -> None:
-        """Claim the gift up-front, so a test can exercise the paid path."""
-        self.assertTrue(await self.db.consume_free_use(OWNER, kind))
-
-    def _assert_failure_frame(self, text: str) -> None:
-        """A failed generation ends on the bar: fail headline, 🛑 and the hint."""
-        self.assertIn("ساخت فایل تعاملی ناموفق بود", text)
-        self.assertIn("🛑", text)
-        self.assertIn("کمی بعد دوباره امتحان کنید", text)
-
-    @staticmethod
-    def _payloads(buttons) -> set[bytes]:
-        return menu_payloads(buttons)
-
-    @staticmethod
-    def _labels(buttons) -> list[str]:
-        return [button.text for row in buttons for button in row]
-
-    async def test_quiz_task_uses_original_requested_count(self):
-        from gamas_bot.doc_extract import DocChunk
-
-        requests = []
-
-        async def provider(_session, _settings, **kwargs):
-            requests.append(kwargs)
-            return quiz_payload(1)
-
-        chunk = DocChunk(0, "بخش ۱", ("بخش ۱",), "متن علمی برای آزمون")
-        with mock.patch("gamas_bot.bot.complete_json", new=provider):
-            for count in (5, 10, 20):
-                await self.bot._generate_chunks(
-                                        chunks=[chunk],
-                    counts=[1],
-                    placeholder=mock.AsyncMock(),
-                    requested_count=count,
-                )
-
-        self.assertEqual(
-            [request["task"] for request in requests],
-            ["QUIZ_GENERATION", "QUIZ_GENERATION", "QUIZ_20"],
-        )
-    async def test_actual_context_overflow_splits_and_processes_every_source_part(self):
-        from gamas_bot.doc_extract import DocChunk, chunk_text
-
-        source = "SOURCE_START " + "alpha " * 300 + "SPLIT_MIDDLE " + "beta " * 300 + "SOURCE_END"
-        expected_parts = chunk_text(
-            source,
-            max_chars=max(800, len(source) // 2),
-            label_prefix="درس طولانی",
-        )
-        requests: list[str] = []
-
-        async def provider(_session, _settings, *, user, **_kwargs):
-            requests.append(user)
-            if len(requests) == 1:
-                raise LLMContextOverflowError("synthetic context overflow")
-            locator = user.split("«", 1)[1].split("»", 1)[0]
-            payload = quiz_payload(1, source=locator)
-            payload["questions"][0]["question"] = f"سؤال بخش {len(requests)}؟"
-            return payload
-
-        deps = self.bot.deps
-        self.bot.deps = deps.__class__(complete_json_fn=provider)
-        try:
-            items, failed = await self.bot._generate_chunks(
-                                chunks=[DocChunk(0, "درس طولانی", ("درس طولانی",), source)],
-                counts=[1],
-                placeholder=mock.AsyncMock(),
-                requested_count=1,
-            )
-        finally:
-            self.bot.deps = deps
-
-        self.assertEqual(len(requests), 1 + len(expected_parts))  # overflow plus every recovered split part
-        recovered = []
-        for prompt in requests[1:]:
-            body = prompt.split("متن منبع:\n", 1)[1]
-            recovered.append(body.split("\n", 1)[1])  # drop the generated locator header
-        self.assertEqual(" ".join(" ".join(recovered).split()), " ".join(source.split()))
-        self.assertEqual(failed, 0)
-        self.assertEqual(len(items), 1)
-
-    async def test_paid_quiz_generation_shortfall_refunds_pro_rata_automatically(self):
-        from gamas_bot.doc_extract import DocChunk
-
-        await self.spend_free_try()
-        source = {"item_id": self.item_id, "doc_id": None, "title": "test", "chunks": [
-            DocChunk(0, "بخش ۱", ("بخش ۱",), "متن درس")
-        ]}
-        with mock.patch("gamas_bot.bot.complete_json", new=mock.AsyncMock(return_value=quiz_payload(5))):
-            await self.bot._generate_learning(
-                self._event(b"quiz:hub"), user_id=OWNER, source=source,
-                wanted=10, cost=401, note="test", title="test",
-            )
-        self.assertEqual(await self.db.available_seconds(OWNER), 3600 - 401 + 201)
-        self.assertEqual((await self.db.db.execute_fetchall(
-            "SELECT status FROM learning_charges"
-        ))[0][0], "finalized")
-        self.assertEqual((await self.db.db.execute_fetchall(
-            "SELECT COUNT(*) FROM quiz_questions"
-        ))[0][0], 5)
-        self.assertTrue(any("اعتبار بازگشتی" in row["text"] for row in self.client.texts))
-
-    async def test_quiz_start_screen_shows_three_costs(self):
-        event = self._event(f"quiz:new:{self.item_id}".encode())
-        await self.bot._handle_callback(event)
-        record = event.edits[-1]
-        self.assertIn("آزمون تعاملی HTML از جزوه", record["text"])
-        # R5.3 size presets: سریع ۵ سؤال · استاندارد ۱۰ · کامل ۲۰.
-        for count in (5, 10, 20):
-            self.assertIn(
-                f"quiz:go:{self.item_id}:{count}".encode(),
-                self._payloads(record["buttons"]),
-            )
-
-    async def test_booklet_quiz_with_persian_difficulty_delivers_html(self):
-        """«سخت»/«متوسط» are recorded as hard/medium instead of voiding the quiz."""
-        payload = quiz_payload(5, source="بخش 1")
-        for index, question in enumerate(payload["questions"]):
-            question["difficulty"] = "سخت" if index % 2 else "متوسط"
-        with mock.patch(
-            "gamas_bot.learning.random.shuffle"
-        ), mock.patch(
-            "gamas_bot.bot.complete_json", new=mock.AsyncMock(return_value=payload)
-        ) as generator:
-            await self.bot._handle_callback(self._event(f"quiz:go:{self.item_id}:5".encode()))
-        self.assertEqual(generator.await_count, 1)
-        rows = await self.db.db.execute_fetchall("SELECT difficulty FROM quiz_questions")
-        self.assertEqual(len(rows), 5)
-        self.assertEqual({row[0] for row in rows}, {"hard", "medium"})
-        self.assertEqual(len(await self.db.library_list_kind(OWNER, "quiz")), 1)
-
-    async def test_generation_debits_then_delivers_html_quiz_and_stores_blob(self):
-        await self.spend_free_try("quiz")
-        with mock.patch("gamas_bot.learning.random.shuffle"):
-            with mock.patch(
-                "gamas_bot.bot.complete_json",
-                new=mock.AsyncMock(return_value=quiz_payload(5)),
-            ) as generator:
-                event = self._event(f"quiz:go:{self.item_id}:5".encode())
-                await self.bot._handle_callback(event)
-                generator.assert_awaited_once()
-        # A lot-aware debit exists with allocations.
-        debits = await self.db.db.execute_fetchall(
-            "SELECT id, seconds, note FROM ledger WHERE user_id=? AND kind='debit'",
-            (OWNER,),
-        )
-        self.assertEqual(len(debits), 1)
-        self.assertEqual(debits[0][1], 300)
-        allocations = await self.db.db.execute_fetchall(
-            "SELECT COUNT(*), SUM(seconds) FROM debit_allocations WHERE debit_id=?",
-            (debits[0][0],),
-        )
-        self.assertEqual(tuple(allocations[0]), (1, 300))
-        self.assertEqual(await self.db.available_seconds(OWNER), 3300)
-        session_rows = await self.db.db.execute_fetchall(
-            "SELECT session_id, status FROM quiz_sessions WHERE user_id=?", (OWNER,)
-        )
-        self.assertEqual(len(session_rows), 1)
-        self.assertEqual(session_rows[0][1], "done")
-        quiz_items = await self.db.library_list_kind(OWNER, "quiz")
-        self.assertEqual(len(quiz_items), 1)
-        blob = await self.db.library_file_blob(OWNER, quiz_items[0]["item_id"])
-        self.assertIsNotNone(blob)
-        self.assertTrue(blob["filename"].endswith(".html"))
-        html_text = bytes(blob["content"]).decode("utf-8")
-        self.assertIn('dir="rtl"', html_text)
-        self.assertIn("gamas-learning-data", html_text)
-
-    async def test_llm_failure_refunds_in_full_and_shows_notice(self):
-        await self.spend_free_try("quiz")
-        with mock.patch(
-            "gamas_bot.bot.complete_json",
-            new=mock.AsyncMock(side_effect=LLMError("boom")),
-        ):
-            event = self._event(f"quiz:go:{self.item_id}:5".encode())
-            await self.bot._handle_callback(event)
-        self.assertEqual(await self.db.available_seconds(OWNER), 3600)
-        self._assert_failure_frame(self.client.texts[-1]["text"])
-        sessions = await self.db.db.execute_fetchall("SELECT COUNT(*) FROM quiz_sessions")
-        self.assertEqual(sessions[0][0], 0)
-        refund = await self.db.db.execute_fetchall(
-            "SELECT COUNT(*) FROM ledger WHERE note LIKE 'refund:%'"
-        )
-        self.assertEqual(refund[0][0], 1)
-
-    async def test_cancellation_refunds_clears_the_in_flight_marker_and_retries(self):
-        await self.spend_free_try("quiz")
-        with mock.patch(
-            "gamas_bot.bot.complete_json",
-            new=mock.AsyncMock(side_effect=asyncio.CancelledError()),
-        ):
-            event = self._event(f"quiz:go:{self.item_id}:5".encode())
-            with self.assertRaises(asyncio.CancelledError):
-                await self.bot._handle_callback(event)
-        # Full refund, no durable session, and the marker is gone so the user
-        # is not permanently locked out of generation.
-        self.assertEqual(await self.db.available_seconds(OWNER), 3600)
-        self.assertEqual(self.bot._learning_in_flight, set())
-        with mock.patch("gamas_bot.learning.random.shuffle"), mock.patch(
-            "gamas_bot.bot.complete_json",
-            new=mock.AsyncMock(return_value=quiz_payload(5)),
-        ):
-            retry = self._event(f"quiz:go:{self.item_id}:5".encode())
-            await self.bot._handle_callback(retry)
-        sessions = await self.db.db.execute_fetchall("SELECT COUNT(*) FROM quiz_sessions")
-        self.assertEqual(sessions[0][0], 1)
-
-    async def test_validation_shortfall_refunds(self):
-        short = {"questions": quiz_payload(2)["questions"][:2]}
-        with mock.patch(
-            "gamas_bot.bot.complete_json", new=mock.AsyncMock(return_value=short)
-        ):
-            event = self._event(f"quiz:go:{self.item_id}:5".encode())
-            await self.bot._handle_callback(event)
-        self.assertEqual(await self.db.available_seconds(OWNER), 3600)
-        self._assert_failure_frame(self.client.texts[-1]["text"])
-
-    async def test_a_quiz_without_source_is_rejected_and_refunded(self):
-        """Missing source metadata cannot be silently filled in at generation."""
-        payload = quiz_payload(5)
-        for question in payload["questions"]:
-            question.pop("source")
-        with mock.patch("gamas_bot.learning.random.shuffle"), mock.patch(
-            "gamas_bot.bot.complete_json", new=mock.AsyncMock(return_value=payload)
-        ) as generator:
-            await self.bot._handle_callback(self._event(f"quiz:go:{self.item_id}:5".encode()))
-        self.assertGreaterEqual(generator.await_count, 1)
-        self.assertEqual(await self.db.library_list_kind(OWNER, "quiz"), [])
-        self.assertEqual(await self.db.available_seconds(OWNER), 3600)
-        self._assert_failure_frame(self.client.texts[-1]["text"])
-
-    async def test_a_short_answer_is_topped_up_instead_of_failing(self):
-        """3 of 5 questions: the retry asks only for the 2 still missing."""
-        first = {"questions": quiz_payload(5)["questions"][:3]}
-        rest = quiz_payload(5)["questions"][:2]
-        for index, question in enumerate(rest):
-            question["question"] = f"پرسش تکمیلی {index}"
-        second = {"questions": rest}
-        calls: list[dict] = []
-
-        async def provider(*_args, **kwargs):
-            calls.append(kwargs)
-            return first if len(calls) == 1 else second
-
-        with mock.patch("gamas_bot.learning.random.shuffle"), mock.patch(
-            "gamas_bot.bot.complete_json", new=mock.AsyncMock(side_effect=provider)
-        ):
-            await self.bot._handle_callback(self._event(f"quiz:go:{self.item_id}:5".encode()))
-        self.assertEqual(len(calls), 2)
-        # The repair prompt asks for the missing two, not for five again.
-        self.assertIn("۲ سؤال", calls[1]["user"])
-        self.assertEqual(calls[0]["system"], calls[1]["system"])
-        rows = await self.db.db.execute_fetchall("SELECT COUNT(*) FROM quiz_questions")
-        self.assertEqual(rows[0][0], 5)
-
-    async def test_a_provider_that_rejects_structured_output_does_not_drop_schema(self):
-        """Unsupported structured output fails safely instead of weakening validation."""
-        payload = quiz_payload(5)
-        seen: list[object] = []
-
-        async def provider(*_args, **kwargs):
-            seen.append(kwargs.get("schema"))
-            if kwargs.get("schema") is not None:
-                raise LLMError("response_format is not supported by this model")
-            return payload
-
-        with mock.patch("gamas_bot.learning.random.shuffle"), mock.patch(
-            "gamas_bot.bot.complete_json", new=mock.AsyncMock(side_effect=provider)
-        ):
-            await self.bot._handle_callback(self._event(f"quiz:go:{self.item_id}:5".encode()))
-        self.assertTrue(seen)
-        self.assertTrue(all(schema is not None for schema in seen))
-        self.assertEqual(await self.db.library_list_kind(OWNER, "quiz"), [])
-        self.assertEqual(await self.db.available_seconds(OWNER), 3600)
-
-    async def test_a_zero_result_failure_says_why(self):
-        """«ناموفق» alone is not diagnosable; the frame names the reason."""
-        await self.spend_free_try("quiz")
-        with mock.patch(
-            "gamas_bot.bot.complete_json",
-            new=mock.AsyncMock(side_effect=LLMError("boom")),
-        ):
-            event = self._event(f"quiz:go:{self.item_id}:5".encode())
-            await self.bot._handle_callback(event)
-        text = self.client.texts[-1]["text"]
-        self._assert_failure_frame(text)
-        self.assertIn("سرویس هوش مصنوعی پاسخ معتبری نداد", text)
-        self.assertEqual(await self.db.available_seconds(OWNER), 3600)
-
-    async def test_insufficient_balance_denies_without_debit(self):
-        await self.spend_free_try("quiz")
-        # The ledger is append-only (migration 049). This fixture deliberately
-        # empties the balance, so it opens the audited maintenance guard the
-        # same way an operator repairing a bad import would.
-        await self.db.set_ledger_maintenance(
-            True, operator="tests/test_learning", reason="fixture: drain balance"
-        )
-        try:
-            await self.db.db.execute(
-                "DELETE FROM ledger WHERE user_id=?", (OWNER,)
-            )
-            await self.db.db.commit()
-        finally:
-            await self.db.set_ledger_maintenance(
-                False, operator="tests/test_learning", reason="fixture: restore guard"
-            )
-        event = self._event(f"quiz:go:{self.item_id}:5".encode())
-        with mock.patch("gamas_bot.bot.complete_json") as generator:
-            await self.bot._handle_callback(event)
-            generator.assert_not_called()
-        self.assertIn(LEARNING_NO_CREDIT, self.client.texts[-1]["text"])
-        debits = await self.db.db.execute_fetchall(
-            "SELECT COUNT(*) FROM ledger WHERE kind='debit'"
-        )
-        self.assertEqual(debits[0][0], 0)
-
-    async def test_legacy_in_chat_quiz_callbacks_fail_closed(self):
-        for data in (b"quiz:ans:1:1:0", b"quiz:next:1", b"quiz:quit:1", b"quiz:ans:abc:def:0"):
-            ev = self._event(data)
-            await self.bot._handle_callback(ev)
-            self.assertEqual(ev.answers[-1][1], True)
-
-    async def test_foreign_user_cannot_generate_quiz_from_other_users_booklet(self):
-        foreign = self._event(f"quiz:go:{self.item_id}:5".encode(), user_id=OTHER)
-        with mock.patch("gamas_bot.bot.complete_json") as generator:
-            await self.bot._handle_callback(foreign)
-            generator.assert_not_called()
-        self.assertEqual(foreign.answers[-1][1], True)
-
-    async def test_legacy_item_without_content_shows_notice(self):
-        legacy = await self.db.library_add(
-            OWNER, "booklet", 11, 21, None, title="جزوهٔ قدیمی"
-        )
-        event = self._event(f"quiz:new:{legacy}".encode())
-        await self.bot._handle_callback(event)
-        self.assertIn("قدیمی ذخیره نشده است", event.edits[-1]["text"])
-
-    async def test_unlimited_user_quizzes_for_free(self):
-        await self.db.set_unlimited(OWNER, True, admin_id=1, reason="vip")
-        with mock.patch("gamas_bot.learning.random.shuffle"), mock.patch(
-            "gamas_bot.bot.complete_json",
-            new=mock.AsyncMock(return_value=quiz_payload(5)),
-        ):
-            event = self._event(f"quiz:go:{self.item_id}:5".encode())
-            await self.bot._handle_callback(event)
-        debits = await self.db.db.execute_fetchall(
-            "SELECT COUNT(*) FROM ledger WHERE kind='debit'"
-        )
-        self.assertEqual(debits[0][0], 0)
-        sessions = await self.db.db.execute_fetchall(
-            "SELECT COUNT(*) FROM quiz_sessions WHERE status='done'"
-        )
-        self.assertEqual(sessions[0][0], 1)
-
-    async def test_concurrent_tap_is_rejected_before_a_second_debit(self):
-        async def hold_then_answer(*_args, **_kwargs):
-            await asyncio.sleep(0.05)
-            return quiz_payload(5)
-
-        await self.spend_free_try("quiz")
-        with mock.patch(
-            "gamas_bot.bot.complete_json", new=mock.AsyncMock(side_effect=hold_then_answer)
-        ):
-            first = self._event(f"quiz:go:{self.item_id}:5".encode())
-            second = self._event(f"quiz:go:{self.item_id}:5".encode())
-            await asyncio.gather(
-                self.bot._handle_callback(first),
-                self.bot._handle_callback(second),
-            )
-        # Only one generation and one debit; the second tap was rejected.
-        debits = await self.db.db.execute_fetchall(
-            "SELECT COUNT(*) FROM ledger WHERE kind='debit'"
-        )
-        self.assertEqual(debits[0][0], 1)
-        sessions = await self.db.db.execute_fetchall("SELECT COUNT(*) FROM quiz_sessions")
-        self.assertEqual(sessions[0][0], 1)
-        self.assertTrue(
-            any(
-                answer is not None and "در حال پردازش" in answer
-                for answer, _alert in second.answers
-            )
-        )
-
-    async def test_quiz_start_rejects_a_transcript_item(self):
-        transcript = await self.db.library_add(
-            OWNER, "transcript", 12, 22, None, title="متن خام"
-        )
-        await self.db.library_set_content(transcript, "حتی با متن")
-        event = self._event(f"quiz:new:{transcript}".encode())
-        await self.bot._handle_callback(event)
-        self.assertEqual(event.answers[-1][1], True)
-        self.assertFalse(event.edits)
 
 
 class LearningMigrationTests(unittest.IsolatedAsyncioTestCase):
@@ -862,18 +389,6 @@ class LearningMigrationTests(unittest.IsolatedAsyncioTestCase):
             await upgraded.close()
 
 
-class CallbackBudgetTests(unittest.TestCase):
-    def test_every_learning_callback_fits_the_64_byte_budget(self):
-        big = 10**18  # 19-digit ids are the Telegram ceiling
-        samples = [
-            f"quiz:ans:{big}:{big}:3",
-            f"quiz:next:{big}",
-            f"fc:flip:{big}:{big}",
-            f"fc:delok:{big}",
-            f"lib:it:{big}",
-        ]
-        for sample in samples:
-            self.assertLessEqual(len(sample.encode("ascii")), 64, sample)
 
 
 # ===========================================================================
@@ -987,7 +502,7 @@ class QuizDifficultyPromptTests(unittest.TestCase):
         self.assertIn("۶۰٪", prompt)
         self.assertIn("سخت", prompt)
         # 40% of 10 = 4 medium, 6 hard (Persian digits).
-        from gamas_bot.learning import learning_user_prompt
+        from gamas.learning import learning_user_prompt
         dynamic = learning_user_prompt(10, (), "text")
         self.assertIn("۴ متوسط", dynamic)
         self.assertIn("۶ سخت", dynamic)
@@ -1027,7 +542,7 @@ class QuizDifficultyPromptTests(unittest.TestCase):
 
     def test_prompt_is_deterministic_and_count_aware(self):
         self.assertEqual(quiz_system_prompt(5), quiz_system_prompt(5))
-        from gamas_bot.learning import learning_user_prompt
+        from gamas.learning import learning_user_prompt
         self.assertEqual(quiz_system_prompt(5), quiz_system_prompt(15, sources=("other",)))
         self.assertIn("۵ سؤال", learning_user_prompt(5, (), ""))
         self.assertIn("۱۵ سؤال", learning_user_prompt(15, (), ""))
@@ -1142,130 +657,10 @@ class QuizDifficultySmokeTests(unittest.TestCase):
             # No single option is a giveaway by being far longer.
             self.assertLessEqual(max(lengths) - min(lengths), 25)
 
-    def test_start_screen_announces_mid_to_hard(self):
-        self.assertIn("متوسط تا سخت", QUIZ_START_GUIDANCE)
-
-
-class QuizDifficultyGenerationSmokeTests(unittest.IsolatedAsyncioTestCase):
-    """End-to-end smoke generation over a real fixture booklet.
-
-    The LLM is faked at ``gamas_bot.bot.complete_json`` (no network), but the
-    whole production path runs: the CR-5 system prompt, the real fixture
-    booklet as source, ``parse_quiz_payload``, the debit, and the durable quiz
-    session. No pure-recall item survives in the 10-question sample.
-    """
-
-    async def asyncSetUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        root = Path(self._tmp.name)
-        self.settings = make_settings(
-            db_path=root / "smoke.db",
-            temp_dir=root / "tmp",
-            # Generation flow tests build a fake avalai route behind the mocked
-            # complete_json (see FlashcardFlowTests).
-            avalai_api_key="avalai-test-key",
-            quiz_cost_seconds_per_question=60,
-        )
-        self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
-        self.db = Database(self.settings.db_path)
-        await self.db.connect()
-        self.bot = GamasBot(self.settings)
-        self.bot.db = self.db
-        self.client = FakeTelegramClient()
-        self.bot.client = self.client
-        await self.db.ensure_user(OWNER)
-        await self.db.add_credit(OWNER, 3600, note="test", validity_days=30)
-        reference = json.loads(
-            Path("tests/fixtures/notes/references/01_medical_endocrinology.json")
-            .read_text(encoding="utf-8")
-        )
-        self.source_text = json.dumps(reference, ensure_ascii=False)
-        self.item_id = await self.db.library_add(
-            OWNER, "booklet", 10, 20, None, title="جزوهٔ غدد"
-        )
-        await self.db.library_set_content(self.item_id, self.source_text)
-
-    async def asyncTearDown(self):
-        await self.bot.shutdown()
-        await self.db.close()
-        self._tmp.cleanup()
-
-    def _is_pure_recall(self, question: str) -> bool:
-        recall_stems = (
-            "چیست؟", "تعریف کنید", "تعریف کن", "چه کسی", "چه سالی",
-            "چند است؟", "به چه معناست", "کدام یک عدد", "تاریخ ",
-        )
-        cues = (
-            "اگر", "فرض", "بیمار", "دانشجو", "در صورتی", "کلینیک", "پژوهش",
-            "درمان", "دارو", "آزمایش", "نتیجه", "گروه", "تشخیص", "عوارض",
-            "اقدام", "ارزیابی", "تفسیر",
-        )
-        return (len(question) < 45 or any(s in question for s in recall_stems)) \
-            and not any(c in question for c in cues)
-
-    async def test_10_harder_questions_generated_over_fixture_booklet(self):
-        # Spend the free first try so this test keeps asserting the paid path.
-        self.assertTrue(await self.db.consume_free_use(OWNER, "quiz"))
-        event = FakeCallbackEvent(
-            self.client,
-            data=f"quiz:go:{self.item_id}:10".encode(),
-            chat_id=OWNER,
-        )
-        event.client = self.client
-        with mock.patch(
-            "gamas_bot.bot.complete_json",
-            new=mock.AsyncMock(return_value=harder_payload(10)),
-        ) as generator:
-            await self.bot._handle_callback(event)
-        generator.assert_awaited_once()
-
-        # 1) The harder prompt and the real fixture booklet reach the model.
-        call = generator.await_args
-        self.assertIn("متوسط تا سخت", call.kwargs["system"])
-        self.assertIn("۴ متوسط", call.kwargs["user"])
-        self.assertIn("۶ سخت", call.kwargs["user"])
-        self.assertEqual(call.kwargs["max_output_tokens"], 5000)
-        self.assertIn("سناریو", call.kwargs["system"])
-        self.assertIn("همهٔ موارد فوق", call.kwargs["system"])
-        self.assertIn("difficulty", call.kwargs["schema"]["properties"]
-                      ["questions"]["items"]["properties"])
-        self.assertIn("HbA1c", call.kwargs["user"])  # real fixture content
-
-        # 2) Billing is untouched: 10 questions x 60s.
-        debits = await self.db.db.execute_fetchall(
-            "SELECT seconds FROM ledger WHERE user_id=? AND kind='debit'", (OWNER,)
-        )
-        self.assertEqual(len(debits), 1)
-        self.assertEqual(debits[0][0], 600)
-
-        # 3) A full 10-question session is durable, with no pure-recall item.
-        rows = await self.db.db.execute_fetchall(
-            "SELECT question, options_json, explanation FROM quiz_questions "
-            "ORDER BY idx"
-        )
-        self.assertEqual(len(rows), 10)
-        for question, options_json, explanation in rows:
-            options = json.loads(options_json)
-            self.assertFalse(self._is_pure_recall(question), question)
-            self.assertEqual(len(options), 4)
-            self.assertTrue(explanation.strip())
-            lengths = [len(o) for o in options]
-            self.assertLessEqual(max(lengths) - min(lengths), 25)
-
-        # 4) The quiz start screen announces the difficulty band.
-        start = FakeCallbackEvent(
-            self.client,
-            data=f"quiz:new:{self.item_id}".encode(),
-            chat_id=OWNER,
-        )
-        start.client = self.client
-        await self.bot._handle_callback(start)
-        self.assertIn("متوسط تا سخت", start.edits[-1]["text"])
-
 
 class AnchoredQualityTests(unittest.TestCase):
     def test_presets_and_weighted_coverage(self):
-        from gamas_bot.learning import SIZE_PRESETS, distribute_counts
+        from gamas.learning import SIZE_PRESETS, distribute_counts
 
         self.assertEqual([(entry[2], entry[3]) for entry in SIZE_PRESETS], [(10, 5), (20, 10), (40, 20)])
         counts = distribute_counts(40, [1, 2, 3, 4])
@@ -1286,7 +681,7 @@ class AnchoredQualityTests(unittest.TestCase):
                     self.assertEqual(sum(counts), total)
 
     def test_topic_signals_raise_importance_without_raw_length_dominating(self):
-        from gamas_bot.learning import topic_importance_weight
+        from gamas.learning import topic_importance_weight
 
         short = "تعریف: آستانهٔ تشخیصی 120 mmhg"
         long_plain = "شرح کلی و تکراری. " * 300
@@ -1371,7 +766,7 @@ class AnchoredQualityTests(unittest.TestCase):
 
     def test_difficulty_is_mapped_and_an_unknown_tag_drops_the_item(self):
         """A Persian label maps to its tag; an unrecognized tag is invalid."""
-        from gamas_bot.learning import parse_difficulty
+        from gamas.learning import parse_difficulty
 
         self.assertEqual(parse_difficulty("hard"), "hard")
         self.assertEqual(parse_difficulty("سخت"), "hard")
@@ -1392,7 +787,7 @@ class AnchoredQualityTests(unittest.TestCase):
 
     def test_a_retyped_locator_still_names_its_own_section(self):
         """Digit shape, brackets and spacing are cosmetic — not a new place."""
-        from gamas_bot.learning import source_key, source_matches
+        from gamas.learning import source_key, source_matches
 
         allowed = ("بخش ۱ (۱/۳)", "صفحهٔ ۴")
         for retyped in (
@@ -1409,7 +804,7 @@ class AnchoredQualityTests(unittest.TestCase):
         self.assertEqual(source_key("صفحهٔ ۴"), source_key("صفحه 4"))
 
     def test_an_invented_or_vague_locator_is_still_rejected(self):
-        from gamas_bot.learning import source_matches
+        from gamas.learning import source_matches
 
         allowed = ("بخش ۱", "بخش ۲")
         self.assertFalse(source_matches("بخش ۹", allowed))
@@ -1431,7 +826,7 @@ class AnchoredQualityTests(unittest.TestCase):
         This is the contract that replaced "drop the item": the stored locator is
         always either verified against the chunk or the chunk's own label.
         """
-        from gamas_bot.learning import anchor_items
+        from gamas.learning import anchor_items
 
         chunk = "[بخش ۱]\n[صفحهٔ ۲]\nمتن درس"
         items = [
@@ -1451,7 +846,7 @@ class AnchoredQualityTests(unittest.TestCase):
 
     def test_a_letter_or_one_based_answer_key_is_not_misgraded(self):
         """A provider that ignores the schema may answer «ب» or 1..4."""
-        from gamas_bot.learning import parse_quiz_payload
+        from gamas.learning import parse_quiz_payload
 
         def question(correct, text="گزینهٔ درست"):
             return {
@@ -1490,7 +885,7 @@ class AnchoredQualityTests(unittest.TestCase):
 
     def test_an_inner_page_marker_of_the_chunk_is_verifiable(self):
         """A booklet carries its own «[صفحهٔ ۲]» markers; citing one is grounded."""
-        from gamas_bot.learning import source_grounded_in
+        from gamas.learning import source_grounded_in
 
         chunk = "[بخش ۱ (۱/۲)]\n[صفحهٔ ۲]\nمتن فیزیولوژی قلب"
         self.assertTrue(source_grounded_in("صفحهٔ ۲", chunk))

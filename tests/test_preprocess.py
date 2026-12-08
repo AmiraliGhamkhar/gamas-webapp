@@ -17,8 +17,8 @@ from pathlib import Path
 
 import av
 
-from gamas_bot.media import build_extract_command
-from gamas_bot.media_worker import (
+from gamas.media import build_extract_command
+from gamas.media_worker import (
     STT_PREPROCESS_FILTERS,
     _FILTER_ALLOWED,
     _add_filter,

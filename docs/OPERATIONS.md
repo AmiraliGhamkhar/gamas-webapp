@@ -12,7 +12,7 @@ Gamas has two separately supervised processes: the WSGI website/API and the stan
 
 ## Worker lifecycle
 
-Run `python -m gamas_bot.job_worker` under systemd or an equivalent supervisor. Use `--once` for a one-claim smoke test or scheduled runner and `--maintenance` for maintenance-only execution. Do not run the worker inside a WSGI request or share a writable artifact directory with untrusted users. A worker service template is in `deploy/gamas-job-worker.service`.
+Run `python -m gamas.job_worker` under systemd or an equivalent supervisor. Use `--once` for a one-claim smoke test or scheduled runner and `--maintenance` for maintenance-only execution. Do not run the worker inside a WSGI request or share a writable artifact directory with untrusted users. A worker service template is in `deploy/gamas-job-worker.service`.
 
 The worker is responsible for durable queue leases/heartbeats, retries, cancellation, interrupted-job recovery and credit reservation/settlement. After a deployment, confirm that queued jobs drain and that completed artifacts remain downloadable by their owner.
 

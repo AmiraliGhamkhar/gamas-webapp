@@ -8,7 +8,7 @@ Read current behavior here; archived material is not an instruction source.
 | --- | --- |
 | User workflows and supported features | [Features](FEATURES.md) |
 | Runtime components, entry points and data flow | [Architecture](../ARCHITECTURE.md) |
-| Browser application visual and interaction rules | [Mini App design](../miniapp/DESIGN.md) |
+| Browser application visual and interaction rules | [Web design](../web/DESIGN.md) |
 | Booklet generation, budgets, verification and failure behavior | [Booklet pipeline](BOOKLET_PIPELINE.md) |
 | Booklet PDF/DOCX visual system | [Booklet design](BOOKLET_DESIGN.md) |
 | HTTP routes and payload contracts | [API contract](../API_CONTRACT.md) |

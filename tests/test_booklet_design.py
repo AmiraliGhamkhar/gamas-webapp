@@ -3,12 +3,12 @@
 These tests guard the layer that makes every booklet look like Gamas without
 any renderer hard-coding a colour, a size or a filename:
 
-* the semantic palette and type scale (:mod:`gamas_bot.document.theme`),
+* the semantic palette and type scale (:mod:`gamas.document.theme`),
 * the asset manifest and topic-aware selection
-  (:mod:`gamas_bot.document.assets`),
-* the component vocabulary (:mod:`gamas_bot.document.components`),
+  (:mod:`gamas.document.assets`),
+* the component vocabulary (:mod:`gamas.document.components`),
 * the BiDi line preparation shared by both renderers
-  (:mod:`gamas_bot.document.rtl`).
+  (:mod:`gamas.document.rtl`).
 
 They are deliberately renderer-free: a failure here means the design system
 itself regressed, not that one PDF happened to shift by a point.
@@ -19,9 +19,9 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from gamas_bot.document import assets, components, qa
-from gamas_bot.document.rtl import visual, visual_ltr, wrap_logical
-from gamas_bot.document.theme import THEME
+from gamas.document import assets, components, qa
+from gamas.document.rtl import visual, visual_ltr, wrap_logical
+from gamas.document.theme import THEME
 
 REQUIRED_PALETTE = (
     "navy_950", "navy_900", "navy_800", "navy_700",
@@ -177,7 +177,7 @@ class ComponentTests(unittest.TestCase):
         # hex colour in either file means a colour escaped the token layer.
         import re
 
-        root = Path(__file__).resolve().parent.parent / "gamas_bot"
+        root = Path(__file__).resolve().parent.parent / "gamas"
         for name in ("notes_pdf.py", "docx_export.py"):
             source = (root / name).read_text(encoding="utf-8")
             literals = re.findall(r'"#[0-9A-Fa-f]{6}"', source)

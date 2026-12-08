@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from gamas_bot import notes as n
-from gamas_bot.booklet_synthesis import _finalize_global_learning_materials
-from gamas_bot.booklet_verification import _present_dimensions, verify_booklet
-from gamas_bot.document_model import NormalizedDocument
-from gamas_bot.note_planning import build_deterministic_plan
+from gamas import notes as n
+from gamas.booklet_synthesis import _finalize_global_learning_materials
+from gamas.booklet_verification import _present_dimensions, verify_booklet
+from gamas.document_model import NormalizedDocument
+from gamas.note_planning import build_deterministic_plan
 
 
 def test_pedagogical_dimensions_only_required_when_supported_by_source() -> None:

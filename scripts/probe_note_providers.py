@@ -1,4 +1,4 @@
-"""Operator probe for the note-generation providers (never run by the bot).
+"""Operator probe for the note-generation providers (operator-invoked only).
 
 Three explicitly separate stages (``docs/PROVIDERS.md``):
 
@@ -55,8 +55,8 @@ from urllib.parse import urlsplit, urlunsplit
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from gamas_bot.config import from_env, note_route_summary, note_routes  # noqa: E402
-from gamas_bot.llm import (  # noqa: E402
+from gamas.config import from_env, note_route_summary, note_routes  # noqa: E402
+from gamas.llm import (  # noqa: E402
     _build_get_request_for,
     _build_request_for,
     _clean_api_key,
@@ -316,8 +316,8 @@ async def _generate(route, settings, text: str) -> bool:
     """
     import aiohttp
 
-    from gamas_bot.llm import _complete_on_route, _parse_json_object
-    from gamas_bot.notes import (
+    from gamas.llm import _complete_on_route, _parse_json_object
+    from gamas.notes import (
         _load_json_payload,
         _response_schema,
         build_chunk_message,

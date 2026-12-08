@@ -17,16 +17,16 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.explore_bank import (
+from gamas.db import Database
+from gamas.explore_bank import (
     BANK,
     GENERAL_TOPICS,
     MEDICAL_TOPICS,
     TOPICS,
     SeedQuestion,
 )
-from gamas_bot.explore_recommender import DEFAULT_PAGE_SIZE, recommend_explore_feed
-from gamas_bot.explore_seed import (
+from gamas.explore_recommender import DEFAULT_PAGE_SIZE, recommend_explore_feed
+from gamas.explore_seed import (
     CONCEPT_SIMILARITY_LIMIT,
     EXPECTED_BANK_SIZE,
     _main,
@@ -36,9 +36,9 @@ from gamas_bot.explore_seed import (
     topic_distribution,
     validate_seed_bank,
 )
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
-from tests.test_webapp_api import BOT_TOKEN, _call_wsgi, _sign_init_data
+from tests.test_webapp_api import _call_wsgi, create_web_session_headers
 
 USER = 777
 
@@ -151,13 +151,12 @@ class SeedBankDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN,
             db_path=self.root / "explore_seed.db",
             temp_dir=self.root / "tmp",
         )
         self.db = Database(self.settings.db_path)
         await self.db.connect()
-        await self.db.ensure_user(USER, "Seed Reader")
+        self.user_headers = await create_web_session_headers(self.db, USER, "Seed Reader")
         await self.db.ensure_user(888, "Publisher")
 
     async def asyncTearDown(self) -> None:
@@ -479,7 +478,7 @@ class SeedBankDatabaseTests(unittest.IsolatedAsyncioTestCase):
     async def test_feed_and_cli_never_expose_the_bank_size(self) -> None:
         await seed_explore_questions(self.db)
         app = make_wsgi_app(self.settings)
-        headers = {"X-Telegram-Init-Data": _sign_init_data(USER)}
+        headers = self.user_headers
 
         status, body = await asyncio.to_thread(
             _call_wsgi, app, "GET", "/api/v1/explore/feed", headers=headers
@@ -514,7 +513,7 @@ class SeedBankDatabaseTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(leak, text.lower().replace("question_text", ""))
 
         # The Mini App renders only what the feed returns.
-        app_source = (Path(__file__).resolve().parent.parent / "miniapp/src/App.tsx").read_text()
+        app_source = (Path(__file__).resolve().parent.parent / "web/src/App.tsx").read_text()
         self.assertNotRegex(app_source, r"x\s*/\s*200|۲۰۰|of 200|total_questions")
 
     async def test_seeded_questions_never_enter_the_moderation_queue(self) -> None:

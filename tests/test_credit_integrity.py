@@ -22,17 +22,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.db_core import InsufficientBalanceError, UserBannedError
-from gamas_bot.job_service import (
+from gamas.db import Database
+from gamas.db_core import InsufficientBalanceError, UserBannedError
+from gamas.job_service import (
     DEFAULT_BOOKLET_CREDIT_SECONDS,
     JobSubmissionService,
     booklet_price_seconds,
     validate_text_booklet_payload,
 )
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
-from tests.test_webapp_api import BOT_TOKEN, _call_wsgi, _sign_init_data
+from tests.test_webapp_api import _call_wsgi, create_web_session_headers
 
 BOOKLET = DEFAULT_BOOKLET_CREDIT_SECONDS
 
@@ -634,12 +634,14 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN, db_path=root / "web.db", temp_dir=root / "tmp"
+            db_path=root / "web.db", temp_dir=root / "tmp"
         )
         db = Database(self.settings.db_path)
         await db.connect()
-        await db.ensure_user(101, "Alice")
-        await db.ensure_user(202, "Bob")
+        self.headers_by_user = {
+            101: await create_web_session_headers(db, 101, "Alice"),
+            202: await create_web_session_headers(db, 202, "Bob"),
+        }
         self.db_path = self.settings.db_path
         await db.close()
         self.app = make_wsgi_app(self.settings, private_assets_dir=root / "assets")
@@ -652,16 +654,16 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         await db.connect()
         return db
 
+    def _hdrs(self, user: int = 101, **extra: str) -> dict[str, str]:
+        return {**self.headers_by_user[user], **extra}
+
     async def _post(self, body: dict, *, user: int = 101):
         return await asyncio.to_thread(
             _call_wsgi,
             self.app,
             "POST",
             "/api/v1/jobs",
-            headers={
-                "X-Telegram-Init-Data": _sign_init_data(user),
-                "Content-Type": "application/json",
-            },
+            headers=self._hdrs(user, **{"Content-Type": "application/json"}),
             body=json.dumps(body).encode(),
         )
 
@@ -734,7 +736,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.app,
             "GET",
             f"/api/v1/jobs/{job_id}",
-            headers={"X-Telegram-Init-Data": _sign_init_data(202)},
+            headers=self._hdrs(202),
         )
         self.assertTrue(status.startswith("404"), status)
 
@@ -743,10 +745,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.app,
             "POST",
             "/api/v1/jobs/cancel",
-            headers={
-                "X-Telegram-Init-Data": _sign_init_data(202),
-                "Content-Type": "application/json",
-            },
+            headers=self._hdrs(202, **{"Content-Type": "application/json"}),
             body=json.dumps({"job_id": job_id}).encode(),
         )
         self.assertTrue(status.startswith("404"), status)
@@ -772,10 +771,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.app,
             "POST",
             "/api/v1/jobs/cancel",
-            headers={
-                "X-Telegram-Init-Data": _sign_init_data(101),
-                "Content-Type": "application/json",
-            },
+            headers=self._hdrs(101, **{"Content-Type": "application/json"}),
             body=json.dumps({"job_id": job_id}).encode(),
         )
         self.assertTrue(status.startswith("200"), body)
@@ -798,7 +794,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.app,
             "GET",
             "/api/v1/me/credits/events",
-            headers={"X-Telegram-Init-Data": _sign_init_data(101)},
+            headers=self._hdrs(101),
         )
         self.assertTrue(status.startswith("200"), body)
         events = json.loads(body)["events"]

@@ -10,9 +10,9 @@ from types import SimpleNamespace
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot import config, stt
-from gamas_bot.fileio import AsyncFilePayload
-from gamas_bot.stt import (
+from gamas import config, stt
+from gamas.fileio import AsyncFilePayload
+from gamas.stt import (
     PROVIDERS,
     STTAuthenticationError,
     STTConfigurationError,
@@ -694,7 +694,7 @@ class FailoverTests(unittest.IsolatedAsyncioTestCase):
                 "speechmatics": self.provider_with_run("speechmatics", denied),
                 "deepgram": self.provider_with_run("deepgram", working_run),
             },
-        ), self.assertLogs("gamas_bot.stt", level="WARNING") as logs:
+        ), self.assertLogs("gamas.stt", level="WARNING") as logs:
             raw = await transcribe(audio_file(), settings, session=object())
         self.assertEqual(raw.engine, "deepgram")
         line = next(
@@ -1100,7 +1100,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
         reset_cooldowns()
 
     async def test_persian_audio_reaches_a_non_empty_document(self):
-        from gamas_bot.transcript import build_document
+        from gamas.transcript import build_document
         from tests.support import wav_bytes
 
         path = Path(audio_file("pipeline.wav")).with_name("gamas-test-pipeline.wav")

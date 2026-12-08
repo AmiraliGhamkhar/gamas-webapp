@@ -9,7 +9,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from gamas_bot.db import Database, MIGRATIONS_DIR
+from gamas.db import Database, MIGRATIONS_DIR
 from tests.test_db_billing import DatabaseTestCase
 
 

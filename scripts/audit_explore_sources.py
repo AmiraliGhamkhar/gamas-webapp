@@ -32,8 +32,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from gamas_bot.explore_bank import BANK, TOPICS  # noqa: E402
-from gamas_bot.explore_sources import (  # noqa: E402
+from gamas.explore_bank import BANK, TOPICS  # noqa: E402
+from gamas.explore_sources import (  # noqa: E402
     EVIDENCE_LEVELS,
     SOURCES,
     validate_catalog,

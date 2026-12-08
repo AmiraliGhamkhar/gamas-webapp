@@ -24,18 +24,18 @@ The governing principle:
 
 | Module | Responsibility |
 | --- | --- |
-| `gamas_bot/document/theme.py` | Every design token: palette, type scale, spacing, geometry, sizes. |
-| `gamas_bot/document/components.py` | The semantic component vocabulary (callouts, tips, cards, labels, chapter numbers). |
-| `gamas_bot/document/assets.py` | The asset manifest, semantic lookup and deterministic topic selection. |
-| `gamas_bot/document/rtl.py` | Line-level BiDi: shaping, display order, logical-order wrapping. |
-| `gamas_bot/document/layout.py` | A4 page geometry and the frame both outputs share. |
-| `gamas_bot/document/qa.py` | Post-render inspection: PDF rasterization, DOCX structure, asset audit. |
+| `gamas/document/theme.py` | Every design token: palette, type scale, spacing, geometry, sizes. |
+| `gamas/document/components.py` | The semantic component vocabulary (callouts, tips, cards, labels, chapter numbers). |
+| `gamas/document/assets.py` | The asset manifest, semantic lookup and deterministic topic selection. |
+| `gamas/document/rtl.py` | Line-level BiDi: shaping, display order, logical-order wrapping. |
+| `gamas/document/layout.py` | A4 page geometry and the frame both outputs share. |
+| `gamas/document/qa.py` | Post-render inspection: PDF rasterization, DOCX structure, asset audit. |
 | `assets/booklet/manifest.json` | The asset contract: path, size, role and topic for every image. |
 | `scripts/build_booklet_assets.py` | Deterministic generator for the bundled artwork. |
 | `scripts/render_booklet_samples.py` | Renders the three QA booklets (A/B/C) to DOCX, PDF and page PNGs. |
 
-The two renderers — `gamas_bot/docx_export.py` (Word) and
-`gamas_bot/notes_pdf.py` (PDF) — consume these modules and contain no visual
+The two renderers — `gamas/docx_export.py` (Word) and
+`gamas/notes_pdf.py` (PDF) — consume these modules and contain no visual
 constants of their own. `tests/test_booklet_design.py` enforces that: a raw
 `"#RRGGBB"` literal in either renderer fails the suite.
 
@@ -115,14 +115,14 @@ pipeline and is never a booklet component; processing diagnostics are not render
 stays editable and navigable, RTL is declared through `w:bidi`/`w:bidiVisual`,
 tables repeat their header row, and the footer carries a real `PAGE` field.
 
-**PDF** — `gamas_bot/notes_pdf.py::build_notes_pdf(notes, meta=…, engine="typst")`: Typst by default, drawing the same components on the same A4 frame with an invariant canvas (frame, header brand, footer plate, page number). If Typst is unavailable or fails, it automatically falls back to the ReportLab backend (`_build_notes_pdf_reportlab`, selected via `engine="reportlab"` or `NOTE_PDF_ENGINE=reportlab`). Neither engine has a BiDi engine or contextual shaping, so every line is wrapped logically, shaped once, then drawn — never reversed as a string trick.
+**PDF** — `gamas/notes_pdf.py::build_notes_pdf(notes, meta=…, engine="typst")`: Typst by default, drawing the same components on the same A4 frame with an invariant canvas (frame, header brand, footer plate, page number). If Typst is unavailable or fails, it automatically falls back to the ReportLab backend (`_build_notes_pdf_reportlab`, selected via `engine="reportlab"` or `NOTE_PDF_ENGINE=reportlab`). Neither engine has a BiDi engine or contextual shaping, so every line is wrapped logically, shaped once, then drawn — never reversed as a string trick.
 
 Both consume one theme, one component vocabulary and one asset manifest, which
 is what keeps them visually aligned.
 
 ## Validation and QA
 
-`gamas_bot/document/qa.py` inspects the artifacts after rendering:
+`gamas/document/qa.py` inspects the artifacts after rendering:
 
 * `inspect_pdf()` — A4 geometry, non-empty page streams, embedded Vazirmatn,
   and (when `pymupdf` is installed) rasterized pages checked for blank pages,

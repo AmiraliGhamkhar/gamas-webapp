@@ -3,9 +3,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from gamas_bot.config import from_web_env
-from gamas_bot.logging_config import configure_logging
-from gamas_bot.maintenance import maintenance_cli
+from gamas.config import from_web_env
+from gamas.logging_config import configure_logging
+from gamas.maintenance import maintenance_cli
 
 
 def main() -> None:

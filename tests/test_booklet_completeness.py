@@ -26,8 +26,8 @@ from unittest.mock import patch
 
 import pytest
 
-from gamas_bot import notes as n
-from gamas_bot.booklet.completeness import (
+from gamas import notes as n
+from gamas.booklet.completeness import (
     DIMENSIONS,
     BookletCompleteness,
     DetailDefect,
@@ -35,9 +35,9 @@ from gamas_bot.booklet.completeness import (
     assess_booklet_completeness,
     section_completeness,
 )
-from gamas_bot.booklet.verification import diagnose
-from gamas_bot.booklet.pipeline import PipelineTrace, generate
-from gamas_bot.document_model import ContentPlan, NormalizedDocument, SourceRange, plan_from_document
+from gamas.booklet.verification import diagnose
+from gamas.booklet.pipeline import PipelineTrace, generate
+from gamas.document_model import ContentPlan, NormalizedDocument, SourceRange, plan_from_document
 from tests.support import make_settings
 
 SOURCE = """# فشار خون بالا
@@ -547,7 +547,7 @@ def test_a_fully_processed_but_contentless_booklet_is_incomplete(fixture):
     document, plan = fixture
     settings = make_settings(avalai_api_key="k", note_compile=False)
     provider = _generic_provider()
-    with patch("gamas_bot.booklet.outline.complete_json", provider), patch.object(n, "complete_json", provider):
+    with patch("gamas.booklet.outline.complete_json", provider), patch.object(n, "complete_json", provider):
         notes = asyncio.run(n.structure_document(document, settings, object()))
 
     result = assess_booklet_completeness(notes, document, plan)
@@ -566,7 +566,7 @@ def test_the_pipeline_trace_carries_the_three_dimensions(fixture):
     settings = make_settings(avalai_api_key="k", note_compile=False)
     trace = PipelineTrace()
     provider = _generic_provider()
-    with patch("gamas_bot.booklet.outline.complete_json", provider), patch.object(n, "complete_json", provider):
+    with patch("gamas.booklet.outline.complete_json", provider), patch.object(n, "complete_json", provider):
         asyncio.run(generate(document.text, settings, object(), trace=trace))
 
     assert trace.coverage is not None and trace.coverage.complete is True

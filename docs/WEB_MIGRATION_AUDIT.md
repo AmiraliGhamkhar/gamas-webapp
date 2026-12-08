@@ -22,10 +22,9 @@ Browser / PWA ── web session + CSRF ──> same-origin WSGI API
 ```
 
 `passenger_wsgi.py` imports `web_wsgi.application`, which creates the SPA/API
-handler from `gamas_bot.webapp_api`. WSGI serves requests and admits bounded
+handler from `gamas.webapp_api`. WSGI serves requests and admits bounded
 jobs; it does not execute generation synchronously. `python -m
-gamas_bot.job_worker` is the independent worker entry point. The `gamas_bot`
-package name is retained for compatibility only; there is no Telegram client,
+gamas.job_worker` is the independent worker entry point. The backend lives in the canonical `gamas` package and the frontend in `web/`; there is no Telegram client,
 command, service, authentication path or runtime dependency. Legacy identity
 columns and Telegram-origin rows are historical storage data and must not be
 rewritten as part of routine deployment.
@@ -50,7 +49,7 @@ and is not a server fallback for browser transcription.
 | Concern | Current implementation |
 | --- | --- |
 | Website/API | WSGI `passenger_wsgi.py` → `web_wsgi.application`; built React app and same-origin API. |
-| Booklet work | Durable SQLite queue and separate `python -m gamas_bot.job_worker` process. |
+| Booklet work | Durable SQLite queue and separate `python -m gamas.job_worker` process. |
 | State | Versioned SQLite migrations; legacy ownership keys and business history are preserved. |
 | Artifacts | Private persistent directories; owner-scoped download through the API. |
 | External providers | Configurable LLM, OTP and payment integrations; deployment credentials are external secrets. |

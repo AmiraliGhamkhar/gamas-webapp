@@ -1,0 +1,720 @@
+/**
+ * Typed request/response contracts for the GAMAS backend.
+ *
+ * Every shape here mirrors `API_CONTRACT.md` exactly — nothing is invented and
+ * nothing is derived on the client. The backend is the only source of truth
+ * for identity, credits, prices, job status and permissions.
+ */
+
+// ------------------------------------------------------------- authentication
+/**
+ * The three server-enforced roles. The backend resolves this per request
+ * (`gamas.web_rbac`) and refuses every administrative route below the
+ * route's required role — the UI only mirrors what the server already
+ * decided.
+ */
+export type UserRole = "user" | "admin" | "super_admin";
+
+/** The web session identity. `user_id` is the backend ownership key. */
+export interface SessionUser {
+  user_id: number;
+  email: string;
+  display_name: string;
+  email_verified: boolean;
+  admin: boolean;
+  /** Absent on older payloads; `admin` remains the capability flag. */
+  role?: UserRole;
+}
+
+export interface SessionResponse {
+  authenticated: boolean;
+  user: SessionUser | null;
+  csrf_token: string;
+  session_expired: boolean;
+}
+
+export interface AuthSessionResponse {
+  user: SessionUser;
+  csrf_token: string;
+  /** Register only: a verification message was actually handed to the provider. */
+  verification_sent?: boolean;
+}
+
+export interface OkResponse {
+  ok: true;
+}
+
+export interface AcceptedResponse {
+  status: "accepted";
+}
+
+export interface ResetTokenResponse {
+  reset_token: string;
+}
+
+// ------------------------------------------------------------------ account
+export interface MeResponse {
+  user_id: number;
+  credit_seconds: number;
+  reward_points: number;
+  free_uses: { quiz?: boolean };
+  banned: boolean;
+}
+
+export interface ReferralsResponse {
+  invited_count: number;
+  /** Stable account referral code. */
+  referral_code: string;
+}
+
+export interface PaymentItem {
+  payment_id: number;
+  plan_code: string;
+  amount_toman: number;
+  amount_rial?: number | null;
+  currency?: string | null;
+  status: string;
+  created_at: string;
+  purchased_seconds: number | null;
+  purchased_validity_days?: number | null;
+  payment_channel?: "manual" | "gateway" | string;
+  gateway_provider?: string | null;
+  gateway_ref_id?: string | null;
+  gateway_card_pan?: string | null;
+  verified_at?: string | null;
+  reviewed_at?: string | null;
+  review_reason?: string | null;
+  expires_at?: string | null;
+  is_open?: boolean;
+  can_cancel?: boolean;
+  can_verify?: boolean;
+}
+
+export interface PaymentsListResponse {
+  payments: PaymentItem[];
+  gateway_enabled?: boolean;
+  gateway_provider?: string | null;
+  gateway_sandbox?: boolean;
+}
+
+export interface CreatePaymentOrderResponse {
+  payment: PaymentItem;
+  redirect_url: string | null;
+  reused: boolean;
+}
+
+export interface PaymentDetailResponse {
+  payment: PaymentItem;
+  credit_seconds: number;
+}
+
+export interface PaymentVerifyResponse {
+  payment: PaymentItem;
+  result: string;
+  credited: boolean;
+  credit_seconds: number;
+}
+
+export interface PlanOption {
+  code: string;
+  hours: number;
+  price: number;
+  original_price: number | null;
+  validity_days: number | null;
+}
+
+export interface PlansResponse {
+  plans: PlanOption[];
+}
+
+export interface CurrentPlan {
+  code: string | null;
+  hours: number | null;
+  price: number | null;
+  original_price: number | null;
+  validity_days: number | null;
+  purchased_at: string | null;
+}
+
+export interface PlanSummaryResponse {
+  unlimited: boolean;
+  credit_seconds: number;
+  expires_at: string | null;
+  plan: CurrentPlan | null;
+}
+
+export interface CreditsResponse {
+  credit_seconds: number;
+  free_uses: { quiz?: boolean };
+}
+
+// ------------------------------------------------------------------- rewards
+export interface RewardCatalogItem {
+  code: string;
+  title: string;
+  cost_points: number;
+  credit_seconds: number;
+}
+
+export interface RewardHistoryEntry {
+  entry_id: number;
+  delta: number;
+  reason: string;
+  ref_id: string | null;
+  created_at: string;
+}
+
+export interface RewardsBalanceResponse {
+  balance: number;
+  history: RewardHistoryEntry[];
+}
+
+// What the server actually committed. `credited` is false for catalog entries
+// that grant no processing credit, and `credit_seconds_granted` is only
+// non-zero once the credit ledger row exists.
+export interface RedeemResponse {
+  balance: number;
+  credit_seconds_granted: number;
+  credited: boolean;
+  reward_code: string;
+  redemption_id: number;
+  ledger_id: number | null;
+  available_seconds: number;
+  idempotent: boolean;
+}
+
+// -------------------------------------------------------------- study packs
+export interface StudyPack {
+  pack_id: number;
+  user_id: number;
+  title: string;
+  source_type: string;
+  /** `processing` (in progress) or terminal `ready` / `partial` / `failed`. */
+  status: string;
+  created_at: string;
+  updated_at: string;
+  submission_id?: number | null;
+  document_id?: number | null;
+  source_item_id?: number | null;
+  source_filename?: string | null;
+  error_kind?: string | null;
+  asset_count?: number;
+}
+
+export interface StudyAsset {
+  asset_id: number;
+  pack_id: number;
+  kind: string;
+  title: string;
+  mime_type: string;
+  byte_size: number;
+  sha256?: string;
+  created_at: string;
+}
+
+export interface PackListResponse {
+  packs: StudyPack[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface PackDetailResponse {
+  pack: StudyPack;
+  assets: StudyAsset[];
+  /** Questions this pack owns; the Review action is offered only when > 0. */
+  question_count: number;
+}
+
+export interface PackCreateRequest {
+  title: string;
+  source_type: string;
+}
+
+export interface PackDeleteResponse {
+  deleted: boolean;
+  pack_id: number;
+}
+
+// ------------------------------------------------------------------- review
+// Review is grouped by the Study Pack that produced the questions. A group is
+// either a pack ("pack:<id>") or, for questions generated before packs
+// existed, their real library row ("legacy:<item_id>").
+export interface ReviewGroup {
+  group_key: string;
+  pack_id: number | null;
+  title: string;
+  source_type: string;
+  processing_status: string;
+  legacy: boolean;
+  question_count: number;
+  answered_count: number;
+  correct_count: number;
+  latest_at: string;
+}
+
+export interface ReviewAnsweredState {
+  chosen_index: number;
+  is_correct: boolean;
+  answered_at: string;
+  correct_index: number;
+  explanation: string;
+}
+
+export type PublicationStatus = "pending" | "approved" | "rejected" | null;
+
+export interface ReviewQuestion {
+  question_id: number;
+  session_id: number;
+  group_key: string;
+  pack_id: number | null;
+  pack_title: string;
+  legacy: boolean;
+  idx: number;
+  question: string;
+  options: string[];
+  answered: ReviewAnsweredState | null;
+  publication_status: PublicationStatus;
+}
+
+export interface ReviewAnswerResult {
+  is_correct: boolean;
+  correct_index: number;
+  explanation: string;
+  already_answered: boolean;
+}
+
+export interface ReviewShareResult {
+  shared: boolean;
+  explore_question_id: number;
+  status: string;
+  already_shared: boolean;
+}
+
+export interface ReviewGroupsResponse {
+  groups: ReviewGroup[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface ReviewQuestionsResponse {
+  questions: ReviewQuestion[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+// ------------------------------------------------------------------- explore
+/** The verifiable academic backing of one Explore question. */
+export interface ExploreSource {
+  source_type: string;
+  source_title: string;
+  source_author: string;
+  source_institution: string;
+  source_url: string;
+  source_year: string;
+  source_page_or_section: string;
+  /** `textbook` (Tier 1) · `institutional` (Tier 2) · `educational` (Tier 3). */
+  evidence_level: string;
+  /** The server's own verification verdict, as a string flag. */
+  verified: string;
+}
+
+/** The four weighted components behind a card's rank, for explainability. */
+export interface ExploreExplain {
+  affinity: number;
+  quality: number;
+  freshness: number;
+  discovery: number;
+  score: number;
+}
+
+export interface ExploreItem {
+  question_id: number;
+  topic: string;
+  difficulty: string;
+  question_text: string;
+  options: string[];
+  /** `null` when the question's source is not verified — never rendered as one. */
+  source: ExploreSource | null;
+  verified: boolean;
+  explain?: ExploreExplain;
+}
+
+export interface ExploreFeedPage {
+  items: ExploreItem[];
+  /** Opaque token that continues this feed session; `""` when exhausted. */
+  next_cursor: string;
+  has_more: boolean;
+}
+
+export interface ExploreAnswerResult {
+  is_correct: boolean;
+  correct_index: number;
+  explanation: string;
+  points_awarded: number;
+  source?: ExploreSource | null;
+  verified?: boolean;
+}
+
+export interface ExploreEngagementResponse {
+  recorded: boolean;
+}
+
+// --------------------------------------------------------------------- admin
+export interface AdminPendingItem {
+  question_id: number;
+  topic: string;
+  difficulty: string;
+  question_text: string;
+  options_json?: string;
+  options: string[];
+  correct_index: number;
+  explanation: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface AdminPendingResponse {
+  items: AdminPendingItem[];
+}
+
+export interface AdminModerateResponse {
+  question_id: number;
+  status: string;
+}
+
+// ------------------------------------------------- admin management surfaces
+export interface AdminOverviewResponse {
+  period: { start: string | null; end: string };
+  users: {
+    total: number; new: number; active: number; delivered: number;
+    banned: number; unlimited: number;
+  };
+  processing: {
+    by_status: Record<string, number>;
+    by_kind: Record<string, number>;
+    delivered: number; completed: number; partial: number;
+    undelivered: number; terminal: number; success_rate: number | null;
+  };
+  payments: {
+    by_status: Record<string, { count: number; toman: number }>;
+    pending_review: number;
+    expiring: { within_days: number; count: number; seconds: number };
+  };
+  health: { last_success: string | null; db_bytes: number; wal_bytes: number };
+  queue: Record<string, unknown>;
+  blog: { draft: number; published: number; archived: number };
+  pending_review_payments: number;
+}
+
+export interface AdminUserItem {
+  user_id: number;
+  joined_at: string | null;
+  last_seen_at?: string | null;
+  banned: boolean;
+  is_unlimited: boolean;
+  display_name: string;
+  email: string;
+  role: UserRole;
+  available_seconds: number;
+}
+
+export interface AdminUsersResponse {
+  users: AdminUserItem[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface AdminUserDetailResponse {
+  user: AdminUserItem;
+  credit_events: AdminCreditEvent[];
+}
+
+export interface AdminRoleResponse {
+  user_id: number;
+  role: UserRole;
+  previous_role: UserRole;
+}
+
+export interface AdminJobItem {
+  job_id: string;
+  user_id: number;
+  job_type: string;
+  source: string;
+  status: string;
+  stage: string;
+  progress: number;
+  attempts: number;
+  max_attempts: number;
+  error_code: string | null;
+  safe_error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface AdminJobsResponse {
+  jobs: AdminJobItem[];
+  limit: number;
+  offset: number;
+  total: number;
+  queue: Record<string, unknown>;
+}
+
+export interface AdminPaymentItem {
+  payment_id: number;
+  user_id: number;
+  plan_code: string;
+  status: string;
+  payment_channel: string;
+  purchased_seconds: number;
+  purchased_price: number;
+  currency: string;
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: number | null;
+  review_reason: string | null;
+  expires_at: string | null;
+  gateway_provider: string | null;
+  has_receipt: boolean;
+  credit_ledger_id: number | null;
+}
+
+export interface AdminPaymentsResponse {
+  payments: AdminPaymentItem[];
+  limit: number;
+  offset: number;
+  total: number;
+  pending_review: number;
+}
+
+export interface AdminCreditEvent {
+  event_id: number;
+  source: string;
+  user_id: number;
+  amount_seconds: number;
+  transaction_type: string;
+  reference_kind: string | null;
+  reference_id: number | null;
+  status: string;
+  description: string | null;
+  created_at: string;
+}
+
+export interface AdminCreditEventsResponse {
+  events: AdminCreditEvent[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface AdminGrantCreditResponse {
+  user_id: number;
+  seconds: number;
+  available_seconds: number;
+}
+
+export interface AdminAuditEntry {
+  admin_id: number;
+  action: string;
+  detail: string | null;
+  subject_user: number | null;
+  created_at: string;
+}
+
+export interface AdminAuditResponse {
+  entries: AdminAuditEntry[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface AdminStatusResponse {
+  health: {
+    last_success: string | null;
+    db_bytes: number;
+    wal_bytes: number;
+    probe_ok: boolean | null;
+    probe_seconds: number | null;
+    schema_version: string | null;
+  };
+  queue: Record<string, unknown>;
+  runtime_metrics: Record<string, number>;
+  blog: { draft: number; published: number; archived: number };
+  pending_review_payments: number;
+  schema_version: string | null;
+}
+
+/** The real `admin_report` payload; sections we render are typed below. */
+export interface AdminReportData {
+  period: { start: string | null; end: string; series_since: string };
+  users: Record<string, number>;
+  processing: {
+    by_status: Record<string, number>;
+    by_kind: Record<string, number>;
+    delivered: number;
+    completed: number;
+    partial: number;
+    undelivered: number;
+    terminal: number;
+    success_rate: number | null;
+    errors: { kind: string; count: number }[];
+    partial_issues: { kind: string; count: number }[];
+    series: {
+      day: string; new_users: number; jobs: number;
+      completed: number; partial: number; delivered: number; undelivered: number;
+    }[];
+  };
+  artifacts: Record<string, unknown>;
+  payments: {
+    by_status: Record<string, { count: number; toman: number }>;
+    pending_review: number;
+    expiring: { within_days: number; count: number; seconds: number };
+  };
+  health: Record<string, unknown>;
+}
+
+export interface AdminReportsResponse {
+  report: AdminReportData;
+  engines: { engine: string; count: number }[];
+}
+
+// ------------------------------------------------------------------ blog CMS
+/** Every field of one article, as the editor and admin lists receive it. */
+export interface AdminArticle {
+  article_id: number;
+  slug: string;
+  title: string;
+  body_text: string;
+  body_format: "plain" | "markdown";
+  excerpt: string;
+  category: string;
+  tags: string[];
+  cover_url: string | null;
+  reading_minutes: number;
+  seo_title: string;
+  seo_description: string;
+  author_name: string;
+  author_user_id: number | null;
+  status: "draft" | "published" | "archived";
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+}
+
+export interface AdminBlogListResponse {
+  articles: AdminArticle[];
+  limit: number;
+  offset: number;
+  total: number;
+  counts: Record<string, number>;
+}
+
+export interface AdminBlogArticleResponse {
+  article: AdminArticle;
+}
+
+export interface AdminCategory {
+  name: string;
+  article_count: number;
+  published_count: number;
+}
+
+export interface AdminCategoriesResponse {
+  categories: AdminCategory[];
+}
+
+/** Fields an editor may send when creating or updating an article. */
+export interface AdminArticlePayload {
+  title?: string;
+  slug?: string | null;
+  excerpt?: string;
+  body_text?: string;
+  category?: string;
+  tags?: string[];
+  cover_url?: string | null;
+  seo_title?: string;
+  seo_description?: string;
+  author_name?: string;
+}
+
+// ---------------------------------------------------------------------- blog
+export interface ArticleSummary {
+  slug: string;
+  title: string;
+  excerpt: string;
+  category: string;
+  tags: string[];
+  author_name: string;
+  published_at: string;
+  reading_minutes: number;
+  cover_url: string | null;
+  seo_title: string;
+  seo_description: string;
+  updated_at: string;
+}
+
+export interface Article extends ArticleSummary {
+  body_text: string;
+  /**
+   * How `body_text` must be rendered: `markdown` goes through the safe
+   * allowlist renderer, legacy `plain` stays verbatim text. The server never
+   * returns trusted HTML.
+   */
+  body_format?: "plain" | "markdown";
+}
+
+export interface BlogPage {
+  articles: ArticleSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface BlogArticleResponse {
+  article: Article;
+}
+
+/** Published-only category/tag counts for the public journal filters. */
+export interface BlogTaxonomy {
+  categories: { name: string; count: number }[];
+  tags: { name: string; count: number }[];
+}
+
+// ----------------------------------------------------------- durable booklets
+export type JobStatus = "queued" | "running" | "retry_wait" | "completed" | "failed" | "cancelled";
+export interface BookletJob {
+  job_id: string;
+  job_type: string;
+  status: JobStatus;
+  stage: string;
+  progress: number;
+  progress_message: string;
+  attempts: number;
+  max_attempts: number;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error_code: string | null;
+  safe_error_message: string | null;
+  submission_id: number | null;
+  reserved_seconds: number;
+  billing_status: string;
+  can_retry: boolean;
+  result_reference: { pack_id?: number; asset_ids?: number[]; submission_id?: number; title?: string } | null;
+}
+export interface CreateBookletRequest {
+  raw_text: string;
+  title: string;
+  language: "auto" | "fa" | "fa-IR";
+  note_mode: "full";
+  output_formats: ("pdf" | "docx")[];
+  idempotency_key: string;
+}
+export interface JobResponse { job: BookletJob }
+export interface JobAdmissionResponse extends JobResponse { deduplicated: boolean; price_seconds: number }
+export interface JobListResponse { jobs: BookletJob[]; limit: number; offset: number }

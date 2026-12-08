@@ -18,7 +18,7 @@ import docx as docx_library
 import openpyxl
 from pptx import Presentation
 
-from gamas_bot.office import (
+from gamas.office import (
     OfficeError,
     OfficeSession,
     OfficeSlide,
@@ -39,8 +39,8 @@ from gamas_bot.office import (
     office_title_from_filename,
     read_text_file,
 )
-from gamas_bot.office_ai import _chunk_long_text, infer_table, plan_deck
-from gamas_bot.mdblocks import heading_level, parse_blocks
+from gamas.office_ai import _chunk_long_text, infer_table, plan_deck
+from gamas.mdblocks import heading_level, parse_blocks
 from tests.support import (
     docx_text,
     make_settings,
@@ -221,7 +221,7 @@ class OfficeDocumentTests(unittest.TestCase):
 
 class WordDocumentTests(unittest.TestCase):
     def test_the_pasted_table_becomes_a_real_word_table(self):
-        from gamas_bot.docx_export import (
+        from gamas.docx_export import (
             DocumentMeta,
             build_plain_docx,
             resolve_design,
@@ -251,7 +251,7 @@ class WordDocumentTests(unittest.TestCase):
         self.assertIn("سند آزاد — Word", text)
 
     def test_the_document_is_right_to_left(self):
-        from gamas_bot.docx_export import (
+        from gamas.docx_export import (
             DocumentMeta,
             build_plain_docx,
             resolve_design,

@@ -19,17 +19,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.explore_bank import BANK
-from gamas_bot.explore_recommender import (
+from gamas.db import Database
+from gamas.explore_bank import BANK
+from gamas.explore_recommender import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
     FeedCursor,
     recommend_explore_feed,
     recommend_explore_page,
 )
-from gamas_bot.explore_seed import EXPECTED_BANK_SIZE, seed_explore_questions
-from gamas_bot.explore_sources import (
+from gamas.explore_seed import EXPECTED_BANK_SIZE, seed_explore_questions
+from gamas.explore_sources import (
     EVIDENCE_LEVELS,
     SOURCES,
     is_safe_source_url,
@@ -37,9 +37,9 @@ from gamas_bot.explore_sources import (
     validate_catalog,
     validate_source,
 )
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
-from tests.test_webapp_api import BOT_TOKEN, _call_wsgi, _sign_init_data
+from tests.test_webapp_api import _call_wsgi, create_web_session_headers
 
 USER = 777
 
@@ -149,21 +149,20 @@ class ExploreFeedDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN,
             db_path=root / "gamas.db",
             temp_dir=root / "tmp",
         )
         self.db = Database(self.settings.db_path)
         await self.db.connect()
         self.app = make_wsgi_app(self.settings, private_assets_dir=root / "assets")
-        await self.db.ensure_user(USER, "Feeder")
+        self._user_headers = await create_web_session_headers(self.db, USER, "Feeder")
 
     async def asyncTearDown(self) -> None:
         await self.db.close()
         self.tmp.cleanup()
 
     def _headers(self) -> dict[str, str]:
-        return {"X-Telegram-Init-Data": _sign_init_data(USER)}
+        return dict(self._user_headers)
 
     async def _get(self, url: str) -> dict:
         status, body = await asyncio.to_thread(

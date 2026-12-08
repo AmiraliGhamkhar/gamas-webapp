@@ -14,12 +14,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from gamas_bot import llm, office_ai
-from gamas_bot.office_ai import plan_deck
-from gamas_bot.bot import GamasBot
-from gamas_bot.config import from_env, note_routes
-from gamas_bot.capacity import pool_for
-from gamas_bot.llm import (
+from gamas import llm, office_ai
+from gamas.office_ai import plan_deck
+from gamas.config import from_env, note_routes
+from gamas.capacity import pool_for
+from gamas.llm import (
     LLMOutputBudgetError,
     LLMResponseError,
     LLMTransientError,
@@ -139,7 +138,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             b"data: [DONE]",
         ]
         session = DispatchSession([("api.avalai.ir", StreamingResponse(lines))])
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             result = await complete(session, self.settings(), system="S", user="U")
         self.assertEqual(result, "Hello")
         usage_lines = [line for line in logs.output if "note provider usage" in line]
@@ -521,20 +520,6 @@ class TransportTests(unittest.TestCase):
         stdlib_loads = lambda b: json.loads(b.decode("utf-8", "replace"))  # noqa: E731
         self.assertEqual(stdlib_loads(body), llm._loads(body))
 
-    def test_connector_kwargs_reach_session_constructor(self):
-        bot = GamasBot.__new__(GamasBot)
-        bot.settings = make_settings(llm_prewarm=False)
-        bot._http = None
-        with mock.patch("gamas_bot.bot.aiohttp") as fake_aiohttp:
-            fake_aiohttp.ClientSession.return_value.closed = False
-            session = bot._http_session()
-        self.assertIs(session, fake_aiohttp.ClientSession.return_value)
-        _args, kwargs = fake_aiohttp.ClientSession.call_args
-        self.assertIn("connector", kwargs)
-        self.assertIn("timeout", kwargs)
-        fake_aiohttp.TCPConnector.assert_called_once_with(
-            limit=32, limit_per_host=8, ttl_dns_cache=300, keepalive_timeout=300.0
-        )
 
 
 class PlanDeckConcurrencyTests(unittest.IsolatedAsyncioTestCase):
@@ -582,18 +567,9 @@ class PlanDeckConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PipelinePerfOptimizationsTests(unittest.IsolatedAsyncioTestCase):
-    def test_mtproto_part_size_configured_to_512kb(self):
-        from telethon import utils as telethon_utils
-
-        from gamas_bot.bot import _max_mtproto_part_size_kb
-
-        self.assertEqual(_max_mtproto_part_size_kb(0), 64)
-        self.assertEqual(_max_mtproto_part_size_kb(1024), 512)
-        self.assertEqual(_max_mtproto_part_size_kb(50 * 1024 * 1024), 512)
-        self.assertEqual(telethon_utils.get_appropriated_part_size(1024 * 1024), 512)
 
     def test_stt_adaptive_poll_interval_ramps_to_steady_state(self):
-        from gamas_bot.stt import _adaptive_poll_interval
+        from gamas.stt import _adaptive_poll_interval
 
         self.assertAlmostEqual(_adaptive_poll_interval(2.0, 1), 0.5)
         self.assertAlmostEqual(_adaptive_poll_interval(2.0, 2), 1.0)
@@ -601,36 +577,6 @@ class PipelinePerfOptimizationsTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(_adaptive_poll_interval(2.0, 4), 2.0)
         self.assertAlmostEqual(_adaptive_poll_interval(2.0, 10), 2.0)
 
-    async def test_prewarm_warms_both_llm_and_stt_hosts_concurrently(self):
-        warmed: list[str] = []
-
-        class _HeadResp:
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_exc):
-                return False
-
-            async def read(self):
-                return b""
-
-        class _HeadSession:
-            def head(self, url, **_kwargs):
-                warmed.append(url)
-                return _HeadResp()
-
-        bot = GamasBot.__new__(GamasBot)
-        bot.settings = make_settings(
-            note_providers=("gemini",),
-            gemini_api_key="gem-key",
-            stt_providers=("deepgram",),
-            deepgram_api_key="dg-key",
-        )
-        bot._http = _HeadSession()  # type: ignore[assignment]
-        await bot._prewarm_llm()
-        self.assertEqual(len(warmed), 2)
-        self.assertTrue(any("generativelanguage.googleapis.com" in u for u in warmed))
-        self.assertTrue(any("deepgram.com" in u for u in warmed))
 
     async def test_gemini_sse_streaming_collects_chunks_and_filters_thoughts(self):
         lines = [
@@ -657,9 +603,9 @@ class PipelinePerfOptimizationsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("alt=sse", posted_urls[0])
 
     async def test_synthesis_groups_run_concurrently_and_preserve_order(self):
-        from gamas_bot import notes as notes_mod
-        from gamas_bot.document_model import NormalizedDocument, plan_from_document
-        from gamas_bot.notes import NoteSection, StructuredNotes
+        from gamas import notes as notes_mod
+        from gamas.document_model import NormalizedDocument, plan_from_document
+        from gamas.notes import NoteSection, StructuredNotes
 
         sections = tuple(NoteSection(heading=f"بخش {i}", paragraphs=("شرح درس. " * 67 + str(i),))
                          for i in range(1, 5))
@@ -688,8 +634,8 @@ class PipelinePerfOptimizationsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(assembled.sections, merged.sections)
 
     def test_source_evidence_index_cache_hits_and_matches_audit(self):
-        from gamas_bot.notes import NoteSection, NoteTable, PracticalTip, StructuredNotes, gate_notes
-        from gamas_bot.notes_evidence import build_source_index
+        from gamas.notes import NoteSection, NoteTable, PracticalTip, StructuredNotes, gate_notes
+        from gamas.notes_evidence import build_source_index
 
         build_source_index.cache_clear()
         source = (

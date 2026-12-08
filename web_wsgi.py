@@ -8,6 +8,6 @@ through ``GAMAS_OTP_PROVIDER`` (production: smtp or http; the
 answer ``503 delivery_unavailable`` honestly. See docs/CONFIGURATION.md.
 """
 
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.webapp_api import make_wsgi_app
 
 application = make_wsgi_app(root_spa=True)

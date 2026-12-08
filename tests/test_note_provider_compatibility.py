@@ -17,8 +17,8 @@ import os
 import unittest
 from unittest import mock
 
-from gamas_bot import llm
-from gamas_bot.config import (
+from gamas import llm
+from gamas.config import (
     DEFAULT_NOTE_MAX_OUTPUT_TOKENS,
     DEFAULT_NOTE_PROVIDERS,
     from_env,
@@ -26,7 +26,7 @@ from gamas_bot.config import (
     note_route_summary,
     note_routes,
 )
-from gamas_bot.llm import (
+from gamas.llm import (
     LLMAuthError,
     LLMOutputBudgetError,
     LLMRequestError,
@@ -35,7 +35,7 @@ from gamas_bot.llm import (
     complete,
     complete_json,
 )
-from gamas_bot.notes import StructuringError, _load_json_payload
+from gamas.notes import StructuringError, _load_json_payload
 from tests.support import make_settings
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -212,7 +212,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(DEFAULT_NOTE_MAX_OUTPUT_TOKENS, 65536)
 
     def test_removed_generic_slot_is_ignored_and_does_not_add_a_route(self):
-        with self.assertLogs("gamas_bot.config", level="WARNING") as logs:
+        with self.assertLogs("gamas.config", level="WARNING") as logs:
             settings = settings_from_env(
                 NOTE_PROVIDER="avalai", NOTE_API_KEY="legacy-key",
                 NOTE_BASE_URL="https://api.avalai.ir/v1", NOTE_MODEL="legacy-model",
@@ -467,7 +467,7 @@ class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
     async def test_usage_log_separates_requested_budget_from_actual_usage(self):
         settings = deployed_settings(note_providers=("openrouter",))
         session = _Session([openai_answer("ok")])
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             await complete(session, settings, system="S", user="U")
         usage_lines = [line for line in logs.output if "note provider usage" in line]
         self.assertTrue(usage_lines)

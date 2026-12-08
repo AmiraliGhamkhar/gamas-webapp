@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.billing import plan_catalog
-from gamas_bot.db import (
+from gamas.billing import plan_catalog
+from gamas.db import (
     Database,
     InsufficientBalanceError,
     OpenPaymentError,
@@ -130,7 +130,7 @@ class LedgerTests(DatabaseTestCase):
         self.assertEqual(await self.db.available_seconds(100), 3600)
 
     async def test_nonpositive_refund_is_logged(self):
-        with self.assertLogs("gamas_bot.db.billing", level="WARNING") as logs:
+        with self.assertLogs("gamas.db.billing", level="WARNING") as logs:
             await self.db.refund_seconds(100, 0, "test")
         self.assertIn("user=100 seconds=0", logs.output[0])
 
@@ -270,7 +270,7 @@ class UnlimitedUserTests(DatabaseTestCase):
     async def test_settle_without_hold_is_quiet_for_special_user(self):
         await self.db.set_unlimited(100, True, admin_id=1, reason="استاد")
         submission = await self.db.create_submission(100, "audio", "a.mp3")
-        with self.assertNoLogs("gamas_bot.db", level="WARNING"):
+        with self.assertNoLogs("gamas.db", level="WARNING"):
             await self.db.settle_hold(submission, 600)
         self.assertEqual(await self.debit_rows(100), 0)
 

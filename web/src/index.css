@@ -1,0 +1,137 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    /* Respect the device's own safe area (notch, home indicator). */
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --ease-smooth: cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    /* Navy ink ground from the Gamas palette (see tailwind.config.js). */
+    background-color: #03181f;
+    color: #edf4f5;
+    font-family: "Vazirmatn Variable", "Vazirmatn", "Segoe UI", Tahoma, system-ui,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overscroll-behavior-y: none;
+  }
+
+  /* Mobile taps should feel like the surface answered, not like a selection. */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid #3fc0cb;
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+
+  ::selection {
+    background: rgba(63, 192, 203, 0.28);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* --- surface registers (web/DESIGN.md) ---------------------------------- */
+
+  /* Paper: the study-content register — warm cream, ink text, lifted. */
+  .paper {
+    @apply rounded-card bg-paper text-ink shadow-paper;
+  }
+
+  /* Every tappable surface answers with the same 2% press, never a bounce. */
+  .pressable {
+    @apply transition-transform duration-150 ease-smooth active:scale-[0.985];
+  }
+
+  .nums {
+    font-feature-settings: "tnum" 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* List skeletons keep the card rhythm; the sweep carries a faint teal cast. */
+  .skeleton {
+    background-image: linear-gradient(
+      90deg,
+      rgba(63, 192, 203, 0.04) 25%,
+      rgba(63, 192, 203, 0.09) 37%,
+      rgba(63, 192, 203, 0.04) 63%
+    );
+    background-size: 200% 100%;
+    @apply animate-shimmer rounded-field bg-surface2;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .safe-bottom {
+    padding-bottom: calc(var(--safe-bottom) + 0.5rem);
+  }
+
+  /* A list that arrives without a hard cut: the stagger is capped in JS. */
+  .stagger > * {
+    animation: rise 0.3s var(--ease-smooth) both;
+  }
+
+  /* Route-level code splitting fallback. */
+  .route-loading {
+    min-height: 45vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    color: inherit;
+    opacity: 0.75;
+    font-size: 0.9rem;
+  }
+  .route-loading-dot {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 9999px;
+    background: currentColor;
+    animation: route-loading-pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes route-loading-pulse {
+    0%, 100% { transform: scale(0.7); opacity: 0.5; }
+    50% { transform: scale(1); opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .route-loading-dot { animation: none; }
+  }
+
+}

@@ -7,7 +7,7 @@ no writes.
 Usage::
 
     python -m scripts.plan_catalog_preview
-    python -m scripts.plan_catalog_preview --db /path/to/bot.sqlite3
+    python -m scripts.plan_catalog_preview --db /path/to/gamas.sqlite3
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from gamas_bot.billing import (
+from gamas.billing import (
     CREDITS_PER_UNIT,
     HOURS_PER_UNIT,
     SECONDS_PER_UNIT,

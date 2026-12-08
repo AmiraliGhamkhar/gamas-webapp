@@ -13,16 +13,14 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
-from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot import config, stt
-from gamas_bot.bot import GamasBot
-from gamas_bot.db import Database, TooManyActiveJobsError
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx
-from gamas_bot.notes import (
+from gamas import config, maintenance, stt
+from gamas.db import Database, TooManyActiveJobsError
+from gamas.docx_export import DocumentMeta, build_notes_docx
+from gamas.notes import (
     MAX_PRACTICAL_TIPS,
     NoteSection,
     NoteTable,
@@ -30,11 +28,11 @@ from gamas_bot.notes import (
     StructuredNotes,
     gate_notes,
 )
-from tests.support import FakeJobEvent, FakeTelegramClient, make_settings
+from tests.support import make_settings
 
 
-class _BotHarness(unittest.IsolatedAsyncioTestCase):
-    """A bot over a real temporary database, with Telegram faked."""
+class _DbHarness(unittest.IsolatedAsyncioTestCase):
+    """A test harness over a real temporary database."""
 
     async def asyncSetUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -43,7 +41,6 @@ class _BotHarness(unittest.IsolatedAsyncioTestCase):
             db_path=root / "hardening.db",
             temp_dir=root / "tmp",
             receipt_dir=root / "receipts",
-
         )
         self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
         self.settings.receipt_dir.mkdir(parents=True, exist_ok=True)
@@ -51,24 +48,10 @@ class _BotHarness(unittest.IsolatedAsyncioTestCase):
         await self.db.connect()
         self.user_id = 909
         await self.db.ensure_user(self.user_id)
-        self.bot = GamasBot(self.settings)
-        self.bot.db = self.db
 
     async def asyncTearDown(self) -> None:
-        await self.bot.shutdown()
         await self.db.close()
         self._tmp.cleanup()
-
-    def wire(self, *, fail_file_delivery: bool = False):
-        event = FakeJobEvent()
-        if fail_file_delivery:
-            event.client = FakeTelegramClient(event, fail_file_delivery=True)
-        self.bot.client = event.client
-        return event
-
-# ---------------------------------------------------------------------------
-# Delivery
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -76,7 +59,7 @@ class _BotHarness(unittest.IsolatedAsyncioTestCase):
 # ---------------------------------------------------------------------------
 
 
-class AdmissionTests(_BotHarness):
+class AdmissionTests(_DbHarness):
     async def test_create_submission_enforces_the_per_user_active_limit(self):
         first = await self.db.create_submission(
             self.user_id, "audio", "a.wav", active_limit=1
@@ -91,25 +74,13 @@ class AdmissionTests(_BotHarness):
         )
         self.assertGreater(second, first)
 
-    async def test_intake_refuses_a_second_job_with_a_plain_message(self):
-        await self.db.add_credit(self.user_id, 3600, note="test")
-        await self.db.create_submission(self.user_id, "audio", "a.wav")
-        event = self.wire()
-        self.bot.settings = replace(self.bot.settings, max_active_jobs_per_user=1)
-        await self.bot._accept_media(event, self.user_id, "audio", "b.wav", 60.0)
-        self.assertTrue(
-            any("در حال پردازش" in reply for reply in event.replies), event.replies
-        )
-
-
-
 
 # ---------------------------------------------------------------------------
 # Receipt bookkeeping
 # ---------------------------------------------------------------------------
 
 
-class ReceiptBookkeepingTests(_BotHarness):
+class ReceiptBookkeepingTests(_DbHarness):
     async def test_expired_receipt_is_unreferenced_and_audited(self):
         await self.db.sync_plans([
             {"code": "paid_5h_30d", "hours": 5, "price": 50000, "validity_days": 30},
@@ -129,8 +100,8 @@ class ReceiptBookkeepingTests(_BotHarness):
         path = self.settings.receipt_dir / "receipt-utc-old.jpg"
         path.write_bytes(b"jpeg")
         os.utime(path, (1, 1))
-        with mock.patch("gamas_bot.maintenance.datetime", wraps=datetime) as clock:
-            await self.bot._cleanup_expired_receipts()
+        with mock.patch("gamas.maintenance.datetime", wraps=datetime) as clock:
+            await maintenance.cleanup_receipts(self.db, self.settings)
         clock.now.assert_called_once_with(timezone.utc)
         clock.fromtimestamp.assert_called_once_with(1.0, timezone.utc)
         self.assertFalse(path.exists())
@@ -144,12 +115,12 @@ class ReceiptBookkeepingTests(_BotHarness):
         path.write_bytes(b"jpeg")
         os.utime(path, (1, 1))
         await self.db.set_payment_receipt(payment_id, str(path), user_id=self.user_id)
-        await self.bot._cleanup_expired_receipts()
+        await maintenance.cleanup_receipts(self.db, self.settings)
         self.assertTrue(path.exists())
         self.assertEqual((await self.db.payment(payment_id))["status"], "pending_review")
 
         await self.db.review_payment(payment_id, True, 1)
-        await self.bot._cleanup_expired_receipts()
+        await maintenance.cleanup_receipts(self.db, self.settings)
         self.assertFalse(path.exists())
         self.assertIsNone((await self.db.payment(payment_id))["receipt_path"])
 
@@ -221,7 +192,7 @@ class TariffOverrideTests(unittest.TestCase):
 
 class ChunkCapTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_pathological_chunk_count_is_refused_instead_of_billed(self):
-        from gamas_bot.notes import StructuringError, structure_transcript
+        from gamas.notes import StructuringError, structure_transcript
 
         settings = make_settings(
             note_chunk_chars=200, note_context_tokens=200_000, note_enable_deterministic_fallback=False,

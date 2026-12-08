@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import gamas_bot.db as db_module
+import gamas.db as db_module
 
-from gamas_bot.db import Database
+from gamas.db import Database
 from scripts.identity_reconciliation import build_report, verified_backup
 
 

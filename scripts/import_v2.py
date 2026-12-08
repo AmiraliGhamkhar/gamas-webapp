@@ -38,7 +38,7 @@ from pathlib import Path
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 
-from gamas_bot.db import ADD_COLUMN_RE, MIGRATIONS_DIR  # noqa: E402
+from gamas.db import ADD_COLUMN_RE, MIGRATIONS_DIR  # noqa: E402
 
 V2_STATUS_MAP = {
     "awaiting_receipt": "pending",

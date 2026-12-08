@@ -18,19 +18,19 @@ from unittest.mock import patch
 
 import pytest
 
-from gamas_bot import notes as n
-from gamas_bot.booklet import pipeline
-from gamas_bot.booklet.coverage import (
+from gamas import notes as n
+from gamas.booklet import pipeline
+from gamas.booklet.coverage import (
     CoverageSummary,
     SourceCoverageError,
     build_coverage,
     find_gaps,
     notes_ranges,
 )
-from gamas_bot.booklet.limits import LIMIT_CLASSES, classify_limit
-from gamas_bot.booklet.repair import require_full_coverage
-from gamas_bot.booklet.verification import VerificationReport, diagnose
-from gamas_bot.document_model import ContentPlan, NormalizedDocument, plan_from_document
+from gamas.booklet.limits import LIMIT_CLASSES, classify_limit
+from gamas.booklet.repair import require_full_coverage
+from gamas.booklet.verification import VerificationReport, diagnose
+from gamas.document_model import ContentPlan, NormalizedDocument, plan_from_document
 from tests.support import make_settings
 
 # ---------------------------------------------------------------------------
@@ -103,7 +103,7 @@ def _run(document: NormalizedDocument, settings, provider):
             return await planner(session, current_settings, task=task, user=user, **kwargs)
         return await provider(session, current_settings, task=task, user=user, **kwargs)
 
-    with patch("gamas_bot.booklet.outline.complete_json", planner), patch.object(n, "complete_json", generation_provider):
+    with patch("gamas.booklet.outline.complete_json", planner), patch.object(n, "complete_json", generation_provider):
         return asyncio.run(n.structure_document(document, settings, object()))
 
 
@@ -160,7 +160,7 @@ class TestCoverageInvariant:
 
     def test_assert_full_coverage_raises_with_the_gap(self):
         with pytest.raises(SourceCoverageError) as excinfo:
-            from gamas_bot.booklet.coverage import assert_full_coverage
+            from gamas.booklet.coverage import assert_full_coverage
 
             assert_full_coverage([(0, 10)], 50)
         assert "10" in str(excinfo.value)
@@ -209,7 +209,7 @@ class TestEndToEndCoverage:
         settings = make_settings(avalai_api_key="k", note_compile=False)
         trace = pipeline.PipelineTrace()
         provider = _generation_provider()
-        with patch("gamas_bot.booklet.outline.complete_json", provider), patch.object(n, "complete_json", provider):
+        with patch("gamas.booklet.outline.complete_json", provider), patch.object(n, "complete_json", provider):
             result = asyncio.run(
                 pipeline.generate(text, settings, object(), trace=trace)
             )
@@ -387,14 +387,14 @@ class TestEmptyAndFailedSections:
 class TestRepair:
     def test_actionable_missing_codes_are_supported(self):
         """Canonical targeted repair recognizes planned missing-content gaps."""
-        from gamas_bot.booklet_verification import _REPAIRABLE
+        from gamas.booklet_verification import _REPAIRABLE
 
         for code in ("missing_number", "missing_topic", "missing_source_block"):
             assert code in _REPAIRABLE
 
     def test_single_repair_budget_is_bounded_and_size_aware(self):
-        from gamas_bot.config import DEFAULT_NOTE_REPAIR_BUDGET, MAX_NOTE_REPAIR_BUDGET
-        from gamas_bot.booklet.verification import repair_budget_for_booklet
+        from gamas.config import DEFAULT_NOTE_REPAIR_BUDGET, MAX_NOTE_REPAIR_BUDGET
+        from gamas.booklet.verification import repair_budget_for_booklet
 
         assert 1 <= DEFAULT_NOTE_REPAIR_BUDGET <= MAX_NOTE_REPAIR_BUDGET == 8
         assert repair_budget_for_booklet(4, 1, 1) == 1
@@ -475,7 +475,7 @@ class TestFinalVerification:
 
 class TestLimitTaxonomy:
     def test_every_limit_is_classified(self):
-        from gamas_bot.booklet.limits import all_limits
+        from gamas.booklet.limits import all_limits
 
         limits = all_limits()
         assert limits

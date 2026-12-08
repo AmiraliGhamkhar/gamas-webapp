@@ -5,9 +5,9 @@ import asyncio
 import os
 from unittest.mock import patch
 
-from gamas_bot.config import check_diagnostics, from_env, note_routes
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.semantic_segments import SemanticSource, build_semantic_topics
+from gamas.config import check_diagnostics, from_env, note_routes
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.semantic_segments import SemanticSource, build_semantic_topics
 from scripts.booklet_regression_bench import MISSING, REPEAT, TABLE, TOPICS, lesson, run
 
 

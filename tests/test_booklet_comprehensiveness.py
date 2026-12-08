@@ -9,15 +9,15 @@ the educational content that must survive.
 
 There are three layers of protection, and each is tested separately:
 
-1. **The static contract** (:mod:`gamas_bot._prompt_block`): the booklet agent
+1. **The static contract** (:mod:`gamas._prompt_block`): the booklet agent
    prompt, the section-writer rules, the coverage-fill rules, the editorial
    prompt and the Global Outline prompt must *forbid* dropping educational
    content for brevity, and must not ask for compression of content. A brevity
    clause may only scope itself to the ``summary`` field.
-2. **The section request** (:func:`gamas_bot.notes._section_prompt_metadata`):
+2. **The section request** (:func:`gamas.notes._section_prompt_metadata`):
    the writer must receive the plan's declared dimensions as a content
    obligation, not only the terms and numbers.
-3. **The pipeline** (:func:`gamas_bot.notes.structure_document`): a long source
+3. **The pipeline** (:func:`gamas.notes.structure_document`): a long source
    is divided into controlled units (a bounded, deterministic partition) and a
    short source is not split at all, so "comprehensive" never means "always
    verbose" or "one giant request".
@@ -31,18 +31,18 @@ import json
 import re
 from unittest.mock import patch
 
-from gamas_bot import notes as n
-from gamas_bot._prompt_block import (
+from gamas import notes as n
+from gamas._prompt_block import (
     COVERAGE_FILL_RULES,
     SECTION_WRITER_RULES,
     _EDIT_SYSTEM_PROMPT,
     COMPILE_SYSTEM_PROMPT,
     section_writer_system_prompt,
 )
-from gamas_bot.booklet_outline import _OUTLINE_SYSTEM
-from gamas_bot.booklet_verification import _REPAIR_PROMPT, _correction
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.semantic_segments import SemanticSource, build_semantic_topics
+from gamas.booklet_outline import _OUTLINE_SYSTEM
+from gamas.booklet_verification import _REPAIR_PROMPT, _correction
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.semantic_segments import SemanticSource, build_semantic_topics
 from tests.support import make_settings
 
 #: The exact instructions that made a section read as a summary. They are
@@ -340,7 +340,7 @@ _SUMMARY_ANSWERS = (
 
 
 def _audit(body: str, source: str):
-    from gamas_bot.notes_evidence import audit_notes
+    from gamas.notes_evidence import audit_notes
 
     return audit_notes(source, {"sections": [{"heading": "بخش", "paragraphs": [body]}]})
 
@@ -348,8 +348,8 @@ def _audit(body: str, source: str):
 def test_a_summary_shaped_section_loses_signals_a_comprehensive_one_keeps():
     """The failure mode, measured deterministically with the evidence layer."""
     document = NormalizedDocument.from_source_text(SOURCE)
-    from gamas_bot.booklet.completeness import assess_booklet_completeness
-    from gamas_bot.booklet.models import NoteSection, StructuredNotes
+    from gamas.booklet.completeness import assess_booklet_completeness
+    from gamas.booklet.models import NoteSection, StructuredNotes
 
     plan = plan_from_document(document)
 

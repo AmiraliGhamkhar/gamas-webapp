@@ -16,7 +16,7 @@ Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/opt/gamas-webapp/data
 Environment=XDG_CACHE_HOME=/opt/gamas-webapp/data/.cache
 ExecStartPre=+/usr/bin/install -d -m 0700 -o gamas -g gamas /opt/gamas-webapp/data
-ExecStart=/opt/gamas-webapp/.venv/bin/python -m gamas_bot.job_worker --sync-plans
+ExecStart=/opt/gamas-webapp/.venv/bin/python -m gamas.job_worker --sync-plans
 Restart=on-failure
 RestartPreventExitStatus=2 3
 RestartSec=5

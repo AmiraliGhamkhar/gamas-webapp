@@ -21,13 +21,13 @@ Roles live in one column: `internal_users.role` (migration 051:
 **Effective role** = `max(DB role, ADMIN_IDS membership → super_admin)`, so
 listing an id in `ADMIN_IDS` grants the strongest role and existing operators
 keep every permission they had before this feature existed.
-`gamas_bot/web_rbac.py` computes it (`effective_role`), and every
+`gamas/web_rbac.py` computes it (`effective_role`), and every
 `/api/v1/admin/*` request runs `enforce_admin_role` **before** any handler —
 for unmatched paths too — so an unauthorized caller always gets
 `403 {"error": "forbidden"}` and never a route-existence oracle.
 
 The session payload exposes `role` (and `admin: role != "user"`) so the UI can
-render the right controls. The miniapp mirrors this in `useAuth()`; the mirror
+render the right controls. The web app mirrors this in `useAuth()`; the mirror
 is cosmetic.
 
 ## Capability map
@@ -51,7 +51,7 @@ Legend: ✓ allowed, ✗ refused (`403`), — not applicable.
 | Write `POST/PUT/PATCH/DELETE` admin routes | ✗ | ✓ | ✓ | CSRF + the capability above |
 
 Permission constants and their role thresholds live in
-`gamas_bot/web_rbac.py::PERMISSIONS`. Refusals always occur **before** the
+`gamas/web_rbac.py::PERMISSIONS`. Refusals always occur **before** the
 handler, so no code path can read or mutate state for a caller who lacks the
 capability.
 
@@ -83,7 +83,7 @@ and `tests/test_blog_cms.py`:
 
 ## What the UI does with this
 
-`miniapp/src/pages/admin/AdminLayout.tsx` renders the section list and gates
+`web/src/pages/admin/AdminLayout.tsx` renders the section list and gates
 entry with `RequireAuth adminOnly`; individual screens additionally:
 
 - show the role selector only when `role === "super_admin"` (`AdminUsersPage`);

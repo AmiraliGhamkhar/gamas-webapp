@@ -21,10 +21,10 @@ from unittest.mock import patch
 
 import pytest
 
-from gamas_bot.booklet.coverage import build_coverage, notes_ranges
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.notes import _section_prompt_metadata, structure_document
-from gamas_bot.semantic_segments import SemanticSource, build_semantic_topics
+from gamas.booklet.coverage import build_coverage, notes_ranges
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.notes import _section_prompt_metadata, structure_document
+from gamas.semantic_segments import SemanticSource, build_semantic_topics
 from tests.support import make_settings
 
 MEDICAL_FIXTURE = "tests/fixtures/notes/01_medical_endocrinology.txt"
@@ -111,7 +111,7 @@ class TestExplicitContentExpectations:
 
 def SectionWriter_topics_for_range(unit, plan):
     """Reuse the plan's own topic-for-range logic without a live SectionWriter."""
-    from gamas_bot.notes import SectionWriter
+    from gamas.notes import SectionWriter
 
     return SectionWriter.topics_for_range(unit, plan)
 
@@ -142,7 +142,7 @@ class TestNoUnintendedTruncation:
         text = "\n\n".join(f"# بخش {i}\n\nمتن منبع دربارهٔ موضوع {i} با جزئیات." for i in range(1, paragraphs + 1))
         document = NormalizedDocument.from_source_text(text)
         settings = make_settings(avalai_api_key="k", note_compile=False)
-        with patch("gamas_bot.notes.complete_json", _generation_provider()):
+        with patch("gamas.notes.complete_json", _generation_provider()):
             result = asyncio.run(structure_document(document, settings, object()))
         summary = build_coverage(notes_ranges(result), len(text))
         assert summary.complete is True
@@ -156,7 +156,7 @@ class TestNoUnintendedTruncation:
         assert len(text) > 65_000
         document = NormalizedDocument.from_source_text(text)
         settings = make_settings(avalai_api_key="k", note_compile=False)
-        with patch("gamas_bot.notes.complete_json", _generation_provider()):
+        with patch("gamas.notes.complete_json", _generation_provider()):
             result = asyncio.run(structure_document(document, settings, object()))
         summary = build_coverage(notes_ranges(result), len(text))
         assert summary.complete is True
@@ -180,7 +180,7 @@ class TestNoUnintendedTruncation:
             sent.append(user)
             return _payload(_topic_block(user)["topic"]["title"], "body.")
 
-        with patch("gamas_bot.notes.complete_json", provider):
+        with patch("gamas.notes.complete_json", provider):
             asyncio.run(structure_document(document, settings, object()))
         # Every unit's exact source body appears verbatim in some request; the
         # writer never solves a large input by slicing source text silently.
@@ -196,13 +196,13 @@ class TestNoUnintendedTruncation:
 
 class TestMergePreservesContent:
     def test_two_units_with_distinct_content_keep_both(self):
-        from gamas_bot.booklet.merge import merge_structured_notes
-        from gamas_bot.booklet.models import NoteSection, StructuredNotes
+        from gamas.booklet.merge import merge_structured_notes
+        from gamas.booklet.models import NoteSection, StructuredNotes
 
         a = StructuredNotes(
             title="L", sections=(NoteSection("First", paragraphs=["AAA fact."]),),
             input_ranges=(NormalizedDocument.from_source_text("AAA fact.").source_blocks[0] and
-                           __import__("gamas_bot.document_model", fromlist=["SourceRange"]).SourceRange(0, 9, ("x",)),),
+                           __import__("gamas.document_model", fromlist=["SourceRange"]).SourceRange(0, 9, ("x",)),),
         )
         b = StructuredNotes(
             title="L", sections=(NoteSection("Second", paragraphs=["BBB fact."]),),
@@ -213,8 +213,8 @@ class TestMergePreservesContent:
         assert len(merged.sections) == 2
 
     def test_repeated_literal_content_is_deduped_not_dropped(self):
-        from gamas_bot.booklet.merge import merge_structured_notes
-        from gamas_bot.booklet.models import NoteSection, StructuredNotes
+        from gamas.booklet.merge import merge_structured_notes
+        from gamas.booklet.models import NoteSection, StructuredNotes
 
         a = StructuredNotes(title="L", sections=(NoteSection("S", paragraphs=["shared fact."]),))
         b = StructuredNotes(title="L", sections=(NoteSection("S", paragraphs=["shared fact.", "unique fact."]),))
@@ -255,9 +255,9 @@ class TestImportantConceptsSurvive:
     def test_no_repair_path_overwrites_valid_content(self):
         # A booklet whose section is valid should not be rewritten by repair.
         # The repair gate (_preserves_node / compile_accepts) is additive-only.
-        from gamas_bot.booklet_synthesis import _candidate  # noqa: F401  (import guard)
-        from gamas_bot.notes import compile_accepts
-        from gamas_bot.booklet.models import NoteSection, StructuredNotes
+        from gamas.booklet_synthesis import _candidate  # noqa: F401  (import guard)
+        from gamas.notes import compile_accepts
+        from gamas.booklet.models import NoteSection, StructuredNotes
 
         original = StructuredNotes(
             title="L", sections=(NoteSection("S", paragraphs=["valid fact."], key_points=("kp",)),),

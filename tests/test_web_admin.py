@@ -17,8 +17,8 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.db import Database
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
 from tests.test_web_auth import Browser, RecordingSender, call
 
@@ -493,7 +493,7 @@ class PureRuleTests(unittest.TestCase):
     """The escalation rules in isolation, without HTTP."""
 
     def test_role_change_rules(self) -> None:
-        from gamas_bot.web_rbac import role_change_error
+        from gamas.web_rbac import role_change_error
 
         self.assertEqual(
             role_change_error(
@@ -524,7 +524,7 @@ class PureRuleTests(unittest.TestCase):
         )
 
     def test_permission_map_covers_every_documented_capability(self) -> None:
-        from gamas_bot.web_rbac import PERMISSIONS, ROLE_ADMIN, ROLE_SUPER, has_role
+        from gamas.web_rbac import PERMISSIONS, ROLE_ADMIN, ROLE_SUPER, has_role
 
         self.assertEqual(PERMISSIONS["admin.users.role"], ROLE_SUPER)
         self.assertEqual(PERMISSIONS["admin.credits.grant"], ROLE_SUPER)

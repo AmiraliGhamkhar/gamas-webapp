@@ -5,8 +5,8 @@ HTML security helpers. This suite proves the three delivery formats still work
 on a booklet produced *by the pipeline* (not on a hand-written fixture), so a
 future change cannot quietly break the artifacts:
 
-* DOCX (:mod:`gamas_bot.docx_export`),
-* PDF (:mod:`gamas_bot.notes_pdf`),
+* DOCX (:mod:`gamas.docx_export`),
+* PDF (:mod:`gamas.notes_pdf`),
 * HTML (the offline interactive review sheet and the learning quiz).
 """
 
@@ -20,12 +20,12 @@ from unittest.mock import patch
 import pytest
 from pypdf import PdfReader
 
-from gamas_bot import docx_export, notes_pdf
-from gamas_bot.artifact_validation import validate_docx_artifact, validate_pdf_artifact
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx
-from gamas_bot.notes_pdf import build_notes_pdf
-from gamas_bot.office_notes import generate_full_booklet, office_source_chunks
-from gamas_bot.review_sheet import render_booklet_review
+from gamas import docx_export, notes_pdf
+from gamas.artifact_validation import validate_docx_artifact, validate_pdf_artifact
+from gamas.docx_export import DocumentMeta, build_notes_docx
+from gamas.notes_pdf import build_notes_pdf
+from gamas.office_notes import generate_full_booklet, office_source_chunks
+from gamas.review_sheet import render_booklet_review
 from tests.support import docx_text, make_settings
 from tests.test_notes import FakeSession
 
@@ -53,7 +53,7 @@ def booklet():
     payload = {"title": "Plants", "sections": [{"heading": "Plants", "paragraphs": CONTENT}]}
     session = FakeSession([json.dumps(payload)])
     settings = make_settings(avalai_api_key="fake-key", note_compile=False)
-    with patch("gamas_bot.booklet.outline.complete_json", side_effect=_outline_provider):
+    with patch("gamas.booklet.outline.complete_json", side_effect=_outline_provider):
         result, fallback = asyncio.run(
             generate_full_booklet(
                 office_source_chunks("\n".join(CONTENT), []),
@@ -108,7 +108,7 @@ class TestHtmlRendering:
         notes, session = booklet
         before = len(session.calls)
         with patch(
-            "gamas_bot.review_sheet.complete_json",
+            "gamas.review_sheet.complete_json",
             side_effect=AssertionError("render must be offline"),
         ):
             artifact = asyncio.run(render_booklet_review(notes, reference="TEST"))
@@ -118,7 +118,7 @@ class TestHtmlRendering:
         assert len(session.calls) == before
 
     def test_the_review_sheet_pins_its_script_with_a_hash(self, booklet):
-        from gamas_bot.html_security import script_hash
+        from gamas.html_security import script_hash
 
         notes, _session = booklet
         artifact = asyncio.run(render_booklet_review(notes, reference="TEST"))
@@ -131,7 +131,7 @@ class TestHtmlRendering:
         assert script_hash  # the shared helper is the single source of truth
 
     def test_the_learning_html_renderer_still_builds_a_document(self):
-        from gamas_bot.learning_html import render_quiz_html
+        from gamas.learning_html import render_quiz_html
 
         artifact = render_quiz_html(
             "آزمون",

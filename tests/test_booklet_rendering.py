@@ -9,7 +9,7 @@ The brief names three cases explicitly:
   formulas and a table that mixes scripts in one cell.
 
 Each case is rendered twice (DOCX and PDF) and then *inspected*, not merely
-built: :func:`gamas_bot.document.qa.inspect_pdf` rasterizes every page and
+built: :func:`gamas.document.qa.inspect_pdf` rasterizes every page and
 checks for blank pages, content outside the frame and overlapping text blocks,
 while :func:`inspect_docx` checks the package, the embedded artwork, the
 complex-script font, the RTL declaration and the page-number field.
@@ -27,9 +27,9 @@ from datetime import datetime
 
 from pypdf import PdfReader
 
-from gamas_bot.document.qa import inspect_docx, inspect_pdf
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx
-from gamas_bot.notes import (
+from gamas.document.qa import inspect_docx, inspect_pdf
+from gamas.docx_export import DocumentMeta, build_notes_docx
+from gamas.notes import (
     GlossaryEntry,
     NoteCallout,
     NoteDefinition,
@@ -38,7 +38,7 @@ from gamas_bot.notes import (
     PracticalTip,
     StructuredNotes,
 )
-from gamas_bot.notes_pdf import build_notes_pdf
+from gamas.notes_pdf import build_notes_pdf
 from tests.support import docx_text
 
 META = DocumentMeta(
@@ -306,7 +306,7 @@ class BookletRenderingTests(unittest.TestCase):
         _, pdf, _, _ = render(case_b())
         body_pages = pdf_pages(pdf)[1:]
         self.assertTrue(body_pages)
-        from gamas_bot.textnorm import to_persian_digits  # noqa: PLC0415 - local alias
+        from gamas.textnorm import to_persian_digits  # noqa: PLC0415 - local alias
 
         for number, page_text in enumerate(body_pages, start=1):
             with self.subTest(page=number):

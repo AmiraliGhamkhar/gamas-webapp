@@ -1,11 +1,11 @@
 from types import SimpleNamespace
 
-from gamas_bot.llm import (
+from gamas.llm import (
     _ordered_routes,
     _task_ordered_routes,
 )
-from gamas_bot.config import APPROVED_LLM_PROVIDERS, NOTE_PROVIDER_SLUGS
-from gamas_bot.llm_profiles import get_provider_profile
+from gamas.config import APPROVED_LLM_PROVIDERS, NOTE_PROVIDER_SLUGS
+from gamas.llm_profiles import get_provider_profile
 
 
 def routes(*slugs):
@@ -42,7 +42,7 @@ def test_reference_model_profiles_keep_context_and_output_distinct():
 
 def test_unapproved_capability_profiles_cannot_be_registered_or_resolved():
     import pytest
-    from gamas_bot.llm_profiles import ProviderCapabilityProfile, register_provider_profile
+    from gamas.llm_profiles import ProviderCapabilityProfile, register_provider_profile
 
     with pytest.raises(ValueError, match="Unapproved"):
         register_provider_profile(ProviderCapabilityProfile(slug="deepseek"))

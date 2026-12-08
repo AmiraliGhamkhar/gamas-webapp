@@ -15,15 +15,15 @@ import threading
 before_threads = {thread.ident for thread in threading.enumerate()}
 import web_wsgi
 for name in (
-    'gamas_bot.webapp_api', 'gamas_bot.web_auth', 'gamas_bot.web_admin',
-    'gamas_bot.job_worker', 'gamas_bot.billing', 'gamas_bot.docx_export',
-    'gamas_bot.notes_pdf', 'gamas_bot.notes_typst', 'gamas_bot.notes',
-    'gamas_bot.doc_extract', 'gamas_bot.fileio', 'gamas_bot.protocols',
-    'gamas_bot.textnorm', 'gamas_bot.bidi', 'gamas_bot.http_utils',
+    'gamas.webapp_api', 'gamas.web_auth', 'gamas.web_admin',
+    'gamas.job_worker', 'gamas.billing', 'gamas.docx_export',
+    'gamas.notes_pdf', 'gamas.notes_typst', 'gamas.notes',
+    'gamas.doc_extract', 'gamas.fileio', 'gamas.protocols',
+    'gamas.textnorm', 'gamas.bidi', 'gamas.http_utils',
 ):
     importlib.import_module(name)
-import gamas_bot.booklet
-for module in pkgutil.walk_packages(gamas_bot.booklet.__path__, 'gamas_bot.booklet.'):
+import gamas.booklet
+for module in pkgutil.walk_packages(gamas.booklet.__path__, 'gamas.booklet.'):
     importlib.import_module(module.name)
 loaded = [name for name in sys.modules if name == 'telethon' or name.startswith('telethon.')]
 assert not loaded, f'Telethon was loaded: {loaded}'

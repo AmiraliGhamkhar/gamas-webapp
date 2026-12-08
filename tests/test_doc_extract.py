@@ -14,7 +14,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from gamas_bot.doc_extract import (
+from gamas.doc_extract import (
     DOCX_MIME,
     PDF_MIME,
     PPTX_MIME,
@@ -34,8 +34,8 @@ from gamas_bot.doc_extract import (
     sections_from_slides,
     sha256_file,
 )
-from gamas_bot.learning import MAX_MODEL_INPUT_CHARS
-from gamas_bot.textnorm import to_persian_digits
+from gamas.learning import MAX_MODEL_INPUT_CHARS
+from gamas.textnorm import to_persian_digits
 
 
 def make_pdf_bytes(

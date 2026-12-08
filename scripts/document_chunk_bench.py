@@ -11,7 +11,7 @@ import argparse
 import json
 from time import perf_counter
 
-from gamas_bot.doc_extract import DocSection, chunk_sections
+from gamas.doc_extract import DocSection, chunk_sections
 
 
 def main() -> None:

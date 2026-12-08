@@ -33,7 +33,7 @@ to block or exclude a configured provider.
 
 ### Structured output and model capabilities
 
-Per-model and per-provider wire contracts live in `gamas_bot/llm_profiles.py`
+Per-model and per-provider wire contracts live in `gamas/llm_profiles.py`
 (`MODEL_PROFILES` and `PROVIDER_PROFILES`), so new models or providers can be
 added via `register_model_profile`, `register_provider_profile`, and
 `register_llm_dialect` without rewriting the transport loop.
@@ -186,7 +186,7 @@ content, not a claim that the baseline covered every source fact. Source
 omissions are measured separately by the evidence and completeness audit.
 
 The deterministic report is available at `StructuredNotes.verification_report`
-in memory, or via `gamas_bot.booklet.verification.verify_booklet` without any
+in memory, or via `gamas.booklet.verification.verify_booklet` without any
 provider. `passed` means no findings remain under the policy; the scores are
 ratios of explicit topic/dimension/fact, structural, and evidence checks, not
 arbitrary acceptance thresholds. With no plan, lexical/unit coverage is an

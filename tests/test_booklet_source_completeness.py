@@ -1,9 +1,9 @@
 """Long-source completeness: no silent truncation, every segment is planned."""
 from __future__ import annotations
 
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.learning import normalize_content_text
-from gamas_bot.semantic_segments import SemanticSource, build_semantic_topics
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.learning import normalize_content_text
+from gamas.semantic_segments import SemanticSource, build_semantic_topics
 
 
 def test_normalize_content_text_does_not_clip_65k_characters():

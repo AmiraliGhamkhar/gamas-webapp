@@ -7,7 +7,7 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 ## Unreleased
 
 - Turned the web frontend into an installable, production-ready PWA. The build
-  (`miniapp/scripts/build-sw.mjs`, run by `npm run build`) validates the dist —
+  (`web/scripts/build-sw.mjs`, run by `npm run build`) validates the dist —
   `index.html`, `offline.html`, an installable `manifest.webmanifest` (Persian
   RTL, `standalone`, 192/512 regular + maskable icons parsed from the PNG
   bytes) and every referenced icon — then stamps a content hash into `sw.js`,
@@ -22,7 +22,7 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
   `beforeinstallprompt` plus iOS manual instructions; unsupported browsers see
   no prompt. Route-level lazy loading shrinks first paint (entry chunk
   ~235 KB → ~54 KB raw, React split into a cacheable vendor chunk). See
-  [PWA](PWA.md); tests: `miniapp/src/test/pwa_*.test.ts*`,
+  [PWA](PWA.md); tests: `web/src/test/pwa_*.test.ts*`,
   `tests/test_pwa_static.py`. The WSGI static allowlist now publishes the
   TinyASR `.wasm`/`.tzf`/`.gz` files when they are deployed into `dist/`.
 - Added the RBAC layer, the administrative dashboard and the blog CMS.
@@ -41,7 +41,7 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
   never executed) and SEO metadata. Every administrative mutation writes an
   append-only audit event. See [API_CONTRACT](../API_CONTRACT.md) and
   [PERMISSIONS](PERMISSIONS.md); tests: `tests/test_web_admin.py`,
-  `tests/test_blog_cms.py`, `miniapp/src/test/{admin,markdown,blog_public}.test.tsx`.
+  `tests/test_blog_cms.py`, `web/src/test/{admin,markdown,blog_public}.test.tsx`.
 - Added local browser-based TinyASR Persian/English speech recognition. The
   model and WASM runtime are fetched once into OPFS/IndexedDB with SHA-256
   verification and resumable, cancellable downloads; audio/video is decoded and
@@ -65,7 +65,7 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 - Added internal identity mapping groundwork and backfilled legacy Telegram
   identities without changing existing ownership. Linking an existing Telegram
   account to a web account remains unimplemented.
-- Mini App support/purchase links now route through the configured bot username;
+- Gamas Web support/purchase links now route through the configured bot username;
   referral URLs use the bot's stable referral code so `/start ref_…` attribution
   works. Non-audio booklet builds reserve 600 seconds and refund the hold on
   failed delivery; their edited progress updates use the same milestones as

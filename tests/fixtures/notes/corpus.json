@@ -1,5 +1,5 @@
 {
-  "description": "Deterministic note-quality benchmark corpus. Each entry pairs a source transcript with a hand-written reference document (the shape a good model answer should take) and the minimum content-preservation coverage the QA layer must observe between them. Coverage is measured by gamas_bot.qa.run_note_qa; no network, provider or model call is involved.",
+  "description": "Deterministic note-quality benchmark corpus. Each entry pairs a source transcript with a hand-written reference document (the shape a good model answer should take) and the minimum content-preservation coverage the QA layer must observe between them. Coverage is measured by gamas.qa.run_note_qa; no network, provider or model call is involved.",
   "fixtures": [
     {
       "id": "01_medical_endocrinology",

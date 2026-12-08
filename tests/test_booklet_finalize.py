@@ -2,7 +2,7 @@
 
 The job layer must not re-implement booklet normalization, evidence gating or
 final acceptance; it delegates those decisions to
-:func:`gamas_bot.booklet.pipeline.finalize` and only maps the result to job
+:func:`gamas.booklet.pipeline.finalize` and only maps the result to job
 metadata and user-facing delivery behavior.
 """
 
@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from gamas_bot.booklet.pipeline import FinalizedBooklet, finalize
-from gamas_bot.document_model import NormalizedDocument
-from gamas_bot.notes import (
+from gamas.booklet.pipeline import FinalizedBooklet, finalize
+from gamas.document_model import NormalizedDocument
+from gamas.notes import (
     NoteSection,
     StructuredNotes,
     ensure_structured_booklet,
@@ -62,9 +62,9 @@ def test_finalize_runs_the_strict_source_gate_when_available() -> None:
     assert notes.verification_report is None
 
     with (
-        patch("gamas_bot.notes.gate_notes", return_value=(notes, object())) as gate,
+        patch("gamas.notes.gate_notes", return_value=(notes, object())) as gate,
         patch(
-            "gamas_bot.notes.enforce_final_acceptance", return_value=notes
+            "gamas.notes.enforce_final_acceptance", return_value=notes
         ) as acceptance,
     ):
         result = finalize(notes, source, settings=settings, mode="full")
@@ -80,8 +80,8 @@ def test_finalize_skips_the_source_gate_when_source_is_missing() -> None:
     notes = _valid_notes()
 
     with (
-        patch("gamas_bot.notes.gate_notes") as gate,
-        patch("gamas_bot.notes.enforce_final_acceptance") as acceptance,
+        patch("gamas.notes.gate_notes") as gate,
+        patch("gamas.notes.enforce_final_acceptance") as acceptance,
     ):
         result = finalize(notes, "   ", settings=settings)
 

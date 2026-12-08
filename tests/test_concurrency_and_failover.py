@@ -16,18 +16,14 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from gamas_bot import config, llm, media, stt
-from gamas_bot.bot import GamasBot
-from gamas_bot.config import check as check_config
-from gamas_bot.config import is_advisory
-from gamas_bot.db import Database
-from gamas_bot.jobs import JOB_STATES, Job, JobQueue, QueueFullError
-from gamas_bot.logging_config import JsonFormatter, log_job_id
-from gamas_bot.metrics import METRICS
-from gamas_bot.progress import JobProgress
-from gamas_bot.transcript import RawTranscript, Word
+from gamas import config, llm, media, stt
+from gamas.config import check as check_config
+from gamas.config import is_advisory
+from gamas.db import Database
+from gamas.logging_config import JsonFormatter, log_job_id
+from gamas.metrics import METRICS
+from gamas.transcript import RawTranscript
 from tests.support import (
-    FakeJobEvent,
     make_settings,
 )
 
@@ -154,37 +150,6 @@ class CapacityAndLifecycleUnitTests(unittest.IsolatedAsyncioTestCase):
         stt.reset_cooldowns()
         llm.reset_cooldowns()
 
-    async def test_unique_job_ids_and_valid_lifecycle_transitions(self):
-        j1 = Job(submission_id=10, user_id=1, kind="audio", filename="a.ogg")
-        j2 = Job(submission_id=10, user_id=1, kind="audio", filename="a.ogg")
-        self.assertNotEqual(j1.job_id, j2.job_id)
-        self.assertEqual(j1.state, "queued")
-
-        for state in (
-            "downloading",
-            "extracting",
-            "transcribing",
-            "generating_notes",
-            "uploading",
-            "completed",
-        ):
-            self.assertIn(state, JOB_STATES)
-            j1.transition_to(state)
-
-        self.assertEqual(
-            [name for name, _ in j1.transitions],
-            [
-                "queued",
-                "downloading",
-                "extracting",
-                "transcribing",
-                "generating_notes",
-                "uploading",
-                "completed",
-            ],
-        )
-        with self.assertRaises(ValueError):
-            j1.transition_to("nonexistent_state")
 
     async def test_log_job_id_isolation_across_concurrent_tasks(self):
         observed: dict[str, list[str]] = {"a": [], "b": []}
@@ -208,7 +173,7 @@ class CapacityAndLifecycleUnitTests(unittest.IsolatedAsyncioTestCase):
 
         formatter = JsonFormatter()
         record = logging.LogRecord(
-            name="gamas_bot.jobs",
+            name="gamas.jobs",
             level=logging.INFO,
             pathname=__file__,
             lineno=1,
@@ -535,18 +500,15 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
         self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(self.settings.db_path)
         await self.db.connect()
-        self.bot = GamasBot(self.settings)
-        self.bot.db = self.db
 
     async def asyncTearDown(self) -> None:
-        await self.bot.shutdown()
         await self.db.close()
         stt.reset_cooldowns()
         llm.reset_cooldowns()
         self._tmp.cleanup()
 
     async def test_read_retries_locked_error(self):
-        from gamas_bot.db_core import _rows
+        from gamas.db_core import _rows
 
         connection = mock.Mock()
         connection.execute_fetchall = mock.AsyncMock(
@@ -567,20 +529,10 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
                 rows = await connection.execute_fetchall(f"PRAGMA {name}")
                 self.assertEqual(rows[0][0], expected)
 
-    async def test_shutdown_queued_notification_references_original_message(self):
-        await self.db.ensure_user(1234)
-        submission = await self.db.create_submission(1234, "audio", "x.mp3")
-        event = FakeJobEvent(chat_id=1234)
-        self.bot.client = event.client
-        message_id = event.message.id
-        self.bot.queue.submit(Job(submission, 1234, "audio", "x.mp3", message=event.message))
-        await self.bot.shutdown()
-        from gamas_bot.textnorm import to_persian_digits
-        self.assertTrue(any(to_persian_digits(message_id) in text for text in event.replies))
 
     async def test_stray_transaction_rollback_is_reported(self):
         await self.db.db.execute("BEGIN")
-        with self.assertLogs("gamas_bot.db.core", level="WARNING") as logs:
+        with self.assertLogs("gamas.db.core", level="WARNING") as logs:
             async with self.db._transaction():
                 pass
         self.assertIn("discarded uncommitted transaction", logs.output[0])
@@ -597,207 +549,8 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
         self.assertEqual(sum(result is not None for result in results), 1)
         self.assertEqual(next(result for result in results if result)["message_id"], 7)
 
-    async def test_multiple_users_run_concurrently_with_complete_output_isolation(self):
-        users = [1001, 1002, 1003, 1004]
-        events: dict[int, FakeJobEvent] = {}
 
-        class _RoutingClient:
-            async def send_file(self, chat_id, file, *, caption=None, force_document=False, file_size=None, reply_to=None, buttons=None):  # noqa: ARG002
-                target_ev = events[int(chat_id)]
-                return await target_ev.client.send_file(
-                    chat_id,
-                    file,
-                    caption=caption,
-                    force_document=force_document,
-                    file_size=file_size,
-                    reply_to=reply_to,
-                    buttons=buttons,
-                )
 
-            async def send_message(self, chat_id, message: str = "", **kwargs):
-                target_ev = events[int(chat_id)]
-                return await target_ev.client.send_message(chat_id, message, **kwargs)
-
-            async def disconnect(self) -> None:
-                return None
-
-        self.bot.client = _RoutingClient()  # type: ignore[assignment]
-
-        for uid in users:
-            await self.db.ensure_user(uid)
-            await self.db.add_credit(uid, 3600, note="seed")
-            src = self.root / f"u-{uid}.ogg"
-            src.write_bytes(f"audio-{uid}".encode("utf-8"))
-            ev = FakeJobEvent(source=src, chat_id=uid, message_id=uid)
-            ev.message.file.name = f"lecture-{uid}.ogg"
-            events[uid] = ev
-
-        active_now = 0
-        peak_concurrent = 0
-
-        async def fake_probe(path: Path, _settings):
-            uid = int(path.read_bytes().decode("utf-8").split("-")[1])
-            return media.MediaInfo(has_audio=True, duration=float(60 + uid % 10), audio_codec="opus")
-
-        async def fake_transcribe(path: Path, _settings, *, session=None):  # noqa: ARG001
-            nonlocal active_now, peak_concurrent
-            uid = int(path.read_bytes().decode("utf-8").split("-")[1])
-            active_now += 1
-            peak_concurrent = max(peak_concurrent, active_now)
-            await asyncio.sleep(0.06)
-            active_now -= 1
-            return RawTranscript(
-                words=[Word(text=f"محتوای_اختصاصی_{uid}", start=0.0, end=1.0)],
-                text=f"محتوای_اختصاصی_{uid}",
-                engine="speechmatics",
-            )
-
-        self.bot.queue.ensure_workers()
-        async def fake_extract(source: Path, _workdir, _settings, **_kwargs) -> Path:
-            return source
-
-        with mock.patch("gamas_bot.bot.probe_media", new=fake_probe), \
-             mock.patch("gamas_bot.bot.needs_transcode", return_value=False), \
-             mock.patch("gamas_bot.bot.extract_audio_track", new=fake_extract), \
-             mock.patch("gamas_bot.bot.transcribe", new=fake_transcribe):
-            for uid in users:
-                await self.bot._accept_media(
-                    events[uid], uid, "audio", f"lecture-{uid}.ogg", 60.0
-                )
-            deadline = time.monotonic() + 5.0
-            while time.monotonic() < deadline:
-                stats = await self.db.stats()
-                if stats["submissions_done"] == len(users):
-                    break
-                await asyncio.sleep(0.02)
-            # ``done`` is committed before ``_run_job``'s finally block removes
-            # the scratch directory. Wait for that cleanup instead of asserting
-            # against a scheduling race on slower CI workers.
-            cleanup_deadline = time.monotonic() + 5.0
-            while time.monotonic() < cleanup_deadline:
-                if not list(self.settings.temp_dir.glob("submission-*")):
-                    break
-                await asyncio.sleep(0.02)
-
-        self.assertGreaterEqual(peak_concurrent, 2)
-        # Verify zero cross-talk: every user can fetch ONLY their own transcript.
-        for uid in users:
-            rows = await self.db.db.execute_fetchall(
-                "SELECT text FROM transcriptions t JOIN submissions s "
-                "ON s.submission_id = t.submission_id WHERE s.user_id = ?",
-                (uid,),
-            )
-            self.assertEqual(len(rows), 1, uid)
-            stored_text = str(rows[0][0])
-            self.assertIn(f"محتوای_اختصاصی_{uid}", stored_text)
-            for other in users:
-                if other != uid:
-                    self.assertNotIn(f"محتوای_اختصاصی_{other}", stored_text)
-        # Verify temp dir has zero leftover submission-* directories!
-        leftovers = list(self.settings.temp_dir.glob("submission-*"))
-        self.assertEqual(leftovers, [])
-
-    async def test_duplicate_update_and_duplicate_active_upload_deduplicated_safely(self):
-        uid = 2020
-        await self.db.ensure_user(uid)
-        await self.db.add_credit(uid, 3600, note="seed")
-        src = self.root / "dup.ogg"
-        src.write_bytes(b"OggS" + b"\x01" * 64)
-
-        ev = FakeJobEvent(source=src, chat_id=uid, message_id=777)
-        ev.chat_id = uid
-        ev.message.file.name = "dup.ogg"
-        ev.message.document = SimpleNamespace(
-            id=999888777, mime_type="audio/ogg", attributes=[]
-        )
-        ev.message.voice = True
-        self.bot.client = ev.client
-
-        # Send exact same Telegram message twice back-to-back (webhook/polling retry).
-        await asyncio.gather(
-            self.bot._handle_message(ev),
-            self.bot._handle_message(ev),
-        )
-        subs = await self.db.user_submissions(uid)
-        self.assertEqual(len(subs), 1)
-        self.assertGreaterEqual(METRICS.snapshot()["deduplicated_updates"], 1)
-
-    async def test_queue_backpressure_and_cancellation_cleanup_and_startup_recovery(self):
-        # 1) Cancellation mid-pipeline cleans workdir & releases billing hold
-        uid = 3030
-        await self.db.ensure_user(uid)
-        await self.db.add_credit(uid, 1800, note="seed")
-        src = self.root / "cancel.ogg"
-        src.write_bytes(b"OggS" + b"\x02" * 64)
-        ev = FakeJobEvent(source=src, chat_id=uid, message_id=888)
-        ev.message.file.name = "cancel.ogg"
-        self.bot.client = ev.client
-
-        entered_stt = asyncio.Event()
-
-        async def slow_stt(_path, _settings, *, session=None):  # noqa: ARG001
-            entered_stt.set()
-            await asyncio.sleep(30.0)
-            return RawTranscript.from_text("never", engine="speechmatics")
-
-        sub_id = await self.db.create_submission(uid, "audio", "cancel.ogg")
-        progress = await JobProgress.create(ev, submission_id=sub_id)
-        job = Job(
-            submission_id=sub_id,
-            user_id=uid,
-            kind="audio",
-            filename="cancel.ogg",
-            message=ev.message,
-            duration_hint=120.0,
-            meta={"progress": progress},
-        )
-        with mock.patch(
-            "gamas_bot.bot.probe_media",
-            return_value=media.MediaInfo(has_audio=True, duration=120.0, audio_codec="opus"),
-        ), mock.patch("gamas_bot.bot.needs_transcode", return_value=False), \
-             mock.patch(
-                 "gamas_bot.bot.extract_audio_track",
-                 new=mock.AsyncMock(return_value=src),
-             ), \
-             mock.patch("gamas_bot.bot.transcribe", new=slow_stt):
-            run_task = asyncio.create_task(self.bot._run_job(job))
-            # The STT stub only starts when the download gate passes; on a host
-            # with a small temp disk the gate refuses first, so this must be
-            # bounded or the test wedges forever instead of failing fast.
-            await asyncio.wait_for(entered_stt.wait(), 5.0)
-            run_task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await run_task
-
-        self.assertEqual(job.state, "cancelled")
-        self.assertEqual(await self.db.available_seconds(uid), 1800)
-        self.assertEqual(list(self.settings.temp_dir.glob("submission-*")), [])
-
-        # 2) Queue full rejects gracefully with Persian message
-        blocked = asyncio.Event()
-        small_q = JobQueue(
-            max_queued=2,
-            max_active=1,
-            worker=lambda _j: blocked.wait(),
-        )
-        small_q.submit(Job(submission_id=1, user_id=1, kind="audio", filename="1.ogg"))
-        small_q.submit(Job(submission_id=2, user_id=2, kind="audio", filename="2.ogg"))
-        with self.assertRaises(QueueFullError) as q_err:
-            small_q.submit(Job(submission_id=3, user_id=3, kind="audio", filename="3.ogg"))
-        self.assertIn("صف پردازش پر است", str(q_err.exception))
-        blocked.set()
-        await small_q.shutdown()
-
-        # 3) Startup stale-submission recovery
-        stale_sub = await self.db.create_submission(uid, "audio", "stale.ogg")
-        await self.db.reserve(uid, stale_sub, 300)
-        self.assertEqual(await self.db.available_seconds(uid), 1500)
-        recovered_count = await self.db.recover_interrupted()
-        self.assertEqual(recovered_count, 1)
-        self.assertEqual(await self.db.available_seconds(uid), 1800)
-        stale_row = await self.db.submission(stale_sub)
-        assert stale_row is not None
-        self.assertEqual(stale_row.status, "failed")
 
     async def test_concurrent_sqlite_wal_reads_and_writes_without_lock_errors(self):
         for uid in range(5000, 5012):
@@ -827,53 +580,6 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
         stats = await self.db.stats()
         self.assertGreaterEqual(stats["submissions_done"], 48)
 
-    async def test_one_user_submitting_multiple_jobs_preserves_fifo_cap_and_fairness(self):
-        # User 1 submits 3 jobs (exceeding max_active_jobs_per_user=2 -> 3rd rejected
-        # cleanly at intake until one finishes), and User 2 submitting concurrently
-        # runs immediately alongside User 1 instead of waiting behind User 1's queue.
-        for uid in (4001, 4002):
-            await self.db.ensure_user(uid)
-            await self.db.add_credit(uid, 7200, note="seed")
-
-        s1 = await self.db.create_submission(
-            4001, "audio", "first.ogg", active_limit=self.settings.max_active_jobs_per_user
-        )
-        s2 = await self.db.create_submission(
-            4001, "audio", "second.ogg", active_limit=self.settings.max_active_jobs_per_user
-        )
-        from gamas_bot.db import TooManyActiveJobsError
-
-        with self.assertRaises(TooManyActiveJobsError):
-            await self.db.create_submission(
-                4001, "audio", "third.ogg", active_limit=self.settings.max_active_jobs_per_user
-            )
-        # Another user can still submit freely with zero blocking from User 4001!
-        s_other = await self.db.create_submission(
-            4002, "audio", "u2.ogg", active_limit=self.settings.max_active_jobs_per_user
-        )
-        self.assertGreater(s_other, s2)
-
-        started_order: list[tuple[int, int]] = []
-        done = asyncio.Event()
-
-        async def track_worker(j: Job) -> None:
-            started_order.append((j.user_id, j.submission_id))
-            await asyncio.sleep(0.03)
-            if len(started_order) == 3:
-                done.set()
-
-        q = JobQueue(max_queued=6, max_active=2, worker=track_worker)
-        q.submit(Job(submission_id=s1, user_id=4001, kind="audio", filename="first.ogg"))
-        q.submit(Job(submission_id=s2, user_id=4001, kind="audio", filename="second.ogg"))
-        q.submit(Job(submission_id=s_other, user_id=4002, kind="audio", filename="u2.ogg"))
-        q.ensure_workers()
-        await asyncio.wait_for(done.wait(), timeout=2.0)
-        await q.shutdown()
-
-        # User 4002 runs in parallel with User 4001's first job instead of waiting
-        # behind User 4001's second job, and User 4001's own jobs stay FIFO (s1 -> s2).
-        self.assertEqual(started_order[:2], [(4001, s1), (4002, s_other)])
-        self.assertEqual([sid for uid, sid in started_order if uid == 4001], [s1, s2])
 
     async def test_subprocess_cancellation_leaves_no_orphans_or_closed_loop_errors(self):
         task = asyncio.create_task(

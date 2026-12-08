@@ -8,16 +8,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.explore_recommender import (
+from gamas.db import Database
+from gamas.explore_recommender import (
     DEFAULT_PAGE_SIZE,
     classify_engagement,
     compute_topic_affinities,
 )
-from gamas_bot.explore_seed import seed_explore_questions
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.explore_seed import seed_explore_questions
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
-from tests.test_webapp_api import BOT_TOKEN, _call_wsgi, _sign_init_data
+from tests.test_webapp_api import _call_wsgi, create_web_session_headers
 
 
 class ExploreAndRewardsTests(unittest.IsolatedAsyncioTestCase):
@@ -25,13 +25,12 @@ class ExploreAndRewardsTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN,
             db_path=root / "explore.db",
             temp_dir=root / "tmp",
         )
         self.db = Database(self.settings.db_path)
         await self.db.connect()
-        await self.db.ensure_user(101, "Alice")
+        self.alice = await create_web_session_headers(self.db, 101, "Alice")
         await seed_explore_questions(self.db)
         await self.db.close()
         self.app = make_wsgi_app(self.settings, private_assets_dir=root / "assets")
@@ -46,7 +45,7 @@ class ExploreAndRewardsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(classify_engagement(answered=False, dwell_ms=5000), 0)
 
     async def test_feed_excludes_counts_indices_and_unapproved(self) -> None:
-        alice = {"X-Telegram-Init-Data": _sign_init_data(101)}
+        alice = self.alice
         s, body = await asyncio.to_thread(
             _call_wsgi, self.app, "GET", "/api/v1/explore/feed", headers=alice
         )
@@ -62,7 +61,7 @@ class ExploreAndRewardsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("index", data["items"][0])
 
     async def test_dwell_skip_and_wrong_answer_grant_zero_points(self) -> None:
-        alice = {"X-Telegram-Init-Data": _sign_init_data(101)}
+        alice = self.alice
         await asyncio.to_thread(
             _call_wsgi, self.app, "POST", "/api/v1/explore/engagement",
             headers=alice, body=json.dumps({"question_id": 1, "dwell_ms": 10000}).encode(),
@@ -78,7 +77,7 @@ class ExploreAndRewardsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(body)["balance"], 0)
 
     async def test_malformed_explore_payloads_are_400_not_500(self) -> None:
-        alice = {"X-Telegram-Init-Data": _sign_init_data(101)}
+        alice = self.alice
         for path, payload in (
             ("/api/v1/explore/engagement", {"question_id": 1, "dwell_ms": "abc"}),
             ("/api/v1/explore/engagement", {"question_id": True, "dwell_ms": 10}),

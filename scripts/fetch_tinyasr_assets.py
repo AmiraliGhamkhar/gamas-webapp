@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Fetch the pinned TinyASR runtime and model files into the miniapp's public dir.
+"""Fetch the pinned TinyASR runtime and model files into the Gamas Web public dir.
 
 TinyASR's library and model files are GPL-3.0-or-later. They are therefore
 **never** committed to this repository: this script downloads exactly the
-artifacts named in ``miniapp/src/tinyasr/manifest.ts`` (commit, byte size and
+artifacts named in ``web/src/tinyasr/manifest.ts`` (commit, byte size and
 SHA-256 pinned there) at deploy/dev time and verifies every digest before
 writing. The output directory is gitignored.
 
 Usage:
     python3 scripts/fetch_tinyasr_assets.py [--commit <sha>] [--out <dir>]
 
-The default output is ``miniapp/public/tinyasr`` so ``vite``/``vite build``
+The default output is ``web/public/tinyasr`` so ``vite``/``vite build``
 serve the files at ``/tinyasr/models/...`` and ``/tinyasr/wasm/...``, matching
 the manifest's default base URLs. For production, copy that directory to the
 static root (or set ``VITE_TINYASR_MODEL_BASE_URL`` / ``VITE_TINYASR_WASM_BASE_URL``
@@ -30,7 +30,7 @@ from pathlib import Path
 REPO = "dkaraush/tinyasr"
 DEFAULT_COMMIT = "70dc7786290e6481693242ab9f296b6e446576e1"
 
-# file name -> (sha256, size); keep in sync with miniapp/src/tinyasr/manifest.ts
+# file name -> (sha256, size); keep in sync with web/src/tinyasr/manifest.ts
 FILES: dict[str, tuple[str, int]] = {
     "models/en-fa.tzf.gz": (
         "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411",
@@ -98,7 +98,7 @@ def verify(name: str, data: bytes, expected_hash: str, expected_size: int) -> No
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--commit", default=DEFAULT_COMMIT)
-    parser.add_argument("--out", default="miniapp/public/tinyasr")
+    parser.add_argument("--out", default="web/public/tinyasr")
     args = parser.parse_args()
 
     out = Path(args.out)

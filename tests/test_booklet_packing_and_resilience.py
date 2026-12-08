@@ -7,19 +7,19 @@ import sqlite3
 import time
 from unittest.mock import patch
 
-from gamas_bot import llm, llm_quota, notes as n
-from gamas_bot._prompt_block import CHUNK_TOPICS_PREFIX
-from gamas_bot.booklet_verification import verify_and_repair
-from gamas_bot.config import (
+from gamas import llm, llm_quota, notes as n
+from gamas._prompt_block import CHUNK_TOPICS_PREFIX
+from gamas.booklet_verification import verify_and_repair
+from gamas.config import (
     DEFAULT_NOTE_CONTEXT_TOKENS,
     DEFAULT_NOTE_MAX_OUTPUT_TOKENS,
     DEFAULT_NOTE_PACK_TARGET_CHARS,
     check,
     from_env,
 )
-from gamas_bot.document_model import NormalizedDocument, SourceBlock, plan_from_document
-from gamas_bot.office_notes import _normalize_office_source, generate_full_booklet, office_source_chunks
-from gamas_bot.semantic_segments import SemanticSource, build_semantic_topics, pack_semantic_units
+from gamas.document_model import NormalizedDocument, SourceBlock, plan_from_document
+from gamas.office_notes import _normalize_office_source, generate_full_booklet, office_source_chunks
+from gamas.semantic_segments import SemanticSource, build_semantic_topics, pack_semantic_units
 from scripts.booklet_regression_bench import lesson
 from tests.support import make_settings
 from tests.test_notes import FakeSession, _FakeResponse
@@ -105,7 +105,7 @@ def test_multipage_pdf_packs_into_two_requests_and_passes_verification(tmp_path)
             "final_review": ["جمع‌بندی ساختار سلول و انتقال مواد."],
         }
 
-    with patch("gamas_bot.booklet.outline.complete_json", side_effect=_outline_provider), \
+    with patch("gamas.booklet.outline.complete_json", side_effect=_outline_provider), \
          patch.object(n, "complete_json", side_effect=provider):
         notes = asyncio.run(n.structure_document(document, settings, object()))
 
@@ -149,7 +149,7 @@ def test_30_slide_pptx_packs_into_one_request_and_keeps_all_slide_locators(tmp_p
             "final_review": ["جمع‌بندی قانون اهم."],
         }
 
-    with patch("gamas_bot.booklet.outline.complete_json", side_effect=_outline_provider), \
+    with patch("gamas.booklet.outline.complete_json", side_effect=_outline_provider), \
          patch.object(n, "complete_json", side_effect=provider):
         notes = asyncio.run(n.structure_document(document, settings, object()))
 
@@ -170,7 +170,7 @@ def test_packed_source_preserves_more_than_100_page_locators(tmp_path):
     async def provider(_session, _settings, **_kwargs):
         return {"title": "درس", "sections": [{"heading": "درس", "paragraphs": ["متن علمی نمونه برای توضیح این صفحه."]}]}
 
-    with patch("gamas_bot.booklet.outline.complete_json", side_effect=_outline_provider), \
+    with patch("gamas.booklet.outline.complete_json", side_effect=_outline_provider), \
          patch.object(n, "complete_json", side_effect=provider):
         notes = asyncio.run(n.structure_document(document, settings, object()))
     assert len(notes.input_ranges) == 1
@@ -202,7 +202,7 @@ def test_50k_char_source_packs_into_three_requests_with_full_coverage(tmp_path):
             "final_review": ["جمع‌بندی آزمایش."],
         }
 
-    with patch("gamas_bot.booklet.outline.complete_json", side_effect=_outline_provider), \
+    with patch("gamas.booklet.outline.complete_json", side_effect=_outline_provider), \
          patch.object(n, "complete_json", side_effect=provider):
         notes = asyncio.run(n.structure_document(document, settings, object()))
 
@@ -233,7 +233,7 @@ def test_unknown_model_with_small_context_splits_packed_request_to_fit(tmp_path)
             "final_review": ["خلاصهٔ فیزیک."],
         }
 
-    with patch("gamas_bot.booklet.outline.complete_json", side_effect=_outline_provider), \
+    with patch("gamas.booklet.outline.complete_json", side_effect=_outline_provider), \
          patch.object(n, "complete_json", side_effect=provider):
         asyncio.run(n.structure_document(document, settings, object()))
 

@@ -1,239 +1,17 @@
-"""Phase 1: the real pipelines create and own exactly one Study Pack per source.
-
-Every test here runs a genuine pipeline (the job runner for media, the document
-ingester for uploads) over a real SQLite database, and then asserts that the
-pack owns the outputs that pipeline actually produced — by reference, without a
-second copy of any bytes.
-"""
+"""Study Pack linkage, reference asset serving, and historical backfill tests."""
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
-from gamas_bot.db import Database
-from gamas_bot.jobs import Job
-from gamas_bot.progress import JobProgress
-from gamas_bot.stt import STTError
-from gamas_bot.webapp_api import make_wsgi_app
-from tests.support import (
-    make_settings,
-    sample_notes_json,
-    wav_bytes,
-)
-from tests.test_bot import USER_ID, BotPipelineTestCase, _SttAndLlmSession
-from tests.test_doc_extract import make_pdf_bytes
-from tests.test_document_ingestion import OWNER, DocumentIngestionTests
-from tests.test_webapp_api import BOT_TOKEN, _call_wsgi, _sign_init_data
-
-
-class MediaStudyPackTests(BotPipelineTestCase):
-    """Upload → STT → notes → booklet, through the real job runner."""
-
-    def settings_overrides(self) -> dict:
-        return {"avalai_api_key": "note-key"}
-
-    async def admit(self, event, *, kind: str = "audio", filename: str = "a.wav"):
-        """Admit a submission the way the intake path does, pack included."""
-        await self.db.add_credit(USER_ID, 3600, note="test")
-        submission = await self.db.create_submission(USER_ID, kind, filename)
-        pack_id = await self.bot._open_study_pack(
-            USER_ID, submission, kind=kind, filename=filename
-        )
-        assert pack_id is not None
-        return submission, pack_id
-
-    async def run_job(
-        self, event, submission: int, *, transcribe=None, session=None, duration: float = 100.0
-    ) -> Job:
-        progress = await JobProgress.create(event, submission_id=submission)
-        job = Job(
-            submission_id=submission,
-            user_id=USER_ID,
-            kind="audio",
-            filename="a.wav",
-            message=event.message,
-            is_admin=False,
-            duration_hint=duration,
-            meta={"progress": progress},
-        )
-        audio = Path(self._tmp.name) / "in.wav"
-        audio.write_bytes(wav_bytes(duration=0.2))
-
-        async def fake_transcribe(path, settings, session=None):
-            if isinstance(transcribe, BaseException):
-                raise transcribe
-            return transcribe
-
-        if session is not None:
-            # The scripted session serves both Speechmatics and the note model,
-            # so the real ``transcribe`` driver runs unchanged.
-            self.bot._http_session = lambda: session  # type: ignore[method-assign]
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(
-                mock.patch("gamas_bot.bot.probe_media", new=self._fake_probe(duration))
-            )
-            stack.enter_context(
-                mock.patch("gamas_bot.bot.extract_audio_track", new=self._fake_extract(audio))
-            )
-            if transcribe is not None:
-                stack.enter_context(
-                    mock.patch("gamas_bot.bot.transcribe", new=fake_transcribe)
-                )
-            await self.bot._run_job(job)
-        return job
-
-    async def test_media_job_creates_one_ready_pack_that_owns_its_outputs(self) -> None:
-        event = self.media_event()
-        submission, pack_id = await self.admit(event)
-
-        # The pack exists before processing starts, so a crash cannot lose the
-        # record of the upload, and its status is not yet a success.
-        pack = await self.db.study_packs.study_pack_get(USER_ID, pack_id)
-        assert pack is not None
-        self.assertEqual(pack["status"], "processing")
-        self.assertEqual(pack["source_type"], "audio")
-        self.assertEqual(pack["source_filename"], "a.wav")
-
-        session = _SttAndLlmSession(
-            {"choices": [{"message": {"content": sample_notes_json("جزوهٔ آزمون")}}]}
-        )
-        await self.run_job(event, submission, transcribe=self._raw(), session=session)
-
-        row = await self.db.submission(submission)
-        assert row is not None
-        self.assertEqual(row.status, "done")
-
-        packs = await self.db.study_packs.study_pack_list(USER_ID)
-        self.assertEqual(len(packs), 1, "one submission must own exactly one pack")
-        pack = await self.db.study_packs.study_pack_get(USER_ID, pack_id)
-        assert pack is not None
-        self.assertEqual(int(pack["submission_id"]), submission)
-        self.assertEqual(pack["status"], "ready")
-        self.assertFalse(pack["error"])
-        source = await self.db.library_submission_source_item(USER_ID, submission)
-        assert source is not None
-        self.assertEqual(int(pack["source_item_id"]), int(source["item_id"]))
-
-        assets = await self.db.study_packs.study_pack_assets(USER_ID, pack_id)
-        by_kind = {asset["kind"]: asset for asset in assets}
-        self.assertIn("transcript", by_kind)
-        self.assertIn("pdf", by_kind)
-        self.assertIn("docx", by_kind)
-
-        # An asset is a reference to the stored artifact, never a copy of it.
-        stored_pdf = await self.db.binary_artifact_meta(submission, USER_ID, "booklet")
-        assert stored_pdf is not None
-        self.assertEqual(by_kind["pdf"]["source_kind"], "artifact")
-        self.assertEqual(by_kind["pdf"]["source_ref"], f"{submission}:booklet")
-        self.assertEqual(by_kind["pdf"]["storage_path"], "")
-        self.assertEqual(int(by_kind["pdf"]["byte_size"]), int(stored_pdf["byte_size"]))
-        self.assertEqual(by_kind["pdf"]["sha256"], stored_pdf["sha256"])
-
-        transcript = await self.db.transcription(submission)
-        assert transcript is not None
-        self.assertEqual(by_kind["transcript"]["source_kind"], "transcription")
-        self.assertEqual(by_kind["transcript"]["source_ref"], str(submission))
-        self.assertEqual(
-            int(by_kind["transcript"]["byte_size"]),
-            len(str(transcript["text"]).encode("utf-8")),
-        )
-
-    async def test_repeated_writes_cannot_duplicate_the_pack_or_its_assets(self) -> None:
-        event = self.media_event()
-        submission, pack_id = await self.admit(event)
-        session = _SttAndLlmSession(
-            {"choices": [{"message": {"content": sample_notes_json("جزوهٔ آزمون")}}]}
-        )
-        await self.run_job(event, submission, transcribe=self._raw(), session=session)
-        before = await self.db.study_packs.study_pack_assets(USER_ID, pack_id)
-        self.assertTrue(before)
-
-        # Retried admission and a re-delivered submission (a retry after a lost
-        # notification, for instance) must land on the same pack and assets.
-        again = await self.bot._open_study_pack(
-            USER_ID, submission, kind="audio", filename="a.wav"
-        )
-        self.assertEqual(again, pack_id)
-        job = Job(
-            submission_id=submission, user_id=USER_ID, kind="audio", filename="a.wav"
-        )
-        await self.bot._finalize_study_pack(job, kinds={"booklet", "docx"}, status="done")
-        await self.bot._finalize_study_pack(job, kinds={"booklet", "docx"}, status="done")
-
-        self.assertEqual(len(await self.db.study_packs.study_pack_list(USER_ID)), 1)
-        after = await self.db.study_packs.study_pack_assets(USER_ID, pack_id)
-        self.assertEqual(
-            [asset["asset_id"] for asset in after],
-            [asset["asset_id"] for asset in before],
-        )
-        pack = await self.db.study_packs.study_pack_get(USER_ID, pack_id)
-        assert pack is not None
-        self.assertEqual(pack["status"], "ready")
-
-    async def test_failed_job_can_never_leave_a_ready_pack(self) -> None:
-        event = self.media_event()
-        submission, pack_id = await self.admit(event)
-        job = await self.run_job(
-            event, submission, transcribe=STTError("سرویس تبدیل گفتار در دسترس نیست")
-        )
-
-        self.assertEqual(job.state, "failed")
-        row = await self.db.submission(submission)
-        assert row is not None
-        self.assertEqual(row.status, "failed")
-
-        pack = await self.db.study_packs.study_pack_get(USER_ID, pack_id)
-        assert pack is not None
-        self.assertEqual(pack["status"], "failed")
-        self.assertIn("سرویس تبدیل گفتار", str(pack["error"]))
-        # Nothing was produced, so the pack cannot claim to own anything.
-        self.assertEqual(
-            await self.db.study_packs.study_pack_assets(USER_ID, pack_id), []
-        )
-
-
-class DocumentStudyPackTests(DocumentIngestionTests):
-    """A PDF upload is indexed around the document row, not a submission one."""
-
-    async def test_document_upload_creates_one_pack_with_the_extracted_text(self) -> None:
-        _, documents = await self.ingest(
-            "notes.pdf", make_pdf_bytes(), mime="application/pdf"
-        )
-        self.assertEqual(len(documents), 1)
-        document = await self.db.document_get(OWNER, documents[0]["id"])
-        assert document is not None
-
-        pack = await self.db.study_packs.study_pack_get_for_document(
-            OWNER, int(document["id"])
-        )
-        assert pack is not None
-        self.assertEqual(pack["source_type"], "pdf")
-        self.assertEqual(pack["status"], "ready")
-        self.assertEqual(int(pack["source_item_id"]), int(document["library_item_id"]))
-
-        assets = await self.db.study_packs.study_pack_assets(OWNER, pack["pack_id"])
-        self.assertEqual([asset["kind"] for asset in assets], ["transcript"])
-        self.assertEqual(assets[0]["source_kind"], "document_text")
-        self.assertEqual(assets[0]["source_ref"], str(document["id"]))
-        self.assertEqual(
-            int(assets[0]["byte_size"]), len(str(document["text"]).encode("utf-8"))
-        )
-
-        # Indexing the same document again (a re-upload of an identical file)
-        # adds neither a second pack nor a second asset.
-        await self.bot._index_document_study_pack(
-            OWNER, document, source_type="pdf", filename="notes.pdf"
-        )
-        self.assertEqual(len(await self.db.study_packs.study_pack_list(OWNER)), 1)
-        self.assertEqual(
-            len(await self.db.study_packs.study_pack_assets(OWNER, pack["pack_id"])), 1
-        )
+from gamas.db import Database
+from gamas.webapp_api import make_wsgi_app
+from tests.support import make_settings
+from tests.test_webapp_api import _call_wsgi, create_web_session_headers
 
 
 class QuizPackLinkTests(unittest.IsolatedAsyncioTestCase):
@@ -317,12 +95,12 @@ class ReferenceAssetApiTests(unittest.IsolatedAsyncioTestCase):
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN, db_path=root / "refs.db", temp_dir=root / "tmp"
+            db_path=root / "refs.db", temp_dir=root / "tmp"
         )
         self.db = Database(self.settings.db_path)
         await self.db.connect()
-        await self.db.ensure_user(101, "Alice")
-        await self.db.ensure_user(202, "Bob")
+        self.alice = await create_web_session_headers(self.db, 101, "Alice")
+        self.bob = await create_web_session_headers(self.db, 202, "Bob")
         await self.db.close()
         self.app = make_wsgi_app(
             self.settings, private_assets_dir=root / "private_assets"
@@ -377,8 +155,8 @@ class ReferenceAssetApiTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual({asset["kind"] for asset in assets}, {"transcript", "pdf"})
 
-        alice = {"X-Telegram-Init-Data": _sign_init_data(101)}
-        bob = {"X-Telegram-Init-Data": _sign_init_data(202)}
+        alice = self.alice
+        bob = self.bob
 
         # The list endpoint describes references without leaking their target.
         status, body = await asyncio.to_thread(
@@ -441,13 +219,12 @@ class ReferenceAssetApiTests(unittest.IsolatedAsyncioTestCase):
             )
         finally:
             await db.close()
-        alice = {"X-Telegram-Init-Data": _sign_init_data(101)}
         status, _ = await asyncio.to_thread(
             _call_wsgi,
             self.app,
             "GET",
-            f"/api/assets/{asset_id}/download",
-            headers=alice,
+            f"/api/v1/library/{pack_id}/download/{asset_id}",
+            headers=self.alice,
         )
         self.assertTrue(status.startswith("404"))
 

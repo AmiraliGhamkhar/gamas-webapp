@@ -8,12 +8,12 @@ from unittest.mock import patch
 
 import pytest
 
-from gamas_bot.config import DEFAULT_AVALAI_MODEL, note_routes
-from gamas_bot.document_model import NormalizedDocument, SourceBlock, plan_from_document
-from gamas_bot.llm import LLMContextOverflowError, LLMTransientError, booklet_input_budget, complete_json
-from gamas_bot.llm_profiles import ModelCapacity, model_capacity
-from gamas_bot.notes import structure_document
-from gamas_bot.semantic_segments import SemanticSource, build_semantic_topics, pack_semantic_units
+from gamas.config import DEFAULT_AVALAI_MODEL, note_routes
+from gamas.document_model import NormalizedDocument, SourceBlock, plan_from_document
+from gamas.llm import LLMContextOverflowError, LLMTransientError, booklet_input_budget, complete_json
+from gamas.llm_profiles import ModelCapacity, model_capacity
+from gamas.notes import structure_document
+from gamas.semantic_segments import SemanticSource, build_semantic_topics, pack_semantic_units
 from tests.support import make_settings, sample_notes_json
 from tests.test_notes import FakeSession, _FakeResponse, context_overflow_response
 
@@ -222,7 +222,7 @@ def test_mixed_provider_errors_preserve_adaptive_recoverable_capacity_signal(tmp
             raise LLMTransientError("synthetic transient failure")
         raise LLMContextOverflowError("synthetic capacity failure")
 
-    with patch("gamas_bot.llm._complete_json_on_route", side_effect=reply):
+    with patch("gamas.llm._complete_json_on_route", side_effect=reply):
         with pytest.raises(LLMContextOverflowError):
             asyncio.run(complete_json(FakeSession([]), settings, system="S", user="U", adaptive_capacity=True))
     assert paths == ["avalai", "openrouter"]

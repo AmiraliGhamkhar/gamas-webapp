@@ -25,8 +25,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from gamas_bot.diarization_eval import evaluate
-from gamas_bot.transcript import TranscriptDocument
+from gamas.diarization_eval import evaluate
+from gamas.transcript import TranscriptDocument
 
 
 def load_json(path: str) -> dict:

@@ -1,4 +1,4 @@
-"""Operator smoke test for the AvalAI note route (never run by the bot).
+"""Operator smoke test for the AvalAI note route (operator-invoked only).
 
 The offline suite proves the AvalAI contract against a mock: the base URL, the
 bearer header, the ``json_schema`` envelope and the ``json_object`` fallback are
@@ -13,13 +13,13 @@ this script::
 Three stages, each reported before the next one spends quota:
 
 ``config``
-    The route the bot would actually use (base URL, model, key present) and the
+    The route the application would actually use (base URL, model, key present) and the
     note settings that size a request. No network call.
 ``metadata``
     ``GET {base}/models`` with the configured key: is the model listed, and what
     limits does the gateway publish for it?
 ``generate`` (opt-in)
-    One real notebook request through the bot's own request builder, message
+    One real notebook request through the application's own request builder, message
     template and JSON parser. It prints the served model, elapsed time, token
     usage (including the cached-input count, which is how the static-prompt
     cache is verified) and the section count. ``--full`` runs the whole pipeline
@@ -43,7 +43,7 @@ from urllib.parse import urlsplit, urlunsplit
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from gamas_bot.config import (  # noqa: E402
+from gamas.config import (  # noqa: E402
     DEFAULT_AVALAI_BASE_URL,
     DEFAULT_AVALAI_MODEL,
     avalai_main_api_problem,
@@ -127,7 +127,7 @@ async def _check_metadata(route, settings) -> bool:
     """``GET /models`` with the real key: is the model entitled, and how big is it?"""
     import aiohttp
 
-    from gamas_bot.llm import (
+    from gamas.llm import (
         _clean_api_key,
         _endpoint,
         _read_json_body,
@@ -187,8 +187,8 @@ async def _generate(route, settings, text: str) -> bool:
     """One real chunk request, built and parsed by the bot's own code."""
     import aiohttp
 
-    from gamas_bot.llm import _complete_json_on_route, _usage_summary
-    from gamas_bot.notes import (
+    from gamas.llm import _complete_json_on_route, _usage_summary
+    from gamas.notes import (
         _response_schema,
         build_chunk_message,
         build_system_prompt,
@@ -253,7 +253,7 @@ async def _full_pipeline(route, settings, text: str) -> bool:
     """The whole booklet pipeline, so chunking, compile and fill are exercised."""
     import aiohttp
 
-    from gamas_bot.notes import structure_transcript
+    from gamas.notes import structure_transcript
 
     print("\nFull pipeline probe: chunking -> merge -> editorial compile -> coverage fill")
     started = time.monotonic()
@@ -268,7 +268,7 @@ async def _full_pipeline(route, settings, text: str) -> bool:
     # Rendering the DOCX proves the answer survives the exporter too; nothing is
     # written to disk — this is a diagnostic, not a viewer.
     try:
-        from gamas_bot.docx_export import DocumentMeta, build_notes_docx
+        from gamas.docx_export import DocumentMeta, build_notes_docx
 
         docx = build_notes_docx(
             notes,

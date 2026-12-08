@@ -12,18 +12,11 @@ from __future__ import annotations
 import json
 import unittest
 
-from gamas_bot import texts
-from gamas_bot.artifacts import (
-    KIND_BOOKLET,
-    KIND_KEYPOINTS,
-    KIND_TRANSCRIPT,
-    callback_for,
+from gamas.artifacts import (
     key_points_of,
-    parse_callback,
     reference_for,
-    submission_from_callback,
 )
-from gamas_bot.transcript import (
+from gamas.transcript import (
     MAX_SPEAKERS,
     SPEAKER_UNKNOWN,
     Paragraph,
@@ -195,34 +188,9 @@ class DiarizedDocumentTests(unittest.TestCase):
         self.assertNotIn("گویندهٔ", document.plain())
 
 
-class DeliveryCallbackTests(unittest.TestCase):
-    def test_reference_round_trips(self):
-        reference = reference_for(12)
-        self.assertEqual(reference, "GMS-12")
-        for kind in (KIND_BOOKLET, KIND_TRANSCRIPT, KIND_KEYPOINTS):
-            payload = callback_for(reference, kind)
-            self.assertEqual(payload, f"art:GMS-12:{kind}".encode("ascii"))
-            self.assertEqual(
-                parse_callback(payload.decode("ascii")), (reference, kind)
-            )
-            self.assertEqual(submission_from_callback(payload.decode("ascii")), 12)
-
-    def test_malformed_payloads_are_refused(self):
-        for payload in (
-            "",
-            "art:",
-            "art:GMS-12",
-            "art:GMS-12:transcript:extra",
-            "art:GMS-x:transcript",
-            "art:GMS-12:everything",
-            "lib:f:3",
-        ):
-            self.assertIsNone(parse_callback(payload), payload)
-            self.assertIsNone(submission_from_callback(payload), payload)
-
-    def test_an_unknown_kind_is_never_a_button(self):
-        with self.assertRaises(ValueError):
-            callback_for("GMS-1", "secret")
+class ArtifactHelpersTests(unittest.TestCase):
+    def test_reference_format(self):
+        self.assertEqual(reference_for(12), "GMS-12")
 
     def test_key_points_are_read_from_the_stored_notes(self):
         notes = json.dumps({"key_points": ["الف", "ب", " "], "summary": "x"})
@@ -235,64 +203,6 @@ class DeliveryCallbackTests(unittest.TestCase):
         self.assertEqual(key_points_of("[1, 2, 3]"), [])
         self.assertEqual(key_points_of(json.dumps({"key_points": "abc"})), [])
         self.assertEqual(key_points_of(json.dumps({"key_points": []})), [])
-
-
-class ResultsScreenTests(unittest.TestCase):
-    def test_the_screen_lists_only_what_exists(self):
-        text = texts.delivery_screen(
-            reference="GMS-4", speakers=2, has_booklet=True, has_keypoints=False
-        )
-        self.assertIn("GMS-4", text)
-        self.assertIn("گویندگان شناسایی‌شده: ۲ نفر", text)
-        self.assertIn(texts.DELIVERY_ROW_BOOKLET, text)
-        self.assertIn(texts.DELIVERY_ROW_TRANSCRIPT, text)
-        self.assertNotIn(texts.DELIVERY_ROW_KEYPOINTS, text)
-
-    def test_one_speaker_and_no_speaker_read_differently(self):
-        one = texts.delivery_screen(
-            reference="GMS-1", speakers=1, has_booklet=True, has_keypoints=True
-        )
-        self.assertIn(texts.DELIVERY_SPEAKERS_ONE, one)
-        unknown = texts.delivery_screen(
-            reference="GMS-1", speakers=0, has_booklet=True, has_keypoints=True
-        )
-        self.assertIn(texts.DELIVERY_SPEAKERS_NONE, unknown)
-
-    def test_key_points_text_never_sends_an_empty_message(self):
-        body = texts.keypoints_text(reference="GMS-1", points=[])
-        self.assertIn(texts.DELIVERY_KEYPOINTS_EMPTY, body)
-
-    def test_key_points_text_lists_the_points(self):
-        body = texts.keypoints_text(reference="GMS-1", points=["الف", "ب"], limit=1)
-        self.assertIn("• الف", body)
-        self.assertNotIn("• ب", body)
-
-
-class ReplyKeyboardTests(unittest.TestCase):
-    def test_the_bot_draws_no_reply_keyboard(self):
-        """No bottom keyboard, for admins either: the message box is the input."""
-        from gamas_bot.bot import GamasBot
-
-        self.assertFalse(hasattr(GamasBot, "_reply_keyboard"))
-        for is_admin in (True, False):
-            self.assertEqual(texts.reply_menu_rows(is_admin=is_admin), [])
-
-    def test_retired_labels_stay_routable_strings(self):
-        """Old keyboards still send these labels, so they stay valid buttons."""
-        for label in (
-            texts.BTN_START_HERE,
-            texts.BTN_LIBRARY,
-            texts.BTN_WALLET,
-            texts.BTN_MORE,
-            texts.BTN_SUPPORT,
-            texts.BTN_HELP,
-            texts.BTN_ADMIN,
-            texts.BTN_OFFICE,
-        ):
-            self.assertIsInstance(label, str)
-            # Telegram rejects a keyboard button longer than a short label.
-            self.assertLessEqual(len(label), 24, label)
-            self.assertNotIn("\n", label)
 
 
 class TranscriptDocumentSpeakerRenderingTests(unittest.TestCase):

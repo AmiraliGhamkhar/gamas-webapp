@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest import mock
 
-from gamas_bot.config import (
+from gamas.config import (
     DEEPGRAM_PERSIAN_MODELS,
     DEFAULT_DEEPGRAM_MODEL,
     DEFAULT_GEMINI_MODEL,
@@ -272,7 +272,7 @@ class NoteChainPolicyTests(unittest.TestCase):
         self.assertEqual(settings.note_providers, ("avalai", "openrouter"))
 
     def test_removed_generic_note_slot_is_ignored_and_not_lent(self):
-        with self.assertLogs("gamas_bot.config", level="WARNING") as logs:
+        with self.assertLogs("gamas.config", level="WARNING") as logs:
             settings = self.settings(
                 NOTE_PROVIDER="avalai", NOTE_API_KEY="legacy-secret",
                 NOTE_BASE_URL="https://api.avalai.ir/v1", NOTE_MODEL="legacy-model",
@@ -450,7 +450,7 @@ class NoteChainPolicyTests(unittest.TestCase):
 
     def test_removed_generic_slot_does_not_configure_generation(self):
         """Legacy generic credentials cannot activate any generation route."""
-        with self.assertLogs("gamas_bot.config", level="WARNING") as logs:
+        with self.assertLogs("gamas.config", level="WARNING") as logs:
             settings = self.settings(NOTE_PROVIDER="anthropic", NOTE_API_KEY="k")
         self.assertEqual(self.slugs(settings), [])
         self.assertFalse(settings.note_configured)
@@ -477,7 +477,7 @@ class GeminiConfigurationTests(unittest.TestCase):
         self.assertEqual(note_slot_credentials(settings, "gemini"), ("g", "", "synthetic-gemini-model"))
 
     def test_legacy_thinking_budget_env_is_ignored_with_warning(self):
-        with self.assertLogs("gamas_bot.config", level="WARNING") as logs:
+        with self.assertLogs("gamas.config", level="WARNING") as logs:
             settings = self.settings(GEMINI_API_KEY="g", NOTE_GEMINI_THINKING_BUDGET="24576")
         self.assertEqual(settings.gemini_thinking_level, DEFAULT_GEMINI_THINKING_LEVEL)
         self.assertTrue(any("NOTE_GEMINI_THINKING_BUDGET" in line for line in logs.output))

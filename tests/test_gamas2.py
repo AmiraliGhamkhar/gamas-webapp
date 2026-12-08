@@ -18,41 +18,29 @@ from pathlib import Path
 
 import av
 
-from gamas_bot import billing
-from gamas_bot.artifacts import (
-    KIND_BOOKLET,
-    KIND_DOCX,
-    KIND_KEYPOINTS,
-    KIND_QUIZ,
-    KIND_TRANSCRIPT,
-    KIND_TXT,
-    callback_for,
-    delivery_markup,
-    parse_callback,
-)
-from gamas_bot.db import Database
-from gamas_bot.diarization_eval import (
+from gamas import billing
+from gamas.db import Database
+from gamas.diarization_eval import (
     character_error_rate,
     evaluate,
     optimal_label_map,
     score_diarization,
     word_error_rate,
 )
-from gamas_bot.media import (
+from gamas.media import (
     MediaInfo,
     build_extract_command,
     build_merge_command,
     choose_merge_format,
     parse_probe_output,
 )
-from gamas_bot.media_worker import (
+from gamas.media_worker import (
     STT_PREPROCESS_FILTERS,
     _transcode,
     adaptive_filters,
 )
-from gamas_bot.notes import NoteSection, StructuredNotes
-from gamas_bot.stt import PROVIDERS, order_specs_for_diarization
-from gamas_bot.transcript import (
+from gamas.stt import PROVIDERS, order_specs_for_diarization
+from gamas.transcript import (
     Paragraph,
     RawTranscript,
     SpeakerTurn,
@@ -356,115 +344,6 @@ class EvaluationTests(unittest.TestCase):
 
 # ------------------------------------------------------- delivery / markup ---
 
-class DeliveryMarkupTests(unittest.TestCase):
-    def _payloads(self, buttons):
-        from tests.test_bot import _button_data
-
-        values = []
-        for row in buttons:
-            for button in row:
-                data = _button_data(button)
-                values.append(data.decode() if isinstance(data, bytes) else str(button.text))
-        return values
-
-    def test_every_artifact_has_an_independent_button(self):
-        buttons = delivery_markup(
-            reference="GMS-7", speakers=2, has_booklet=True,
-            kinds={KIND_BOOKLET, KIND_DOCX, KIND_TRANSCRIPT, KIND_TXT,
-                   KIND_KEYPOINTS, KIND_QUIZ},
-            item_id=11,
-        )
-        payloads = self._payloads(buttons)
-        for kind in ("booklet", "docx", "transcript", "txt", "keypoints"):
-            self.assertIn(f"art:GMS-7:{kind}", payloads)
-        self.assertIn("quiz:new:11", payloads)
-        self.assertFalse(any("استودیو" in str(p) for p in payloads))
-
-    def test_learning_buttons_are_hidden_when_generation_is_not_configured(self):
-        buttons = delivery_markup(
-            reference="GMS-7",
-            speakers=0,
-            has_booklet=True,
-            kinds={KIND_BOOKLET, KIND_QUIZ},
-            item_id=11,
-            learning_available=False,
-        )
-        payloads = self._payloads(buttons)
-        self.assertNotIn("quiz:new:11", payloads)
-        self.assertNotIn("fc:ai:11", payloads)
-
-    def test_no_dead_buttons_when_an_artifact_is_missing(self):
-        buttons = delivery_markup(
-            reference="GMS-7", speakers=1, has_booklet=False,
-            kinds={KIND_TRANSCRIPT, KIND_TXT},
-        )
-        payloads = self._payloads(buttons)
-        self.assertNotIn("art:GMS-7:booklet", payloads)
-        self.assertFalse(any("quiz" in p for p in payloads))
-        self.assertEqual(parse_callback("art:GMS-7:txt"), ("GMS-7", "txt"))
-        self.assertEqual(callback_for("GMS-7", "txt"), b"art:GMS-7:txt")
-
-    def test_delivery_screen_offers_the_20_question_pack(self):
-        from gamas_bot import texts
-
-        body = texts.delivery_screen(
-            reference="GMS-7", speakers=2, has_booklet=True, has_keypoints=True,
-        )
-        # The offer is the concrete pack the button opens, not a generic "quiz".
-        self.assertIn("۲۰ سؤال نمونه", body)
-        self.assertEqual(texts.BTN_QUIZ_FROM_BOOKLET, "🧪 ۲۰ سؤال نمونه")
-        self.assertNotIn("استودیو", body)
-        self.assertNotIn("فلش", body)
-
-    def test_delivery_copy_only_names_artifacts_that_have_buttons(self):
-        from gamas_bot import texts
-
-        body = texts.delivery_screen(
-            reference="GMS-9",
-            speakers=None,
-            has_booklet=False,
-            has_keypoints=False,
-            has_transcript=False,
-            has_txt=True,
-            has_docx=False,
-            has_learning_item=False,
-        )
-        self.assertIn(texts.DELIVERY_ROW_TXT, body)
-        self.assertNotIn(texts.DELIVERY_ROW_TRANSCRIPT, body)
-        self.assertNotIn(texts.DELIVERY_ROW_BOOKLET, body)
-        self.assertNotIn(texts.DELIVERY_ROW_DOCX, body)
-        self.assertNotIn("استودیو", body)
-        self.assertNotIn(texts.DELIVERY_ROW_LEARNING, body)
-        self.assertNotIn(texts.DELIVERY_SPEAKERS_NONE, body)
-
-    def test_delivery_screen_explains_unavailable_learning_without_offering_it(self):
-        from gamas_bot import texts
-
-        body = texts.delivery_screen(
-            reference="GMS-7",
-            speakers=0,
-            has_booklet=True,
-            learning_available=False,
-        )
-        self.assertNotIn(texts.DELIVERY_ROW_LEARNING, body)
-        self.assertIn(texts.LEARNING_GENERATION_UNAVAILABLE, body)
-
-    def test_booklet_contract_excludes_transcript_metadata(self):
-        notes = StructuredNotes(
-            title="جزوه",
-            summary="خلاصه",
-            sections=(NoteSection(heading="مبحث", paragraphs=("محتوای آموزشی",)),),
-            final_review=("محتوای آموزشی",),
-        )
-        payload = notes.to_payload()
-        forbidden = {
-            "speaker", "speakers", "speaker_id", "speaker_name", "speaker_turn",
-            "timeline", "timestamp", "timestamps", "start_time", "end_time",
-        }
-        self.assertFalse(forbidden & set(payload))
-        restored = StructuredNotes.from_payload(payload)
-        self.assertFalse(any(field in forbidden for field in restored.__dataclass_fields__))
-        self.assertNotIn("گویندگان", notes.to_markdown())
 
 
 # --------------------------------------------------------- DB / migration ---

@@ -35,7 +35,7 @@ add that ID to the private environment and restart the WSGI/worker processes.
 Do not convert legacy Telegram IDs into admin grants automatically.
 
 Web registration, login, sessions and password recovery are served by
-`gamas_bot/webapp_api.py` over opaque, HttpOnly session cookies with
+`gamas/webapp_api.py` over opaque, HttpOnly session cookies with
 double-submit CSRF (see [API contract](../API_CONTRACT.md#web-sessions)). There is
 no Telegram `initData` authentication path. Web accounts continue to use the
 existing ownership key; legacy identity and transaction rows are not rewritten
@@ -44,7 +44,7 @@ existing ownership key; legacy identity and transaction rows are not rewritten
 ### One-time-code delivery
 
 OTP codes (email verification and password recovery) travel through the
-provider-independent `OtpSender` interface in `gamas_bot/otp_delivery.py`.
+provider-independent `OtpSender` interface in `gamas/otp_delivery.py`.
 `GAMAS_OTP_PROVIDER` selects the channel (`auto` by default: smtp, then http,
 then the outbox):
 
@@ -109,7 +109,7 @@ working until all of these pass with the real provider credentials:
 
 The public website and API are same-origin under `/`; browser requests use
 relative `/api/v1/*` paths. Configure the WSGI host to serve the built
-`miniapp/dist` assets and keep the SQLite database, uploads, receipts and
+`web/dist` assets and keep the SQLite database, uploads, receipts and
 artifacts outside all public document roots. See [Deployment](DEPLOYMENT.md).
 
 ## Learning validation
@@ -145,12 +145,12 @@ tuning variables (all have safe defaults for a 2 GB cPanel/shared Linux host):
 - `JOB_MAX_PAYLOAD_BYTES` (default `65536`, range `1024..1048576`): maximum
   serialized UTF-8 JSON size per job payload.
 - `JOB_SHUTDOWN_GRACE_SECONDS` (default `30`, range `0..300`): time a stopping
-  standalone worker (`python -m gamas_bot.job_worker`) waits for in-flight jobs
+  standalone worker (`python -m gamas.job_worker`) waits for in-flight jobs
   before cancelling and releasing their leases back to `queued`.
 
 ## Online web payment gateways
 
-`gamas_bot/payment_gateway.py` implements stdlib-only (`urllib.request`) adapters
+`gamas/payment_gateway.py` implements stdlib-only (`urllib.request`) adapters
 for Iranian Shaparak aggregators so the WSGI app requires no third-party payment
 SDKs:
 

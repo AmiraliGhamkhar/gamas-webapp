@@ -12,15 +12,15 @@ from docx import Document
 from pptx import Presentation
 from reportlab.pdfgen import canvas
 
-from gamas_bot import llm, notes as n
-from gamas_bot.artifact_validation import validate_docx_artifact, validate_pdf_artifact
-from gamas_bot.doc_extract import chunk_sections, extract_document
-from gamas_bot.document_model import NormalizedDocument
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx
-from gamas_bot.notes_pdf import build_notes_pdf
-from gamas_bot.office import read_text_file
-from gamas_bot.office_notes import generate_full_booklet, office_source_chunks
-from gamas_bot.review_sheet import render_booklet_review
+from gamas import llm, notes as n
+from gamas.artifact_validation import validate_docx_artifact, validate_pdf_artifact
+from gamas.doc_extract import chunk_sections, extract_document
+from gamas.document_model import NormalizedDocument
+from gamas.docx_export import DocumentMeta, build_notes_docx
+from gamas.notes_pdf import build_notes_pdf
+from gamas.office import read_text_file
+from gamas.office_notes import generate_full_booklet, office_source_chunks
+from gamas.review_sheet import render_booklet_review
 from tests.support import docx_text, make_settings
 from tests.test_notes import FakeSession, _FakeResponse
 
@@ -86,7 +86,7 @@ def test_extracted_file_reaches_verified_office_booklet_and_real_renderers(kind,
     session = FakeSession([json.dumps(payload)])
     settings = make_settings(db_path=tmp_path / "usage.sqlite", avalai_api_key="fake-key", note_compile=False,
                              note_strict_grounding=strict)
-    with patch("gamas_bot.booklet.outline.complete_json", side_effect=_outline_provider):
+    with patch("gamas.booklet.outline.complete_json", side_effect=_outline_provider):
         booklet, fallback = asyncio.run(generate_full_booklet(chunks, title="Plants", settings=settings,
                                                             session=session, source_type=kind))
     assert not fallback
@@ -99,7 +99,7 @@ def test_extracted_file_reaches_verified_office_booklet_and_real_renderers(kind,
     validate_pdf_artifact(pdf)
     validate_docx_artifact(docx)
     assert CONTENT[-1] in docx_text(docx)
-    with patch("gamas_bot.review_sheet.complete_json", side_effect=AssertionError("render must be offline")):
+    with patch("gamas.review_sheet.complete_json", side_effect=AssertionError("render must be offline")):
         review = asyncio.run(render_booklet_review(booklet, reference="TEST"))
     assert review and b'<html lang="fa" dir="rtl">' in review.content
     assert len(session.calls) == before
@@ -137,7 +137,7 @@ def test_editor_runs_before_bounded_repair_and_incomplete_artifact_is_retained(t
 
     settings = make_settings(db_path=tmp_path / "usage.sqlite", avalai_api_key="fake-key", note_compile=True,
                              note_strict_grounding=True)
-    with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider), \
+    with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
          patch.object(n, "complete_json", provider), patch.object(n, "COMPILE_MIN_NOTES_CHARS", 0):
         result = asyncio.run(n.structure_document(source, settings, object()))
     assert activity == ["BOOKLET_GENERATION", "BOOKLET_GENERATION", "BOOKLET_COMPILE", "BOOKLET_REPAIR"]
@@ -153,7 +153,7 @@ def test_attempt_telemetry_has_stage_retry_exact_counts_estimates_and_no_content
     # A rate-limit response is known not to have completed a generation, so
     # failover is safe; 5xx responses are intentionally treated as ambiguous.
     session = FakeSession([_FakeResponse(429, {"error": {"message": "rate limited"}}), _wire_reply("{}", exact=True)])
-    with caplog.at_level(logging.INFO, logger="gamas_bot.llm"), patch.object(llm, "_retry_delay_seconds", return_value=0):
+    with caplog.at_level(logging.INFO, logger="gamas.llm"), patch.object(llm, "_retry_delay_seconds", return_value=0):
         assert asyncio.run(llm.complete_json(session, settings, task="BOOKLET_VERIFY",
                                              system="PRIVATE INSTRUCTIONS", user="PRIVATE CONTENT")) == {}
         session = FakeSession([_wire_reply("not-json-but-has-text"), "{}"])

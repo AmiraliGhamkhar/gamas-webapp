@@ -10,9 +10,9 @@ from unittest import mock
 import aiohttp
 
 
-from gamas_bot import llm
-from gamas_bot.config import DEFAULT_AVALAI_MODEL, DEFAULT_GEMINI_MODEL, note_routes
-from gamas_bot.llm import (
+from gamas import llm
+from gamas.config import DEFAULT_AVALAI_MODEL, DEFAULT_GEMINI_MODEL, note_routes
+from gamas.llm import (
     LLMAuthError,
     LLMContextOverflowError,
     LLMOutputBudgetError,
@@ -316,7 +316,7 @@ class RequestBuildingTests(unittest.TestCase):
     def test_removed_anthropic_provider_cannot_build_a_request(self):
         """Anthropic was removed from the allowlist: no dialect, no request."""
         with self.assertRaises(ValueError):
-            from gamas_bot.llm_profiles import get_provider_profile
+            from gamas.llm_profiles import get_provider_profile
             get_provider_profile("anthropic")
         self.assertNotIn("anthropic", llm.DIALECTS)
         # The active dialects are exactly the two styles the approved providers use.
@@ -438,7 +438,7 @@ def routed_settings(**overrides):
     """Settings whose only eligible note providers are AvalAI and OpenRouter.
 
     The default order and both providers' documented API shapes come from
-    ``gamas_bot.config``; nothing here is inferred from a provider name.
+    ``gamas.config``; nothing here is inferred from a provider name.
     """
     base = {
         "note_providers": ("avalai", "openrouter"),
@@ -531,7 +531,7 @@ class CompleteTests(unittest.IsolatedAsyncioTestCase):
             "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150},
         })])
         settings = make_settings(avalai_api_key="avalai-test-key")
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             result = await complete(session, settings, system="S", user="U")
         self.assertEqual(result, "answer")
         # The served model and its real token counts reach the operator log;
@@ -558,7 +558,7 @@ class CompleteTests(unittest.IsolatedAsyncioTestCase):
             avalai_api_key="av-secret",
             note_ttfb_timeout=0.0,
         )
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             result = await complete(session, settings, system="S", user="U")
         self.assertEqual(result, "answer")
         usage_lines = [line for line in logs.output if "note provider usage" in line]
@@ -584,7 +584,7 @@ class CompleteTests(unittest.IsolatedAsyncioTestCase):
             "choices": [{"message": {"content": "answer"}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
         })])
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             result = await complete(session, make_settings(avalai_api_key="avalai-test-key"), system="S", user="U")
         self.assertEqual(result, "answer")
         self.assertFalse(any("\n" in line for line in logs.output), logs.output)
@@ -606,7 +606,7 @@ class CompleteTests(unittest.IsolatedAsyncioTestCase):
             "message": "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead."
         }})
         session = FakeSession([rejected, chat_answer("recovered")])
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             result = await complete(session, make_settings(avalai_api_key="avalai-test-key"), system="S", user="U")
         self.assertEqual(result, "recovered")
         self.assertEqual(len(session.calls), 2)
@@ -781,7 +781,7 @@ class CompleteTests(unittest.IsolatedAsyncioTestCase):
 
 class CompleteJsonTests(unittest.IsolatedAsyncioTestCase):
     async def test_json_can_refuse_to_wait_for_provider_capacity(self):
-        from gamas_bot import llm
+        from gamas import llm
         settings = make_settings(
             avalai_api_key="avalai-test-key",
         )
@@ -799,7 +799,7 @@ class CompleteJsonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pool.acquire_any.await_args.kwargs["timeout"], 0.0)
 
     async def test_per_call_output_limit_shares_original_capacity_pool(self):
-        from gamas_bot import llm
+        from gamas import llm
         session = FakeSession([FakeResponse(200, {
             "choices": [{"message": {"content": '{"ok": true}'}}]
         })])

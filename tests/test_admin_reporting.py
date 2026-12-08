@@ -23,15 +23,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot.bot import GamasBot, classify_failure
-from gamas_bot.db import MIGRATIONS_DIR, Database
-from gamas_bot.jobs import Job, JobQueue
-from gamas_bot.media import MediaToolError
-from gamas_bot.office import OfficeError
-from gamas_bot.stt import STTError
-from gamas_bot.telegram_text import TELEGRAM_TEXT_LIMIT
-from tests.support import FakeCallbackEvent, FakeTelegramClient, make_settings
-from tests.test_bot import menu_payloads
+from gamas.db import MIGRATIONS_DIR, Database
+from tests.support import make_settings
 
 USER_ID = 555
 ADMIN_ID = 1
@@ -578,29 +571,12 @@ class StatusStampTests(ReportingTestCase):
         self.assertEqual(rows[0][0], "deepgram")
 
 
-class FailureClassificationTests(unittest.TestCase):
-    def test_explicit_types_win_over_the_stage(self):
-        self.assertEqual(classify_failure("uploading", STTError("x")), "stt")
-        self.assertEqual(classify_failure("transcribing", MediaToolError("x")), "media")
-        self.assertEqual(classify_failure("transcribing", OfficeError("x")), "input")
-        self.assertEqual(classify_failure("downloading", sqlite3.OperationalError("x")), "database")
-
-    def test_stage_decides_for_generic_failures(self):
-        self.assertEqual(classify_failure("downloading", RuntimeError("x")), "download")
-        self.assertEqual(classify_failure("transcribing", RuntimeError("x")), "stt")
-        self.assertEqual(classify_failure("generating_notes", RuntimeError("x")), "notes")
-        self.assertEqual(classify_failure("queued", RuntimeError("x")), "internal")
-
-    def test_user_visible_errors_are_input_problems(self):
-        self.assertEqual(classify_failure("transcribing", ValueError("bad file")), "input")
-
-
 class ProviderMetricTests(unittest.IsolatedAsyncioTestCase):
     """The health panel's timeout/rate-limit counts come from the error kind."""
 
     async def test_transient_kind_drives_the_metric_bucket(self):
-        from gamas_bot import stt as stt_module
-        from gamas_bot.metrics import METRICS
+        from gamas import stt as stt_module
+        from gamas.metrics import METRICS
 
         stt_module.reset_cooldowns()
         before = METRICS.snapshot()["providers"].get("stt", {}).get("bench", {})
@@ -631,13 +607,13 @@ class ProviderMetricTests(unittest.IsolatedAsyncioTestCase):
         stt_module.reset_cooldowns()
 
     async def test_unknown_kind_falls_back_to_server_error(self):
-        from gamas_bot import stt as stt_module
+        from gamas import stt as stt_module
 
         error = stt_module.STTTransientError("x", kind="not-a-bucket")
         self.assertEqual(error.kind, "server_error")
 
     async def test_provider_with_no_completed_attempts_has_no_success_rate(self):
-        from gamas_bot.metrics import METRICS
+        from gamas.metrics import METRICS
 
         METRICS.record_provider_event("llm", "idle-provider", "connection_error")
         stats = METRICS.snapshot()["providers"]["llm"]["idle-provider"]
@@ -646,7 +622,7 @@ class ProviderMetricTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats["connection_errors"], 1)
 
     async def test_provider_error_remembers_its_timestamp(self):
-        from gamas_bot.metrics import METRICS
+        from gamas.metrics import METRICS
 
         METRICS.record_provider_event("stt", "bench", "quota_exhausted")
         last = METRICS.snapshot()["last_provider_error"]
@@ -671,7 +647,7 @@ class RuntimeMetricsPersistenceTests(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     async def test_store_and_load_round_trip(self):
-        from gamas_bot.metrics import MetricsCollector
+        from gamas.metrics import MetricsCollector
 
         collector = MetricsCollector()
         collector.record_provider_event("llm", "avalai", "timeout")
@@ -706,195 +682,5 @@ class RuntimeMetricsPersistenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.db.load_runtime_metrics(), {})
 
 
-class AdminScreenTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        root = Path(self._tmp.name)
-        self.settings = make_settings(
-            db_path=root / "bot.db",
-            temp_dir=root / "tmp",
-            admin_ids=frozenset({ADMIN_ID}),
-        )
-        self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
-        self.db = Database(self.settings.db_path)
-        await self.db.connect()
-        await self.db.ensure_user(ADMIN_ID)
-        await self.db.ensure_user(USER_ID)
-        self.bot = GamasBot(self.settings)
-        self.bot.db = self.db
-        self.client = FakeTelegramClient()
-
-    async def asyncTearDown(self):
-        await self.bot.shutdown()
-        await self.db.close()
-        self._tmp.cleanup()
-
-    def press(self, data: bytes, user_id: int = ADMIN_ID) -> FakeCallbackEvent:
-        return FakeCallbackEvent(self.client, data=data, chat_id=user_id)
-
-    async def test_every_screen_renders_within_telegram_limits(self):
-        for data in (
-            b"adm:home",
-            b"adm:ov:today",
-            b"adm:ov:30d",
-            b"adm:ov:all",
-            b"adm:ovu:7d",
-            b"adm:ovp:7d",
-            b"adm:ovpay:7d",
-            b"adm:ovs:7d",
-        ):
-            event = self.press(data)
-            await self.bot._handle_callback(event)
-            self.assertTrue(event.edits, data)
-            text = event.edits[-1]["text"]
-            self.assertLessEqual(len(text), TELEGRAM_TEXT_LIMIT, data)
-            self.assertNotIn("None", text, data)
-
-    async def test_every_screen_carries_the_window_selector_and_a_way_back(self):
-        for section in (b"ov", b"ovu", b"ovp", b"ovpay", b"ovs"):
-            event = self.press(b"adm:" + section + b":7d")
-            await self.bot._handle_callback(event)
-            payloads = menu_payloads(event.edits[-1]["buttons"])
-            self.assertIn(b"adm:home", payloads)
-            if section == b"ovs":
-                # The system screen is a live snapshot, not a windowed
-                # report: it carries no period selector (it used to render
-                # identical content for every period). The period only
-                # travels to the processing detail screen.
-                self.assertNotIn(b"adm:ovs:today", payloads)
-                self.assertNotIn(b"adm:ovs:all", payloads)
-                self.assertTrue(
-                    any(data.startswith(b"adm:hub:sys:proc:") for data in payloads)
-                )
-                continue
-            self.assertIn(b"adm:" + section + b":today", payloads)
-            self.assertIn(b"adm:" + section + b":all", payloads)
-
-    async def test_non_admin_cannot_open_any_report_screen(self):
-        for data in (b"adm:home", b"adm:ovp:7d", b"adm:ovpay:7d", b"adm:ovs:7d", b"adm:ovu:all"):
-            event = self.press(data, user_id=USER_ID)
-            await self.bot._handle_callback(event)
-            self.assertEqual(event.edits, [], data)
-            self.assertTrue(event.answers, data)
-            self.assertTrue(event.answers[-1][1], data)
-
-    async def test_forged_window_is_refused_without_rendering(self):
-        event = self.press(b"adm:ovp:90d")
-        await self.bot._handle_callback(event)
-        self.assertEqual(event.edits, [])
-        self.assertTrue(event.answers[-1][1])
-        self.assertIn("نامعتبر", event.answers[-1][0])
-
-    async def test_unknown_section_is_refused(self):
-        event = self.press(b"adm:ovx:7d")
-        await self.bot._handle_callback(event)
-        self.assertEqual(event.edits, [])
-        self.assertTrue(event.answers[-1][1])
-
-    async def test_pending_review_and_failures_appear_in_attention(self):
-        await self.db.sync_plans([
-            {"code": "paid_5h_30d", "hours": 5, "price": 50000, "validity_days": 30},
-        ])
-        await self.db._write(
-            "INSERT INTO payments(user_id, plan_code, status, receipt_path, created_at, "
-            "purchased_seconds, purchased_price, purchased_validity_days) "
-            "VALUES (?, 'paid_5h_30d', 'pending_review', 'r.jpg', ?, 18000, 50000, 30)",
-            (USER_ID, iso_at(timedelta(minutes=-30))),
-        )
-        await self.db._write(
-            "INSERT INTO submissions(user_id, kind, status, created_at, finished_at, error_kind) "
-            "VALUES (?, 'audio', 'failed', ?, ?, 'stt')",
-            (USER_ID, iso_at(timedelta(minutes=-30)), iso_at(timedelta(minutes=-29))),
-        )
-        event = self.press(b"adm:home")
-        await self.bot._handle_callback(event)
-        text = event.edits[-1]["text"]
-        self.assertIn("در انتظار بررسی رسید", text)
-        self.assertIn("ناموفق در این بازه", text)
-        self.assertIn("تبدیل گفتار به متن", text)
-
-        processing = self.press(b"adm:ovp:7d")
-        await self.bot._handle_callback(processing)
-        self.assertIn("خطاهای بازه", processing.edits[-1]["text"])
-        self.assertIn("تبدیل گفتار به متن", processing.edits[-1]["text"])
-
-    async def test_processing_screen_reports_unrecorded_when_no_data(self):
-        event = self.press(b"adm:ovp:7d")
-        await self.bot._handle_callback(event)
-        text = event.edits[-1]["text"]
-        self.assertIn("داده‌ای ثبت نشده", text)
-        self.assertNotIn("نرخ موفقیت: ۰٪", text)
-
-    async def test_queue_and_activity_sections_are_labelled_as_such(self):
-        event = self.press(b"adm:ovs:7d")
-        await self.bot._handle_callback(event)
-        text = event.edits[-1]["text"]
-        self.assertIn("سلامت سیستم", text)
-        self.assertIn("خطاهای پایگاه‌داده", text)
-        self.assertIn("آخرین پردازش موفق", text)
-
-    async def test_system_screen_shows_operator_actionable_provider_errors(self):
-        from gamas_bot.metrics import METRICS
-
-        METRICS.record_provider_event("llm", "avalai", "connection_error")
-        METRICS.record_provider_event("llm", "avalai", "quota_exhausted")
-        METRICS.record_provider_event("llm", "avalai", "auth_error")
-        event = self.press(b"adm:ovs:7d")
-        await self.bot._handle_callback(event)
-        text = event.edits[-1]["text"]
-        self.assertIn("اتصال", text)
-        self.assertIn("سهمیه", text)
-        self.assertIn("احراز هویت", text)
-        self.assertIn("آخرین خطای ارائه‌دهنده", text)
-
-    async def test_processing_screen_shows_partial_issues_in_persian(self):
-        await self.db._write(
-            "INSERT INTO submissions(user_id, kind, filename, status, error, "
-            "duration_seconds, created_at, started_at, finished_at, error_kind) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                USER_ID, "audio", "f.wav", "partial", "x", 600.0,
-                iso_at(timedelta(minutes=-30)), iso_at(timedelta(minutes=-29)),
-                iso_at(timedelta(minutes=-25)), "notes_quality",
-            ),
-        )
-        await self.db._write(
-            "INSERT INTO submissions(user_id, kind, filename, status, error, "
-            "duration_seconds, created_at, started_at, finished_at, error_kind) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                USER_ID, "audio", "f.wav", "failed", "y", 600.0,
-                iso_at(timedelta(minutes=-30)), iso_at(timedelta(minutes=-29)),
-                iso_at(timedelta(minutes=-25)), None,
-            ),
-        )
-        event = self.press(b"adm:ovp:7d")
-        await self.bot._handle_callback(event)
-        text = event.edits[-1]["text"]
-        self.assertIn("تحویل ناقص", text)
-        self.assertIn("کیفیت جزوه", text)
-        self.assertIn("طبقه‌بندی‌نشده", text)
-        self.assertNotIn("unclassified", text)
-        self.assertNotIn("اعتبار", text.split("⏱ زمان")[1].split("🚨")[0])
-
-    async def test_duration_text_is_a_duration_not_credits(self):
-        from gamas_bot.bot_admin import AdminWorkflowMixin
-
-        self.assertEqual(AdminWorkflowMixin._duration_text(300), "۵ دقیقه")
-        self.assertEqual(AdminWorkflowMixin._duration_text(90), "۱ دقیقه و ۳۰ ثانیه")
-        self.assertEqual(AdminWorkflowMixin._duration_text(None), "—")
-
-
-class QueueHealthTests(unittest.IsolatedAsyncioTestCase):
-    """The dashboard reports live queue state, not a cached copy of it."""
-
-    async def test_job_queue_exposes_pending_and_active_counts(self):
-        async def worker(job: Job) -> None:  # pragma: no cover - never drained
-            return None
-
-        queue = JobQueue(max_queued=4, max_active=1, worker=worker)
-        self.assertEqual(queue.pending, 0)
-        self.assertEqual(queue.active_count, 0)
-        queue.submit(Job(submission_id=1, user_id=1, kind="audio", filename="a.wav"))
-        self.assertEqual(queue.pending, 1)
-        await queue.shutdown()
+if __name__ == "__main__":
+    unittest.main()

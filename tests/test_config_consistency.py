@@ -21,8 +21,8 @@ from pathlib import Path
 from urllib.parse import unquote
 from unittest import mock
 
-from gamas_bot import config
-from gamas_bot.config import PLAN_ENV_FIELDS, PROJECT_DIR, from_env
+from gamas import config
+from gamas.config import PLAN_ENV_FIELDS, PROJECT_DIR, from_env
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
@@ -34,9 +34,9 @@ ENV_LINE = re.compile(r"^#?\s*([A-Z0-9_]+)=(.*)$", re.M)
 #: Variables documented in ``.env.example`` that are read outside ``config.py``.
 #: Keep this list minimal: each entry must be a real ``os.environ`` read in the
 #: codebase (checked by hand in review). ``GAMAS_DB_REUSE`` is read by
-#: ``gamas_bot.db_broker``; ``GAMAS_BUILD_POOL``/``GAMAS_BUILD_POOL_SIZE`` by
-#: ``gamas_bot.cpu_pool``; ``GAMAS_ENV`` and the ``GAMAS_OTP_*`` delivery
-#: provider variables by ``gamas_bot.otp_delivery``.
+#: ``gamas.db_broker``; ``GAMAS_BUILD_POOL``/``GAMAS_BUILD_POOL_SIZE`` by
+#: ``gamas.cpu_pool``; ``GAMAS_ENV`` and the ``GAMAS_OTP_*`` delivery
+#: provider variables by ``gamas.otp_delivery``.
 EXTRA_DOCUMENTED: frozenset[str] = frozenset(
     {
         "GAMAS_DB_REUSE",
@@ -246,7 +246,7 @@ class EnvExampleCoverageTests(unittest.TestCase):
         self.assertEqual(unknown, [], f".env.example documents unused variables: {unknown}")
 
     def test_repair_budget_is_zero_disableable_and_hard_capped(self):
-        from gamas_bot.config import MAX_NOTE_REPAIR_BUDGET
+        from gamas.config import MAX_NOTE_REPAIR_BUDGET
 
         for raw, expected in (("0", 0), ("3", 3), ("100", MAX_NOTE_REPAIR_BUDGET)):
             with self.subTest(raw=raw), mock.patch.dict(
@@ -531,8 +531,8 @@ class RemovedMiniAppTests(unittest.TestCase):
         import importlib.util
 
         for module in (
-            "gamas_bot.mini_app",
-            "gamas_bot.mini_app_store",
+            "gamas.mini_app",
+            "gamas.mini_app_store",
             "scripts.mini_app_wsgi",
             "scripts.mini_app_bench",
         ):
@@ -555,19 +555,19 @@ class RemovedLeaderboardTests(unittest.TestCase):
         import importlib.util
 
         for module in (
-            "gamas_bot.bot",
-            "gamas_bot.bot_learning",
-            "gamas_bot.bot_ui",
-            "gamas_bot.telegram_auth",
-            "gamas_bot.telegram_transfer",
-            "gamas_bot.telegram_text",
-            "gamas_bot.texts",
+            "gamas.bot",
+            "gamas.bot_learning",
+            "gamas.bot_ui",
+            "gamas.telegram_auth",
+            "gamas.telegram_transfer",
+            "gamas.telegram_text",
+            "gamas.texts",
         ):
             with self.subTest(module=module):
                 self.assertIsNone(importlib.util.find_spec(module))
 
     def test_retired_leaderboard_and_revision_symbols_are_absent(self):
-        from gamas_bot import db_core, db_learning
+        from gamas import db_core, db_learning
 
         for name in ("leaderboard_top", "leaderboard_rank", "leaderboard_admin_top"):
             with self.subTest(module="db_learning", name=name):
@@ -580,10 +580,10 @@ class VersionConsistencyTests(unittest.TestCase):
     def test_package_version_matches_pyproject(self):
         import tomllib
 
-        import gamas_bot
+        import gamas
 
         data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(gamas_bot.__version__, data["project"]["version"])
+        self.assertEqual(gamas.__version__, data["project"]["version"])
 
 
 if __name__ == "__main__":

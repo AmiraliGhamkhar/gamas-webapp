@@ -1,4 +1,4 @@
-"""Verification tests for the SOLID refactoring seams across ``gamas_bot``."""
+"""Verification tests for the SOLID refactoring seams across ``gamas``."""
 
 from __future__ import annotations
 
@@ -9,22 +9,17 @@ import unittest
 
 import aiohttp
 
-from gamas_bot import intake, llm, stt
-from gamas_bot.bot import GamasBot
-from gamas_bot.bot_deps import BotDependencies
-from gamas_bot.capacity import CooldownRegistry, LoopCooldownRegistry
-from gamas_bot.config import NoteRoute
-from gamas_bot.conversation_state import ConversationStateStore
-from gamas_bot.db import Database
-from gamas_bot.media import MediaInfo
-from gamas_bot.office import OfficeSession
-from gamas_bot.llm_profiles import (
+from gamas import llm, stt
+from gamas.capacity import CooldownRegistry, LoopCooldownRegistry
+from gamas.config import NoteRoute
+from gamas.db import Database
+from gamas.llm_profiles import (
     PROVIDER_PROFILES,
     ProviderCapabilityProfile,
     get_provider_profile,
     register_provider_profile,
 )
-from gamas_bot.protocols import (
+from gamas.protocols import (
     BillingStoreProtocol,
     DocumentStoreProtocol,
     LLMProviderDialect,
@@ -37,9 +32,8 @@ from gamas_bot.protocols import (
     SupportStoreProtocol,
     UserStoreProtocol,
 )
-from gamas_bot.routing import CallbackRouter
-from gamas_bot.transcript import RawTranscript
-from tests.support import FakeTelegramClient, make_settings
+from gamas.transcript import RawTranscript
+from tests.support import make_settings
 
 
 class CooldownRegistryTests(unittest.TestCase):
@@ -169,127 +163,10 @@ class OpenClosedRegistryTests(unittest.IsolatedAsyncioTestCase):
             llm.DIALECTS.clear()
             llm.DIALECTS.update(orig)
 
-    def test_custom_failure_rule_registers_with_precedence(self) -> None:
-        class CustomDomainError(RuntimeError):
-            pass
-
-        orig = list(intake.FAILURE_CLASSIFICATION_RULES)
-        try:
-            intake.register_failure_rule(
-                (CustomDomainError,),
-                "custom_domain_kind",
-            )
-            self.assertEqual(
-                intake.classify_failure("transcribing", CustomDomainError("x")),
-                "custom_domain_kind",
-            )
-        finally:
-            intake.FAILURE_CLASSIFICATION_RULES[:] = orig
 
 
-class CallbackRouterAndStateTests(unittest.IsolatedAsyncioTestCase):
-    async def test_callback_router_prefers_exact_then_longest_prefix(self) -> None:
-        router = CallbackRouter()
-        calls: list[str] = []
-
-        async def _rec(tag: str, data: str) -> None:
-            calls.append(f"{tag}:{data}")
-
-        router.register_prefix("lib:", lambda _e, _u, d: _rec("short", d))
-        router.register_prefix("lib:docs", lambda _e, _u, d: _rec("long", d))
-        router.register_exact("lib:docs", lambda _e, _u, d: _rec("exact", d))
-
-        self.assertTrue(await router.dispatch(None, 1, "lib:docs"))
-        self.assertTrue(await router.dispatch(None, 1, "lib:docs:2"))
-        self.assertTrue(await router.dispatch(None, 1, "lib:3"))
-        self.assertFalse(await router.dispatch(None, 1, "unknown:1"))
-        self.assertEqual(calls, ["exact:lib:docs", "long:lib:docs:2", "short:lib:3"])
-
-    async def test_conversation_state_store_disarm_boundaries(self) -> None:
-        store = ConversationStateStore()
-        store.pending_payments[7] = 99
-        store.support_states[7] = ("new", "technical")
-        store.pending_broadcast.add(7)
-        store.pending_reject_reason[7] = 55
-
-        store.on_callback_navigation(7, "library")
-        self.assertNotIn(7, store.pending_payments)
-        self.assertNotIn(7, store.support_states)
-        self.assertNotIn(7, store.pending_broadcast)
-        self.assertNotIn(7, store.pending_reject_reason)
-
-        store.support_admin_states[7] = 12
-        store.disarm_admin_command_prompts(7)
-        self.assertNotIn(7, store.support_admin_states)
-
-    async def test_reply_menu_navigation_clears_prompts_but_can_keep_office_draft(self) -> None:
-        store = ConversationStateStore()
-        office = OfficeSession()
-        store.pending_payments[7] = 99
-        store.pending_broadcast.add(7)
-        store.support_states[7] = ("new", "technical", 0.0)
-        store.support_admin_states[7] = (12, 0.0)
-        store.pending_reject_reason[7] = 55
-        store.pending_user_search.add(7)
-        store.pending_free_reset[7] = 42
-        store.office_sessions[7] = office
-
-        store.reset_on_reply_navigation(7, preserve_office_session=True)
-
-        self.assertNotIn(7, store.pending_payments)
-        self.assertNotIn(7, store.pending_broadcast)
-        self.assertNotIn(7, store.support_states)
-        self.assertNotIn(7, store.support_admin_states)
-        self.assertNotIn(7, store.pending_reject_reason)
-        self.assertNotIn(7, store.pending_user_search)
-        self.assertNotIn(7, store.pending_free_reset)
-        self.assertIs(store.office_sessions[7], office)
 
 
-class BotDependencyInjectionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_gamas_bot_accepts_injected_collaborators_without_monkeypatching(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            audio = root / "clip.mp3"
-            audio.write_bytes(b"ID3-fake")
-            probed_paths: list[Path] = []
-
-            async def fake_probe(path: Path, _settings) -> MediaInfo:
-                probed_paths.append(path)
-                return MediaInfo(has_audio=True, duration=15.0, audio_codec="mp3")
-
-            prepared: list[Path] = []
-
-            async def fake_extract(source: Path, _workdir, _settings, **_kwargs) -> Path:
-                # Gamas 2.0 preprocessing is mandatory, so a valid MP3 is
-                # re-encoded through the injected media worker instead of
-                # being uploaded as-is.
-                prepared.append(source)
-                return source
-
-            deps = BotDependencies(
-                probe_media_fn=fake_probe,
-                needs_transcode_fn=lambda _name, _info: False,
-                extract_audio_track_fn=fake_extract,
-            )
-            settings = make_settings(
-                session_path=root / "gamas",
-                db_path=root / "bot.db",
-                temp_dir=root / "tmp",
-                receipt_dir=root / "receipts",
-            )
-            db = Database(settings.db_path)
-            client = FakeTelegramClient()
-            bot = GamasBot(settings, db=db, client=client, deps=deps)
-
-            result = await bot._prepare_audio(audio, root, "clip.mp3", "audio")
-            self.assertEqual(result, audio)
-            self.assertEqual(probed_paths, [audio])
-            self.assertEqual(prepared, [audio])
-            self.assertIs(bot.db, db)
-            self.assertIs(bot.client, client)
-            self.assertIs(bot.deps, deps)
-            _ = asyncio.sleep
 
 
 class ProviderProfileProtocolTests(unittest.TestCase):

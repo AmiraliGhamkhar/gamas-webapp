@@ -27,7 +27,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gamas_bot.db import Database
+from gamas.db import Database
 
 DAY = timedelta(days=1)
 ISO = "%Y-%m-%dT%H:%M:%S+00:00"

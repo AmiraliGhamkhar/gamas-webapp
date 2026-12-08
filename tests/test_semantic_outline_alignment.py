@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.semantic_segments import (
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.semantic_segments import (
     SemanticSource,
     build_semantic_topics,
     chapter_map_for_plan,

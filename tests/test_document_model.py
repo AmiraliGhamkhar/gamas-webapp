@@ -14,8 +14,8 @@ from __future__ import annotations
 import json
 import unittest
 
-from gamas_bot.doc_extract import DocSection, ExtractedDoc
-from gamas_bot.document_model import (
+from gamas.doc_extract import DocSection, ExtractedDoc
+from gamas.document_model import (
     ContentPlan,
     NormalizedDocument,
     PlanTopic,
@@ -26,9 +26,9 @@ from gamas_bot.document_model import (
     notes_from_sections,
     plan_from_document,
 )
-from gamas_bot.learning import MAX_MODEL_INPUT_CHARS
-from gamas_bot.notes import NoteDefinition, NoteSection, StructuredNotes
-from gamas_bot.transcript import Paragraph, TranscriptDocument
+from gamas.learning import MAX_MODEL_INPUT_CHARS
+from gamas.notes import NoteDefinition, NoteSection, StructuredNotes
+from gamas.transcript import Paragraph, TranscriptDocument
 
 
 def _extracted_doc() -> ExtractedDoc:

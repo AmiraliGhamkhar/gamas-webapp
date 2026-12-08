@@ -102,13 +102,13 @@ is not shortened.
 
 ### 2.3 Normalization
 
-`gamas_bot/document_model.py` splits the source into `SourceBlock`s and
+`gamas/document_model.py` splits the source into `SourceBlock`s and
 records block ids, so every later stage can point at an exact interval of the
 canonical text.
 
 ### 2.4 Global Outline — the source of the canonical plan
 
-`gamas_bot/booklet/outline.py` generates a Global Outline directly from exact
+`gamas/booklet/outline.py` generates a Global Outline directly from exact
 normalized source units before section generation when `NOTE_GLOBAL_OUTLINE`
 is enabled (the shipped default) and a note-provider route is configured. No
 preliminary `ContentPlan` is built or passed as an outline seed. Standalone
@@ -143,7 +143,7 @@ and require their union to equal `[0, N]`.
 
 ### 2.5 Semantic Units
 
-`gamas_bot/semantic_segments.py` turns the plan into `SemanticUnit`s. Each unit
+`gamas/semantic_segments.py` turns the plan into `SemanticUnit`s. Each unit
 owns an **exact, contiguous** source range. The units are the partition the
 pipeline actually generates from, and their union is `[0, N]`.
 
@@ -153,7 +153,7 @@ A unit that is too large for one request is split deterministically at
 paragraph and sentence boundaries (`notes.MAX_CONTEXT_SPLITS`). Splitting
 never removes text: the parts together still cover the parent range exactly.
 
-`gamas_bot.llm.ChunkBudget` is the authoritative request budget. It selects the
+`gamas.llm.ChunkBudget` is the authoritative request budget. It selects the
 tightest configured provider route and derives remaining input tokens after
 subtracting system prompt, provider request framing, response schema, reserved
 task output, and the configured safety margin. Its character ceiling is derived
@@ -170,7 +170,7 @@ source content.
 
 ### 2.7 Section Generation
 
-`gamas_bot/notes.py` (`SectionWriter`) writes one section per unit. Each
+`gamas/notes.py` (`SectionWriter`) writes one section per unit. Each
 section carries:
 
 * its `topic_id` (the planned section it belongs to),
@@ -216,13 +216,13 @@ the parts' ranges.
 
 ### 2.9 Coverage Verification
 
-`gamas_bot/booklet/coverage.py` is the single source of truth for the
+`gamas/booklet/coverage.py` is the single source of truth for the
 coverage invariant. It is pure (no provider, no I/O) and therefore testable at
 any scale.
 
 ### 2.10 Targeted Repair
 
-`gamas_bot/booklet/verification.py` verifies the merged booklet and repairs
+`gamas/booklet/verification.py` verifies the merged booklet and repairs
 only the identified section/topic targets allowed by the bounded call budget.
 See [§5](#5-repair-budget-and-call-accounting).
 
@@ -230,19 +230,19 @@ See [§5](#5-repair-budget-and-call-accounting).
 
 The **Final Coverage Verification** stage re-checks the invariant on the
 delivered artifact and fails *explicitly* when the source is not fully
-covered. It runs in `gamas_bot/booklet/pipeline.py`:
+covered. It runs in `gamas/booklet/pipeline.py`:
 
 ```python
 _assert_full_coverage(processed, len(source_text), label="canonical source")
 ```
 
-A measured gap raises `gamas_bot.booklet.coverage.SourceCoverageError`. A
+A measured gap raises `gamas.booklet.coverage.SourceCoverageError`. A
 booklet with an unresolved gap is **not** delivered as complete.
 
 ### 2.12 Rendering and Delivery
 
 Before rendering, the job layer calls the pipeline's finalization entry point
-(`gamas_bot.booklet.pipeline.finalize`). This is the **only** render-boundary
+(`gamas.booklet.pipeline.finalize`). This is the **only** render-boundary
 implementation: it normalizes the generated structure, runs the evidence gate
 and final acceptance when strict grounding is enabled, and returns a
 `FinalizedBooklet` whose `notes` are render-ready (or `None` with
@@ -250,8 +250,8 @@ and final acceptance when strict grounding is enabled, and returns a
 `booklet_render_incomplete`, `delivery_failed`, `note_quality` and the
 user-facing structure notice; it no longer embeds gate/acceptance logic.
 
-`gamas_bot/docx_export.py` (Word), `gamas_bot/notes_pdf.py` (PDF, Typst with
-a ReportLab fallback) and `gamas_bot/review_sheet_html.py` (the offline
+`gamas/docx_export.py` (Word), `gamas/notes_pdf.py` (PDF, Typst with
+a ReportLab fallback) and `gamas/review_sheet_html.py` (the offline
 interactive review sheet) consume the verified `StructuredNotes`. The design
 system is documented in [BOOKLET_DESIGN.md](BOOKLET_DESIGN.md).
 
@@ -278,7 +278,7 @@ The union of all ranges must equal `[0, N]`. Therefore:
 * **no duplicated range** unless explicitly intentional (duplicates are counted
   and reported, but do not break coverage).
 
-`gamas_bot/booklet/coverage.py` implements it:
+`gamas/booklet/coverage.py` implements it:
 
 ```python
 summary = build_coverage(ranges, len(source))
@@ -317,7 +317,7 @@ request*. It says nothing about whether the resulting text kept the topics,
 concepts and details the source taught, and a model can receive a whole range
 and still drop a definition or a measured value.
 
-`gamas_bot/booklet/completeness.py` therefore measures three **independent**
+`gamas/booklet/completeness.py` therefore measures three **independent**
 dimensions and never blends them into one number:
 
 | Dimension | Question | What decides it |
@@ -412,10 +412,10 @@ legacy notes quality gate, not a parallel booklet verification loop.
 ## 4. The limit taxonomy
 
 Every character/token limit is classified. The catalogue lives in
-`gamas_bot/booklet/limits.py` and is readable at runtime:
+`gamas/booklet/limits.py` and is readable at runtime:
 
 ```python
-from gamas_bot.booklet.limits import classify_limit, all_limits
+from gamas.booklet.limits import classify_limit, all_limits
 
 classify_limit("note_chunk_chars")        # "REQUEST"
 classify_limit("office_max_chars")        # "DELIVERY"
@@ -455,7 +455,7 @@ classify_limit("office_max_chars")        # "DELIVERY"
 | `MAX_FILE_SIZE_BYTES` | DELIVERY | `config.DEFAULT_MAX_FILE_SIZE_BYTES` |
 | `telegram_message_chars` | UI | `telegram_text.render_pages` |
 
-The full list with owners and purposes is `gamas_bot.booklet.limits.all_limits()`.
+The full list with owners and purposes is `gamas.booklet.limits.all_limits()`.
 
 ---
 
@@ -517,7 +517,7 @@ It must also satisfy the coverage and quality checks.
 
 ## 7. The verification contract
 
-`gamas_bot/booklet/verification.py` (`diagnose`) answers the seven questions:
+`gamas/booklet/verification.py` (`diagnose`) answers the seven questions:
 
 1. **Did every source range receive processing?** → `source_processed`
 2. **Did every planned section receive generation?** → `all_planned_sections_generated`
@@ -528,7 +528,7 @@ It must also satisfy the coverage and quality checks.
 7. **Did the final artifact pass verification?** → `passed`
 
 The evidence stack behind it is split by responsibility in
-`gamas_bot/booklet/evidence/`:
+`gamas/booklet/evidence/`:
 
 | Responsibility | Module | Entry point |
 | --- | --- | --- |
@@ -540,7 +540,7 @@ The evidence stack behind it is split by responsibility in
 
 `verify_all()` runs them together and returns one `EvidenceVerdict`.
 
-`gamas_bot/notes_evidence.py` remains a compatibility facade: every previous
+`gamas/notes_evidence.py` remains a compatibility facade: every previous
 name (including the private helpers) is still importable.
 
 `VerificationAnswer.completeness` additionally carries the three dimensions of
@@ -570,7 +570,7 @@ safe partial deliveries.
 Section-level failures during generation are recorded in `failed_sections`
 (each with `topic_id`, `source_range`, `error_type` and `recovered`). The
 whole-source deterministic fallback booklet
-(`gamas_bot.booklet.fallback.deterministic_fallback_notes`) gets
+(`gamas.booklet.fallback.deterministic_fallback_notes`) gets
 `quality_state = RECOVERED`: it preserves source text, is not counted as a
 successful model-generated section, and does not itself populate
 `failed_sections`.
@@ -613,7 +613,7 @@ and the Office adapter's fallback flag.
 ## 10. The package layout
 
 ```
-gamas_bot/booklet/
+gamas/booklet/
   __init__.py          the public surface (lazily resolved, no import cycle)
   completeness.py      range / semantic / detail coverage (pure, §3.2)
   coverage.py          the source-coverage invariant (pure)
@@ -648,7 +648,7 @@ the canonical implementation. The pieces that historically lived in top-level
 modules with a ``booklet_`` prefix (and in ``note_planning.py``) were moved
 into it, so generation, planning, synthesis, verification, telemetry and the
 data model are all one package with one import graph. The prompts and the
-section writer still live in ``gamas_bot/notes.py``, and
+section writer still live in ``gamas/notes.py``, and
 ``document_model.py`` / ``semantic_segments.py`` / ``llm.py`` / ``config.py``
 remain their own modules; the package wires them together rather than
 duplicating them.
@@ -657,25 +657,25 @@ Compatibility facades keep every historical import working, and each one
 aliases the *same module object* (not a copy), so monkeypatched collaborator
 seams keep working too:
 
-* `gamas_bot/booklet_outline.py` -> `booklet.outline`
-* `gamas_bot/booklet_synthesis.py` -> `booklet.synthesis`
-* `gamas_bot/booklet_verification.py` -> `booklet.verification`
-* `gamas_bot/booklet_telemetry.py` -> `booklet.telemetry`
-* `gamas_bot/note_planning.py` -> `booklet.planning`
-* `gamas_bot/notes.py` re-exports the model, the merge, the gate, the fallback
-  and the section writer (`from gamas_bot.notes import StructuredNotes` still
+* `gamas/booklet_outline.py` -> `booklet.outline`
+* `gamas/booklet_synthesis.py` -> `booklet.synthesis`
+* `gamas/booklet_verification.py` -> `booklet.verification`
+* `gamas/booklet_telemetry.py` -> `booklet.telemetry`
+* `gamas/note_planning.py` -> `booklet.planning`
+* `gamas/notes.py` re-exports the model, the merge, the gate, the fallback
+  and the section writer (`from gamas.notes import StructuredNotes` still
   works);
-* `gamas_bot/notes_evidence.py` re-exports the evidence stack.
+* `gamas/notes_evidence.py` re-exports the evidence stack.
 
-The telemetry logger names (`gamas_bot.booklet_telemetry`,
-`gamas_bot.booklet_synthesis`, `gamas_bot.booklet_outline`,
-`gamas_bot.booklet_verification`, `gamas_bot.note_planning`) are preserved
+The telemetry logger names (`gamas.booklet_telemetry`,
+`gamas.booklet_synthesis`, `gamas.booklet_outline`,
+`gamas.booklet_verification`, `gamas.note_planning`) are preserved
 explicitly, so existing log filters, dashboards and `assertLogs`/`caplog`
 selectors keep their current names.
 
 These contracts are locked by `tests/test_booklet_compat_api.py`, which also
 asserts that the re-exported names are the *same objects*, not copies, and that
-`import gamas_bot.booklet` does not pull in `gamas_bot.notes` or the LLM client.
+`import gamas.booklet` does not pull in `gamas.notes` or the LLM client.
 
 ---
 

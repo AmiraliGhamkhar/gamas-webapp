@@ -7,9 +7,9 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-from gamas_bot import notes as n
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.llm import LLMContextOverflowError, LLMOutputBudgetError, LLMError
+from gamas import notes as n
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.llm import LLMContextOverflowError, LLMOutputBudgetError, LLMError
 from tests.support import make_settings
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from gamas_bot.billing import (
+from gamas.billing import (
     CREDITS_PER_HOUR,
     CREDITS_PER_SECOND,
     CREDITS_PER_UNIT,
@@ -21,7 +21,7 @@ from gamas_bot.billing import (
     plan_catalog,
     seconds_to_credits,
 )
-from gamas_bot.config import PLAN_ENV_FIELDS
+from gamas.config import PLAN_ENV_FIELDS
 
 
 class CurrencyTests(unittest.TestCase):

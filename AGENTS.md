@@ -1,17 +1,16 @@
 # Maintainer guide
 
-Gamas is a standalone Persian-first web application with a React/Vite frontend,
-Python WSGI API, SQLite persistence and a separately supervised booklet worker.
-The Python package retains the historical `gamas_bot` namespace for
-compatibility; do not infer or reintroduce a Telegram runtime from that name.
-Read the relevant [guide](docs/README.md) and code before editing. Code is the
-source of truth; update documentation that disagrees.
+Gamas is a standalone Persian-first web application with a React/Vite frontend
+(`web/`), Python WSGI API (`gamas/`), SQLite persistence and a separately
+supervised booklet worker. Read the relevant [guide](docs/README.md) and code
+before editing. Code is the source of truth; update documentation that
+disagrees.
 
 ## Platform and runtime
 
 - Python 3.11–3.13; Node.js 22 for the current frontend toolchain.
 - Production entry points: `passenger_wsgi.py` / `web_wsgi.application` for
-  HTTP, and `python -m gamas_bot.job_worker` as a separate durable job worker.
+  HTTP, and `python -m gamas.job_worker` as a separate durable job worker.
 - SQLite WAL, PyAV, bounded asyncio work and private persistent filesystem
   storage. No Telegram client, bot process, watchdog or Telegram secrets.
 - Runtime Python dependencies are declared in `pyproject.toml`; regenerate
@@ -72,11 +71,10 @@ source of truth; update documentation that disagrees.
 
 ## Verification
 
-Run the focused Python tests relevant to the change, then the CI-maintained
-regression list in `.github/workflows/tests.yml`. For frontend changes run
-`cd miniapp && npm test && npm run build`. The workflow also checks dependency
-consistency, Ruff, mypy, byte compilation, clean wheel imports, migration/table
-integrity and frontend build/tests. Do not claim a full historical pytest suite
-passes unless full collection and execution actually succeed. Live provider,
-production deployment and real-browser/device checks are separate validations
-and must be reported as such.
+Run `python -m pytest -q` across the full offline regression suite and verify
+the CI checks in `.github/workflows/tests.yml` (`ruff check .`, `python -m mypy`,
+`python -m scripts.sync_requirements --check`, byte compilation, clean wheel
+imports, and migration/table integrity). For frontend changes run
+`cd web && npm test && npm run build`. Live provider, production deployment and
+real-browser/device checks are separate validations and must be reported as
+such.

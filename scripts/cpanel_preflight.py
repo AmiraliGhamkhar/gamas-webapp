@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 if TYPE_CHECKING:
-    from gamas_bot.config import Settings
+    from gamas.config import Settings
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -132,7 +132,7 @@ def check_location(root: Path = ROOT) -> Result:
 
 
 def check_lock_support(directory: Path) -> Result:
-    from gamas_bot.instance_lock import AlreadyRunningError, InstanceLock
+    from gamas.instance_lock import AlreadyRunningError, InstanceLock
 
     path = directory / ".preflight.lock"
     try:
@@ -170,7 +170,7 @@ def check_directory(name: str, directory: Path) -> Result:
 
 
 def check_settings() -> tuple[list[Result], Settings | None]:
-    from gamas_bot.config import from_env
+    from gamas.config import from_env
 
     env_file = ROOT / ".env"
     results: list[Result] = []
@@ -187,7 +187,7 @@ def check_settings() -> tuple[list[Result], Settings | None]:
         return results, None
     # ``from_env`` only parses values; ``config.check`` applies the shared
     # application validation used by both WSGI and the standalone worker.
-    from gamas_bot.config import check, is_advisory
+    from gamas.config import check, is_advisory
 
     problems = check(settings)
     for problem in problems:
@@ -196,7 +196,7 @@ def check_settings() -> tuple[list[Result], Settings | None]:
         )
     if not problems:
         results.append(Result("PASS", "Configuration", "no configuration problems"))
-    from gamas_bot.config import available_memory_mib, recommended_max_active_jobs
+    from gamas.config import available_memory_mib, recommended_max_active_jobs
 
     mem = available_memory_mib()
     recommended = recommended_max_active_jobs(mem_available_mib=mem)
@@ -258,7 +258,7 @@ def tcp_reachable(host: str, port: int, timeout: float = 6.0) -> str | None:
 
 def check_network(settings) -> list[Result]:
     """Probe only the LLM providers this deployment may call."""
-    from gamas_bot.config import note_routes
+    from gamas.config import note_routes
 
     results = []
     routes = note_routes(settings) if settings is not None else ()
@@ -282,7 +282,7 @@ def check_network(settings) -> list[Result]:
 def check_media_worker() -> Result:
     import asyncio
 
-    from gamas_bot.media import MediaToolError, check_media_worker as run_check
+    from gamas.media import MediaToolError, check_media_worker as run_check
 
     try:
         summary = asyncio.run(run_check())

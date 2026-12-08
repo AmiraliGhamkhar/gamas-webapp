@@ -9,16 +9,16 @@ The React/Vite frontend and the Python WSGI API form an independent web applicat
 - **Learning:** private quiz/review, Explore feed and rewards.
 - **Billing:** server-priced plans, payment history, payment callbacks, idempotent ledger/credit operations and admin payment review.
 - **Content/admin:** public CMS articles and authenticated admin screens for the capabilities exposed by the web API.
-- **Backend:** `gamas_bot.webapp_api` is the HTTP boundary; persistence remains in `db_*` repositories; `job_service` and `job_worker` are independent of WSGI request handling.
+- **Backend:** `gamas.webapp_api` is the HTTP boundary; persistence remains in `db_*` repositories; `job_service` and `job_worker` are independent of WSGI request handling.
 
 ## TinyASR boundary
 
-`miniapp/src/tinyasr/` and `miniapp/src/features/tinyasr/` implement local browser recognition. Media decoding/resampling and inference happen in browser workers; model storage and integrity checks are client-side. Raw audio/video is not uploaded to the server for transcription, and no server STT queue is exposed. Details and licensing notes are in [TinyASR](TINYASR.md).
+`web/src/tinyasr/` and `web/src/features/tinyasr/` implement local browser recognition. Media decoding/resampling and inference happen in browser workers; model storage and integrity checks are client-side. Raw audio/video is not uploaded to the server for transcription, and no server STT queue is exposed. Details and licensing notes are in [TinyASR](TINYASR.md).
 
 The automated suite covers client-side storage, download/integrity handling and UI contracts. Real-browser OPFS, AudioWorklet, WASM, threading, resumption and transcription-accuracy checks still require desktop/mobile deployment verification.
 
 ## Operational boundary
 
-Build the frontend with `cd miniapp && npm ci && npm run build`. Serve `passenger_wsgi.py` under a WSGI host and run `python -m gamas_bot.job_worker` as a separate supervised service. WSGI does not execute queued work. Configure OTP, LLM and payment providers according to [Configuration](CONFIGURATION.md) and [Deployment](DEPLOYMENT.md).
+Build the frontend with `cd web && npm ci && npm run build`. Serve `passenger_wsgi.py` under a WSGI host and run `python -m gamas.job_worker` as a separate supervised service. WSGI does not execute queued work. Configure OTP, LLM and payment providers according to [Configuration](CONFIGURATION.md) and [Deployment](DEPLOYMENT.md).
 
 Legacy audit/status documents in `docs/archive/` and older migration notes are historical snapshots; the source code, `API_CONTRACT.md` and current deployment guides define current behavior.

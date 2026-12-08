@@ -17,9 +17,9 @@ import unittest
 from http.cookies import SimpleCookie
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.web_auth import DevOutboxSender
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.db import Database
+from gamas.web_auth import DevOutboxSender
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
 
 SESSION_COOKIE = "gamas_session"

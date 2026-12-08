@@ -8,10 +8,10 @@ from tests.support import make_settings
 
 import pytest
 
-from gamas_bot.llm import _ACTUAL_USAGE_TOKENS, _dispatch_across_routes
-from gamas_bot.metrics import METRICS
-from gamas_bot.llm_quota import ProviderBudget, QuotaUnavailable, finish, reserve
-import gamas_bot.llm_quota as quota_module
+from gamas.llm import _ACTUAL_USAGE_TOKENS, _dispatch_across_routes
+from gamas.metrics import METRICS
+from gamas.llm_quota import ProviderBudget, QuotaUnavailable, finish, reserve
+import gamas.llm_quota as quota_module
 
 
 def test_rpm_and_rpd_are_checked_in_shared_sqlite_ledger(tmp_path):

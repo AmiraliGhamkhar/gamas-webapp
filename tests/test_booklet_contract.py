@@ -9,8 +9,8 @@ from datetime import datetime
 from docx import Document
 from pypdf import PdfReader
 
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx
-from gamas_bot.notes import (
+from gamas.docx_export import DocumentMeta, build_notes_docx
+from gamas.notes import (
     FORBIDDEN_BOOKLET_METADATA_FIELDS,
     GlossaryEntry,
     NoteDefinition,
@@ -26,8 +26,8 @@ from gamas_bot.notes import (
     instructional_source_text,
     notes_response_schema,
 )
-from gamas_bot.notes_pdf import build_notes_pdf
-from gamas_bot.transcript import Paragraph, TranscriptDocument
+from gamas.notes_pdf import build_notes_pdf
+from gamas.transcript import Paragraph, TranscriptDocument
 
 
 SOURCE = (

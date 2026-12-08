@@ -17,14 +17,14 @@ import json
 import unittest
 from pathlib import Path
 
-from gamas_bot.notes import (
+from gamas.notes import (
     COMPLETENESS_THRESHOLD,
     NoteTable, PracticalTip, StructuredNotes,
     assess_completeness,
     booklet_skeleton,
     instructional_source_text,
 )
-from gamas_bot.notes_evidence import (
+from gamas.notes_evidence import (
     STANDARD_EQUIVALENTS,
     UNIT_ALIASES,
     audit_notes,
@@ -407,7 +407,7 @@ class CorpusBenchmarkTests(unittest.TestCase):
 
     def test_reference_notes_pass_the_runtime_gate_unchanged(self):
         """The gate must not amputate a good answer."""
-        from gamas_bot.notes import gate_notes
+        from gamas.notes import gate_notes
 
         for entry in CORPUS["fixtures"]:
             with self.subTest(fixture=entry["id"]):
