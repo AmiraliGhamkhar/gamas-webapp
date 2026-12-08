@@ -62,6 +62,20 @@ function cacheableResponse(response) {
   return true;
 }
 
+/** Blog JSON may be cached only when the server explicitly marks it public. */
+function cacheablePublicBlogResponse(response) {
+  if (!cacheableResponse(response)) return false;
+  const directives = (response.headers.get("cache-control") || "")
+    .toLowerCase()
+    .split(",")
+    .map((value) => value.trim());
+  if (!directives.includes("public") || directives.includes("private")) return false;
+  const vary = (response.headers.get("vary") || "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase());
+  return !vary.includes("cookie");
+}
+
 async function trimCache(cacheName, maxEntries) {
   const cache = await caches.open(cacheName);
   const keys = await cache.keys();
@@ -92,7 +106,10 @@ async function networkFirst(request, cacheName, timeoutMs) {
       timer = setTimeout(() => reject(new Error("network timeout")), timeoutMs);
     });
     const response = await Promise.race([fetch(request), timeout]);
-    if (cacheableResponse(response)) {
+    const cacheable = cacheName === BLOG_CACHE
+      ? cacheablePublicBlogResponse(response)
+      : cacheableResponse(response);
+    if (cacheable) {
       await cache.put(request, response.clone());
       if (cacheName === BLOG_CACHE) {
         await trimCache(BLOG_CACHE, BLOG_CACHE_MAX_ENTRIES);

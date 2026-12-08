@@ -5,8 +5,7 @@ variables and their code defaults. Copy it to `.env`, set only the values your
 deployment needs, and keep credentials private. Process environment variables
 override `.env`; settings are loaded at startup, so restart after edits.
 
-Run `python -m gamas_bot --check` for offline configuration diagnostics. It
-does not verify live provider credentials. The default database is
+Run `python scripts/cpanel_preflight.py --offline` for local environment diagnostics. It does not verify live provider credentials. The default database is
 `data/gamas_v3.db`; set `DB_PATH` only when deliberately selecting another
 location, and include that path in backups.
 
@@ -21,7 +20,7 @@ location, and include that path in backups.
   `.env.example`.
 - **Host sizing, retention, backups, runtime toggles and monitoring:**
   [Operations](OPERATIONS.md).
-- **Install, process supervision and Mini App deployment:**
+- **Install, process supervision and web application deployment:**
   [Deployment](DEPLOYMENT.md).
 - **Document request/output budgets and booklet pipeline settings:**
   [Booklet pipeline](BOOKLET_PIPELINE.md#4-the-limit-taxonomy) and
@@ -29,12 +28,18 @@ location, and include that path in backups.
 
 ## Independent web identity
 
+`ADMIN_IDS` is a comma-separated allowlist of internal account ownership IDs
+that receive `super_admin`; it is not a Telegram-ID list. Register an initial
+web account, read its `user_id` from the authenticated account response, then
+add that ID to the private environment and restart the WSGI/worker processes.
+Do not convert legacy Telegram IDs into admin grants automatically.
+
 Web registration, login, sessions and password recovery are served by
 `gamas_bot/webapp_api.py` over opaque, HttpOnly session cookies with
-double-submit CSRF (see [API contract](../API_CONTRACT.md#web-sessions)); the
-Telegram `initData` path remains supported for the bot's Mini App. Web
-accounts join the existing ownership keys and never rewrite historical
-Telegram identity records; see [Identity transition](IDENTITY_TRANSITION.md).
+double-submit CSRF (see [API contract](../API_CONTRACT.md#web-sessions)). There is
+no Telegram `initData` authentication path. Web accounts continue to use the
+existing ownership key; legacy identity and transaction rows are not rewritten
+(see [Identity transition](IDENTITY_TRANSITION.md)).
 
 ### One-time-code delivery
 
@@ -100,20 +105,12 @@ working until all of these pass with the real provider credentials:
 4. The outbox is not configured on the production host, and
    `GAMAS_ENV=production` refuses to start if it is.
 
-## Mini App URL and Telegram settings
+## Web origin and private paths
 
-Configure the Mini App launch URL in BotFather's **Menu Button** settings; the
-bot does not create an inline Mini App button.
-
-- `WEBAPP_URL` is retained as a legacy deployment-origin setting. Setting it
-  does not add a button to bot messages.
-- `BOT_USERNAME` is the bot username without `@` (default `Gamas_bot`). The
-  Mini App uses it to build invite, share, support and credit-purchase deep links.
-- Passenger serves the public site under `/`; same-origin API requests use
-  relative `/api/v1/*` paths. The legacy Mini App is not mounted by this build.
-
-See [Deployment](DEPLOYMENT.md#telegram-botfather-configuration-mini-app) for
-BotFather and build instructions.
+The public website and API are same-origin under `/`; browser requests use
+relative `/api/v1/*` paths. Configure the WSGI host to serve the built
+`miniapp/dist` assets and keep the SQLite database, uploads, receipts and
+artifacts outside all public document roots. See [Deployment](DEPLOYMENT.md).
 
 ## Learning validation
 

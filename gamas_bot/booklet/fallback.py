@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import re
 
-from ..progress import to_persian_digits
+from ..textnorm import to_persian_digits
 from ..textnorm import normalize_for_compare
 from .evidence import (
     content_words,

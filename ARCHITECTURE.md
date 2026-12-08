@@ -1,170 +1,98 @@
-# Gamas Bot architecture
+# Gamas Web Application architecture
 
-This document describes the current Python service, SQLite storage, Passenger
-WSGI application and React Mini App. The implementation is authoritative; the
-linked guides hold the detailed API, schema and booklet contracts.
+Gamas is a standalone Persian-first web application. The Python package keeps
+its historical `gamas_bot` import namespace for compatibility with existing
+repositories, migrations, scripts and tests; that name does not imply a bot
+runtime or Telegram dependency.
 
 ## Runtime entry points
 
-| Entry point | What it starts |
+| Entry point | Responsibility |
 | --- | --- |
-| `python -m gamas_bot` / `gamas-bot` | The long-running Telethon bot. It loads settings, validates them, configures logging, acquires the per-session instance lock, constructs `GamasBot`, and starts its workers. |
-| `python -m gamas_bot --check` | Offline configuration, dependency, lock-status and media-worker checks; it does not contact Telegram or AI providers and does not open/migrate the database. |
-| `scripts/ensure_running.py` | Start/status/stop/restart watchdog used by cron or Task Scheduler. It starts the bot as a child and uses the same configuration and session lock. |
-| `passenger_wsgi.application` | WSGI application: `/` serves the built SPA and `/api/*` serves the JSON API; it never launches the bot or a worker. |
+| `passenger_wsgi.py` | WSGI host adapter importing `web_wsgi.application`. |
+| `web_wsgi.py` | Creates the same-origin SPA and JSON API application. Handles HTTP requests only; it does not run queued generation. |
+| `python -m gamas_bot.job_worker` | Independently supervised process that claims and executes durable booklet jobs. Supports `--once`, `--sync-plans` and maintenance options. |
+| `python -m gamas_bot.media_worker check` | Local media-runtime diagnostic used by preflight/CI. It is not a web or queue worker entry point. |
 
-The bot and Passenger are separate processes. They share the configured SQLite
-database and files under the private project data directory; Passenger does not
-run the Telethon event loop. Deployment and health-check behavior are in
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+There is no Telegram client, bot executable, Telegram session, watchdog, or
+Telegram authentication path in the supported runtime. The historical
+`gamas_bot` namespace is deliberately retained rather than performing a risky
+package rename. Historical Telegram identity and transaction records remain
+storage metadata and are not evidence of an active integration.
 
-## Components and responsibilities
-
-- **Telegram orchestration — `gamas_bot/bot.py` and `bot_*.py`.** `GamasBot`
-  wires upload handlers, mixins, collaborators, admission, wallet, support,
-  learning, document/Office flows and admin workflows. `bot_jobs.py` coordinates
-  queued media and presentation jobs; it does not own the booklet algorithm.
-- **Admission and execution — `intake.py`, `jobs.py`, `capacity.py`,
-  `progress.py`, `telegram_transfer.py`.** These classify uploads, enforce
-  per-user/global limits, reserve resources, track job stages and bound Telegram
-  file transfers. Job and billing state is stored through database repositories.
-- **Media and speech — `media.py`, `media_worker.py`, `presentations.py`,
-  `stt.py`.** Media decoding/encoding runs in a bounded child process using
-  PyAV; the application does not require a system `ffmpeg` executable. The STT
-  router speaks to configured speech services. PowerPoint narration is aligned
-  with slide content by the presentation path.
-- **Document ingestion — `doc_extract.py`, `document_model.py`,
-  `semantic_segments.py`.** PDF/DOCX/PPTX text is extracted and normalized into
-  source-aware blocks/ranges for downstream booklet and quiz workflows. It is
-  not OCR: image-only/scanned pages are not read as text.
-- **LLM transport — `llm.py`, `llm_profiles.py`, `llm_quota.py`,
-  `protocols.py`.** One dispatcher applies task policy, provider capacity and
-  quota accounting. Approved note routes are Gemini, AvalAI and OpenRouter;
-  the latter two share an OpenAI-compatible request dialect. Ambiguous request
-  outcomes stop automatic retry/failover to avoid duplicate generation.
-- **Booklet generation — `booklet/`, `notes.py`, `notes_evidence.py`.**
-  `booklet.pipeline.generate()` orchestrates planning, topic-level writing,
-  merge and verification. `finalize()` is the render boundary. `bot_jobs.py`
-  calls the pipeline through its injected collaborator, then stores validated
-  Word/PDF/review-sheet artifacts and presents download actions. The exact
-  stages and invariants live in [docs/BOOKLET_PIPELINE.md](docs/BOOKLET_PIPELINE.md).
-- **Rendering — `document/`, `docx_export.py`, `notes_pdf.py`,
-  `review_sheet_html.py`, `learning_html.py`, `office.py`, `pdf_export.py`.**
-  These turn validated domain data into user-facing artifacts; they do not
-  decide provider routing or billing.
-- **Persistence — `db.py` plus `db_core.py` and `db_*` repositories.** One
-  SQLite database uses WAL, numbered `migrations/v3/`, serialized write
-  transactions and a query-only reporting connection. `db.py` is the facade;
-  core connection/migration code and domain queries are split across facets.
-- **Mini App API — `webapp_api.py`, `telegram_auth.py`, `study_storage.py`.**
-  A standard-library WSGI handler validates Telegram `initData`, scopes reads
-  and mutations to that user, and serves private assets. The route contract is
-  in [API_CONTRACT.md](API_CONTRACT.md).
-- **Frontend — `miniapp/`.** React/TypeScript/Vite builds a root-mounted site
-  with client-side routing: the public pages (journal, booklet jobs, study
-  packs, review, explore, wallet/redeem), the independent session-based
-  application (`WebApp.tsx`: application, study pack library, review, account)
-  and the administrative dashboard + blog CMS (`/admin/*`, role-gated screens
-  under `pages/admin/` with `RequireAuth adminOnly` and a `useAuth()` role
-  mirror). The blog renders Markdown through the allowlist renderer in
-  `src/lib/markdown.tsx` — raw HTML in stored content is never executed. The
-  role shown in the UI is display-only; the API re-authorizes every
-  administrative request (see [docs/PERMISSIONS.md](docs/PERMISSIONS.md)). The
-  legacy Telegram `miniapp/src/App.tsx` is retained but not mounted; it owns
-  local tab state:
-  it opens on **مرور**, then exposes **مرور · کتابخانه · اکسپلور · حساب من**
-  in the bottom navigation. Tabs mount on first visit and remain hidden when
-  inactive. A Study Pack's Review action switches to Review with that pack
-  selected. Billing and referral actions live in the Account tab's wallet
-  sheet; purchase actions deep-link to the bot rather than processing payments
-  in the browser. Feature behavior is summarized in
-  [docs/FEATURES.md](docs/FEATURES.md); visual rules
-  are in [miniapp/DESIGN.md](miniapp/DESIGN.md).
-
-### Mini App API and Telegram communication
-
-`miniapp/src/api.ts` is the single fetch gateway. Production requests use
-relative same-origin `/api/v1/*` paths and include the Telegram SDK's raw
-`initData` in `X-Telegram-Init-Data`; the WSGI API verifies it server-side,
-derives the user identity and enforces ownership. Client-side Telegram user
-metadata is for display only, never authorization. Authenticated asset downloads
-also use `fetch` with that header, then save the response as a browser `Blob`;
-they are not unauthenticated direct links. The API contract documents the exact
-account, library, Review, Explore and reward routes and payloads
-([API_CONTRACT.md](API_CONTRACT.md)).
-
-The current public website entry point does not load the Telegram SDK. The
-unmounted legacy Mini App's `miniapp/src/lib/telegram.ts` calls Web App lifecycle, theme,
-link and haptic APIs defensively. Without usable Telegram `initData`, the app
-never collects credentials: a normal browser is directed to open it in Telegram,
-while an in-Telegram SDK-loading failure gets a retry message. In development,
-Vite proxies `/api` from its server to `127.0.0.1:8000`; the browser still makes
-relative requests. The development client may accept a signed `?initData=`
-value, but the server still verifies its signature and production builds do not
-use this override. Build and deployment steps are in
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); frontend tests use mocked `fetch` and
-are documented in [docs/TESTING.md](docs/TESTING.md).
-
-## Main data flows
-
-### Media submission
+## Request and generation flow
 
 ```text
-Telegram upload
-  → ownership/membership and resource admission
-  → submission + credit hold (when the source is billable)
-  → bounded download and PyAV media worker
-  → configured STT route(s)
-  → transcript persisted and measured-duration hold settled
-  → optional notes/booklet generation and finalization
-  → validated artifacts persisted; result message offers downloads
+Browser / installable PWA
+  ├─ local TinyASR: decode + recognize audio in browser worker; edit transcript
+  └─ same-origin HTTP (web session cookie + CSRF for mutations)
+       ↓
+     WSGI / Web API ── account, authorization, billing, validation
+       ↓ durable admission (SQLite)
+     Booklet job queue ── leases, idempotency, retries, cancellation
+       ↓ separate supervised process
+     Booklet worker ── LLM providers → verified content → PDF/DOCX renderers
+       ↓ private persistent storage
+     Owner-scoped Library download API
 ```
 
-A later note/render/notification failure does not erase a stored transcript or
-reverse a settled transcription charge. The job layer records partial/failure
-state and leaves the available outputs retrievable.
+The WSGI boundary authenticates requests and admits bounded work; it never
+executes long-running booklet generation synchronously. The separate worker
+claims durable jobs and handles leases/heartbeats, retry/recovery, cancellation,
+credit reservation/settlement, artifact validation and private storage. Both
+processes must use the same database and private data roots. A worker outage
+can delay generation but does not make the website perform that work inline.
 
-Booklet recovery is deliberately stage-scoped: source-derived outline fallback,
-source-copy section recovery, baseline-preserving editorial failure, and
-bounded targeted repair are distinct outcomes. Only typed provider/transport
-errors and stage-validated response failures can activate those recoveries;
-unknown exceptions and cancellation propagate. `RECOVERED`/`DEGRADED` outputs
-are never promoted to `VERIFIED`, incomplete source partitions fail closed,
-and section checkpoints retain completed work for resume. Renderer errors are
-reported as output failures (PDF's ReportLab path is the only renderer fallback).
-See [the booklet failure policy](docs/BOOKLET_PIPELINE.md#9-failure-behaviour-and-recovery-policy)
-and [operational triage](docs/OPERATIONS.md#booklet-failure-triage).
+TinyASR inference, audio decoding and model storage are browser-local. Raw
+recording/audio/video is not uploaded to the server for this booklet workflow;
+only a transcript the user has reviewed and explicitly submitted, plus
+allowlisted settings, enters the web queue. Reusable server-side speech-provider adapters/config remain for presentation
+or media integrations, but the current web booklet queue does not invoke them.
+They are not the TinyASR implementation or a fallback for browser
+transcription.
 
-### Document and Office workflows
+## Components
 
-PDF/DOCX/PPTX uploads are extracted as text and associated with the owning
-user's document/library records; no media transcription charge applies. The
-user may request notes, quizzes or supported exports. Free Office accepts its
-own text/file inputs and produces selected Word, Excel, PowerPoint or PDF
-outputs. Its provider costs, if any, are operator costs rather than user credit.
+- **Web/API and identity** — `gamas_bot/webapp_api.py`, `web_auth.py`,
+  `web_rbac.py`, `web_admin.py` and `study_storage.py`. Private requests use
+  opaque HttpOnly web-session cookies; mutations use CSRF protection. Ownership
+  is resolved server-side and administrative roles are checked on every
+  protected route.
+- **Durable jobs** — `job_service.py`, `db_jobs.py` and `job_worker.py` separate
+  admission from processing. SQLite persists job state and recovery data. The
+  queue accepts the enabled web booklet job contract, not arbitrary audio or
+  video transcription uploads.
+- **Booklet generation** — `booklet/`, `notes.py` and `notes_evidence.py`
+  provide planning, provider routing/fallback, synthesis, verification and
+  repair. The worker calls this pipeline and hands validated content to
+  renderers.
+- **Document extraction and rendering** — `doc_extract.py`, `document/`,
+  `docx_export.py`, `notes_pdf.py`, `notes_typst.py`, `review_sheet_html.py`,
+  `learning_html.py` and related modules handle supported study documents and
+  PDF/DOCX outputs. These libraries remain production dependencies.
+- **Providers and billing** — `llm.py`, `llm_profiles.py`, `llm_quota.py`,
+  `payment_gateway.py`, `billing.py` and repositories implement provider
+  routing, plan/payment flows and append-only credit/reward accounting.
+- **Persistence and private files** — `db.py` and `db_*` repositories use
+  versioned SQL migrations and SQLite WAL. Database, uploads, payment receipts,
+  job inputs and generated artifacts must remain outside public document roots.
+- **Frontend/PWA** — `miniapp/` is the React/TypeScript/Vite browser client.
+  Public pages, authenticated study/library/review/account screens and
+  role-gated admin/CMS screens use same-origin API paths. The service worker
+  must not cache private API responses; TinyASR binaries/models are managed by
+  the browser storage subsystem rather than the web server's session cache.
 
-### Study Packs, Review and Explore
+## External services and operations
 
-The job/document workflows create or ensure one Study Pack per source. Study
-Assets reference existing transcript, document-text or artifact storage rather
-than copying the bytes. Private Review questions are attached to the quiz
-session and, where resolvable, the source pack. Publishing a Review question
-creates a separate moderated Explore-bank record; public Explore interactions
-and reward points use separate tables/ledgers. The Mini App accesses these
-features only through the authenticated API.
+At deployment, outbound HTTPS may be required for configured LLM providers,
+OTP delivery and payment gateways. SQLite and private filesystem storage are
+application-managed; this design does not require a message broker, external
+relational database, Telegram service, or system-wide office suite. PDF/media
+runtime requirements and configuration are detailed in
+[Deployment](docs/DEPLOYMENT.md), [Configuration](docs/CONFIGURATION.md),
+and [Operations](docs/OPERATIONS.md).
 
-### Billing and rewards
-
-Usage credit is an append-only, lot-aware seconds ledger. Reward points use a
-separate ledger; a successful redemption transaction is the bridge that spends
-points and creates a credit lot. Provider attempts, educational engagement and
-local file exports do not directly rewrite either ledger. See
-[DATABASE_DESIGN.md](DATABASE_DESIGN.md) and [docs/BILLING.md](docs/BILLING.md).
-
-## Deployment boundary and authority
-
-There is no message broker, external database, web framework or system media
-binary in the supported deployment. Runtime dependencies are declared in
-`pyproject.toml`; `requirements.txt` is generated from it. The bot, WSGI API,
-Mini App, SQLite schema and operational behavior have separate detailed
-contracts, linked above and from the [documentation index](docs/README.md).
+The WSGI site and booklet worker are separately supervised. Health checks,
+backups, log monitoring and storage permissions remain operational
+requirements. See [API_CONTRACT.md](API_CONTRACT.md) for HTTP contracts and
+[docs/BOOKLET_PIPELINE.md](docs/BOOKLET_PIPELINE.md) for generation invariants.

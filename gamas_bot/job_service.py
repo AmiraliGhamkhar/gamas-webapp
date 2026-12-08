@@ -1,9 +1,8 @@
 """Transport-neutral normalized job submission and processing core.
 
-This module intentionally has **zero** imports from ``telethon`` or Telegram
-adapter modules. Both Web API endpoints and Telegram bot handlers share these
-payload contracts, validators, backpressure policies, and the durable
-``TextBookletProcessor``.
+This module contains transport-neutral payload contracts, validators,
+backpressure policies, and the durable ``TextBookletProcessor`` used by the Web
+API and standalone worker. It has no transport-adapter imports.
 """
 
 from __future__ import annotations
@@ -144,7 +143,7 @@ def _clean_storage_path(raw: Any, *, field_name: str = "storage_path") -> str:
 
 
 def _clean_plain_ref(raw: Any, *, field_name: str) -> dict[str, Any]:
-    """Validate a small transport-neutral reference dict (no Telethon/ORM objects)."""
+    """Validate a small plain reference mapping (no ORM/live request objects)."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -899,7 +898,7 @@ class JobSubmissionService:
         external_ref: dict[str, Any] | None = None,
         on_duplicate: str = "return",
     ) -> EnqueueResult:
-        """Submit a normalized ``text_booklet`` job from Web, Telegram, or CLI."""
+        """Submit a normalized ``text_booklet`` job from a trusted application caller."""
         if not isinstance(raw_text, str) or not raw_text.strip():
             raise InvalidJobPayloadError("raw_text must be a non-empty string")
         cleaned_text = _reject_control_chars(

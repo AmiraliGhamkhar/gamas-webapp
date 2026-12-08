@@ -25,7 +25,6 @@ const ME = {
   reward_points: 120,
   free_uses: { quiz: false },
   banned: false,
-  bot_username: "GamasBot",
 };
 
 const PACK = {
@@ -236,7 +235,7 @@ function installFetch(overrides?: Record<string, unknown>) {
         });
       }
       if (url === "/api/v1/explore/engagement") return Response.json({ recorded: true });
-      if (url === "/api/packs") {
+      if (url === "/api/v1/library") {
         return Response.json({ pack: { ...PACK, pack_id: 9, status: "processing" } }, { status: 201 });
       }
       if (url === "/api/v1/admin/explore/moderate") {
@@ -322,7 +321,7 @@ describe("Gamas workspace", () => {
     await user.click(screen.getByRole("button", { name: "ساخت بسته" }));
     // The created job opens with its server-reported status.
     expect(await screen.findByText("در حال پردازش")).toBeTruthy();
-    expect(calls).toContain("POST /api/packs");
+    expect(calls).toContain("POST /api/v1/library");
 
     // Open the ready pack and fetch one generated artifact.
     await user.click(screen.getByRole("button", { name: "بازگشت" }));
@@ -364,8 +363,6 @@ describe("Gamas workspace", () => {
     expect(screen.getAllByText(/۸۹[,٬]۰۰۰ تومان/).length).toBeGreaterThan(0);
     // Transaction history from /me/payments with the server's status.
     expect(await screen.findByText("تأییدشده")).toBeTruthy();
-    // No bot-dependent purchase button exists.
-    expect(screen.queryByRole("button", { name: "خرید در ربات" })).toBeNull();
   });
 
   it("redeems a reward with an idempotency key and reports the commit", async () => {
@@ -382,7 +379,7 @@ describe("Gamas workspace", () => {
     installFetch();
     visit("/app/referrals");
     expect(await screen.findByText("ABCD2345")).toBeTruthy();
-    expect(await screen.findByText(/https:\/\/t\.me\/GamasBot\?start=ref_ABCD2345/)).toBeTruthy();
+    expect(await screen.findByText(/\/register\?ref=ABCD2345/)).toBeTruthy();
   });
 
   it("moderates pending explore questions for admins", async () => {

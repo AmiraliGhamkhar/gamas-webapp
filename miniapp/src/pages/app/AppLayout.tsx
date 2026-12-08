@@ -3,6 +3,7 @@ import { useState } from "react";
 import monogram from "../../assets/brand/monogram.png";
 import { useAuth } from "../../auth/AuthContext";
 import { toFa } from "../../lib/format";
+import { describeError } from "../../lib/useAsync";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Button } from "../../ui/primitives";
 
@@ -27,6 +28,8 @@ export function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   return (
     <div className="relative min-h-[100dvh] bg-bg text-text">
@@ -108,16 +111,28 @@ export function AppLayout() {
               >
                 پروفایل
               </Button>
+              {logoutError && (
+                <p className="w-full text-xs text-bad" role="alert">{logoutError}</p>
+              )}
               <Button
                 variant="secondary"
                 icon="lock"
+                disabled={logoutBusy}
                 onClick={async () => {
-                  setMenuOpen(false);
-                  await logout();
-                  navigate("/", { replace: true });
+                  setLogoutError(null);
+                  setLogoutBusy(true);
+                  try {
+                    await logout();
+                    setMenuOpen(false);
+                    navigate("/", { replace: true });
+                  } catch (error) {
+                    setLogoutError(describeError(error));
+                  } finally {
+                    setLogoutBusy(false);
+                  }
                 }}
               >
-                خروج از حساب
+                {logoutBusy ? "در حال خروج…" : "خروج از حساب"}
               </Button>
             </div>
           </div>

@@ -498,28 +498,40 @@ class WebAuthTests(unittest.TestCase):
         self.assertEqual(ok.code, 200)
         self.assertIn("items", ok.json)
 
-    # ----------------------------------------------- telegram path preserved
-    def test_telegram_init_data_auth_still_works(self) -> None:
-        from tests.test_webapp_api import _sign_init_data
+    def test_registration_attributes_web_referral(self) -> None:
+        db = Database(self.settings.db_path)
 
-        init_data = _sign_init_data(4242, token=self.settings.bot_token)
-        me = call(
-            self.app,
-            "GET",
-            "/api/v1/me",
-            headers={"X-Telegram-Init-Data": init_data},
+        async def _seed_referrer() -> str:
+            await db.connect()
+            try:
+                await db.ensure_user(777, "Inviter")
+                return await db.ensure_referral_code(777)
+            finally:
+                await db.close()
+
+        code = asyncio.run(_seed_referrer())
+        self._csrf_bootstrap()
+        response = self.browser.post(
+            "/api/v1/auth/register",
+            {**REG_BODY, "email": "referred@example.test", "referral_code": code},
         )
-        self.assertEqual(me.code, 200)
-        self.assertEqual(me.json["user_id"], 4242)
-        # No CSRF is demanded of the explicit-header credential.
-        created = call(
-            self.app,
-            "POST",
-            "/api/packs",
-            body={"title": "a pack", "source_type": "upload"},
-            headers={"X-Telegram-Init-Data": init_data},
-        )
-        self.assertEqual(created.code, 201)
+        self.assertEqual(response.code, 201)
+        referred_id = response.json["user"]["user_id"]
+
+        async def _assert_attributed() -> None:
+            await db.connect()
+            try:
+                rows = await db.db.execute_fetchall(
+                    "SELECT referred_user_id, referrer_id, code FROM referrals "
+                    "WHERE referred_user_id = ?", (referred_id,)
+                )
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(int(rows[0]["referrer_id"]), 777)
+                self.assertEqual(str(rows[0]["code"]), code)
+            finally:
+                await db.close()
+
+        asyncio.run(_assert_attributed())
 
     def test_historical_telegram_identity_records_survive_registration(self) -> None:
         db = Database(self.settings.db_path)

@@ -37,9 +37,6 @@ from gamas_bot.config import (
 
 def env(**values):
     base = {
-        "TELEGRAM_BOT_TOKEN": "123:abc",
-        "TELEGRAM_API_ID": "42",
-        "TELEGRAM_API_HASH": "hash",
         "ADMIN_IDS": "111, 222",
         "SPEECHMATICS_API_KEY": "sm",
         "AVALAI_API_KEY": "k",
@@ -55,8 +52,6 @@ class FromEnvTests(unittest.TestCase):
     def test_minimal_configuration(self):
         with mock.patch.dict(os.environ, env(), clear=False):
             settings = from_env(env_file="/nonexistent")
-        self.assertEqual(settings.bot_token, "123:abc")
-        self.assertEqual(settings.api_id, 42)
         self.assertEqual(settings.admin_ids, frozenset({111, 222}))
         self.assertTrue(settings.speechmatics_configured)
         self.assertTrue(settings.note_configured)
@@ -560,10 +555,14 @@ class CheckTests(unittest.TestCase):
         with mock.patch.dict(os.environ, values, clear=False):
             return from_env(env_file="/nonexistent")
 
-    def test_missing_token_reported(self):
-        settings = self.make(TELEGRAM_BOT_TOKEN="")
-        problems = check(settings)
-        self.assertTrue(any("TELEGRAM_BOT_TOKEN" in p for p in problems))
+    def test_web_configuration_does_not_require_telegram_credentials(self):
+        with mock.patch.dict(
+            os.environ,
+            {"TELEGRAM_BOT_TOKEN": "", "TELEGRAM_API_ID": "", "TELEGRAM_API_HASH": ""},
+            clear=True,
+        ):
+            settings = from_env(env_file="/nonexistent")
+        self.assertFalse(any("TELEGRAM" in problem for problem in check(settings)))
 
     def test_missing_stt_reported(self):
         settings = self.make(
@@ -600,10 +599,9 @@ class CheckTests(unittest.TestCase):
         problems = check(settings)
         self.assertTrue(any(is_advisory(p) and "raw transcripts only" in p for p in problems))
 
-    def test_no_admins_reported(self):
+    def test_database_roles_can_grant_admin_without_static_allowlist(self):
         settings = self.make(ADMIN_IDS="")
-        problems = check(settings)
-        self.assertTrue(any("ADMIN_IDS" in p for p in problems))
+        self.assertFalse(any("ADMIN_IDS" in problem for problem in check(settings)))
 
     def test_persian_with_a_non_persian_deepgram_model_is_reported(self):
         """nova-2 + language=fa is rejected by Deepgram: catch it at startup."""

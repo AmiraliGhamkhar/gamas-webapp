@@ -1,5 +1,5 @@
 [Unit]
-Description=Gamas durable booklet job worker (standalone, Telegram-independent)
+Description=Gamas standalone durable booklet job worker
 Documentation=https://github.com/AmiraliGhamkhar/gamas-webapp
 After=network-online.target
 Wants=network-online.target
@@ -8,14 +8,14 @@ StartLimitBurst=10
 
 [Service]
 Type=simple
-User=bot
-Group=bot
+User=gamas
+Group=gamas
 WorkingDirectory=/opt/gamas-webapp
 EnvironmentFile=/opt/gamas-webapp/.env
 Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/opt/gamas-webapp/data
 Environment=XDG_CACHE_HOME=/opt/gamas-webapp/data/.cache
-ExecStartPre=+/usr/bin/install -d -m 0700 -o bot -g bot /opt/gamas-webapp/data
+ExecStartPre=+/usr/bin/install -d -m 0700 -o gamas -g gamas /opt/gamas-webapp/data
 ExecStart=/opt/gamas-webapp/.venv/bin/python -m gamas_bot.job_worker --sync-plans
 Restart=on-failure
 RestartPreventExitStatus=2 3

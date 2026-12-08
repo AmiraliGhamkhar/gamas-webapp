@@ -1,35 +1,27 @@
 # API Contract
 
 The JSON API is served by `gamas_bot/webapp_api.py` (stdlib WSGI, no framework)
-from the same origin as the bot's Passenger app, and is consumed by the Mini App
-in `miniapp/`. Unrecognized API paths return `404`, rather than the SPA shell.
+from the same origin as the standalone WSGI website, and is consumed by the
+browser frontend in `miniapp/`. Unrecognized API paths return `404`, rather than the SPA shell.
 
 ## Authentication
 
-Two independent credentials authenticate a request; the browser never sends a
-`user_id`, and ownership always comes from the validated credential (a foreign
-id resolves to `404`):
+Every private request authenticates exclusively with an opaque HttpOnly
+``gamas_session`` cookie issued by the [web sessions](#web-sessions) routes.
+The browser never sends a ``user_id``; ownership always comes from the validated
+session (a foreign id resolves to ``404``). Telegram ``initData`` and related
+headers are not accepted. Existing historical identity records are preserved;
+web accounts remain additive rows.
 
-1. **Web session** (the independent web frontend): an opaque HttpOnly
-   `gamas_session` cookie issued by the [web sessions](#web-sessions) routes.
-2. **Telegram `initData`** (the bot's Mini App): the `X-Telegram-Init-Data`
-   header, validated server-side with HMAC-SHA256 against `TELEGRAM_BOT_TOKEN`
-   (`gamas_bot/telegram_auth.py`): sorted payload, constant-time compare,
-   `auth_date` freshness, `user.id` required. Missing, expired or tampered
-   data is `401 Unauthorized`. Historical Telegram account identity records
-   are preserved; web accounts are additive rows.
+Every ``/api/*`` route except health routes, public blog GET routes and the web
+authentication/session routes requires a valid web session, otherwise
+``401 Unauthorized`` with ``{"error": "authentication_required"}`` or
+``{"error": "session_expired"}`` (expired cookies are cleared).
 
-Every `/api/*` route except the health routes, the public blog GET routes and
-the web session routes below requires one of the two credentials, else
-`401 Unauthorized` with `{"error": "authentication_required"}` (no credential)
-or `{"error": "session_expired"}` (a dead session cookie, which is also
-cleared).
-
-Cookie-authenticated state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`)
-additionally require the double-submit CSRF pair: `X-CSRF-Token` must equal the
-readable `gamas_csrf` cookie and hash to the session's stored `csrf_hash`;
-failure is `403 {"error": "csrf"}`. Requests authenticated by `initData` carry
-an explicit header and are exempt.
+Cookie-authenticated state-changing requests (``POST``/``PUT``/``PATCH``/``DELETE``)
+additionally require the double-submit CSRF pair: ``X-CSRF-Token`` must equal
+the readable ``gamas_csrf`` cookie and hash to the session's stored
+``csrf_hash``; failure is ``403 {"error": "csrf"}``.
 
 Administrative routes additionally require an administrative **role**
 (`gamas_bot/web_rbac.py`); otherwise `403 Forbidden` with
@@ -50,7 +42,7 @@ accepted from `localStorage` or request bodies — only from the cookie.
 | Route | Request | Response |
 | --- | --- | --- |
 | `GET /api/v1/auth/session` | — | `{"authenticated", "user", "csrf_token", "session_expired"}`. Restores a session from the cookie; always issues/echoes the `gamas_csrf` cookie and clears a dead `gamas_session` cookie. |
-| `POST /api/v1/auth/register` | `{"email", "password", "display_name"?}` | `201 {"user", "csrf_token", "verification_sent"}` + session cookies. `verification_sent` reports whether a verification code was actually handed to the delivery provider. `400 {"error": "invalid_email"\|"weak_password"}`, `409 {"error": "email_taken"}`. |
+| `POST /api/v1/auth/register` | `{"email", "password", "display_name"?, "referral_code"?}` | `201 {"user", "csrf_token", "verification_sent"}` + session cookies. `verification_sent` reports whether a verification code was actually handed to the delivery provider. `400 {"error": "invalid_email"\|"weak_password"}`, `409 {"error": "email_taken"}`. |
 | `POST /api/v1/auth/login` | `{"email", "password"}` | `200 {"user", "csrf_token"}` + session cookies. `401 {"error": "invalid_credentials"}` (generic for unknown email and wrong password), `429 {"error": "locked"}` after 5 failures (15-minute lock). |
 | `POST /api/v1/auth/logout` | — | `200 {"ok": true}`, revokes the session and clears both cookies. Idempotent. |
 | `POST /api/v1/auth/verify/email` | `{"email", "code"}` | `200 {"ok": true}` or `400 {"error": "invalid_code"}`. |
@@ -118,7 +110,7 @@ rejects `media_transcription`; it accepts no audio/video, blob, recording, file
 path, or model input for transcription. Document and presentation booklet job
 types are not enabled until a real worker handler and frontend contract exist.
 Every route below is owner-scoped: identity comes from the validated session
-cookie or Telegram `initData`, never from the body. Cookie-authenticated
+cookie, never from the body. Cookie-authenticated
 mutations require the double-submit CSRF pair.
 
 | Route | Response |
@@ -172,31 +164,29 @@ use the Library asset routes below, not a second job-output endpoint.
 
 | Route | Response |
 | --- | --- |
-| `GET /api/me`, `GET /api/v1/me` | `{"user_id", "credit_seconds", "reward_points", "free_uses", "banned", "bot_username"}`. `credit_seconds` is `available_seconds()` from the ledger, never a stored counter. `free_uses` is `{"quiz": bool}`. |
+| `GET /api/v1/me` | `{"user_id", "credit_seconds", "reward_points", "free_uses", "banned"}`. `credit_seconds` is `available_seconds()` from the ledger, never a stored counter. `free_uses` is `{"quiz": bool}`. |
 | `GET /api/v1/me/credits` | `{"credit_seconds", "free_uses"}` |
 | `GET /api/v1/me/credits/events` | `{"events": [...], "limit", "offset"}` — the caller's own credit movements from `financial_events` (`event_id`, `source`, `user_id`, `amount_seconds`, `transaction_type`, `reference_kind`, `reference_id`, `status`, `description`, `created_at`). |
-| `GET /api/v1/me/subscription` | `{"required_channel", "channel_url", "required"}` — `required_channel` is `null` when the gate is off |
 | `GET /api/v1/me/plan` | current plan code/title, active window (`expires_at`), and `unlimited` |
 | `GET /api/v1/plans` | `{"plans": [{"code", "hours", "price", "original_price", "validity_days"}]}` — read from the `plans` table, priced > 0 only |
-| `GET /api/v1/me/payments` | `{"payments": [...], "gateway_enabled": bool, "gateway_provider": str\|null, "gateway_sandbox": bool}` — caller's latest 50 payment rows (both manual Telegram receipts and online web gateway orders), with `callback_token`, `gateway_authority`, `gateway_card_hash`, and `idempotency_key` redacted. |
+| `GET /api/v1/me/payments` | `{"payments": [...], "gateway_enabled": bool, "gateway_provider": str\|null, "gateway_sandbox": bool}` — caller's latest 50 payment rows (manual receipts and online web gateway orders), with `callback_token`, `gateway_authority`, `gateway_card_hash`, and `idempotency_key` redacted. |
 | `POST /api/v1/me/payments` | body `{"plan_code": str, "idempotency_key"?: str}` (CSRF required on cookie sessions). Resolves plan & price strictly from server `plans`; rejects any client-supplied `price`, `amount`, `amount_toman`, `amount_rial`, `seconds`, `hours`, or `credits` (`400 client_price_forbidden`). Creates or replays the gateway order, requests a session from the configured provider, and returns `201` (or `200` with `reused: true`) `{"payment": {...}, "redirect_url": str, "reused": bool}`. Returns `409 open_payment_exists` when another plan is already open, `409 idempotency_conflict` when an idempotency key is reused for a different plan, `503 payment_gateway_disabled` when no gateway is configured, or `502 gateway_request_failed` on upstream gateway initiation failure. |
 | `GET /api/v1/me/payments/{payment_id}` | `{"payment": {...}, "credit_seconds": int}` for an order owned by the caller (`404` otherwise). Plain reads never mark an un-submitted session as failed. |
 | `POST /api/v1/me/payments/{payment_id}/cancel` | Cancels an open (`pending`/`processing`) gateway order owned by the caller (`200 {"payment": {...}}`, or `409 cannot_cancel` if already terminal/manual). |
 | `POST /api/v1/me/payments/{payment_id}/verify` | Performs an authenticated server-to-server gateway verification/inquiry for a `processing` or `verification_failed` gateway order owned by the caller (`200 {"payment": {...}, "result": str, "credited": bool, "credit_seconds": int}`). Idempotent (`already_paid`, `credited: false`) if already settled. |
 | `GET /api/v1/payments/callback` | Unauthenticated top-level browser return target invoked by ZarinPal (`?token=...&Authority=...&Status=OK\|NOK`) or Zibal (`?token=...&trackId=...&success=1\|0&status=...&orderId=...`). Never trusts browser query parameters as proof of payment: verifies server-to-server against the gateway with the snapshotted `amount_rial`, settles the `ledger` credit atomically inside `BEGIN IMMEDIATE` on first verification, and returns `303 See Other` to `/app/wallet?payment_result=<paid\|already_paid\|cancelled\|failed\|amount_mismatch\|verification_failed\|invalid_callback>&payment_id=<id>`. |
-| `GET /api/v1/me/referrals` | `{"invited_count": int, "referral_code": string}`. The stable code is used in `https://t.me/<bot>?start=ref_<code>` links; it is not the Telegram user id. |
+| `GET /api/v1/me/referrals` | `{"invited_count": int, "referral_code": string}`. The stable code is used in web registration links (`/register?ref=<code>`); it is not an account ID. |
 
 ## Library (Study Packs)
 
 | Route | Response |
 | --- | --- |
-| `GET /api/packs`, `GET /api/v1/library` | `{"packs": [...], "limit": int, "offset": int, "total": int}`; `limit` defaults to 50 and clamps to 1–200, `offset` defaults to 0 and clamps to nonnegative values |
-| `POST /api/packs` (`{"title", "source_type"}`) | `201 {"pack": {...}}` |
-| `GET /api/packs/{pack_id}`, `GET /api/v1/library/{pack_id}` | `{"pack", "assets", "question_count"}` |
+| `GET /api/v1/library` | `{"packs": [...], "limit": int, "offset": int, "total": int}`; `limit` defaults to 50 and clamps to 1–200, `offset` defaults to 0 and clamps to nonnegative values |
+| `POST /api/v1/library` (`{"title", "source_type"}`) | `201 {"pack": {...}}` |
+| `GET /api/v1/library/{pack_id}` | `{"pack", "assets", "question_count"}` |
 | `DELETE /api/v1/library/{pack_id}` | `{"deleted": true, "pack_id": ...}` |
 | `GET /api/v1/library/{pack_id}/assets` | `{"assets": [...]}` |
 | `GET /api/v1/library/{pack_id}/download/{asset_id}` | binary stream, `Content-Disposition: attachment`, `Cache-Control: private, no-store` |
-| `GET /api/assets/{asset_id}/download` | the same stream for an asset the caller owns |
 
 A returned pack's `status` is `processing`, `ready`, `partial`, or `failed`;
 `processing` is in progress and the other values are terminal. Document ingestion
@@ -277,9 +267,9 @@ between "served" and "impressioned".
 
 ## Administrative API
 
-Served by `gamas_bot/web_admin.py`, delegated from the Mini App WSGI router for
-every `path.startswith("/api/v1/admin/")`. Every route requires a session (or
-`initData`), the CSRF pair on mutations, and an administrative role resolved
+Served by `gamas_bot/web_admin.py`, delegated from the web frontend's WSGI router for
+every `path.startswith("/api/v1/admin/")`. Every route requires a web session and the CSRF pair on mutations, plus an
+administrative role resolved
 server-side; super-admin-only capabilities are noted per row and enforced
 independently of the caller's other permissions. State changes write an
 attributable, append-only row to `internal_users_audit_events` (see
@@ -378,5 +368,5 @@ must be http(s) or site-relative.
 ## Errors
 
 `400` malformed/invalid JSON or payload (body capped at 1 MiB), `401` failed
-`initData` validation, `403` non-admin on an admin route, `404` unknown id or a
+web-session validation, `403` non-admin on an admin route, `404` unknown id or a
 row owned by somebody else, `500` unexpected failure with no internal detail.

@@ -164,7 +164,7 @@ const shellResponse = () =>
 const blogResponse = () =>
   new Response(JSON.stringify({ articles: [], total: 0, limit: 9, offset: 0 }), {
     status: 200,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
   });
 
 describe("service worker", () => {
@@ -303,12 +303,25 @@ describe("service worker", () => {
     expect(res?.status).toBe(200);
   });
 
-  it("refuses to cache blog responses that set cookies or forbid storage", async () => {
+  it("refuses to cache blog responses that are private, vary by cookie, set cookies, or forbid storage", async () => {
     env = makeSwEnv(async (req) => {
-      if (keyOf(req).includes("cookies")) {
+      const url = keyOf(req);
+      if (url.includes("/cookies")) {
         return new Response("{}", {
           status: 200,
-          headers: { "Content-Type": "application/json", "Set-Cookie": "session=abc; HttpOnly" },
+          headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60", "Set-Cookie": "session=abc; HttpOnly" },
+        });
+      }
+      if (url.includes("/private")) {
+        return new Response("{}", {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Cache-Control": "private, max-age=60" },
+        });
+      }
+      if (url.includes("/vary-cookie")) {
+        return new Response("{}", {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60", Vary: "Cookie" },
         });
       }
       return new Response("{}", {
@@ -316,7 +329,7 @@ describe("service worker", () => {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     });
-    for (const url of [`${ORIGIN}/api/v1/blog/a`, `${ORIGIN}/api/v1/blog/b`]) {
+    for (const url of [`${ORIGIN}/api/v1/blog/cookies`, `${ORIGIN}/api/v1/blog/private`, `${ORIGIN}/api/v1/blog/vary-cookie`, `${ORIGIN}/api/v1/blog/no-store`]) {
       const fx = fetchEvent(fakeRequest(url));
       await env.run("fetch", fx.event);
       await fx.response();

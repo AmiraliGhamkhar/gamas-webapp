@@ -1,7 +1,7 @@
 """Pre-deployment self-check for cPanel / shared hosting.
 
 Run it over SSH or in cPanel's Terminal from the project directory, with the
-same Python that will run the bot::
+same Python environment used by the WSGI app and worker::
 
     python scripts/cpanel_preflight.py
 
@@ -34,10 +34,8 @@ MIN_FREE_BYTES = 3 * 1024**3
 #: Directory names cPanel/Apache commonly serve. The project, receipts, logs
 #: and the database must live outside every one of them.
 WEB_ROOTS = frozenset({"public_html", "www", "htdocs", "httpdocs", "public_ftp"})
-#: One address per Telegram data center is enough to prove outbound MTProto works.
-TELEGRAM_PROBES = (("149.154.167.51", 443), ("149.154.175.53", 443))
 REQUIRED_PACKAGES = (
-    "Telethon", "aiohttp", "aiosqlite", "python-dotenv", "python-pptx",
+    "aiohttp", "aiosqlite", "python-dotenv", "python-pptx",
     "lxml", "av", "ppt2pptx", "python-docx", "openpyxl", "Pillow",
 )
 
@@ -127,8 +125,8 @@ def check_location(root: Path = ROOT) -> Result:
     if parts & WEB_ROOTS:
         return Result(
             "FAIL", "Project location",
-            f"{root} is inside the web root: .env, the database and the Telegram "
-            "session could be downloaded by anyone. Move the project outside public_html.",
+            f"{root} is inside the web root: .env, the database and private artifacts "
+            "could be downloaded by anyone. Move the project outside public_html.",
         )
     return Result("PASS", "Project location", str(root))
 
@@ -145,7 +143,7 @@ def check_lock_support(directory: Path) -> Result:
                 return Result("PASS", "Single-instance lock", "file locking works")
             return Result(
                 "FAIL", "Single-instance lock",
-                "file locking is not enforced on this filesystem; two bot copies could run.",
+                "file locking is not enforced on this filesystem; duplicate worker instances could run.",
             )
     except OSError as exc:
         return Result("FAIL", "Single-instance lock", str(exc))
@@ -170,51 +168,6 @@ def check_directory(name: str, directory: Path) -> Result:
     return Result("PASS", name, f"{directory} ({free / 1024**3:.1f} GB free)")
 
 
-def check_temp_download_capacity(
-    settings: Settings, *, free_bytes: int | None = None
-) -> Result:
-    """Reject an upload profile that cannot fit its admitted concurrent downloads.
-
-    The production download path reserves two working copies of the reported
-    input (source plus prepared media) and a free-space floor *per admitted
-    download*; see ``gamas_bot.bot_jobs._download_telegram_media``.  A simple
-    point-in-time ``disk_usage`` check has no cross-task reservation, so preflight
-    deliberately budgets every configured download slot before the bot starts.
-    """
-    largest_upload = max(int(settings.max_file_size), int(settings.doc_max_bytes))
-    slots = max(1, int(settings.max_concurrent_downloads))
-    reserve = max(0, int(settings.temp_min_free_bytes))
-    per_download = largest_upload * 2 + reserve
-    required = slots * per_download
-    try:
-        free = (
-            int(free_bytes)
-            if free_bytes is not None
-            else int(shutil.disk_usage(settings.temp_dir).free)
-        )
-    except OSError as exc:
-        return Result(
-            "FAIL", "Temp download capacity",
-            f"cannot inspect {settings.temp_dir}: {exc}",
-        )
-    if free < required:
-        return Result(
-            "FAIL",
-            "Temp download capacity",
-            f"{settings.temp_dir} has {free / 1024**3:.2f} GiB free but the configured "
-            f"{slots} concurrent download slot(s) require {required / 1024**3:.2f} GiB "
-            f"({largest_upload / 1024**2:.0f} MiB maximum input × two working copies "
-            f"+ {reserve / 1024**2:.0f} MiB reserve per slot). Lower MAX_FILE_SIZE, "
-            "DOC_MAX_BYTES, MAX_CONCURRENT_DOWNLOADS, or TEMP_MIN_FREE_BYTES, or provide "
-            "more free space.",
-        )
-    return Result(
-        "PASS",
-        "Temp download capacity",
-        f"{settings.temp_dir}: {free / 1024**3:.2f} GiB free covers {slots} concurrent "
-        f"download slot(s) requiring {required / 1024**3:.2f} GiB.",
-    )
-
 
 def check_settings() -> tuple[list[Result], Settings | None]:
     from gamas_bot.config import from_env
@@ -232,10 +185,8 @@ def check_settings() -> tuple[list[Result], Settings | None]:
     except ValueError as exc:
         results.append(Result("FAIL", "Configuration", str(exc)))
         return results, None
-    # ``from_env`` only parses values; ``config.check`` is the validation the
-    # bot itself runs at startup (``python -m gamas_bot --check``). Calling it
-    # here is what makes "the preflight checks the configuration" true, instead
-    # of reporting PASS for a deployment the bot would refuse to start.
+    # ``from_env`` only parses values; ``config.check`` applies the shared
+    # application validation used by both WSGI and the standalone worker.
     from gamas_bot.config import check, is_advisory
 
     problems = check(settings)
@@ -277,20 +228,20 @@ def check_settings() -> tuple[list[Result], Settings | None]:
                 f"({f'{mem} MiB' if mem is not None else 'unknown'}).",
             )
         )
-    results.extend(check_stt_queue(settings))
+    results.extend(check_booklet_queue(settings))
     return results, settings
 
 
-def check_stt_queue(settings) -> list[Result]:
-    """Warn about a queue that will not fit one job."""
+def check_booklet_queue(settings) -> list[Result]:
+    """Warn when the durable booklet queue is large relative to workers."""
     results: list[Result] = []
     if settings.max_queued_jobs > 4 * max(1, settings.max_active_jobs):
         results.append(
             Result(
                 "WARN",
                 "MAX_QUEUED_JOBS",
-                f"{settings.max_queued_jobs} waiting jobs for {settings.max_active_jobs} "
-                "worker(s): uploads beyond that are rejected with back-pressure.",
+                f"{settings.max_queued_jobs} waiting booklet jobs for {settings.max_active_jobs} "
+                "worker(s): new jobs beyond the configured cap are rejected with back-pressure.",
             )
         )
     return results
@@ -306,48 +257,24 @@ def tcp_reachable(host: str, port: int, timeout: float = 6.0) -> str | None:
 
 
 def check_network(settings) -> list[Result]:
+    """Probe only the LLM providers this deployment may call."""
     from gamas_bot.config import note_routes
 
     results = []
-    probes = [(host, port, tcp_reachable(host, port)) for host, port in TELEGRAM_PROBES]
-    failures = [f"{host}:{port} ({error})" for host, port, error in probes if error is not None]
-    if len(failures) == len(TELEGRAM_PROBES):
-        results.append(
-            Result(
-                "FAIL", "Telegram connectivity",
-                "cannot open outbound TCP 443 to Telegram: " + "; ".join(failures)
-                + ". Ask the host to allow it; this build has no proxy "
-                "setting (TELEGRAM_PROXY was removed in v3).",
-            )
-        )
-    else:
-        results.append(Result("PASS", "Telegram connectivity", "MTProto servers reachable"))
-    hosts: list[tuple[str, str]] = []
-    if settings is not None:
-        if settings.speechmatics_api_key:
-            hosts.append(("Speechmatics", settings.speechmatics_base_url))
-        if settings.deepgram_api_key:
-            hosts.append(("Deepgram", "https://api.deepgram.com"))
-        if settings.stt_openai_api_key and settings.stt_openai_base_url:
-            hosts.append(("OpenAI-compatible STT", settings.stt_openai_base_url))
-        # Probe exactly the note providers this deployment will call, in the
-        # order it will call them (the configured chain — see
-        # ``gamas_bot.config.note_routes``), not a guessed default host.
-        routes = note_routes(settings)
-        if not routes:
-            results.append(
-                Result("WARN", "Note API", "no note provider is configured; raw transcripts only")
-            )
-        for route in routes:
-            hosts.append((f"Note API ({route.slug})", route.base_url))
-    for label, url in hosts:
-        parsed = urlparse(url)
+    routes = note_routes(settings) if settings is not None else ()
+    if not routes:
+        results.append(Result("WARN", "Note API", "no note provider is configured"))
+    for route in routes:
+        parsed = urlparse(route.base_url)
+        if not parsed.hostname:
+            results.append(Result("FAIL", f"Note API ({route.slug})", "invalid provider URL"))
+            continue
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        error = tcp_reachable(parsed.hostname or "", port)
+        error = tcp_reachable(parsed.hostname, port)
         results.append(
-            Result("PASS", f"{label} reachable", f"{parsed.hostname}:{port}")
+            Result("PASS", f"Note API ({route.slug}) reachable", f"{parsed.hostname}:{port}")
             if error is None
-            else Result("FAIL", f"{label} reachable", f"{parsed.hostname}:{port} ({error})")
+            else Result("FAIL", f"Note API ({route.slug}) reachable", f"{parsed.hostname}:{port} ({error})")
         )
     return results
 
@@ -370,11 +297,10 @@ def run_all(*, network: bool = True) -> list[Result]:
     setting_results, settings = check_settings()
     results += setting_results
     if settings is not None:
-        results.append(check_directory("Data directory", settings.session_path.parent))
+        results.append(check_directory("Data directory", settings.db_path.parent))
         results.append(check_directory("Temp directory", settings.temp_dir))
-        results.append(check_temp_download_capacity(settings))
         results.append(check_private_receipt_directory(settings.receipt_dir))
-        results.append(check_lock_support(settings.session_path.parent))
+        results.append(check_lock_support(settings.db_path.parent))
     if network:
         results += check_network(settings)
     if not any(r.level == "FAIL" and r.name.startswith("package") for r in results):

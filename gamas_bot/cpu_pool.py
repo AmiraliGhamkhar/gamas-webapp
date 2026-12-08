@@ -56,7 +56,7 @@ def _invoke(fn: Callable[..., T], args: tuple[Any, ...], kwargs: dict[str, Any])
 def _get_pool() -> ProcessPoolExecutor:
     """Create the shared pool once per process, using the ``spawn`` method.
 
-    ``fork`` from a multi-threaded bot (aiosqlite workers, Telethon) can
+    ``fork`` from a multi-threaded web worker (SQLite executors and provider clients) can
     deadlock the child on inherited locks; ``spawn`` starts clean
     interpreters and inherits only what ``pickle`` carries plus the
     environment.

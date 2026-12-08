@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/state
 type StatusFilter = "" | "pending_review" | "approved" | "rejected";
 
 /**
- * Payment operations: the same state machine the bot admin uses. Review is
+ * Payment operations driven by the web administration API. Review is
  * restricted to manual receipts in a reviewable state — the server refuses
  * anything else with 409, and every decision is audited with the acting
  * session's id.

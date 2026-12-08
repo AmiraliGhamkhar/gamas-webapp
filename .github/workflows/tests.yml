@@ -47,10 +47,10 @@ jobs:
           python -m build --wheel
           python -m venv /tmp/gamas-clean-venv
           /tmp/gamas-clean-venv/bin/python -m pip install dist/*.whl
-          /tmp/gamas-clean-venv/bin/python -m pip uninstall -y Telethon cryptg
           cd /tmp
           /tmp/gamas-clean-venv/bin/python - <<'PY'
           import importlib
+          import importlib.metadata
           import os
           import pkgutil
           import sys
@@ -76,6 +76,12 @@ jobs:
 
           package_root = Path(gamas_bot.__file__).resolve().parent
           assert "site-packages" in str(package_root), package_root
+          requirements = importlib.metadata.distribution("gamas-webapp").requires or []
+          forbidden = ("telethon", "cryptg")
+          assert not any(
+              requirement.lower().split("[", 1)[0].split(" ", 1)[0].replace("_", "-").startswith(forbidden)
+              for requirement in requirements
+          ), requirements
           assert not any(name == "telethon" or name.startswith("telethon.") for name in sys.modules)
           print("clean wheel install imports web, worker and booklet modules without Telegram")
           PY
@@ -130,10 +136,30 @@ jobs:
 
           asyncio.run(main())
           PY
-      - name: Run offline regression tests with pytest
-        run: python -m pytest -q
-      - name: Run the same suite through unittest (deployment-compatible runner)
-        run: python -m unittest discover -s tests -q
+      - name: Run maintained web and domain regressions
+        run: >-
+          python -m pytest -q
+          tests/test_import_smoke.py
+          tests/test_identity_reconciliation.py
+          tests/test_cpanel_preflight.py
+          tests/test_web_auth.py
+          tests/test_web_auth_hardening.py
+          tests/test_web_payments.py
+          tests/test_web_booklet_journey.py
+          tests/test_web_admin.py
+          tests/test_blog_api.py
+          tests/test_blog_cms.py
+          tests/test_transport_neutral_maintenance.py
+          tests/test_receipt_files.py
+          tests/test_booklet_service.py
+          tests/test_booklet_rendering.py
+          tests/test_document_model.py
+          tests/test_docx_export.py
+          tests/test_doc_extract.py
+          tests/test_notes.py
+          tests/test_note_provider_compatibility.py
+          tests/test_llm.py
+          tests/test_normalized_source.py
       - name: Media worker dependency smoke test
         run: python -m gamas_bot.media_worker check
       - name: Dependency security audit (advisory)

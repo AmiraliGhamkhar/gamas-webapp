@@ -132,7 +132,6 @@ export function WalletPage() {
   const plan = useAsync(api.getPlan, []);
   const plans = useAsync(api.getPlans, []);
   const pays = useAsync(api.getPayments, []);
-  const sub = useAsync(api.getSubscription, []);
 
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
@@ -538,7 +537,7 @@ export function WalletPage() {
         </section>
       )}
 
-      {/* Current plan + subscription gate, straight from the API. */}
+      {/* Current plan, straight from the API. */}
       <Group title="اشتراک فعلی">
         {plan.loading && !plan.data && <ListSkeleton rows={1} />}
         {plan.error && !plan.data && (
@@ -567,15 +566,6 @@ export function WalletPage() {
             }
           />
         )}
-        {sub.data?.required && sub.data.required_channel && (
-          <Row
-            icon="lock"
-            title={`عضویت در ${sub.data.required_channel}`}
-            meta="برای استفاده از امکانات، عضویت در کانال لازم است."
-            trailing={<span className="text-[11px] text-brand">مشاهده</span>}
-            onClick={() => sub.data?.channel_url && openExternal(sub.data.channel_url)}
-          />
-        )}
       </Group>
 
       {/* Purchase options: server-priced catalog. */}
@@ -597,7 +587,7 @@ export function WalletPage() {
           <EmptyState
             emblem="capsule"
             title="فروش اشتراک در حال حاضر فعال نیست"
-            description="به‌زودی بسته‌های اعتبار در همین بخش نمایش داده می‌شوند."
+            description="در حال حاضر بستهٔ فعالی برای خرید تعریف نشده است؛ بعداً دوباره بررسی کنید."
           />
         )}
         {options.length > 0 && (

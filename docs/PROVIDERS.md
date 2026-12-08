@@ -92,7 +92,7 @@ with the sanitized generation request; failure or an unsupported endpoint falls
 back to estimation. The counter is not sent to custom proxies.
 The request-budget defaults, chunking rules and synthesis switch are described
 in [the booklet pipeline](BOOKLET_PIPELINE.md#4-the-limit-taxonomy) and
-[Operations](OPERATIONS.md#host-sizing). Never substitute a reference context
+[Configuration](CONFIGURATION.md#durable-job-queue). Never substitute a reference context
 window for the output budget. Verify current model documentation and entitlement
 before changing a deployment; offline tests do not verify live compatibility.
 

@@ -76,9 +76,10 @@ chunking, never by discarding source text.
 
 ### 2.1 Intake / Extraction
 
-`gamas_bot/bot_jobs.py` acquires the source (audio, video, voice, PDF, DOCX,
-PPTX, TXT), extracts the text and hands it to the pipeline. The job layer
-**contains no booklet-generation logic**; it calls:
+The standalone worker receives validated, explicitly submitted text and hands
+it to the shared booklet pipeline. Web admission does not upload audio/video or
+run generation inside WSGI; document text extraction is a separate bounded
+service. The job layer **contains no booklet-generation logic**; it calls:
 
 ```python
 result = await booklet_pipeline.generate(
@@ -88,10 +89,9 @@ result = await booklet_pipeline.generate(
 )
 ```
 
-`gamas_bot/bot_deps.py` exposes the collaborator seam
-(`BotDependencies.booklet_generate`), so existing test seams that patch
-`gamas_bot.bot.structure_transcript` or `gamas_bot.bot_jobs.structure_presentation`
-keep working unchanged.
+The worker reaches the pipeline through the booklet service and injected
+provider/pipeline collaborators. Tests exercise those stable service seams;
+there is no transport-specific bot adapter in the current runtime.
 
 ### 2.2 Canonical Source
 
@@ -428,7 +428,7 @@ classify_limit("office_max_chars")        # "DELIVERY"
 | **MODEL OUTPUT LIMIT** | what one model *response* may produce | no — request more tokens or split the work |
 | **INTERNAL PACKING LIMIT** | internal merge/split bookkeeping | no — the deterministic merge is delivered instead |
 | **DELIVERY LIMIT** | artifacts handed to the user or storage | no — the source is already processed; delivery is a separate concern |
-| **UI LIMIT** | a presentation surface (e.g. a Telegram message page) | no — the full artifact stays downloadable |
+| **UI LIMIT** | a presentation surface (for example, a browser viewport) | no — the full artifact stays downloadable |
 
 ### 4.1 The catalogue
 
@@ -717,7 +717,7 @@ python -m pytest tests/test_booklet_coverage_invariant.py \
 
 ## Web transcript boundary
 
-The Web path reuses the same engine as Telegram; it is not a second generator:
+The standalone Web path uses the shared booklet engine; it is not a second generator:
 
 ```
 webapp_api → JobSubmissionService → durable jobs → TextBookletProcessor
@@ -740,8 +740,7 @@ Stored-input reads are bounded, off the event loop and check a supplied SHA-256.
 
 Text jobs support `output_formats: ["pdf", "docx"]` (either or both; default PDF).
 The former accepted-but-unimplemented `md`, `html`, `txt` requests now fail
-validation instead of silently succeeding with no file. This does not change the
-separate Telegram review-HTML/export flows. Output language accepts `auto`, `fa`,
+validation instead of silently succeeding with no file. This does not change other independent review-HTML/export flows. Output language accepts `auto`, `fa`,
 `fa-IR`: the existing prompts produce Persian, not an arbitrary requested output
 language. Full is the sole supported mode; unsupported modes fail admission.
 Web rendering uses the existing stored `StructuredNotes` JSON, not HTML generated

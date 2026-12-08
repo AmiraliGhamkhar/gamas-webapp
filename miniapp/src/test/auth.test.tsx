@@ -37,7 +37,6 @@ const ACCOUNT_ROUTES: Record<string, unknown> = {
     reward_points: 120,
     free_uses: { quiz: false },
     banned: false,
-    bot_username: "GamasBot",
   },
   "/api/v1/me/plan": { unlimited: false, credit_seconds: 5400, expires_at: null, plan: null },
   "/api/v1/me/referrals": { invited_count: 0, referral_code: "ABCD2345" },
@@ -48,7 +47,7 @@ interface AuthState {
   resetToken: string | null;
 }
 
-function installFetch(options?: { delivery?: boolean; throttled?: boolean }) {
+function installFetch(options?: { delivery?: boolean; throttled?: boolean; logoutFailure?: boolean }) {
   const state: AuthState = { session: ANON, resetToken: null };
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -70,6 +69,9 @@ function installFetch(options?: { delivery?: boolean; throttled?: boolean }) {
       );
     }
     if (method === "POST" && url === "/api/v1/auth/logout") {
+      if (options?.logoutFailure) {
+        return Response.json({ error: "server_unavailable" }, { status: 503 });
+      }
       state.session = ANON;
       return Response.json({ ok: true });
     }
@@ -126,6 +128,21 @@ describe("web session authentication", () => {
     expect(screen.queryByRole("heading", { name: "ورود به گاماس" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "حساب کاربری" }));
     expect(await screen.findByText("sara@example.com")).toBeTruthy();
+  });
+
+  it("keeps the session and exposes a retryable error when logout fails", async () => {
+    const state = installFetch({ logoutFailure: true });
+    state.session = sessionFor(USER);
+    const user = userEvent.setup();
+    visit("/app");
+    expect(await screen.findByText("اعتبار گاماس")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "حساب کاربری" }));
+    await user.click(screen.getByRole("button", { name: "خروج از حساب" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("سرور گاماس پاسخ نداد");
+    expect(state.session.authenticated).toBe(true);
+    expect(screen.getByText("اعتبار گاماس")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "خروج از حساب" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("logs in and lands on the requested destination", async () => {

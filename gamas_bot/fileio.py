@@ -1,7 +1,7 @@
 """Small asynchronous file adapters for asyncio-only network clients.
 
-Telethon and aiohttp accept file-like streams, but their ordinary path/IOBase
-adapters call ``read`` and ``write`` synchronously from the event loop. These
+Async HTTP clients accept file-like streams, but ordinary path/IOBase adapters
+can call ``read`` and ``write`` synchronously from the event loop. These
 adapters move each bounded disk operation to asyncio's shared (bounded) thread
 pool and preserve cancellation until an in-progress system call has finished.
 No full media file is buffered in memory.
@@ -67,7 +67,7 @@ async def run_file_io_resource(
 
 
 class AsyncFileWriter:
-    """A sequential, async ``write`` stream understood by Telethon downloads."""
+    """A sequential, async ``write`` stream usable by asynchronous download adapters."""
 
     def __init__(self, path: Path, handle: Any) -> None:
         self.name = str(path)
@@ -90,7 +90,7 @@ class AsyncFileWriter:
         while written_total < len(view):
             written = await run_file_io(self._handle.write, view[written_total:])
             if not written:
-                raise OSError("short write while saving Telegram download")
+                raise OSError("short write while saving a streamed file")
             written_total += written
         self._position += written_total
         return written_total
@@ -100,7 +100,7 @@ class AsyncFileWriter:
 
     def flush(self) -> None:
         # The handle is opened unbuffered, so each completed write has already
-        # reached the OS. Telethon's download loop calls flush synchronously.
+        # reached the OS. Some stream consumers call ``flush`` synchronously.
         return None
 
     async def aclose(self) -> None:
@@ -111,7 +111,7 @@ class AsyncFileWriter:
 
 
 class AsyncFileReader(io.IOBase):
-    """A named async ``read`` stream understood by Telethon's upload helpers."""
+    """A named async ``read`` stream usable by asynchronous upload adapters."""
 
     def __init__(self, path: Path, handle: Any) -> None:
         super().__init__()
@@ -130,7 +130,7 @@ class AsyncFileReader(io.IOBase):
         return not self._closed
 
     def seekable(self) -> bool:
-        # Telethon receives file_size explicitly; a synchronous seek would
+        # HTTP clients receive the size separately; a synchronous seek would
         # force its photo-resize helper to read this async stream incorrectly.
         return False
 

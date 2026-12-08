@@ -11,7 +11,6 @@ import re
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -40,12 +39,8 @@ from .explore_recommender import (
 from .explore_sources import row_source_payload
 from .rewards import REWARD_CATALOG as _REWARD_CATALOG
 from .study_storage import resolve_private_asset
-from .telegram_auth import InitDataError, validate_init_data
 
 logger = logging.getLogger(__name__)
-
-_PACK_RE = re.compile(r"^/api/packs/(\d+)$")
-_ASSET_DL_RE = re.compile(r"^/api/assets/(\d+)/download$")
 
 _V1_LIB_PACK_RE = re.compile(r"^/api/v1/library/(\d+)$")
 _V1_LIB_ASSETS_RE = re.compile(r"^/api/v1/library/(\d+)/assets$")
@@ -59,12 +54,12 @@ _V1_PAYMENT_ACTION_RE = re.compile(r"^/api/v1/me/payments/(\d+)/(cancel|verify)$
 # Match paths before authentication so an unknown API path never falls through
 # to the SPA and is consistently 404. Keep in sync with the handlers below.
 _API_PATHS = frozenset({
-    "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/me", "/api/v1/me",
-    "/api/v1/me/subscription", "/api/v1/me/plan", "/api/v1/plans",
+    "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/v1/me",
+    "/api/v1/me/plan", "/api/v1/plans",
     "/api/v1/me/credits", "/api/v1/me/referrals", "/api/v1/me/payments",
     "/api/v1/me/credits/events", "/api/v1/payments/callback",
     "/api/v1/jobs", "/api/v1/jobs/cancel",
-    "/api/packs", "/api/v1/library", "/api/v1/review/groups",
+    "/api/v1/library", "/api/v1/review/groups",
     "/api/v1/review/questions", "/api/v1/review/answers", "/api/v1/review/share",
     "/api/v1/explore/feed", "/api/v1/explore/impressions",
     "/api/v1/explore/engagement", "/api/v1/explore/answers",
@@ -76,7 +71,7 @@ _API_PATHS = frozenset({
     "/api/v1/auth/password/change", "/api/v1/auth/verify/email",
     "/api/v1/auth/verify/email/resend",
 })
-_API_PATH_PATTERNS = (_PACK_RE, _ASSET_DL_RE, _V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
+_API_PATH_PATTERNS = (_V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
                       _V1_LIB_DL_RE, _V1_REVIEW_Q_RE, _V1_JOB_RE, _V1_JOB_ACTION_RE,
                       _V1_PAYMENT_ITEM_RE, _V1_PAYMENT_ACTION_RE)
 
@@ -401,61 +396,13 @@ def _gzip_bytes(data: bytes, cache_key: tuple[str, int, int]) -> bytes:
     return compressed
 
 
-def _authenticate(environ: dict[str, Any], settings: Settings) -> int:
-    init_data = environ.get("HTTP_X_TELEGRAM_INIT_DATA", "")
-    auth = validate_init_data(init_data, settings.bot_token)
-    return int(auth["user_id"])
-
-
-class _AuthRequired(Exception):
-    """No usable credential on the request; carries a stable client code."""
-
-    def __init__(self, code: str, *, clear_session_cookie: bool = False) -> None:
-        super().__init__(code)
-        self.code = code
-        self.clear_session_cookie = clear_session_cookie
-
-
-@dataclass
-class _Identity:
-    user_id: int
-    #: ``"telegram"`` (validated initData header) or ``"session"`` (web cookie).
-    via: str
-    session: web_auth.Session | None = None
-
-
-def _resolve_identity(
-    environ: dict[str, Any], settings: Settings
-) -> _Identity:
-    """Authenticate one request via Telegram initData or a web session cookie.
-
-    The two mechanisms are independent: the bot/Mini App keeps sending signed
-    ``initData`` (an explicit header, immune to CSRF), while browsers hold an
-    opaque session cookie. A browser never sends a ``user_id``; ownership
-    always comes from the validated credential. Session lookup needs the
-    database and happens in :meth:`make_wsgi_app`; this helper only validates
-    the header credential and reports which credential the request carries.
-    """
-    init_data = environ.get("HTTP_X_TELEGRAM_INIT_DATA", "")
-    if init_data:
-        auth = validate_init_data(init_data, settings.bot_token)
-        return _Identity(int(auth["user_id"]), "telegram")
-    if _cookie_value(environ, web_auth.SESSION_COOKIE):
-        # Resolved against the database inside make_wsgi_app; the placeholder
-        # session is replaced there before any handler sees the identity.
-        return _Identity(-1, "session")
-    raise _AuthRequired("authentication_required")
-
-
 def _csrf_error(
     environ: dict[str, Any], session: web_auth.Session | None
 ) -> str | None:
-    """Double-submit CSRF check for cookie-authenticated mutations.
+    """Double-submit CSRF check for state-changing browser requests.
 
     The ``X-CSRF-Token`` header must equal the readable ``gamas_csrf`` cookie
-    and, when a session is present, hash to the session's stored ``csrf_hash``.
-    Requests authenticated by Telegram ``initData`` carry an explicit header
-    (never sent automatically by a browser) and skip this check entirely.
+    and hash to the authenticated session's stored ``csrf_hash``.
     """
     token = str(environ.get("HTTP_X_CSRF_TOKEN") or "")
     cookie = _cookie_value(environ, web_auth.CSRF_COOKIE)
@@ -1043,6 +990,7 @@ def make_wsgi_app(
                             email=body.get("email"),
                             password=body.get("password"),
                             display_name=body.get("display_name"),
+                            referral_code=body.get("referral_code"),
                         ),
                     )
                 )
@@ -1564,61 +1512,46 @@ def make_wsgi_app(
             if auth_result is not None:
                 return auth_result
 
-            # Two independent credentials: Telegram initData (explicit header)
-            # or an opaque web session cookie. A browser never sends a
-            # ``user_id``; ownership always comes from the validated credential.
-            session: web_auth.Session | None = None
-            init_data = environ.get("HTTP_X_TELEGRAM_INIT_DATA", "")
-            if init_data:
-                try:
-                    user_id = _authenticate(environ, cfg)
-                except InitDataError as exc:
-                    return _json_response(
-                        start_response,
-                        "401 Unauthorized",
-                        {"error": str(exc)},
-                        method=method,
-                    )
-            else:
-                raw_session = _cookie_value(environ, web_auth.SESSION_COOKIE)
-                if not raw_session:
-                    return _json_response(
-                        start_response,
-                        "401 Unauthorized",
-                        {"error": "authentication_required"},
-                        method=method,
-                    )
-                session = asyncio.run(
-                    _with_db(cfg, lambda db: web_auth.load_session(db, raw_session))
+            # Every private API request is owned by an authenticated web
+            # session. User identity is never accepted from request data or a
+            # transport-specific header.
+            raw_session = _cookie_value(environ, web_auth.SESSION_COOKIE)
+            if not raw_session:
+                return _json_response(
+                    start_response,
+                    "401 Unauthorized",
+                    {"error": "authentication_required"},
+                    method=method,
                 )
-                if session is None:
+            session = asyncio.run(
+                _with_db(cfg, lambda db: web_auth.load_session(db, raw_session))
+            )
+            if session is None:
+                return _json_response(
+                    start_response,
+                    "401 Unauthorized",
+                    {"error": "session_expired"},
+                    method=method,
+                    extra_headers=[
+                        _set_cookie(
+                            environ,
+                            web_auth.SESSION_COOKIE,
+                            "",
+                            http_only=True,
+                            max_age=0,
+                        )
+                    ],
+                )
+            user_id = session.user_id
+            if method in _MUTATING_METHODS:
+                csrf_err = _csrf_error(environ, session)
+                if csrf_err:
                     return _json_response(
                         start_response,
-                        "401 Unauthorized",
-                        {"error": "session_expired"},
+                        "403 Forbidden",
+                        {"error": csrf_err},
                         method=method,
-                        extra_headers=[
-                            _set_cookie(
-                                environ,
-                                web_auth.SESSION_COOKIE,
-                                "",
-                                http_only=True,
-                                max_age=0,
-                            )
-                        ],
                     )
-                user_id = session.user_id
-                # Cookie-authenticated mutations need the double-submit CSRF
-                # pair; initData requests carry an explicit header and skip it.
-                if method in _MUTATING_METHODS:
-                    csrf_err = _csrf_error(environ, session)
-                    if csrf_err:
-                        return _json_response(
-                            start_response,
-                            "403 Forbidden",
-                            {"error": csrf_err},
-                            method=method,
-                        )
 
             # -------------------------------------------- Administrative API
             # Every /api/v1/admin/* path is dispatched here, after the
@@ -1635,7 +1568,7 @@ def make_wsgi_app(
                 return admin_response
 
             # ------------------------------------------------ Account APIs
-            if path in {"/api/me", "/api/v1/me"} and method == "GET":
+            if path == "/api/v1/me" and method == "GET":
                 async def _me(db: Database) -> dict[str, Any]:
                     await db.ensure_user(int(user_id))
                     ident = await db.user_identity(user_id) or {}
@@ -1650,28 +1583,10 @@ def make_wsgi_app(
                         "reward_points": int(pts),
                         "free_uses": ident.get("free_uses", {"quiz": True}),
                         "banned": bool(ident.get("banned", False)),
-                        # The Mini App builds invite/share/support/purchase links
-                        # from this, so no deployment name is baked into the UI.
-                        "bot_username": cfg.bot_username,
                     }
 
                 return _json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _me))
-                )
-
-            if path == "/api/v1/me/subscription" and method == "GET":
-                # ``required_channel`` never existed on Settings: the endpoint
-                # raised AttributeError for every caller. The field is
-                # ``subscription_channel``, and its public URL is derived from it.
-                channel = (cfg.subscription_channel or "").strip()
-                return _json_response(
-                    start_response,
-                    "200 OK",
-                    {
-                        "required_channel": channel or None,
-                        "channel_url": cfg.subscription_channel_url if channel else None,
-                        "required": bool(cfg.subscription_required and channel),
-                    },
                 )
 
             if path == "/api/v1/me/plan" and method == "GET":
@@ -2339,7 +2254,7 @@ def make_wsgi_app(
                 )
 
             # ------------------------------------------------ Library APIs
-            if path in {"/api/packs", "/api/v1/library"} and method == "GET":
+            if path == "/api/v1/library" and method == "GET":
                 params = _query_params(environ)
                 limit, offset = _paging(params, default=50, maximum=200)
 
@@ -2358,7 +2273,7 @@ def make_wsgi_app(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _list))
                 )
 
-            if path == "/api/packs" and method == "POST":
+            if path == "/api/v1/library" and method == "POST":
                 body = _read_json_body(environ)
                 title = str(body.get("title") or "").strip()
                 if not title:
@@ -2387,7 +2302,7 @@ def make_wsgi_app(
                     )
                 return _json_response(start_response, "201 Created", created_pack)
 
-            m_pack = _PACK_RE.match(path) or _V1_LIB_PACK_RE.match(path)
+            m_pack = _V1_LIB_PACK_RE.match(path)
             if m_pack:
                 parsed_pack_id = _safe_int64(m_pack.group(1))
                 if parsed_pack_id is None:
@@ -2470,41 +2385,6 @@ def make_wsgi_app(
                     return asset
 
                 asset = asyncio.run(_with_db(cfg, _get_v1_asset))
-                if asset is None:
-                    resolved = None
-                elif str(asset.get("source_kind") or "file") == "file":
-                    try:
-                        file_path = resolve_private_asset(
-                            _assets_root(cfg), str(asset["storage_path"])
-                        )
-                    except ValueError:
-                        resolved = None
-                    else:
-                        resolved = (
-                            (file_path.read_bytes(),
-                             str(asset.get("mime_type") or "application/octet-stream"),
-                             file_path.name)
-                            if file_path.is_file() else None
-                        )
-                else:
-                    resolved = asyncio.run(
-                        _with_db(cfg, lambda db: _read_asset(db, user_id, cfg, asset))
-                    )
-                return _serve_asset(start_response, resolved)
-
-            m_dl = _ASSET_DL_RE.match(path)
-            if m_dl and method == "GET":
-                parsed_legacy_asset_id = _safe_int64(m_dl.group(1))
-                if parsed_legacy_asset_id is None:
-                    return _json_response(
-                        start_response, "404 Not Found", {"error": "not found"}
-                    )
-                asset_id = parsed_legacy_asset_id
-
-                async def _get_asset(db: Database) -> dict[str, Any] | None:
-                    return await db.study_packs.study_asset_get(user_id, asset_id)
-
-                asset = asyncio.run(_with_db(cfg, _get_asset))
                 if asset is None:
                     resolved = None
                 elif str(asset.get("source_kind") or "file") == "file":
@@ -2969,10 +2849,8 @@ def make_wsgi_app(
                     return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
                 if not candidate.is_file():
                     # A missing *file* request must 404 — a <script> or <img>
-                    # request must never receive the HTML shell (and the
-                    # Telegram SDK loader needs a real failure to trigger its
-                    # fallback). Only extension-less view paths fall back to
-                    # the SPA entry.
+                    # request must never receive the HTML shell. Only
+                    # extension-less view paths fall back to the SPA entry.
                     if Path(rel).suffix:
                         return _json_response(
                             start_response,

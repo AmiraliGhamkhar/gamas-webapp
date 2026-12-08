@@ -19,7 +19,7 @@ function panel(text = "تعریف علمی الگوریتم") {
 beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal("crypto", webcrypto);
-  vi.spyOn(api, "getMe").mockResolvedValue({ user_id: -1, credit_seconds: 1800, reward_points: 0, free_uses: {}, banned: false, bot_username: "gamas" });
+  vi.spyOn(api, "getMe").mockResolvedValue({ user_id: -1, credit_seconds: 1800, reward_points: 0, free_uses: {}, banned: false });
   vi.spyOn(api, "listJobs").mockResolvedValue({ jobs: [], limit: 25, offset: 0 });
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });

@@ -61,6 +61,6 @@ class SharedTransportIsolationTests(unittest.TestCase):
         clean_env = {key: value for key, value in os.environ.items() if key not in telegram_names}
         with mock.patch.dict(os.environ, clean_env, clear=True):
             settings = from_web_env(env_file="/nonexistent")
-        self.assertEqual(settings.bot_token, "")
-        self.assertEqual(settings.api_id, 0)
-        self.assertEqual(settings.api_hash, "")
+        for attribute in ("bot_token", "api_id", "api_hash"):
+            with self.subTest(attribute=attribute):
+                self.assertFalse(hasattr(settings, attribute))

@@ -1,5 +1,10 @@
 # GAMAS Standalone Web Application — End-to-End Validation Report
 
+> **Historical snapshot (2026-12-06, earlier checkout/branch).** Findings below
+> include obsolete benchmark and runtime references; they do not describe the
+> current branch. Current verification gates are in [docs/TESTING.md](docs/TESTING.md)
+> and the executable CI workflow. Do not use this report as a current release gate.
+
 **Date:** 2026-12-06 · **Branch:** `arena/b17fbba1-gamas-webapp` (base `aaf52d7`) · **Scope:** backend, frontend, migrations, tests, deployment configuration
 **Method:** full offline gates + live E2E against an isolated WSGI instance (`DB_PATH`/`TEMP_DIR` outside the repo, no production data touched; working tree clean)
 

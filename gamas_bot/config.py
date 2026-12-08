@@ -1,4 +1,4 @@
-"""Configuration for Gamas Bot v3.
+"""Configuration for the Gamas web application and booklet worker.
 
 One frozen dataclass, one ``from_env`` factory, one ``check`` self-test. Every
 value the process needs lives here; nothing else reads ``os.environ`` at
@@ -256,7 +256,7 @@ DEFAULT_NOTE_TTFB_TIMEOUT_SECONDS = 60.0
 #:
 #: * Speechmatics Batch rejects a ``/jobs`` POST body of 1 GB or more
 #:   (https://docs.speechmatics.com/speech-to-text/batch/limits); larger files
-#:   would need their ``fetch_data`` URL form, which this bot does not use.
+#:   would need their ``fetch_data`` URL form, which this integration does not use.
 #: * Deepgram pre-recorded audio accepts a maximum of 2 GB
 #:   (https://developers.deepgram.com/docs/pre-recorded-audio).
 SPEECHMATICS_MAX_UPLOAD = 1_000_000_000
@@ -306,8 +306,8 @@ def recommended_max_active_jobs(*, mem_available_mib: int | None = None) -> int:
     may be capped at 1-2 GB even though ``/proc/meminfo`` shows the whole
     machine. Machines with >= 2 GiB *available* can carry 6 concurrent jobs
     (~2x file throughput at roughly 300 MiB of peak RSS per job). This is the
-    value preflight and the watchdog recommend; the ``MAX_ACTIVE_JOBS``
-    environment variable always decides what the bot actually uses.
+    value the preflight recommends; the ``MAX_ACTIVE_JOBS``
+    environment variable always decides what the worker actually uses.
     """
     if mem_available_mib is None:
         mem_available_mib = available_memory_mib()
@@ -458,12 +458,8 @@ def format_payment_card(number: str) -> str:
 class Settings:
     """The whole configuration surface of the process."""
 
-    # --- Telegram -----------------------------------------------------------
-    bot_token: str
-    api_id: int
-    api_hash: str
+    # Administrative allowlist keys are internal account IDs, never transport IDs.
     admin_ids: frozenset[int]
-    session_path: Path
 
     # --- Storage / logging --------------------------------------------------
     db_path: Path
@@ -476,8 +472,8 @@ class Settings:
 
     # --- Limits -------------------------------------------------------------
     max_file_size: int
-    #: Hard ceiling for measured audio/video duration, in seconds. Telegram's
-    #: duration hint is checked at intake and PyAV's probe is checked again.
+    #: Hard ceiling for measured audio/video duration, in seconds. A supplied
+    #: duration hint is checked at admission and PyAV's probe is checked again.
     max_media_duration_seconds: float
     max_active_jobs: int
     max_active_jobs_per_user: int
@@ -492,8 +488,7 @@ class Settings:
     #: disk mid-download used to fail the job with a provider-level error.
     temp_min_free_bytes: int
     #: A download that produces no bytes for this many seconds is aborted.
-    #: Telegram can stall a transfer indefinitely; the job used to inherit no
-    #: deadline at all (there is no job-level timeout by design).
+    #: Remote transfers can stall indefinitely; this deadline bounds that wait.
     download_stall_seconds: float
 
     # --- Presentations ------------------------------------------------------
@@ -513,9 +508,6 @@ class Settings:
     #: layer pick the cheapest of PCM WAV and Opus from the measured transfer
     #: rate, ``wav``/``opus`` force one.
     audio_format_policy: str
-    #: Concurrent byte-range downloads of one Telegram file. ``1`` is the
-    #: single-stream behaviour Telethon's ``download_media`` uses.
-    telegram_download_connections: int
 
     # --- Speech-to-text -----------------------------------------------------
     stt_providers: tuple[str, ...]
@@ -672,29 +664,6 @@ class Settings:
     support_max_open_tickets: int = 3
     support_ticket_cooldown_seconds: int = 600
 
-    # --- Mandatory channel subscription --------------------------------------
-    #: Telegram channel (``@username`` or ``-100...``) whose current members
-    #: gate every user-facing feature. Defaults to the official @gamas_AI.
-    subscription_channel: str = "@gamas_AI"
-    #: Whether the subscription gate is enforced. An operator emergency
-    #: off-switch; leave it on in production.
-    subscription_required: bool = True
-    #: Short-lived cache for a *confirmed* membership, in seconds. ``0``
-    #: re-checks on every interaction — the strict, fail-safe default, because
-    #: a leaver must be restricted on their very next interaction.
-    subscription_cache_seconds: float = 300.0
-    #: Per-request timeout of one ``getChatMember`` call, in seconds.
-    subscription_timeout_seconds: float = 20.0
-    #: Bot API base URL (overridable for a mirror or an offline test).
-    telegram_api_base_url: str = "https://api.telegram.org"
-    #: Legacy deployment origin. Accepted for compatibility; the Mini App's
-    #: Telegram menu URL is set in BotFather, not in message keyboards.
-    webapp_url: str = ""
-    #: Bot username without ``@``. The Mini App builds its invite, share,
-    #: support and purchase deep links from this instead of hardcoding a name
-    #: that changes per deployment.
-    bot_username: str = "Gamas_jozveh_bot"
-
     # --- Learning loop (quiz) ----------------------------------------------
     #: Credit (seconds) charged per generated quiz question, before generation.
     quiz_cost_seconds_per_question: int = 60
@@ -799,22 +768,6 @@ class Settings:
     def tariff_values(self) -> dict[str, int]:
         """The resolved tariff mapping consumed by ``billing.plan_catalog``."""
         return dict(self.plan_values)
-
-    @property
-    def subscription_channel_url(self) -> str:
-        """The public ``https://t.me/...`` link for the mandatory channel.
-
-        A username becomes ``https://t.me/<name>``; a numeric channel id
-        becomes the ``/c/`` form. Empty when no channel is configured.
-        """
-        ref = (self.subscription_channel or "").strip().lstrip("@")
-        if not ref:
-            return ""
-        digits = ref.lstrip("-")
-        if digits.isdigit():
-            return f"https://t.me/c/{digits}"
-        return f"https://t.me/{ref}"
-
 
 @dataclass(frozen=True, slots=True)
 class NoteRoute:
@@ -1032,7 +985,7 @@ def note_route_summary(settings: Settings) -> list[str]:
     """Credential-free lines describing the *effective* note configuration.
 
     ``Settings`` is built once at process start, so this is what the running
-    bot will actually attempt. Only slugs, labels, model ids and non-secret
+    application will actually attempt. Only slugs, labels, model ids and non-secret
     numeric/boolean settings are included: no API keys, base URLs (which can
     carry a key in their query string), prompts or transcript content. Safe to
     print from ``--check`` or an operator probe.
@@ -1133,11 +1086,7 @@ def from_env(env_file: str | None = None) -> Settings:
     }
 
     return Settings(
-        bot_token=_env("TELEGRAM_BOT_TOKEN"),
-        api_id=_env_int("TELEGRAM_API_ID", 0, minimum=0),
-        api_hash=_env("TELEGRAM_API_HASH"),
         admin_ids=_parse_admin_ids(_env("ADMIN_IDS")),
-        session_path=_project_path(_env("TELEGRAM_SESSION"), "data/gamas"),
         db_path=_project_path(_env("DB_PATH"), "data/gamas_v3.db"),
         temp_dir=_project_path(_env("TEMP_DIR"), "data/tmp"),
         log_file=(
@@ -1221,9 +1170,6 @@ def from_env(env_file: str | None = None) -> Settings:
             "DOWNLOAD_STALL_SECONDS", 300.0, minimum=30.0
         ),
         audio_format_policy=resolve_audio_format_policy(_env("AUDIO_FORMAT_POLICY")),
-        telegram_download_connections=_env_int(
-            "TELEGRAM_DOWNLOAD_CONNECTIONS", 1, minimum=1, maximum=8
-        ),
         presentation_max_clips=_env_int(
             "PRESENTATION_MAX_CLIPS", DEFAULT_PRESENTATION_MAX_CLIPS, minimum=1
         ),
@@ -1513,19 +1459,6 @@ def from_env(env_file: str | None = None) -> Settings:
         support_ticket_cooldown_seconds=_env_int(
             "SUPPORT_TICKET_COOLDOWN_SECONDS", 600, minimum=0, maximum=86400
         ),
-        subscription_channel=_env("SUBSCRIPTION_CHANNEL", "@gamas_AI").strip(),
-        subscription_required=_env_bool("SUBSCRIPTION_REQUIRED", True),
-        subscription_cache_seconds=_env_float(
-            "SUBSCRIPTION_CACHE_SECONDS", 300.0, minimum=0.0, maximum=3600.0
-        ),
-        subscription_timeout_seconds=_env_float(
-            "SUBSCRIPTION_TIMEOUT_SECONDS", 20.0, minimum=1.0, maximum=120.0
-        ),
-        telegram_api_base_url=_env(
-            "TELEGRAM_API_BASE_URL", "https://api.telegram.org"
-        ).rstrip("/"),
-        webapp_url=_env("WEBAPP_URL").strip().rstrip("/"),
-        bot_username=_env("BOT_USERNAME", "Gamas_jozveh_bot").strip().lstrip("@"),
         quiz_cost_seconds_per_question=_env_int(
             "QUIZ_COST_SECONDS_PER_QUESTION", 60, minimum=1, maximum=86_400
         ),
@@ -1560,7 +1493,7 @@ def from_env(env_file: str | None = None) -> Settings:
     )
 
 
-#: Substrings that mark a problem as advisory: the bot still runs correctly,
+#: Substrings that mark a problem as advisory: the application still runs correctly,
 #: with reduced functionality. ``run()`` and the self-check only fail on the
 #: rest.
 ADVISORY_PROBLEMS = (
@@ -1606,17 +1539,6 @@ def first_configured_stt_provider(settings: Settings) -> str | None:
         if configured.get(slug, False):
             return slug
     return None
-
-
-def _check_telegram_credentials(settings: Settings) -> list[ConfigDiagnostic]:
-    items: list[ConfigDiagnostic] = []
-    if not settings.bot_token:
-        items.append(ConfigDiagnostic("TELEGRAM_BOT_TOKEN is not set."))
-    if settings.api_id <= 0:
-        items.append(ConfigDiagnostic("TELEGRAM_API_ID is not a positive number."))
-    if not settings.api_hash:
-        items.append(ConfigDiagnostic("TELEGRAM_API_HASH is not set."))
-    return items
 
 
 def _check_logging_settings(settings: Settings) -> list[ConfigDiagnostic]:
@@ -1721,7 +1643,7 @@ def _check_note_settings(settings: Settings) -> list[ConfigDiagnostic]:
             ConfigDiagnostic(
                 "Note generation is not configured (NOTE_PROVIDERS / GEMINI_API_KEY / "
                 "AVALAI_API_KEY / OPENROUTER_API_KEY); "
-                "the bot will deliver raw transcripts only.",
+                "the application will deliver raw transcripts only.",
                 advisory=True,
             )
         )
@@ -1801,37 +1723,6 @@ def _check_media_deadlines(settings: Settings) -> list[ConfigDiagnostic]:
     return []
 
 
-def _check_admin_and_subscription(settings: Settings) -> list[ConfigDiagnostic]:
-    items: list[ConfigDiagnostic] = []
-    if not settings.admin_ids:
-        items.append(
-            ConfigDiagnostic("ADMIN_IDS is empty; nobody will be able to approve payments.")
-        )
-    if settings.subscription_required:
-        subscription_ref = (settings.subscription_channel or "").strip()
-        if not subscription_ref:
-            items.append(
-                ConfigDiagnostic(
-                    "SUBSCRIPTION_CHANNEL is required while SUBSCRIPTION_REQUIRED is on; "
-                    "set it to @gamas_AI (or the channel id) and make the bot an "
-                    "administrator of that channel."
-                )
-            )
-        else:
-            body = subscription_ref[1:] if subscription_ref.startswith("@") else subscription_ref
-            if not (
-                subscription_ref.lstrip("-").isdigit()
-                or re.fullmatch(r"[A-Za-z0-9_]{5,32}", body)
-            ):
-                items.append(
-                    ConfigDiagnostic(
-                        f"SUBSCRIPTION_CHANNEL={subscription_ref!r} is neither a channel "
-                        "username (@name) nor a numeric channel id."
-                    )
-                )
-    return items
-
-
 def _check_tariff_overrides(settings: Settings) -> list[ConfigDiagnostic]:
     if not settings.plan_values:
         return []
@@ -1900,12 +1791,10 @@ def _check_durable_job_settings(settings: Settings) -> list[ConfigDiagnostic]:
 
 #: Ordered validation pipeline (OCP: add a new rule without editing ``check``).
 CONFIG_CHECK_RULES: tuple[ConfigCheckRule, ...] = (
-    _check_telegram_credentials,
     _check_logging_settings,
     _check_stt_settings,
     _check_note_settings,
     _check_media_deadlines,
-    _check_admin_and_subscription,
     _check_tariff_overrides,
     _check_durable_job_settings,
 )
@@ -1920,16 +1809,12 @@ def check_diagnostics(settings: Settings) -> list[ConfigDiagnostic]:
 
 
 def check(settings: Settings) -> list[str]:
-    """Human-readable bot configuration problems; empty list means ready."""
+    """Human-readable application configuration problems; empty means ready."""
     return [item.message for item in check_diagnostics(settings)]
 
 
 def check_web_diagnostics(settings: Settings) -> list[ConfigDiagnostic]:
-    """Validate settings required by the web API and durable booklet workflow.
-
-    Telegram credentials, membership settings, and media-transcription providers
-    are deliberately outside the web runtime's configuration boundary.
-    """
+    """Validate settings required by the web API and durable booklet workflow."""
     rules: tuple[ConfigCheckRule, ...] = (
         _check_logging_settings,
         _check_note_settings,
@@ -1940,7 +1825,7 @@ def check_web_diagnostics(settings: Settings) -> list[ConfigDiagnostic]:
 
 
 def from_web_env(env_file: str | None = None) -> Settings:
-    """Load web configuration without requiring Telegram or media STT settings."""
+    """Load standalone web and booklet-worker configuration."""
     settings = from_env(env_file)
     failures = [item.message for item in check_web_diagnostics(settings) if not item.advisory]
     if failures:

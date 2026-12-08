@@ -34,8 +34,6 @@ import logging
 from collections.abc import Iterable
 from typing import Any
 
-from . import texts
-
 logger = logging.getLogger(__name__)
 
 #: The artifacts a finished submission can offer. ``txt`` is the plain-text
@@ -58,43 +56,9 @@ KINDS = (
     KIND_QUIZ,
 )
 
-#: Prefix of a fetch callback (``art:GMS-12:transcript``).
-CALLBACK_PREFIX = "art:"
-
-
 def reference_for(submission_id: int) -> str:
-    """The conversation reference used in copy, captions and callbacks."""
+    """Stable display reference for a stored submission."""
     return f"GMS-{int(submission_id)}"
-
-
-def callback_for(reference: str, kind: str) -> bytes:
-    """The callback payload for one artifact button."""
-    if kind not in KINDS:
-        raise ValueError(f"unknown artifact kind {kind!r}")
-    return f"{CALLBACK_PREFIX}{reference}:{kind}".encode("ascii")
-
-
-def parse_callback(data: str) -> tuple[str, str] | None:
-    """``art:GMS-12:transcript`` → ``("GMS-12", "transcript")``; else ``None``."""
-    if not data.startswith(CALLBACK_PREFIX):
-        return None
-    parts = data[len(CALLBACK_PREFIX) :].split(":")
-    if len(parts) != 2:
-        return None
-    reference, kind = parts[0].strip(), parts[1].strip()
-    digits = reference[4:] if reference.startswith("GMS-") else reference
-    if not digits.isdigit() or kind not in KINDS:
-        return None
-    return reference, kind
-
-
-def submission_from_callback(data: str) -> int | None:
-    parsed = parse_callback(data)
-    if parsed is None:
-        return None
-    reference = parsed[0]
-    digits = reference[4:] if reference.startswith("GMS-") else reference
-    return int(digits)
 
 
 def key_points_of(notes_json: str | None) -> list[str]:
@@ -157,92 +121,7 @@ async def keypoints_artifact(db: Any, submission_id: int) -> str | None:
     points = key_points_of(row.get("notes_json"))
     if not points:
         return None
-    return texts.keypoints_text(
-        reference=reference_for(submission_id), points=points
+    body = [f"• {point}" for point in points[:12] if str(point).strip()]
+    return "\n".join(
+        [f"⭐ نکات کلیدی — {reference_for(submission_id)}", "", *body]
     )
-
-
-def delivery_markup(
-    *,
-    reference: str,
-    speakers: int,
-    has_booklet: bool,
-    kinds: set[str],
-    item_id: int | None = None,
-    learning_available: bool = True,
-):
-    """One completion screen, one button per independently available artifact.
-
-    Button contract (per engineering addendum):
-
-    * 📘 دریافت جزوه PDF  — primary booklet (PDF)
-    * 📝 دریافت متن خام
-    * ⭐ دریافت نکات کلیدی
-    * 📄 دریافت نسخه Word  (when the DOCX artifact is available)
-    * 🌐 دریافت جزوه مرور تعاملی HTML  (when the review sheet is available)
-    * 🧪 ۲۰ سؤال نمونه  (opens the quiz start screen; the size and its price are
-      confirmed there, nothing is spent by this tap)
-    * 🤝 دعوت دوستان  (when a PDF or Word booklet is available; opens a new
-      message so the download buttons stay in place)
-
-    Artifact buttons only retrieve persisted outputs; no button triggers
-    transcription or booklet regeneration.
-    """
-    from telethon import Button
-
-    rows: list[list[Any]] = []
-    # PDF is the primary student deliverable; it gets its own row.
-    has_pdf = has_booklet and KIND_BOOKLET in kinds
-    if has_pdf:
-        rows.append(
-            [Button.inline(texts.BTN_GET_BOOKLET, callback_for(reference, KIND_BOOKLET))]
-        )
-    # Second row: transcript, txt, key points
-    row: list[Any] = []
-    if KIND_TRANSCRIPT in kinds:
-        row.append(
-            Button.inline(
-                texts.BTN_GET_TRANSCRIPT, callback_for(reference, KIND_TRANSCRIPT)
-            )
-        )
-    if KIND_KEYPOINTS in kinds:
-        row.append(
-            Button.inline(
-                texts.BTN_GET_KEYPOINTS, callback_for(reference, KIND_KEYPOINTS)
-            )
-        )
-    if KIND_TXT in kinds:
-        row.append(
-            Button.inline(texts.BTN_DOWNLOAD_TXT, callback_for(reference, KIND_TXT))
-        )
-    if row:
-        rows.append(row)
-    # DOCX is independently persisted and is offered whenever it exists.
-    if KIND_DOCX in kinds:
-        rows.append(
-            [Button.inline(texts.BTN_GET_DOCX, callback_for(reference, KIND_DOCX))]
-        )
-    # The interactive HTML review sheet is also an independent persisted file.
-    if KIND_REVIEW_HTML in kinds:
-        rows.append(
-            [
-                Button.inline(
-                    texts.BTN_GET_REVIEW_HTML,
-                    callback_for(reference, KIND_REVIEW_HTML),
-                )
-            ]
-        )
-    # Learning buttons (quiz)
-    learning: list[Any] = []
-    if learning_available and item_id and KIND_QUIZ in kinds:
-        learning.append(
-            Button.inline(
-                texts.BTN_QUIZ_FROM_BOOKLET,
-                f"quiz:new:{int(item_id)}".encode("ascii"),
-            )
-        )
-    if learning:
-        rows.append(learning)
-    if has_pdf or KIND_DOCX in kinds:
-        rows.append([Button.inline(texts.BTN_REFERRALS, b"ref:result")])
-    return rows

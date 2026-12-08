@@ -52,17 +52,14 @@ is what makes browsers detect deploys.
 | Navigations (`mode: navigate`) | Network first with an 8 s timeout; on failure, precached shell (`/`), then `offline.html` | Shell only via install-time precache (never per-URL) |
 | `/assets/*` (content-hashed) | Cache first | Yes (`gamas-assets-<v>`); cache is dropped wholesale on deploy |
 | Small static files (icons, fonts, manifest, …) | Stale-while-revalidate | `gamas-assets-<v>` |
-| `GET /api/v1/blog*` (list, detail, taxonomy) | Network first with an 8 s timeout; cache fallback; 40-entry cap | `gamas-blog-<v>`, **only** if status 200, no `Set-Cookie`, no `no-store` |
+| `GET /api/v1/blog*` (list, detail, taxonomy) | Network first with an 8 s timeout; cache fallback; 40-entry cap | `gamas-blog-<v>`, **only** if status 200, explicitly `Cache-Control: public`, no `Set-Cookie`, no `no-store`/`private`, and `Vary` excludes `Cookie` |
 | Everything else under `/api/` (auth, me, subscription, credits, payments, rewards, admin, jobs, …) | **Network only**, never read from or written to any cache | Never |
 | `/tinyasr/*` and model-looking files (`.tzf(.gz)`, `.onnx`, `.wasm`) | **Network only** | Never |
 | `Range` requests | Network only | Never |
 | Anything cross-origin | Network only | Never |
 | Mutations (non-GET) | Network only, never replayed | Never |
 
-Rules the worker honors on every write: status must be 200, `Cache-Control`
-must not contain `no-store`, and the response must not carry `Set-Cookie` —
-a response that establishes a session is never persisted. Old `gamas-*`
-caches are deleted on `activate`, so storage does not grow across deploys.
+Static cache writes require status 200 and no `no-store` directive. Blog API writes additionally require an explicit `public` directive, reject `private`, reject `Set-Cookie`, and reject `Vary: Cookie`; responses that may depend on an authenticated session are never persisted. Old `gamas-*` caches are deleted on `activate`, so storage does not grow across deploys.
 
 ### Why TinyASR is excluded
 
@@ -152,7 +149,7 @@ browser does not offer.
 `miniapp/src/test/pwa_*.test.ts(x)`:
 
 - `pwa_manifest.test.ts` — manifest fields, icon dimensions (parsed from PNG bytes), HTML linkage.
-- `pwa_service_worker.test.ts` — evaluates the real `public/sw.js` in a vm: precache, `activate` cache eviction, SKIP_WAITING, cross-origin/TinyASR/`Range`/non-GET bypass, private-API passthrough, blog network-first + fallback, cookie/no-store refusal, offline navigation fallback, hashed-asset reuse.
+- `pwa_service_worker.test.ts` — evaluates the real `public/sw.js` in a vm: precache, `activate` cache eviction, SKIP_WAITING, cross-origin/TinyASR/`Range`/non-GET bypass, private-API passthrough, blog network-first + fallback, private/no-store/Set-Cookie/`Vary: Cookie` cache refusal, offline navigation fallback, hashed-asset reuse.
 - `pwa_build_sw.test.ts` — dist validator and version stamp determinism.
 - `pwa_register.test.ts` — prod-only registration, waiting-worker detection, update hand-off.
 - `pwa_controls.test.tsx` — offline banner, native + iOS install offer, update toast.

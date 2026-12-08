@@ -13,7 +13,7 @@ from typing import Any
 from .config import Settings
 from .db import Database
 from .explore_seed import seed_explore_questions
-from .intake import _is_safe_receipt_path
+from .receipt_files import _is_safe_receipt_path
 
 logger = logging.getLogger(__name__)
 

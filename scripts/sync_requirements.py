@@ -1,9 +1,9 @@
 """Regenerate ``requirements.txt`` from ``pyproject.toml``.
 
 The canonical runtime dependency list lives in ``[project].dependencies`` of
-``pyproject.toml``. Deployment (cPanel/Passenger) and CI install from
-``requirements.txt``, so the two must never drift: this script rewrites the
-deployment file from the canonical one; ``--check`` exits non-zero when it is
+``pyproject.toml``. WSGI deployments, their separate worker, and CI install
+from ``requirements.txt``, so the two must never drift: this script rewrites
+the deployment file from the canonical one; ``--check`` exits non-zero when it is
 stale, which is the CI gate.
 
 Usage::
@@ -27,7 +27,7 @@ HEADER = (
     "# Generated from pyproject.toml [project].dependencies.\n"
     "# Do not edit by hand: run `python -m scripts.sync_requirements` after\n"
     "# changing the canonical dependency list. This file exists because a\n"
-    "# cPanel/Passenger deployment installs with `pip install -r requirements.txt`.\n"
+    "# WSGI/worker deployments install with `pip install -r requirements.txt`.\n"
 )
 
 

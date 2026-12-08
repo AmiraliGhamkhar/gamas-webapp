@@ -1,132 +1,48 @@
-# Gamas Bot
+# Gamas Web Application
 
-Gamas Bot is a Persian-first Telegram study assistant. It transcribes supported
-audio/video and PowerPoint presentations, extracts text from study documents,
-and turns source material into study notes, quizzes and Office files. A React
-Mini App provides a user's library, private question review, a public Explore
-feed and account views.
+Gamas is a Persian-first study workspace. Users can paste study text, extract text from PDF/DOCX/PPTX files, generate source-grounded booklets, review questions, explore learning material, manage credits and payments, and use the account and support features available in the web application. TinyASR transcription runs in the browser; raw audio/video is not uploaded to the backend for transcription.
 
-## Inputs and outputs
+## Architecture
 
-- **Audio and video:** Telegram voice messages and audio/video files supported
-  by the intake layer (including AAC, FLAC, M4A, MP3, OGG/Opus, WAV, MP4, MKV,
-  MOV, WebM and other listed containers). PyAV decodes media in a bounded worker;
-  no system `ffmpeg` executable is required.
-- **Study documents:** PDF, DOCX and PPTX text extraction. Legacy PowerPoint
-  `.ppt`, `.pps` and `.pot` files are converted before extraction. Scanned or
-  image-only PDFs are not OCRed.
-- **Text/Office input:** pasted text and `.txt`, `.md`, `.markdown`, `.csv` or
-  `.tsv` files in the Free Office workflow. PowerPoint presentations can also
-  enter the narration/transcription workflow.
+- `web_wsgi.py` / `passenger_wsgi.py` serve the same-origin React application and WSGI API. Private endpoints use web-session cookies and CSRF protection only.
+- `gamas_bot.webapp_api` is a thin HTTP boundary over auth, account, billing, library, review, Explore, rewards, blog and booklet-job services.
+- `gamas_bot.db_*` repositories and versioned SQL migrations preserve account ownership and durable business records.
+- `gamas_bot.job_service` validates and admits text booklet jobs (including text extracted in the browser from supported documents); `gamas_bot.job_worker` independently claims and processes the durable queue. Jobs retain leases, heartbeats, retry/recovery behavior, cancellation, owner isolation, artifact storage and credit reservation/settlement.
+- `gamas_bot.booklet` contains the reusable planning, Global Outline, provider routing/fallback, synthesis, verification and repair pipeline. PDF/DOCX renderers and document extraction remain separate services.
 
-Depending on the input and successful processing stages, Telegram can deliver
-transcript/key-point text, source-grounded booklet PDF and editable Word
-(DOCX), an optional standalone interactive HTML review sheet, and quizzes from
-the submitted material. Free Office can produce DOCX, XLSX, PPTX or PDF. A
-transcript is retained when optional note generation or rendering fails; see
-[Features](docs/FEATURES.md) for the user-facing workflow details.
+There is no Telegram client, bot startup process, session, intake/delivery worker or Telegram authentication path. Historical account IDs and Telegram-origin records remain in the database schema so existing ownership and history are not rewritten.
 
-## Backend architecture
+## Providers and inputs
 
-The Telegram bot is an asynchronous Telethon process. Uploads pass through
-ownership and resource checks into bounded jobs; media decoding/encoding runs
-in a child worker, while STT and LLM calls use configured provider routes.
-SQLite (WAL mode, accessed through async repositories and versioned migrations)
-stores users, submissions, transcripts, Study Packs, assets, quizzes and
-billing/reward records.
+LLM provider routing supports Gemini, AvalAI and OpenRouter. Configure provider credentials and application paths in `.env`; see [Configuration](docs/CONFIGURATION.md) and [Providers](docs/PROVIDERS.md). The web booklet queue accepts text and supported study documents, not raw audio/video. Browser TinyASR is an independent client-side feature.
 
-The booklet pipeline is a separate package, not the job queue itself. It builds
-and validates a source-derived plan, segments and budgets requests for the
-selected providers, generates sections, merges them deterministically, checks
-coverage and evidence, applies bounded targeted repair when needed, then
-finalizes and renders validated artifacts. Incomplete safe results are reported
-as partial instead of being described as complete. See the canonical
-[booklet pipeline guide](docs/BOOKLET_PIPELINE.md).
+## Local development
 
-## Telegram Mini App
-
-The Vite build now mounts a public React website at `/` alongside the same-origin
-JSON API. The public blog uses real API data (published articles only, rendered
-through a safe Markdown renderer), and the site ships independent session login,
-the study application, and the administrative dashboard + blog CMS under
-`/admin` (role-gated: user / admin / super admin, enforced on the server — see
-[docs/PERMISSIONS.md](docs/PERMISSIONS.md)). The legacy Telegram Mini App
-components remain in the repository but are not mounted by this build. The
-existing private API still validates Telegram `initData`. See
-[Architecture](ARCHITECTURE.md), the [API contract](API_CONTRACT.md) and
-[Mini App design](miniapp/DESIGN.md).
-
-## Providers
-
-Text generation supports **Gemini**, **AvalAI** and **OpenRouter**. Speech
-recognition is a separate route chain supporting **Speechmatics**, **Deepgram**
-and an explicitly configured OpenAI-compatible transcription endpoint. Exact
-variable names, defaults and provider order are in [`.env.example`](.env.example);
-routing, quotas and fallback behavior are in [Providers](docs/PROVIDERS.md).
-
-## Install and run locally
-
-Python **3.11 or later** is required. From the repository root:
+Python 3.11 or newer and Node.js/npm are required.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate             # PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install -e '.[dev]'
 cp .env.example .env                  # PowerShell: Copy-Item .env.example .env
-```
-
-Edit `.env` with the Telegram bot token, Telegram API ID/hash, numeric admin
-IDs and at least one STT provider key. Add a supported LLM provider key to
-enable provider-generated notes. Keep `.env` private and do not commit it.
-`--check` validates configuration and local dependencies without contacting
-Telegram or AI providers; then start the bot:
-
-```bash
-python -m gamas_bot --check
-python -m gamas_bot
-```
-
-The bot entry point is `gamas_bot/__main__.py`; the development workflow and
-maintainer conventions are in [Development](docs/DEVELOPMENT.md) and
-[AGENTS.md](AGENTS.md).
-
-## Testing and validation
-
-Run the Python suites from the repository root:
-
-```bash
-python -m pytest -q
-python -m unittest discover -s tests -q
-python -m gamas_bot.media_worker check
-```
-
-Run the Mini App checks from `miniapp/`:
-
-```bash
+cd miniapp
 npm ci
-npm test
-npm run build
+npm run dev -- --host 0.0.0.0
 ```
 
-`--check` is offline; the local suites do not establish live provider
-availability. See [Testing](docs/TESTING.md) for CI gates, focused suites and
-migration checks.
+The WSGI frontend expects the built `miniapp/dist` bundle. Run `npm run build` to create it. Run the independent booklet worker with:
 
-## Deployment
+```bash
+python -m gamas_bot.job_worker
+```
 
-The bot and the Passenger WSGI application are separate processes and can share
-the same host and SQLite data directory. The bot is supervised by cron or
-Windows Task Scheduler. Passenger serves the Mini App and API; production Mini
-App deployment requires building and placing `miniapp/dist/` in the repository
-before restarting the WSGI app. The deployment guide covers cPanel/Passenger
-and Windows bot setup; routine updates, backups, monitoring and host sizing are
-in [Operations](docs/OPERATIONS.md).
+Deploy the WSGI application and the worker as separate processes; Passenger must not run worker jobs inside web requests. See [Deployment](docs/DEPLOYMENT.md).
 
-## Documentation
+## Tests
 
-Start at the [documentation index](docs/README.md). Key references:
+```bash
+# Maintained Python regression selection is listed in .github/workflows/tests.yml
+cd miniapp && npm test && npm run build
+```
 
-- [Architecture and data flow](ARCHITECTURE.md) · [Database design](DATABASE_DESIGN.md)
-- [Configuration](docs/CONFIGURATION.md) · [Deployment](docs/DEPLOYMENT.md)
-- [API contract](API_CONTRACT.md) · [Security](docs/SECURITY.md)
-- [Features](docs/FEATURES.md) · [Billing](docs/BILLING.md) · [Admin](docs/ADMIN.md)
+Some historical test modules still import the removed transport and cannot collect against this backend. CI explicitly runs the maintained web-auth, booklet, document, billing and repository regression selection; the legacy modules are not a supported test gate.

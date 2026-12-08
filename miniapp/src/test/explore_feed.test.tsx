@@ -169,7 +169,7 @@ describe("Explore continuous feed", () => {
 
     expect(await screen.findByText("در انتظار راستی‌آزمایی")).toBeTruthy();
     expect(screen.queryByText("منبع علمی")).toBeNull();
-    expect(screen.getByText(/منبع این سؤال هنوز راستی‌آزمایی نشده است/)).toBeTruthy();
+    expect(screen.getByText(/برای این سؤال هنوز منبع تأییدشده‌ای ثبت نشده است/)).toBeTruthy();
   });
 
   it("offers a fresh session when the feed is exhausted", async () => {

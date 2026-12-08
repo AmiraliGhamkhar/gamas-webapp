@@ -1,55 +1,22 @@
 # Features
 
-This page summarizes the user-facing workflows in the current bot and Mini App.
-Exact settings, routes and pipeline behavior are documented in the linked
-operator and maintainer guides.
+This page describes the standalone Gamas web application. The web server exposes same-origin, cookie-authenticated APIs; the booklet worker is supervised separately.
 
-## Media and documents
+## Study workspaces
 
-- Users can submit supported audio/video, voice messages and PowerPoint
-  presentations for transcription. Media is decoded by the PyAV-backed worker;
-  there is no system `ffmpeg` requirement. Speech recognition uses the configured
-  STT route order.
-- The bot extracts text from supported PDF, DOCX, PPTX, TXT, Markdown, CSV and
-  TSV inputs. Image-only PDFs are not OCRed.
-- Transcript-first delivery is preserved when optional note generation or
-  rendering fails. A completed job offers the available outputs through
-  Telegram download actions.
+- Paste text or upload supported PDF, DOCX or PPTX study documents. Document extraction preserves reusable text and slide/speaker-note content; scanned/image-only PDFs are not OCRed.
+- Create source-grounded booklets using the planning and Global Outline pipeline. Generated PDF/DOCX artifacts are private and owner-scoped. Durable jobs retain admission/credit reservations, leases, heartbeats, retries, cancellation and restart recovery.
+- Review quiz questions from a Study Pack or legacy library group, track answers, and privately download stored artifacts.
+- Use TinyASR through its client-side browser path. Raw audio/video is not sent to the server for transcription, and no server STT queue accepts those uploads.
 
-## Notes, booklets and quizzes
+## Account, billing and rewards
 
-- The document workflow offers full source-grounded notes and a quick-review
-  form. Structured notes can be rendered to Word and PDF; the full booklet may
-  also include a standalone interactive HTML review sheet.
-- Long source material is planned and split according to provider-aware budgets;
-  the pipeline checks source coverage and reports incomplete outcomes rather
-  than silently truncating the input. See the
-  [booklet pipeline](BOOKLET_PIPELINE.md).
-- Users can request multiple-choice quizzes from their material and review them
-  in the Mini App's **مرور** tab.
+Web accounts authenticate with HttpOnly session cookies and CSRF-protected mutations. The application includes credit/ledger history, plans and payments, manual payment review, referral attribution during registration, reward redemption and user support. Historical account IDs and payment/referral records remain preserved; no destructive identity rewrite is part of removing the old transport.
 
-## Free Office
+## Explore, blog and administration
 
-The **آفیس رایگان** workflow accepts pasted text and supported text files. It
-can build a full booklet or selected Word, Excel, PowerPoint and PDF outputs.
-Its jobs are subject to file, content, concurrency and output limits; they do
-not spend the user's transcription credit. See [Configuration](CONFIGURATION.md)
-and [Operations](OPERATIONS.md).
+Explore serves curated questions and reward interactions. Public CMS articles render on the public site; role-gated admin routes support blog editing, payment review, users, credits, job monitoring and reports where implemented. Server-side ownership and role checks remain authoritative.
 
-## Telegram Mini App
+## Document and booklet pipeline
 
-The same-origin React app is served under `/app/` and uses `/api/v1/*` for
-account, library, private Review, public Explore, and reward endpoints. The four
-tabs currently shown are:
-
-1. **مرور** — questions from the user's own Study Packs and older resolvable
-   library groups; records answers and can submit a question for Explore review.
-2. **کتابخانه** — Study Packs, processing state, assets and private downloads.
-3. **اکسپلور** — a cursor-paginated public question feed; a correct answer to
-   an approved question may earn reward points.
-4. **حساب من** — identity, credit, plan, payments, referrals and rewards. A
-   **کیف پول** sheet links purchase actions back to the Telegram bot.
-
-The server is authoritative for identity, ownership, ranking, prices, balances,
-answers and rewards. See [API Contract](../API_CONTRACT.md) and
-[Mini App design](../miniapp/DESIGN.md).
+The booklet pipeline routes to Gemini, AvalAI and OpenRouter, preserves configured provider fallback, and uses source-based planning, outline, synthesis and verification stages. PDF/DOCX rendering, terminology normalization, extraction, quiz/review generation and private artifact persistence remain reusable backend services. See [Booklet pipeline](BOOKLET_PIPELINE.md), [Providers](PROVIDERS.md) and [API contract](../API_CONTRACT.md).

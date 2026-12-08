@@ -100,7 +100,6 @@ function setupWalletMocks(env: MockWalletEnv = {}) {
         reward_points: 0,
         free_uses: { quiz: false },
         banned: false,
-        bot_username: "GamasBot",
       });
     }
     if (path === "/api/v1/me/subscription") {

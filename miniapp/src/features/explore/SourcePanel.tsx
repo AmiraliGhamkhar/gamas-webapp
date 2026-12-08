@@ -57,7 +57,7 @@ export function SourcePanel({
     return (
       <p className="flex items-center gap-1.5 rounded-field border border-dashed border-ink/20 px-3 py-2 text-[11px] leading-5 text-inkMuted">
         <Icon name="info" size={13} className="shrink-0" />
-        منبع این سؤال هنوز راستی‌آزمایی نشده است؛ به‌زودی منبع معتبر آن اضافه می‌شود.
+        برای این سؤال هنوز منبع تأییدشده‌ای ثبت نشده است.
       </p>
     );
   }

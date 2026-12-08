@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { toFa } from "../../lib/format";
 import { useCountdown } from "../../lib/useCountdown";
@@ -161,6 +161,8 @@ export function LoginPage() {
 export function RegisterPage() {
   const { register, status } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const referralCode = (searchParams.get("ref") || "").trim().slice(0, 64);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -184,6 +186,7 @@ export function RegisterPage() {
         email,
         password,
         display_name: displayName || undefined,
+        referral_code: referralCode || undefined,
       });
       navigate("/app", { replace: true });
     } catch (err) {

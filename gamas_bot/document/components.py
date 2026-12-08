@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..progress import to_persian_digits
+from ..textnorm import to_persian_digits
 from .theme import THEME
 
 
