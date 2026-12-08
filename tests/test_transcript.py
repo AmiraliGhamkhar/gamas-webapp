@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from gamas_bot.transcript import (
+from gamas.transcript import (
     PARAGRAPH_GAP_SECONDS,
     RawTranscript,
     Word,

@@ -11,13 +11,13 @@ admin, and the TinyASR model store — is never cached by the service worker.**
 
 | File | Role |
 | --- | --- |
-| `miniapp/public/manifest.webmanifest` | Install metadata: Persian RTL, `standalone`, `/` start URL, maskable + any icons. |
-| `miniapp/public/sw.js` | The service worker. Source of truth for cache policy. |
-| `miniapp/public/offline.html` | Self-contained offline fallback (no external requests). |
-| `miniapp/public/icons/` | `icon-192/512`, `icon-maskable-192/512`, `favicon-32.png` |
-| `miniapp/public/apple-touch-icon.png` | 180×180 flattened icon for iOS. |
-| `miniapp/src/pwa/` | Registration, update toast, offline banner, install offer. |
-| `miniapp/scripts/build-sw.mjs` | Post-build validator + SW version stamp (`npm run build`). |
+| `web/public/manifest.webmanifest` | Install metadata: Persian RTL, `standalone`, `/` start URL, maskable + any icons. |
+| `web/public/sw.js` | The service worker. Source of truth for cache policy. |
+| `web/public/offline.html` | Self-contained offline fallback (no external requests). |
+| `web/public/icons/` | `icon-192/512`, `icon-maskable-192/512`, `favicon-32.png` |
+| `web/public/apple-touch-icon.png` | 180×180 flattened icon for iOS. |
+| `web/src/pwa/` | Registration, update toast, offline banner, install offer. |
+| `web/scripts/build-sw.mjs` | Post-build validator + SW version stamp (`npm run build`). |
 
 ## Build-time guarantees
 
@@ -114,16 +114,16 @@ browser does not offer.
 
 ## Deployment checklist
 
-1. `cd miniapp && npm ci && npm run build` — the build must end with
+1. `cd web && npm ci && npm run build` — the build must end with
    `[build-sw] service worker stamped with version …`.
-2. Deploy `miniapp/dist/` as the root SPA (see [Deployment](DEPLOYMENT.md)).
+2. Deploy `web/dist/` as the root SPA (see [Deployment](DEPLOYMENT.md)).
    The Python layer publishes `sw.js` and `manifest.webmanifest` with
    `Cache-Control: no-store` and the correct content types; hashed assets
    under `/assets/` are immutable.
 3. Serve over **HTTPS** — service workers require a secure context (localhost is exempt).
 4. Verify: DevTools → Application → Manifest (installable, no errors),
    Application → Service Worker (activated), then Lighthouse → PWA.
-5. For TinyASR, either copy `miniapp/public/tinyasr/` into `dist/tinyasr/`
+5. For TinyASR, either copy `web/public/tinyasr/` into `dist/tinyasr/`
    (served by the SPA layer since the suffix allowlist includes `.wasm`/`.tzf`/`.gz`)
    or point `VITE_TINYASR_MODEL_BASE_URL` / `VITE_TINYASR_WASM_BASE_URL` at an
    HTTPS origin — the origin should send `Accept-Ranges: bytes` so interrupted
@@ -139,14 +139,14 @@ browser does not offer.
 - **Stale shell after a deploy:** expected only until the new worker activates;
   the toast must be tapped (or all tabs closed) for the switch. `activate`
   removes the old `gamas-*` caches, so a reload always converges.
-- **`miniapp_not_built` (503):** `dist/` is missing or not deployed — run the
+- **`web_not_built` (503):** `dist/` is missing or not deployed — run the
   build and redeploy; the stamper guarantees manifest/sw consistency or fails loudly.
 - **Icons look wrong on Android:** the maskable icons keep the artwork inside
   the 80% safe zone; regenerate them together from the monogram if the brand changes.
 
 ## Test coverage
 
-`miniapp/src/test/pwa_*.test.ts(x)`:
+`web/src/test/pwa_*.test.ts(x)`:
 
 - `pwa_manifest.test.ts` — manifest fields, icon dimensions (parsed from PNG bytes), HTML linkage.
 - `pwa_service_worker.test.ts` — evaluates the real `public/sw.js` in a vm: precache, `activate` cache eviction, SKIP_WAITING, cross-origin/TinyASR/`Range`/non-GET bypass, private-API passthrough, blog network-first + fallback, private/no-store/Set-Cookie/`Vary: Cookie` cache refusal, offline navigation fallback, hashed-asset reuse.

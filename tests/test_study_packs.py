@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.study_storage import read_private_asset, resolve_private_asset, save_private_asset
+from gamas.db import Database
+from gamas.study_storage import read_private_asset, resolve_private_asset, save_private_asset
 
 
 class StudyPackTests(unittest.IsolatedAsyncioTestCase):

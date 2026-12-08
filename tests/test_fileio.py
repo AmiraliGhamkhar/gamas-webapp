@@ -1,4 +1,4 @@
-"""Async file adapters used by Telethon and aiohttp, with no live network."""
+"""Async file adapters used by aiohttp and worker I/O, with no live network."""
 
 from __future__ import annotations
 
@@ -9,9 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
-from telethon.client.uploads import _resize_photo_if_needed
-
-from gamas_bot.fileio import AsyncFilePayload, AsyncFileReader, AsyncFileWriter, run_file_io
+from gamas.fileio import AsyncFilePayload, AsyncFileReader, AsyncFileWriter, run_file_io
 
 
 class AsyncFileAdapterTests(unittest.IsolatedAsyncioTestCase):
@@ -60,14 +58,12 @@ class AsyncFileAdapterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(OSError):
             await payload.as_bytes()
 
-    async def test_telethon_photo_resize_skips_async_nonseekable_reader(self):
+    async def test_reader_exposes_nonseekable_stream_interface(self):
         path = self.root / "receipt.jpg"
         path.write_bytes(b"not-needed-by-the-resize-guard")
         reader = await AsyncFileReader.open(path)
         try:
-            # Telethon's photo helper must not pass an async ``read`` coroutine
-            # to Pillow; a non-seekable IOBase stream bypasses its sync resize.
-            self.assertIs(_resize_photo_if_needed(reader, True), reader)
+            self.assertFalse(reader.seekable())
         finally:
             await reader.aclose()
 

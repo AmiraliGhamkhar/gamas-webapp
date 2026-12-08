@@ -4,8 +4,8 @@ Gamas runs as a standalone web application with an independently managed booklet
 
 ## Components
 
-1. **WSGI frontend/API** — Passenger or another WSGI host serves `passenger_wsgi.py`; it mounts `web_wsgi.application`. Build the frontend first (`cd miniapp && npm ci && npm run build`). The WSGI process serves HTTP only and does not start the worker or call model providers for queued work.
-2. **Booklet worker** — run `python -m gamas_bot.job_worker` as a separate systemd service or supervised process. It handles durable booklet jobs, including lease recovery, retries, cancellation, persisted artifacts and credit settlement. `--once` claims at most one available job; `--sync-plans` refreshes the configured plan catalog; `--maintenance` runs maintenance only.
+1. **WSGI frontend/API** — Passenger or another WSGI host serves `passenger_wsgi.py`; it mounts `web_wsgi.application`. Build the frontend first (`cd web && npm ci && npm run build`). The WSGI process serves HTTP only and does not start the worker or call model providers for queued work.
+2. **Booklet worker** — run `python -m gamas.job_worker` as a separate systemd service or supervised process. It handles durable booklet jobs, including lease recovery, retries, cancellation, persisted artifacts and credit settlement. `--once` claims at most one available job; `--sync-plans` refreshes the configured plan catalog; `--maintenance` runs maintenance only.
 3. **SQLite and private storage** — keep `.env`, the database, job inputs, receipts and artifacts outside public document roots. Back up the database and private artifact directory together. Do not rewrite legacy user IDs or delete historical Telegram-origin rows as part of deployment.
 
 The repository includes `deploy/gamas-job-worker.service` as a sample worker unit. Adjust its user, paths, environment file and write permissions for the host. The web server and worker must use the same database and private artifact roots.
@@ -25,7 +25,7 @@ For provider reachability checks, omit `--offline`. The preflight checks Python/
 Run a one-shot worker smoke check against an isolated test database before production rollout:
 
 ```bash
-python -m gamas_bot.job_worker --once
+python -m gamas.job_worker --once
 ```
 
 ## Production rollout sequence
@@ -42,7 +42,7 @@ python -m gamas_bot.job_worker --once
    . .venv/bin/activate
    python -m pip install --upgrade pip
    python -m pip install -r requirements.txt
-   cd miniapp
+   cd web
    npm ci
    python ../scripts/fetch_tinyasr_assets.py
    npm run build
@@ -52,7 +52,7 @@ python -m gamas_bot.job_worker --once
    The TinyASR fetch step downloads only the pinned browser assets described in
    [TinyASR](TINYASR.md); review its license and serve them from the configured
    same-origin or approved HTTPS asset path. Do not commit downloaded model
-   binaries or expose private user files in `miniapp/public`.
+   binaries or expose private user files in `web/public`.
 3. Copy `.env.example` to `.env`, set private paths, `GAMAS_ENV=production`,
    required LLM credentials, an OTP delivery provider, payment settings if
    checkout is enabled, and the initial web `ADMIN_IDS` after registering the
@@ -70,8 +70,8 @@ python -m gamas_bot.job_worker --once
    python scripts/cpanel_preflight.py --offline
    python - <<'PY'
    import asyncio
-   from gamas_bot.config import from_env
-   from gamas_bot.db import Database
+   from gamas.config import from_env
+   from gamas.db import Database
 
    async def main():
        db = Database(from_env().db_path)
@@ -88,7 +88,7 @@ python -m gamas_bot.job_worker --once
    processes. Review additive migration output and the rollback plan; do not run
    destructive identity rewrites.
 5. Configure the WSGI host to import `passenger_wsgi.application` (or
-   `web_wsgi.application`), serve the built `miniapp/dist` SPA, pass the private
+   `web_wsgi.application`), serve the built `web/dist` SPA, pass the private
    environment through to the process, and route `/api/*` to the same WSGI
    application. Ensure SPA deep links work and the API is not cached by a CDN.
 6. Install and enable `deploy/gamas-job-worker.service` after adjusting its

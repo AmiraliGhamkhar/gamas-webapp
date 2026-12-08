@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
 from tests.test_capacity_improvements import _call_full
 
@@ -29,7 +29,7 @@ class RootWebAppTests(unittest.TestCase):
         (dist / "assets" / "link.js").symlink_to(root / "secret.js")
         self.app = make_wsgi_app(
             make_settings(db_path=root / "g.db", temp_dir=root / "tmp"),
-            miniapp_dist=dist, root_spa=True,
+            web_dist=dist, root_spa=True,
         )
 
     def tearDown(self) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from gamas_bot.artifact_validation import (
+from gamas.artifact_validation import (
     validate_docx_artifact,
     validate_pdf_artifact,
 )

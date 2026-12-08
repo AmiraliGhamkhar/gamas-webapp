@@ -26,10 +26,10 @@ from unittest import mock
 import arabic_reshaper
 from pypdf import PdfReader
 
-import gamas_bot.pdf_common as pdf_common
-from gamas_bot.docx_export import DocumentMeta
-from gamas_bot.office import OfficeError, build_office_document
-from gamas_bot.pdf_export import build_office_pdf
+import gamas.pdf_common as pdf_common
+from gamas.docx_export import DocumentMeta
+from gamas.office import OfficeError, build_office_document
+from gamas.pdf_export import build_office_pdf
 
 SAMPLE = (
     "# گزارش عملکرد\n"
@@ -116,13 +116,13 @@ class BrandTests(unittest.TestCase):
     def test_cover_header_footer_and_mode_label(self):
         text = _extract(_build())
         self.assertIn("GAMAS", text)
-        self.assertIn("Gamas Bot", text)
+        self.assertIn("Gamas", text)
         self.assertIn("PDF", text)  # the mode label on the cover
         self.assertIn(_probe("تاریخ"), _norm(text))
         self.assertIn(_probe("به نام خدا"), _norm(text))
 
     def test_cover_quotation_is_quoted_verbatim(self):
-        from gamas_bot.docx_export import COVER_QUOTE
+        from gamas.docx_export import COVER_QUOTE
 
         self.assertIn(_probe(COVER_QUOTE), _norm(_extract(_build())))
 

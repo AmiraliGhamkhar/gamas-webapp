@@ -19,18 +19,18 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot import artifacts, texts
-from gamas_bot.artifact_validation import (
+from gamas import artifacts
+from gamas.artifact_validation import (
     MAX_REVIEW_HTML_BYTES,
     inspect_review_html,
     validate_review_html_artifact,
 )
-from gamas_bot.config import Settings
-from gamas_bot.db import MIGRATIONS_DIR, Database
-from gamas_bot.db_core import BINARY_ARTIFACT_KINDS
-from gamas_bot.llm import LLMError
-from gamas_bot.messages import REVIEW_STAGE_PLANNING, REVIEW_STAGE_RENDERING, REVIEW_STAGE_VALIDATING
-from gamas_bot.notes import (
+from gamas.config import Settings
+from gamas.db import MIGRATIONS_DIR, Database
+from gamas.db_core import BINARY_ARTIFACT_KINDS
+from gamas.llm import LLMError
+from gamas.messages import REVIEW_STAGE_PLANNING, REVIEW_STAGE_RENDERING, REVIEW_STAGE_VALIDATING
+from gamas.notes import (
     QUALITY_DEGRADED,
     QUALITY_RECOVERED,
     QUALITY_REPAIRED,
@@ -40,7 +40,7 @@ from gamas_bot.notes import (
     NoteTable,
     StructuredNotes,
 )
-from gamas_bot.review_sheet import (
+from gamas.review_sheet import (
     DEFAULT_REVIEW_MINUTES,
     MAX_PLANNING_CHARS,
     REVIEW_PLAN_TASK,
@@ -58,7 +58,7 @@ from gamas_bot.review_sheet import (
     parse_review_plan,
     plan_review_sheet,
 )
-from gamas_bot.review_sheet_html import (
+from gamas.review_sheet_html import (
     ReviewSheetRenderError,
     render_review_sheet_html,
     review_sheet_filename,
@@ -320,7 +320,7 @@ class PlanningCallTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings()
         notes = sample_notes()
         complete = mock.AsyncMock(return_value=sample_payload())
-        with mock.patch("gamas_bot.review_sheet.complete_json", new=complete):
+        with mock.patch("gamas.review_sheet.complete_json", new=complete):
             plan = await plan_review_sheet(notes, settings, session=mock.sentinel.session)
         self.assertIsNotNone(plan)
         complete.assert_awaited_once()
@@ -332,15 +332,15 @@ class PlanningCallTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_provider_errors_propagate_instead_of_producing_a_plan(self):
         with mock.patch(
-            "gamas_bot.review_sheet.complete_json",
+            "gamas.review_sheet.complete_json",
             new=mock.AsyncMock(side_effect=LLMError("provider down")),
         ), self.assertRaises(LLMError):
             await plan_review_sheet(sample_notes(), make_settings(), session=mock.sentinel.session)
 
     async def test_an_oversized_booklet_is_not_sent_to_a_provider(self):
         complete = mock.AsyncMock(return_value=sample_payload())
-        with mock.patch("gamas_bot.review_sheet.complete_json", new=complete), mock.patch(
-            "gamas_bot.review_sheet.MAX_PLANNING_CHARS", 10
+        with mock.patch("gamas.review_sheet.complete_json", new=complete), mock.patch(
+            "gamas.review_sheet.MAX_PLANNING_CHARS", 10
         ):
             self.assertIsNone(await plan_review_sheet(sample_notes(), make_settings(), session=mock.sentinel.session))
         complete.assert_not_awaited()
@@ -349,7 +349,7 @@ class PlanningCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_degraded_booklet_never_reaches_the_planner(self):
         complete = mock.AsyncMock(return_value=sample_payload())
         degraded = replace(sample_notes(), quality_state=QUALITY_DEGRADED)
-        with mock.patch("gamas_bot.review_sheet.complete_json", new=complete), mock.patch.object(
+        with mock.patch("gamas.review_sheet.complete_json", new=complete), mock.patch.object(
             Settings, "note_configured", new_callable=mock.PropertyMock, return_value=True
         ):
             result = await generate_review_sheet(degraded, make_settings(), mock.sentinel.session, reference="GMS-1")
@@ -360,7 +360,7 @@ class PlanningCallTests(unittest.IsolatedAsyncioTestCase):
         # RECOVERED is the deterministic source-preserving fallback, not an AI booklet.
         complete = mock.AsyncMock(return_value=sample_payload())
         recovered = replace(sample_notes(), quality_state=QUALITY_RECOVERED)
-        with mock.patch("gamas_bot.review_sheet.complete_json", new=complete), mock.patch.object(
+        with mock.patch("gamas.review_sheet.complete_json", new=complete), mock.patch.object(
             Settings, "note_configured", new_callable=mock.PropertyMock, return_value=True
         ):
             result = await generate_review_sheet(recovered, make_settings(), mock.sentinel.session, reference="GMS-1")
@@ -369,7 +369,7 @@ class PlanningCallTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_provider_or_no_session_skips_without_a_call(self):
         complete = mock.AsyncMock(return_value=sample_payload())
-        with mock.patch("gamas_bot.review_sheet.complete_json", new=complete), mock.patch.object(
+        with mock.patch("gamas.review_sheet.complete_json", new=complete), mock.patch.object(
             Settings, "note_configured", new_callable=mock.PropertyMock, return_value=False
         ):
             self.assertIsNone(
@@ -387,7 +387,7 @@ class PlanningCallTests(unittest.IsolatedAsyncioTestCase):
             stages.append(label)
 
         with mock.patch(
-            "gamas_bot.review_sheet.complete_json", new=mock.AsyncMock(return_value=sample_payload())
+            "gamas.review_sheet.complete_json", new=mock.AsyncMock(return_value=sample_payload())
         ), mock.patch.object(
             Settings, "note_configured", new_callable=mock.PropertyMock, return_value=True
         ):
@@ -406,11 +406,11 @@ class PlanningCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_generate_raises_when_the_rendered_sheet_fails_validation(self):
         broken = "<!DOCTYPE html><html><body>not a sheet</body></html>".encode("utf-8")
         with mock.patch(
-            "gamas_bot.review_sheet.complete_json", new=mock.AsyncMock(return_value=sample_payload())
+            "gamas.review_sheet.complete_json", new=mock.AsyncMock(return_value=sample_payload())
         ), mock.patch.object(
             Settings, "note_configured", new_callable=mock.PropertyMock, return_value=True
         ), mock.patch(
-            "gamas_bot.review_sheet_html.render_review_sheet_html",
+            "gamas.review_sheet_html.render_review_sheet_html",
             return_value=broken.decode("utf-8"),
         ), self.assertRaises(ReviewSheetError) as caught:
             await generate_review_sheet(sample_notes(), make_settings(), mock.sentinel.session, reference="GMS-1")
@@ -457,7 +457,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(inspect_review_html(html.encode("utf-8")).errors, ())
 
     def test_fonts_are_embedded_and_missing_fonts_fail_the_render(self):
-        with mock.patch("gamas_bot.review_sheet_html.find_font", return_value=None), self.assertRaises(
+        with mock.patch("gamas.review_sheet_html.find_font", return_value=None), self.assertRaises(
             ReviewSheetRenderError
         ):
             render_review_sheet_html(sample_plan())
@@ -596,31 +596,9 @@ class ValidatorTests(unittest.TestCase):
 
 
 class ArtifactContractTests(unittest.TestCase):
-    def test_kind_is_a_binary_artifact_with_a_short_callback(self):
+    def test_kind_is_a_binary_artifact(self):
         self.assertEqual(artifacts.KIND_REVIEW_HTML, "review_html")
         self.assertIn("review_html", BINARY_ARTIFACT_KINDS)
-        payload = artifacts.callback_for("GMS-123456", artifacts.KIND_REVIEW_HTML)
-        self.assertLessEqual(len(payload), 64)
-        self.assertEqual(artifacts.parse_callback(payload.decode("ascii")), ("GMS-123456", "review_html"))
-
-    def test_delivery_markup_offers_the_button_only_when_the_file_exists(self):
-        without = artifacts.delivery_markup(reference="GMS-1", speakers=0, has_booklet=True, kinds={"booklet"})
-        with_html = artifacts.delivery_markup(
-            reference="GMS-1", speakers=0, has_booklet=True, kinds={"booklet", "review_html"}
-        )
-        labels_without = [button.text for row in without for button in row if hasattr(button, "text")]
-        labels_with = [button.text for row in with_html for button in row if hasattr(button, "text")]
-        self.assertNotIn(texts.BTN_GET_REVIEW_HTML, labels_without)
-        self.assertIn(texts.BTN_GET_REVIEW_HTML, labels_with)
-        self.assertEqual(texts.BTN_GET_REVIEW_HTML, "🌐 دریافت جزوه مرور تعاملی HTML")
-
-    def test_the_results_screen_names_the_html_file_only_when_it_exists(self):
-        kwargs = {
-            "reference": "GMS-1", "speakers": None, "has_booklet": True, "has_keypoints": False,
-            "learning_available": True, "has_transcript": True, "has_txt": True, "has_docx": True,
-        }
-        self.assertNotIn(texts.DELIVERY_ROW_REVIEW_HTML, texts.delivery_screen(**kwargs))
-        self.assertIn(texts.DELIVERY_ROW_REVIEW_HTML, texts.delivery_screen(has_review_html=True, **kwargs))
 
 
 class StorageMigrationTests(unittest.IsolatedAsyncioTestCase):
@@ -666,7 +644,7 @@ class StorageMigrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_populated_pre_033_database_upgrades_without_losing_rows(self):
         path = self.root / "populated.sqlite3"
-        with mock.patch("gamas_bot.db.MIGRATIONS_DIR", self._partial_migrations()):
+        with mock.patch("gamas.db.MIGRATIONS_DIR", self._partial_migrations()):
             old = Database(path)
             await old.connect()
             await old.ensure_user(11)

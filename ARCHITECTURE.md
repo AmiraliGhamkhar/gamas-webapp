@@ -1,9 +1,8 @@
 # Gamas Web Application architecture
 
-Gamas is a standalone Persian-first web application. The Python package keeps
-its historical `gamas_bot` import namespace for compatibility with existing
-repositories, migrations, scripts and tests; that name does not imply a bot
-runtime or Telegram dependency.
+Gamas is a standalone Persian-first web application with a Python backend
+package (`gamas/`), a React/TypeScript/Vite PWA frontend (`web/`), SQLite
+persistence, and an independently supervised booklet worker.
 
 ## Runtime entry points
 
@@ -11,14 +10,13 @@ runtime or Telegram dependency.
 | --- | --- |
 | `passenger_wsgi.py` | WSGI host adapter importing `web_wsgi.application`. |
 | `web_wsgi.py` | Creates the same-origin SPA and JSON API application. Handles HTTP requests only; it does not run queued generation. |
-| `python -m gamas_bot.job_worker` | Independently supervised process that claims and executes durable booklet jobs. Supports `--once`, `--sync-plans` and maintenance options. |
-| `python -m gamas_bot.media_worker check` | Local media-runtime diagnostic used by preflight/CI. It is not a web or queue worker entry point. |
+| `python -m gamas.job_worker` | Independently supervised process that claims and executes durable booklet jobs. Supports `--once`, `--sync-plans` and maintenance options. |
+| `python -m gamas.media_worker check` | Local media-runtime diagnostic used by preflight/CI. It is not a web or queue worker entry point. |
 
 There is no Telegram client, bot executable, Telegram session, watchdog, or
-Telegram authentication path in the supported runtime. The historical
-`gamas_bot` namespace is deliberately retained rather than performing a risky
-package rename. Historical Telegram identity and transaction records remain
-storage metadata and are not evidence of an active integration.
+Telegram authentication path in the supported runtime. Historical Telegram
+identity and transaction records remain storage metadata and are not evidence
+of an active integration.
 
 ## Request and generation flow
 
@@ -53,7 +51,7 @@ transcription.
 
 ## Components
 
-- **Web/API and identity** — `gamas_bot/webapp_api.py`, `web_auth.py`,
+- **Web/API and identity** — `gamas/webapp_api.py`, `web_auth.py`,
   `web_rbac.py`, `web_admin.py` and `study_storage.py`. Private requests use
   opaque HttpOnly web-session cookies; mutations use CSRF protection. Ownership
   is resolved server-side and administrative roles are checked on every
@@ -76,7 +74,7 @@ transcription.
 - **Persistence and private files** — `db.py` and `db_*` repositories use
   versioned SQL migrations and SQLite WAL. Database, uploads, payment receipts,
   job inputs and generated artifacts must remain outside public document roots.
-- **Frontend/PWA** — `miniapp/` is the React/TypeScript/Vite browser client.
+- **Frontend/PWA** — `web/` is the React/TypeScript/Vite browser client.
   Public pages, authenticated study/library/review/account screens and
   role-gated admin/CMS screens use same-origin API paths. The service worker
   must not cache private API responses; TinyASR binaries/models are managed by

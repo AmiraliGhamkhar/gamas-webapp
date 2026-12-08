@@ -8,7 +8,7 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
-from gamas_bot.config import from_web_env
+from gamas.config import from_web_env
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED_MODULES = (
@@ -34,7 +34,7 @@ class SharedTransportIsolationTests(unittest.TestCase):
     def test_shared_modules_have_no_telegram_progress_or_chat_copy_imports(self) -> None:
         violations: list[str] = []
         for filename in SHARED_MODULES:
-            path = ROOT / "gamas_bot" / filename
+            path = ROOT / "gamas" / filename
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):

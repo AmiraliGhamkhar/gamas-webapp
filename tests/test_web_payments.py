@@ -38,15 +38,15 @@ import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
-from gamas_bot.billing import (
+from gamas.billing import (
     PAID_PLAN_SPECS,
     PLAN_3_CODE,
     PLAN_6_CODE,
     PLAN_10_CODE,
     PLAN_20_CODE,
 )
-from gamas_bot.db import Database
-from gamas_bot.payment_gateway import (
+from gamas.db import Database
+from gamas.payment_gateway import (
     PaymentGatewayConfigError,
     SandboxMockPaymentGateway,
     VERIFIED_ALREADY,
@@ -57,7 +57,7 @@ from gamas_bot.payment_gateway import (
     ZibalPaymentGateway,
     payment_gateway_from_env,
 )
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
 
 SESSION_COOKIE = "gamas_session"

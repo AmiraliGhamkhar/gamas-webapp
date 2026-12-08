@@ -8,11 +8,11 @@ from unittest.mock import patch
 
 import pytest
 
-from gamas_bot.booklet_outline import generate_global_outline, validate_outline
-from gamas_bot.booklet.planning import build_content_plan
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.llm import LLMContextOverflowError
-from gamas_bot.notes import SectionCheckpoint, structure_document
+from gamas.booklet_outline import generate_global_outline, validate_outline
+from gamas.booklet.planning import build_content_plan
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.llm import LLMContextOverflowError
+from gamas.notes import SectionCheckpoint, structure_document
 from tests.support import make_settings
 from tests.test_notes import FakeSession
 
@@ -37,7 +37,7 @@ def test_outline_receives_complete_source_once_and_validates_coverage():
         seen.append(data)
         return response([unit["id"] for unit in data["source_units"]])
 
-    with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider):
+    with patch("gamas.booklet_outline.complete_json", side_effect=provider):
         result = asyncio.run(generate_global_outline(document, make_settings(), object()))
     assert len(seen) == 1
     assert "".join(unit["source"] for unit in seen[0]["source_units"]) == text
@@ -63,7 +63,7 @@ def test_outline_overflow_splits_only_affected_range_then_merges():
                          for topic in chapter["topics"] for ref in topic["source_unit_ids"]])
 
     lineage_events = []
-    with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider):
+    with patch("gamas.booklet_outline.complete_json", side_effect=provider):
         result = asyncio.run(generate_global_outline(
             document, make_settings(), object(), lineage_events=lineage_events,
         ))
@@ -104,8 +104,8 @@ def test_large_source_over_old_limit_is_partitioned_without_losing_text():
         fits_user_message=lambda user: len(user) <= 60_000,
         diagnostics=lambda: {},
     )
-    with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider), \
-         patch("gamas_bot.booklet_outline.build_chunk_budget", return_value=forced_budget):
+    with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
+         patch("gamas.booklet_outline.build_chunk_budget", return_value=forced_budget):
         result = asyncio.run(generate_global_outline(document, make_settings(), object()))
     assert len(sent) > 1
     assert "".join(sent) == document.text
@@ -144,14 +144,14 @@ def test_outline_precedes_generation_and_is_restored_from_checkpoint():
 
     async def run():
         settings = make_settings(avalai_api_key="synthetic-planner-key", note_compile=False, note_completeness_fill=False)
-        with patch("gamas_bot.booklet_outline.complete_json", side_effect=AssertionError("outline must not run")), \
-             patch("gamas_bot.notes.complete_json", side_effect=writer):
+        with patch("gamas.booklet_outline.complete_json", side_effect=AssertionError("outline must not run")), \
+             patch("gamas.notes.complete_json", side_effect=writer):
             await structure_document(document, settings, object(), on_section_checkpoint=save)
         assert events == ["generation"] and saved
         restored = SectionCheckpoint.from_payload(saved[-1])
         assert restored.plan.planner == "deterministic"
-        with patch("gamas_bot.booklet_outline.complete_json", side_effect=AssertionError("plan already saved")), \
-             patch("gamas_bot.notes.complete_json", side_effect=AssertionError("section already saved")):
+        with patch("gamas.booklet_outline.complete_json", side_effect=AssertionError("plan already saved")), \
+             patch("gamas.notes.complete_json", side_effect=AssertionError("section already saved")):
             result = await structure_document(document, settings, object(), section_checkpoint=restored)
         assert result.sections
 
@@ -162,7 +162,7 @@ def test_malformed_outline_fails_without_generation():
     document = NormalizedDocument.from_source_text("An educational source.")
     async def provider(*_args, **_kwargs):
         return {"title": "invalid", "chapters": []}
-    with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider):
+    with patch("gamas.booklet_outline.complete_json", side_effect=provider):
         with pytest.raises(ValueError):
             asyncio.run(generate_global_outline(document, make_settings(), object()))
 
@@ -176,7 +176,7 @@ def test_canonical_plan_is_extractive_and_ignores_outline_failures():
         calls.append("outline")
         raise TimeoutError("synthetic outline timeout")
 
-    with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider):
+    with patch("gamas.booklet_outline.complete_json", side_effect=provider):
         result = asyncio.run(build_content_plan(document, settings, object()))
 
     fallback = plan_from_document(document)
@@ -190,7 +190,7 @@ def test_canonical_plan_is_extractive_and_ignores_outline_failures():
 
 def test_no_provider_route_builds_canonical_plan_without_network_call():
     document = NormalizedDocument.from_source_text("A deterministic source without configured LLM credentials.")
-    with patch("gamas_bot.booklet_outline.complete_json", side_effect=AssertionError("must not call provider")):
+    with patch("gamas.booklet_outline.complete_json", side_effect=AssertionError("must not call provider")):
         result = asyncio.run(build_content_plan(document, make_settings(), object()))
     assert result.planner == "deterministic"
     assert result.validate(document) is result

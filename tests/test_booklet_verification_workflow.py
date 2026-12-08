@@ -17,23 +17,23 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from gamas_bot import notes as n
-from gamas_bot.booklet.coverage import SourceCoverageError
-from gamas_bot.booklet.gate import structurally_valid_booklet
-from gamas_bot.booklet.pipeline import PipelineTrace, generate
-from gamas_bot.booklet.repair import (
+from gamas import notes as n
+from gamas.booklet.coverage import SourceCoverageError
+from gamas.booklet.gate import structurally_valid_booklet
+from gamas.booklet.pipeline import PipelineTrace, generate
+from gamas.booklet.repair import (
     REPAIRABLE_ISSUE_CODES as REPAIR_MODULE_CODES,
     iterative_repair,
 )
-from gamas_bot.booklet.verification import diagnose
-from gamas_bot.booklet_verification import (
+from gamas.booklet.verification import diagnose
+from gamas.booklet_verification import (
     REPAIRABLE_ISSUE_CODES,
     verify_and_repair,
     verify_booklet,
 )
-from gamas_bot.config import Settings
-from gamas_bot.document_model import NormalizedDocument, SourceRange, plan_from_document
-from gamas_bot.llm import LLMError
+from gamas.config import Settings
+from gamas.document_model import NormalizedDocument, SourceRange, plan_from_document
+from gamas.llm import LLMError
 
 
 from tests.support import make_settings
@@ -251,8 +251,8 @@ def test_real_generation_path_traces_source_through_final_sections(caplog) -> No
         avalai_api_key="trace-fixture-key", note_global_outline=True, note_compile=False,
         note_strict_grounding=False, note_completeness_fill=False,
     )
-    caplog.set_level("INFO", logger="gamas_bot.booklet_telemetry")
-    with patch("gamas_bot.booklet.outline.complete_json", new=provider), patch.object(
+    caplog.set_level("INFO", logger="gamas.booklet_telemetry")
+    with patch("gamas.booklet.outline.complete_json", new=provider), patch.object(
         n, "complete_json", new=provider,
     ):
         notes = asyncio.run(generate(source, settings, object(), trace=trace))
@@ -317,7 +317,7 @@ def test_generation_failure_and_fallback_are_linked_to_the_source_unit() -> None
         avalai_api_key="trace-fixture-key", note_global_outline=True, note_compile=False,
         note_strict_grounding=False, note_enable_deterministic_fallback=True,
     )
-    with patch("gamas_bot.booklet.outline.complete_json", new=provider), patch.object(
+    with patch("gamas.booklet.outline.complete_json", new=provider), patch.object(
         n, "complete_json", new=provider,
     ):
         notes = asyncio.run(generate(source, settings, object(), trace=trace))
@@ -359,7 +359,7 @@ def test_repair_request_and_result_retain_target_lineage() -> None:
         avalai_api_key="trace-fixture-key", note_global_outline=True, note_compile=False,
         note_strict_grounding=True, note_quality_gate="repair", note_completeness_fill=False,
     )
-    with patch("gamas_bot.booklet.outline.complete_json", new=provider), patch.object(
+    with patch("gamas.booklet.outline.complete_json", new=provider), patch.object(
         n, "complete_json", new=provider,
     ):
         notes = asyncio.run(generate(source, settings, object(), trace=trace))
@@ -411,7 +411,7 @@ def test_packed_generation_links_each_section_to_its_outline_topic() -> None:
         note_strict_grounding=False, note_completeness_fill=False,
         note_pack_target_chars=4000,
     )
-    with patch("gamas_bot.booklet.outline.complete_json", new=provider), patch.object(
+    with patch("gamas.booklet.outline.complete_json", new=provider), patch.object(
         n, "complete_json", new=provider,
     ):
         notes = asyncio.run(generate(source, settings, object(), trace=trace))
@@ -647,8 +647,8 @@ def test_pipeline_reports_a_canonical_outline_artifact_on_deterministic_fallback
 
 
 def test_presentation_pipeline_plans_the_same_normalized_source_as_generation() -> None:
-    from gamas_bot.booklet.pipeline import PipelineTrace
-    from gamas_bot.notes import build_presentation_document
+    from gamas.booklet.pipeline import PipelineTrace
+    from gamas.notes import build_presentation_document
 
     outline = "### اسلاید ۱ — معرفی\nگیاهان نور خورشید را جذب می‌کنند."
     source_text = build_presentation_document(outline, "")
@@ -662,9 +662,9 @@ def test_presentation_pipeline_plans_the_same_normalized_source_as_generation() 
 
     async def run():
         from unittest.mock import patch
-        from gamas_bot.booklet.pipeline import generate
+        from gamas.booklet.pipeline import generate
 
-        with patch("gamas_bot.notes.complete_json", side_effect=provider):
+        with patch("gamas.notes.complete_json", side_effect=provider):
             return await generate(
                 "", _settings(), None, presentation=True,
                 document=source_text, outline=outline, trace=trace,

@@ -2,7 +2,7 @@
 
 See [Architecture](../ARCHITECTURE.md) for runtime boundaries and data flow. This guide maps the standalone web application and its worker.
 
-## Code map (`gamas_bot/`)
+## Code map (`gamas/`)
 
 | Area | Modules |
 | --- | --- |
@@ -14,7 +14,7 @@ See [Architecture](../ARCHITECTURE.md) for runtime boundaries and data flow. Thi
 | Rendering and office | `document/`, `docx_export`, `notes_pdf`, `notes_typst`, `pdf_export`, `office`, `office_ai`, `office_notes` |
 | Quiz, review and Explore | `learning`, `learning_html`, `review_sheet`, `review_sheet_html`, `explore_*`, `rewards` |
 | Persistence | `db` facade, `db_core`, `db_*` repositories, versioned migrations |
-| Browser app | `miniapp/` (React, TypeScript, Vite, browser TinyASR) |
+| Browser app | `web/` (React, TypeScript, Vite, browser TinyASR) |
 
 There is no Telegram client, bot composition root, Telegram event router, session manager, intake/delivery worker, Telegram auth module or watchdog. The durable server queue is for booklet generation and directly required operations only.
 
@@ -28,9 +28,9 @@ The canonical engineering and security rules are in [Maintainer guide](../AGENTS
 
 ```bash
 python -m scripts.sync_requirements --check
-.venv/bin/ruff check gamas_bot scripts
+.venv/bin/ruff check gamas scripts
 .venv/bin/pytest -q <focused-web-or-domain-test-files>
-cd miniapp && npm test && npm run build
+cd web && npm test && npm run build
 ```
 
 Telethon is not a runtime or development dependency. Test selection should cover cookie/CSRF auth, booklet jobs, account ownership, billing/ledger, document extraction, rendering, providers, quiz/review, Explore, blog, admin and artifact storage.

@@ -8,11 +8,11 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from gamas_bot.booklet.fallback import deterministic_fallback_notes
-from gamas_bot.db import Database
-from gamas_bot.job_service import TextBookletProcessor, JOB_TYPE_TEXT_BOOKLET
-from gamas_bot.job_worker import DurableJobWorker, JobHandlerRegistry
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.booklet.fallback import deterministic_fallback_notes
+from gamas.db import Database
+from gamas.job_service import TextBookletProcessor, JOB_TYPE_TEXT_BOOKLET
+from gamas.job_worker import DurableJobWorker, JobHandlerRegistry
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
 from tests.test_web_auth import Browser, RecordingSender, REG_BODY
 

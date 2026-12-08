@@ -196,7 +196,7 @@ AUDIO_CASES: tuple[tuple[str, str, dict], ...] = (
 
 
 def bench_audio(minutes: float, workdir: Path) -> None:
-    from gamas_bot.media_worker import _transcode
+    from gamas.media_worker import _transcode
 
     wav = workdir / "source.wav"
     _timed("build synthetic source", lambda: _synthetic_source(wav, minutes), note=f"{minutes:g} min")
@@ -229,7 +229,7 @@ def bench_frames(minutes: float, workdir: Path) -> None:
     import av
     from av.audio.resampler import AudioResampler
 
-    from gamas_bot.media_worker import INPUT_PROTOCOL_OPTIONS
+    from gamas.media_worker import INPUT_PROTOCOL_OPTIONS
 
     source = workdir / "frames.m4a"
     _synthetic_source(workdir / "tmp.wav", minutes)
@@ -320,10 +320,10 @@ def bench_frames(minutes: float, workdir: Path) -> None:
 def bench_cpu(chars: int) -> None:
     from datetime import datetime
 
-    from gamas_bot.docx_export import DocumentMeta, build_notes_docx, resolve_design, resolve_fonts
-    from gamas_bot.notes import NoteDefinition, NoteSection, StructuredNotes, gate_notes
-    from gamas_bot.notes_evidence import audit_notes, build_source_index, sentence_coverage
-    from gamas_bot.transcript import RawTranscript, Word, build_document, split_transcript
+    from gamas.docx_export import DocumentMeta, build_notes_docx, resolve_design, resolve_fonts
+    from gamas.notes import NoteDefinition, NoteSection, StructuredNotes, gate_notes
+    from gamas.notes_evidence import audit_notes, build_source_index, sentence_coverage
+    from gamas.transcript import RawTranscript, Word, build_document, split_transcript
 
     for size in (chars, chars * 3):
         text = _synthetic_transcript(size)
@@ -375,7 +375,7 @@ def bench_cpu(chars: int) -> None:
 
 def bench_json(minutes: float = 120) -> None:
     """Provider-response reading/parsing cost at a realistic transcript size."""
-    from gamas_bot.stt import _deepgram_transcript, _read_bounded
+    from gamas.stt import _deepgram_transcript, _read_bounded
 
     words = int(minutes * 60 * 2.5)
     payload = {
@@ -440,7 +440,7 @@ def bench_json(minutes: float = 120) -> None:
 
 
 def bench_prompts(chars: int) -> None:
-    from gamas_bot.notes import (
+    from gamas.notes import (
         CHUNK_CONTEXT_RESERVE_CHARS,
         build_chunk_message,
         build_compile_system_prompt,
@@ -448,7 +448,7 @@ def bench_prompts(chars: int) -> None:
         effective_chunk_chars,
         effective_compile_max_chars,
     )
-    from gamas_bot.transcript import split_transcript
+    from gamas.transcript import split_transcript
 
     text = _synthetic_transcript(chars)
     try:

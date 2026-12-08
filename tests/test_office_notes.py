@@ -5,10 +5,10 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from gamas_bot import notes as n
-from gamas_bot.doc_extract import DocSection, chunk_sections
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.office_notes import (
+from gamas import notes as n
+from gamas.doc_extract import DocSection, chunk_sections
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.office_notes import (
     MAX_SOURCE_LOCATORS_PER_SECTION,
     basic_source_booklet,
     generate_compact_notes,
@@ -118,7 +118,7 @@ class OfficeNoteProgressTests(unittest.IsolatedAsyncioTestCase):
         error = n.SectionGenerationError((failure,), checkpoint)
         settings = make_settings(avalai_api_key="fake", note_compile=False)
 
-        with mock.patch("gamas_bot.office_notes.structure_document", side_effect=error):
+        with mock.patch("gamas.office_notes.structure_document", side_effect=error):
             notes, used_fallback = await generate_full_booklet(
                 chunks, title="Lesson", settings=settings, session=object(),
             )

@@ -5,10 +5,10 @@ Gamas is a Persian-first study workspace. Users can paste study text, extract te
 ## Architecture
 
 - `web_wsgi.py` / `passenger_wsgi.py` serve the same-origin React application and WSGI API. Private endpoints use web-session cookies and CSRF protection only.
-- `gamas_bot.webapp_api` is a thin HTTP boundary over auth, account, billing, library, review, Explore, rewards, blog and booklet-job services.
-- `gamas_bot.db_*` repositories and versioned SQL migrations preserve account ownership and durable business records.
-- `gamas_bot.job_service` validates and admits text booklet jobs (including text extracted in the browser from supported documents); `gamas_bot.job_worker` independently claims and processes the durable queue. Jobs retain leases, heartbeats, retry/recovery behavior, cancellation, owner isolation, artifact storage and credit reservation/settlement.
-- `gamas_bot.booklet` contains the reusable planning, Global Outline, provider routing/fallback, synthesis, verification and repair pipeline. PDF/DOCX renderers and document extraction remain separate services.
+- `gamas.webapp_api` is a thin HTTP boundary over auth, account, billing, library, review, Explore, rewards, blog and booklet-job services.
+- `gamas.db_*` repositories and versioned SQL migrations preserve account ownership and durable business records.
+- `gamas.job_service` validates and admits text booklet jobs (including text extracted in the browser from supported documents); `gamas.job_worker` independently claims and processes the durable queue. Jobs retain leases, heartbeats, retry/recovery behavior, cancellation, owner isolation, artifact storage and credit reservation/settlement.
+- `gamas.booklet` contains the reusable planning, Global Outline, provider routing/fallback, synthesis, verification and repair pipeline. PDF/DOCX renderers and document extraction remain separate services.
 
 There is no Telegram client, bot startup process, session, intake/delivery worker or Telegram authentication path. Historical account IDs and Telegram-origin records remain in the database schema so existing ownership and history are not rewritten.
 
@@ -25,15 +25,15 @@ python -m venv .venv
 source .venv/bin/activate             # PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install -e '.[dev]'
 cp .env.example .env                  # PowerShell: Copy-Item .env.example .env
-cd miniapp
+cd web
 npm ci
 npm run dev -- --host 0.0.0.0
 ```
 
-The WSGI frontend expects the built `miniapp/dist` bundle. Run `npm run build` to create it. Run the independent booklet worker with:
+The WSGI frontend expects the built `web/dist` bundle. Run `npm run build` to create it. Run the independent booklet worker with:
 
 ```bash
-python -m gamas_bot.job_worker
+python -m gamas.job_worker
 ```
 
 Deploy the WSGI application and the worker as separate processes; Passenger must not run worker jobs inside web requests. See [Deployment](docs/DEPLOYMENT.md).
@@ -41,8 +41,8 @@ Deploy the WSGI application and the worker as separate processes; Passenger must
 ## Tests
 
 ```bash
-# Maintained Python regression selection is listed in .github/workflows/tests.yml
-cd miniapp && npm test && npm run build
+python -m pytest -q
+cd web && npm test && npm run build
 ```
 
-Some historical test modules still import the removed transport and cannot collect against this backend. CI explicitly runs the maintained web-auth, booklet, document, billing and repository regression selection; the legacy modules are not a supported test gate.
+See [Testing](docs/TESTING.md) and [`.github/workflows/tests.yml`](.github/workflows/tests.yml) for the full verification pipeline.

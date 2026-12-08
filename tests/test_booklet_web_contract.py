@@ -6,9 +6,9 @@ import zipfile
 
 from docx import Document
 
-from gamas_bot.artifact_validation import validate_docx_artifact
-from gamas_bot.db_jobs import InvalidJobPayloadError
-from gamas_bot.job_service import BookletInput, validate_text_booklet_payload
+from gamas.artifact_validation import validate_docx_artifact
+from gamas.db_jobs import InvalidJobPayloadError
+from gamas.job_service import BookletInput, validate_text_booklet_payload
 
 
 class WebBookletContractTests(unittest.TestCase):

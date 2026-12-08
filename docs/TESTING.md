@@ -1,12 +1,9 @@
 # Testing
 
 Run Python tests from the repository root in a Python 3.11–3.13 virtualenv.
-The maintained CI regression selection and supported Python matrix are defined
-in [`.github/workflows/tests.yml`](../.github/workflows/tests.yml); use that
-file as the executable source of truth. Historical tests that import the
-removed Telegram transport are not part of the maintained selection. Do not
-claim the entire legacy `tests/` tree passes unless full collection and
-execution succeed.
+The CI verification pipeline and supported Python matrix are defined in
+[`.github/workflows/tests.yml`](../.github/workflows/tests.yml); use that file
+as the executable source of truth.
 
 ## Local validation
 
@@ -16,31 +13,10 @@ python -m pip check
 python -m scripts.sync_requirements --check
 ruff check .
 python -m mypy
-python -m compileall -q gamas_bot scripts tests passenger_wsgi.py web_wsgi.py
-python -m pytest -q \
-  tests/test_import_smoke.py \
-  tests/test_identity_reconciliation.py \
-  tests/test_cpanel_preflight.py \
-  tests/test_web_auth.py \
-  tests/test_web_auth_hardening.py \
-  tests/test_web_payments.py \
-  tests/test_web_booklet_journey.py \
-  tests/test_web_admin.py \
-  tests/test_blog_api.py \
-  tests/test_blog_cms.py \
-  tests/test_transport_neutral_maintenance.py \
-  tests/test_receipt_files.py \
-  tests/test_booklet_service.py \
-  tests/test_booklet_rendering.py \
-  tests/test_document_model.py \
-  tests/test_docx_export.py \
-  tests/test_doc_extract.py \
-  tests/test_notes.py \
-  tests/test_note_provider_compatibility.py \
-  tests/test_llm.py \
-  tests/test_normalized_source.py
-python -m gamas_bot.media_worker check
-cd miniapp && npm ci && npm test && npm run build
+python -m compileall -q gamas scripts tests passenger_wsgi.py web_wsgi.py
+python -m pytest -q
+python -m gamas.media_worker check
+cd web && npm ci && npm test && npm run build
 ```
 
 The CI workflow additionally builds and installs a wheel into a clean virtual

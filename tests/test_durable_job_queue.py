@@ -1,9 +1,9 @@
 """Comprehensive unit, integration, and concurrency tests for the durable job queue.
 
-Covers migration ``048_durable_jobs.sql``, :mod:`gamas_bot.db_jobs`,
-:mod:`gamas_bot.job_worker`, :mod:`gamas_bot.job_service`,
-:meth:`gamas_bot.db_billing.BillingRepositoryMixin.ensure_submission_hold`,
-lease-aware :meth:`gamas_bot.db_reporting.ReportingRepositoryMixin.recover_interrupted`,
+Covers migration ``048_durable_jobs.sql``, :mod:`gamas.db_jobs`,
+:mod:`gamas.job_worker`, :mod:`gamas.job_service`,
+:meth:`gamas.db_billing.BillingRepositoryMixin.ensure_submission_hold`,
+lease-aware :meth:`gamas.db_reporting.ReportingRepositoryMixin.recover_interrupted`,
 configuration checks, and backward-compatible Telegram bot mirroring.
 """
 
@@ -22,11 +22,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from gamas_bot.bot import GamasBot
-from gamas_bot.config import check_diagnostics
-from gamas_bot.db import Database
-from gamas_bot.db_core import InsufficientBalanceError, UserBannedError
-from gamas_bot.db_jobs import (
+from gamas.config import check_diagnostics
+from gamas.db import Database
+from gamas.db_core import InsufficientBalanceError, UserBannedError
+from gamas.db_jobs import (
     DURABLE_JOB_STATUSES,
     PRIORITY_HIGH,
     PRIORITY_LOW,
@@ -44,7 +43,7 @@ from gamas_bot.db_jobs import (
     sanitize_safe_error,
     validate_job_transition,
 )
-from gamas_bot.job_service import (
+from gamas.job_service import (
     JOB_TYPE_DOCUMENT_BOOKLET,
     JOB_TYPE_MEDIA_TRANSCRIPTION,
     JOB_TYPE_PRESENTATION_BOOKLET,
@@ -53,7 +52,7 @@ from gamas_bot.job_service import (
     TextBookletProcessor,
     validate_job_payload,
 )
-from gamas_bot.job_worker import (
+from gamas.job_worker import (
     DurableJobWorker,
     JobContext,
     JobHandlerRegistry,
@@ -63,12 +62,11 @@ from gamas_bot.job_worker import (
     WorkerConfig,
     classify_job_exception,
 )
-from gamas_bot.jobs import Job, QueueFullError as LegacyQueueFullError
-from gamas_bot.llm import LLMAuthError, LLMTransientError
-from gamas_bot.protocols import JobStoreProtocol
-from gamas_bot.stt import STTAuthenticationError, STTTransientError
+from gamas.llm import LLMAuthError, LLMTransientError
+from gamas.protocols import JobStoreProtocol
+from gamas.stt import STTAuthenticationError, STTTransientError
 
-from tests.support import FakeJobEvent, make_settings
+from tests.support import make_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,11 +99,11 @@ class TelegramDecouplingTests(unittest.TestCase):
     """Core durable queue modules must never depend on Telethon."""
 
     CORE_MODULES = (
-        "gamas_bot/db_jobs.py",
-        "gamas_bot/job_worker.py",
-        "gamas_bot/job_service.py",
-        "gamas_bot/booklet_output.py",
-        "gamas_bot/booklet_service.py",
+        "gamas/db_jobs.py",
+        "gamas/job_worker.py",
+        "gamas/job_service.py",
+        "gamas/booklet_output.py",
+        "gamas/booklet_service.py",
     )
 
     def test_ast_has_no_telethon_imports(self) -> None:
@@ -129,7 +127,7 @@ class TelegramDecouplingTests(unittest.TestCase):
     def test_runtime_import_does_not_load_telethon(self) -> None:
         code = (
             "import sys; "
-            "import gamas_bot.db_jobs, gamas_bot.job_worker, gamas_bot.job_service; "
+            "import gamas.db_jobs, gamas.job_worker, gamas.job_service; "
             "loaded = [m for m in sys.modules if m == 'telethon' or m.startswith('telethon.')]; "
             "assert not loaded, f'telethon loaded: {loaded}'"
         )
@@ -142,14 +140,13 @@ class TelegramDecouplingTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
 
-    def test_queue_full_error_is_unified_with_legacy_jobs(self) -> None:
-        self.assertIs(QueueFullError, LegacyQueueFullError)
+    def test_queue_full_error_hierarchy(self) -> None:
         err = QueueCapacityError(scope="global_queued", limit=8, current=8)
-        self.assertIsInstance(err, LegacyQueueFullError)
+        self.assertIsInstance(err, QueueFullError)
         self.assertIn("صف پردازش پر است", str(err))
 
 
-class StateMachineAndValidationTests(unittest.TestCase):
+class StateMachineAndValidationTests(unittest.IsolatedAsyncioTestCase):
     """Explicit transition validation, error sanitization, and normalized payloads."""
 
     def test_transition_matrix(self) -> None:
@@ -222,20 +219,26 @@ class StateMachineAndValidationTests(unittest.TestCase):
             JobHandlerRegistry().register("media_transcription", handler)
 
     async def test_media_transcription_cannot_enter_durable_queue(self) -> None:
-        with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
-            await self.db.jobs.enqueue(
-                user_id=1001,
-                job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
-                payload={"storage_path": "uploads/audio.wav"},
-            )
-        with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
-            await self.db.jobs.enqueue_with_submission(
-                user_id=1001,
-                job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
-                submission_kind="audio",
-                filename="audio.wav",
-                payload={"storage_path": "uploads/audio.wav"},
-            )
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Database(Path(tmp) / "q.db")
+            await db.connect()
+            try:
+                with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
+                    await db.jobs.enqueue(
+                        user_id=1001,
+                        job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
+                        payload={"storage_path": "uploads/audio.wav"},
+                    )
+                with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
+                    await db.jobs.enqueue_with_submission(
+                        user_id=1001,
+                        job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
+                        submission_kind="audio",
+                        filename="audio.wav",
+                        payload={"storage_path": "uploads/audio.wav"},
+                    )
+            finally:
+                await db.close()
 
     def test_exception_classifier(self) -> None:
         self.assertTrue(classify_job_exception(TransientJobError("retry"))[0])
@@ -524,7 +527,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         child_code = (
             "import asyncio, json, sys\n"
             "from pathlib import Path\n"
-            "from gamas_bot.db import Database\n"
+            "from gamas.db import Database\n"
             "async def run(db_path, wid):\n"
             "    db = Database(Path(db_path))\n"
             "    await db.connect()\n"
@@ -905,7 +908,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         await svc.submit_job(user_id=1002, job_type=JOB_TYPE_TEXT_BOOKLET, payload={"raw_text": "u2-one"})
         with self.assertRaises(QueueCapacityError) as global_err:
             await svc.submit_job(user_id=-5001, job_type=JOB_TYPE_TEXT_BOOKLET, payload={"raw_text": "u3-one"})
-        self.assertIsInstance(global_err.exception, LegacyQueueFullError)
+        self.assertIsInstance(global_err.exception, QueueFullError)
 
         # Cancelling frees both user and global slots immediately.
         await svc.cancel_job(r1.job.job_id, user_id=1001)
@@ -1126,7 +1129,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
             max_attempts=3,
         )
         sub_id = int(enq.job.submission_id or 0)
-        from gamas_bot.notes import StructuredNotes, NoteSection
+        from gamas.notes import StructuredNotes, NoteSection
         real_notes = StructuredNotes(
             title="الگوریتم ۱", summary="مقدمهٔ الگوریتم‌ها",
             sections=(NoteSection(heading="مقدمه", paragraphs=("الگوریتم مجموعه‌ای از گام‌های دقیق برای حل مسئله است.",)),),
@@ -1162,7 +1165,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         fake_finalized = SimpleNamespace(notes=real_notes)
-        from gamas_bot.booklet_output import persist_booklet_outputs
+        from gamas.booklet_output import persist_booklet_outputs
         output_attempts = 0
 
         async def interrupted_output(*args, **kwargs):
@@ -1175,8 +1178,8 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
             return result
 
         with (
-            patch("gamas_bot.booklet_service.finalize", return_value=fake_finalized),
-            patch("gamas_bot.booklet_output.persist_booklet_outputs", side_effect=interrupted_output),
+            patch("gamas.booklet_service.finalize", return_value=fake_finalized),
+            patch("gamas.booklet_output.persist_booklet_outputs", side_effect=interrupted_output),
         ):
             # Attempt 1 fails transiently AFTER reserving hold (600s).
             self.assertTrue(await worker.run_once())
@@ -1231,7 +1234,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
     async def test_privacy_in_snapshot_and_logs_and_pruning(self) -> None:
         secret_uid = 987654321
         await self.db.ensure_user(secret_uid)
-        with self.assertLogs("gamas_bot.db.jobs", level="INFO") as logs:
+        with self.assertLogs("gamas.db.jobs", level="INFO") as logs:
             res = await self.db.jobs.enqueue(
                 user_id=secret_uid,
                 job_type="text_booklet",
@@ -1259,81 +1262,6 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(deleted, 1)
         self.assertIsNone(await self.db.jobs.get(res.job.job_id))
         self.assertIsNotNone(await self.db.jobs.get(recent.job.job_id))
-
-    async def test_telegram_bot_mirroring_and_shutdown_preserves_web_jobs(self) -> None:
-        settings = make_settings(
-            db_path=self.db_path,
-            temp_dir=self.tmp / "tmp",
-            max_queued_jobs=4,
-            max_active_jobs=1,
-        )
-        bot = GamasBot(settings, db=self.db)
-        event = FakeJobEvent(chat_id=1001)
-        bot.client = event.client
-        # Persist an independent web durable job alongside the bot's Telegram queue.
-        await self.db.add_credit(-5001, 600, note="web starter balance")
-        web_job = await bot.job_service.submit_text_booklet(
-            user_id=-5001,
-            raw_text="web durable job must survive bot shutdown",
-            title="Web Job",
-            source="web",
-        )
-        # Mirror a Telegram job through the bot's admission helper without Telethon objects in payload.
-        tg_sub = await self.db.create_submission(1001, "audio", "voice.ogg")
-        tg_job = Job(tg_sub, 1001, "audio", "voice.ogg", message=event.message, duration_hint=42.0)
-        durable_id = await bot._mirror_durable_enqueue(tg_job)
-        self.assertIsNone(durable_id)
-        self.assertEqual(await self.db.jobs.list_for_user(1001), [])
-
-        # Submit into legacy queue and shut down bot: Telegram queued job cancels, web durable job survives!
-        bot.queue.submit(tg_job)
-        await bot.shutdown()
-
-        # Reconnect fresh DB handle because bot.shutdown() closes self.db.
-        self.db = Database(self.db_path, clock=self.clock)
-        await self.db.connect()
-        web_after = await self.db.jobs.get(web_job.job.job_id)
-        assert web_after
-        self.assertEqual(web_after.status, "queued")
-        self.assertEqual(await self.db.jobs.list_for_user(1001), [])
-
-    async def test_telegram_run_job_syncs_durable_mirror_complete_and_fail(self) -> None:
-        settings = make_settings(db_path=self.db_path, temp_dir=self.tmp / "tmp")
-        bot = GamasBot(settings, db=self.db)
-        event_ok = FakeJobEvent(chat_id=1001)
-        sub_ok = await self.db.create_submission(1001, "text", "lesson.txt")
-        job_ok = Job(sub_ok, 1001, "text", "lesson.txt", message=event_ok.message, meta={"raw_text": "hello"})
-        did_ok = await bot._mirror_durable_enqueue(job_ok, raw_text="hello")
-        assert did_ok is not None
-
-        async def _ok_text(job, workdir, progress) -> None:
-            return None
-
-        with patch.object(bot, "_process_raw_text", side_effect=_ok_text):
-            await bot._run_job(job_ok)
-
-        rec_ok = await self.db.jobs.get(did_ok)
-        assert rec_ok is not None
-        self.assertEqual(rec_ok.status, "completed")
-        self.assertEqual(rec_ok.attempts, 1)
-        self.assertEqual(rec_ok.parsed_result_reference()["submission_id"], sub_ok)
-
-        event_bad = FakeJobEvent(chat_id=1001)
-        sub_bad = await self.db.create_submission(1001, "text", "bad.txt")
-        job_bad = Job(sub_bad, 1001, "text", "bad.txt", message=event_bad.message, meta={"raw_text": "oops"})
-        did_bad = await bot._mirror_durable_enqueue(job_bad, raw_text="oops")
-        assert did_bad is not None
-
-        async def _bad_text(job, workdir, progress) -> None:
-            raise ValueError("corrupt text input")
-
-        with patch.object(bot, "_process_raw_text", side_effect=_bad_text):
-            await bot._run_job(job_bad)
-
-        rec_bad = await self.db.jobs.get(did_bad)
-        assert rec_bad is not None
-        self.assertEqual(rec_bad.status, "failed")
-        self.assertEqual(rec_bad.attempts, 1)
 
     async def test_expired_lease_recovery_does_not_admit_media_transcription(self) -> None:
         with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):

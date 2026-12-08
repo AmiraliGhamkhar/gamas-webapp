@@ -8,8 +8,8 @@ import unittest
 
 from pypdf import PdfReader
 
-from gamas_bot.docx_export import DocumentMeta
-from gamas_bot.notes import (
+from gamas.docx_export import DocumentMeta
+from gamas.notes import (
     GlossaryEntry,
     NoteCallout,
     NoteDefinition,
@@ -17,7 +17,7 @@ from gamas_bot.notes import (
     NoteTable,
     StructuredNotes,
 )
-from gamas_bot.notes_pdf import build_notes_pdf, notes_pdf_filename
+from gamas.notes_pdf import build_notes_pdf, notes_pdf_filename
 
 
 class NotesPdfTests(unittest.TestCase):

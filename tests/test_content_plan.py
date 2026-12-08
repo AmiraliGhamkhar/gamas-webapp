@@ -7,10 +7,10 @@ from unittest.mock import patch
 
 import pytest
 
-from gamas_bot.config import from_env
-from gamas_bot.document_model import ContentPlan, NormalizedDocument, plan_from_document
-from gamas_bot.llm import LLMResponseError, _parse_json_object
-from gamas_bot.notes import build_context, build_source_digest, structure_document
+from gamas.config import from_env
+from gamas.document_model import ContentPlan, NormalizedDocument, plan_from_document
+from gamas.llm import LLMResponseError, _parse_json_object
+from gamas.notes import build_context, build_source_digest, structure_document
 from tests.support import make_settings, sample_notes_json
 from tests.test_notes import FakeSession
 
@@ -122,7 +122,7 @@ def test_live_chunk_map_uses_the_canonical_plan_without_an_outline_request():
         outline_calls.append("called")
         raise AssertionError("global outline must not drive generation")
 
-    with patch("gamas_bot.booklet.outline.complete_json", side_effect=outline_provider):
+    with patch("gamas.booklet.outline.complete_json", side_effect=outline_provider):
         notes = asyncio.run(structure_document(source, settings, session))
     assert outline_calls == []
     assert 1 < len(session.calls) == len(notes.input_ranges)

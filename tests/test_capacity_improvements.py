@@ -19,14 +19,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot import cpu_pool
-from gamas_bot.config import recommended_max_active_jobs
-from gamas_bot.db import Database
-from gamas_bot.db_broker import DatabaseBroker, db_reuse_enabled, reset_broker
-from gamas_bot.jobs_report import fetch_daily_job_report, summarize_daily
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas import cpu_pool
+from gamas.config import recommended_max_active_jobs
+from gamas.db import Database
+from gamas.db_broker import DatabaseBroker, db_reuse_enabled, reset_broker
+from gamas.jobs_report import fetch_daily_job_report, summarize_daily
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
-from tests.test_webapp_api import BOT_TOKEN, _sign_init_data
+from tests.test_webapp_api import create_web_session_headers
 
 
 def _call_full(
@@ -52,10 +52,6 @@ def _call_full(
         environ[f"HTTP_{key.upper().replace('-', '_')}"] = value
     chunks = b"".join(app(environ, start_response))
     return status_holder[0], dict(header_holder[0]), chunks
-
-
-def _hdrs(**extra: str) -> dict[str, str]:
-    return {"X-Telegram-Init-Data": _sign_init_data(101), **extra}
 
 
 class DatabaseBrokerTests(unittest.IsolatedAsyncioTestCase):
@@ -127,7 +123,6 @@ class WsgiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN,
             db_path=root / "app.db",
             temp_dir=root / "tmp",
         )
@@ -143,7 +138,7 @@ class WsgiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 _call_full, self.app, "GET", "/api/v1/healthz"
             )
             self.assertTrue(status.startswith("200"), body)
-        from gamas_bot.db_broker import get_broker
+        from gamas.db_broker import get_broker
 
         self.assertEqual(len(get_broker()._entries), 1)
 
@@ -162,7 +157,6 @@ class WsgiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         blocker = root / "blocker"
         blocker.write_text("not a directory", encoding="utf-8")
         settings = make_settings(
-            bot_token=BOT_TOKEN,
             db_path=blocker / "impossible" / "app.db",
             temp_dir=root / "tmp",
         )
@@ -174,7 +168,7 @@ class WsgiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(body)["db"], "down")
 
     async def test_settings_are_parsed_once_per_env_change(self) -> None:
-        import gamas_bot.webapp_api as webapp_api
+        import gamas.webapp_api as webapp_api
 
         counter = {"calls": 0}
 
@@ -215,7 +209,7 @@ class GzipStaticTests(unittest.TestCase):
         (self.dist / "assets" / "legacy.js").write_bytes(b"z" * 2000)
         (self.dist / "assets" / "legacy.js.gz").write_bytes(self.gz_bytes)
         self.settings = make_settings(db_path=root / "g.db", temp_dir=root / "tmp")
-        self.app = make_wsgi_app(self.settings, miniapp_dist=self.dist)
+        self.app = make_wsgi_app(self.settings, web_dist=self.dist)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -268,14 +262,14 @@ class LibraryPaginationTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN, db_path=root / "lib.db", temp_dir=root / "tmp"
+            db_path=root / "lib.db", temp_dir=root / "tmp"
         )
         self.app = make_wsgi_app(self.settings)
         self.db = Database(self.settings.db_path)
 
     async def asyncSetUp(self) -> None:
         await self.db.connect()
-        await self.db.ensure_user(101, "Alice")
+        self.headers = await create_web_session_headers(self.db, 101, "Alice")
         for i in range(5):
             await self.db.study_packs.study_pack_create(
                 101, f"pack {i}", source_type="upload"
@@ -288,7 +282,7 @@ class LibraryPaginationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_default_listing_reports_total(self) -> None:
         status, _, body = await asyncio.to_thread(
-            _call_full, self.app, "GET", "/api/v1/library", headers=_hdrs()
+            _call_full, self.app, "GET", "/api/v1/library", headers=self.headers
         )
         self.assertTrue(status.startswith("200"), body)
         payload = json.loads(body)
@@ -301,7 +295,7 @@ class LibraryPaginationTests(unittest.IsolatedAsyncioTestCase):
             self.app,
             "GET",
             "/api/v1/library?limit=2&offset=2",
-            headers=_hdrs(),
+            headers=self.headers,
         )
         self.assertTrue(status.startswith("200"), body)
         payload = json.loads(body)
@@ -501,37 +495,9 @@ class SizingTests(unittest.TestCase):
         self.assertEqual(recommended_max_active_jobs(mem_available_mib=2047), 3)
         self.assertEqual(recommended_max_active_jobs(mem_available_mib=128), 3)
         with mock.patch(
-            "gamas_bot.config.available_memory_mib", return_value=None
+            "gamas.config.available_memory_mib", return_value=None
         ):
             self.assertEqual(recommended_max_active_jobs(), 3)
-
-
-class LauncherRamGuardTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
-        self.settings = make_settings(
-            db_path=root / "g.db",
-            temp_dir=root / "tmp",
-            session_path=root / "data" / "session",
-        )
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
-
-    def test_watchdog_defers_spawn_when_memory_is_critical(self) -> None:
-        from gamas_bot import launcher
-
-        with (
-            mock.patch.object(launcher, "from_env", return_value=self.settings),
-            mock.patch.object(launcher, "check", return_value=[]),
-            mock.patch.object(launcher, "is_locked", return_value=False),
-            mock.patch.object(launcher, "available_memory_mib", return_value=1),
-            mock.patch.object(launcher, "subprocess") as subprocess_mock,
-        ):
-            state = launcher.ensure_running(min_interval=0, min_free_memory_mib=64)
-        self.assertEqual(state, launcher.THROTTLED)
-        subprocess_mock.Popen.assert_not_called()
 
 
 if __name__ == "__main__":

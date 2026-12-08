@@ -7,7 +7,7 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-from gamas_bot.notes import (
+from gamas.notes import (
     COMPILE_HARD_MAX_CHARS,
     MODE_RULES,
     MAX_PRACTICAL_TIPS,
@@ -526,7 +526,7 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertLess(with_digest, without)
 
     def test_chunk_budget_accounts_for_system_schema_output_and_safety_once(self):
-        from gamas_bot.llm import build_chunk_budget
+        from gamas.llm import build_chunk_budget
 
         settings = make_settings(
             note_context_tokens=30_000, note_max_output_tokens=3000,
@@ -557,7 +557,7 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertNotIn("instruction", str(long.diagnostics()))
 
     def test_small_window_and_large_output_reservation_leave_no_input(self):
-        from gamas_bot.llm import build_chunk_budget
+        from gamas.llm import build_chunk_budget
 
         settings = make_settings(
             note_context_tokens=5000, note_max_output_tokens=4096,
@@ -574,8 +574,8 @@ class ContextBudgetTests(unittest.TestCase):
     def test_smallest_configured_failover_context_is_authoritative_even_if_unusable(self):
         from unittest.mock import patch
 
-        from gamas_bot.llm import build_chunk_budget
-        from gamas_bot.llm_profiles import ModelCapacity
+        from gamas.llm import build_chunk_budget
+        from gamas.llm_profiles import ModelCapacity
 
         settings = make_settings(
             avalai_api_key="avalai-test-key", gemini_api_key="gemini-test-key",
@@ -590,7 +590,7 @@ class ContextBudgetTests(unittest.TestCase):
                 current_settings.note_capacity_safety_tokens, "test-capability",
             )
 
-        with patch("gamas_bot.llm.model_capacity", side_effect=capacity):
+        with patch("gamas.llm.model_capacity", side_effect=capacity):
             budget = build_chunk_budget(
                 settings, system="system " * 1000, user_metadata="", schema={},
                 task="BOOKLET_GENERATION",
@@ -600,7 +600,7 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertGreater(dict(budget.provider_budgets)["gemini"], 0)
 
     def test_operator_char_ceiling_and_pack_target_only_reduce_derived_budget(self):
-        from gamas_bot.llm import build_chunk_budget
+        from gamas.llm import build_chunk_budget
 
         settings = make_settings(
             note_context_tokens=100_000, note_max_output_tokens=2048,
@@ -626,7 +626,7 @@ class ContextBudgetTests(unittest.TestCase):
         settings = make_settings(note_context_tokens=16384, note_max_output_tokens=4096)
         system = build_system_prompt("full")
         budget = effective_chunk_chars(settings, system_prompt=system)
-        from gamas_bot.llm_quota import estimate_tokens
+        from gamas.llm_quota import estimate_tokens
 
         ratio = settings.llm_token_estimation_chars_per_token
         used = sum(estimate_tokens(text, chars_per_token=ratio) for text in (system, "{}", "x" * budget))
@@ -904,7 +904,7 @@ def editor_summary_reply(user: str) -> str:
 
 class ProgressiveBookletTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_merge_is_handed_over_before_the_compile_runs(self):
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         settings = make_settings(note_chunk_chars=400, note_compile=True)
         document = "\n\n".join(
@@ -936,7 +936,7 @@ class ProgressiveBookletTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_draft_when_the_compile_is_disabled(self):
         """With the editorial pass off, the draft would be the final file."""
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         settings = make_settings(note_chunk_chars=400, note_compile=False)
         document = "\n\n".join(
@@ -958,7 +958,7 @@ class ProgressiveBookletTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_draft_for_a_booklet_below_the_compile_floor(self):
         """A merge too small to compile is already the final booklet."""
-        from gamas_bot import notes as notes_module
+        from gamas import notes as notes_module
 
         settings = make_settings(note_compile=True)
         answer = {
@@ -982,7 +982,7 @@ class ProgressiveBookletTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_draft_gate_matches_the_compile_pass(self):
         """The predicate the callback uses is the one the pass uses."""
-        from gamas_bot import notes as notes_module
+        from gamas import notes as notes_module
 
         merged = notes_module.StructuredNotes.from_payload(
             {
@@ -1014,7 +1014,7 @@ class ProgressiveBookletTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_a_failing_callback_never_fails_the_notes(self):
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         settings = make_settings(note_chunk_chars=400, note_compile=True)
         document = "\n\n".join(
@@ -1046,7 +1046,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_multi_chunk_map_reduce(self):
         # Force multiple chunks with a small budget; script one response per
         # chunk (counted with the real splitter) plus exactly one compile call.
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         settings = make_settings(note_chunk_chars=400, note_compile=True)
         document = "\n\n".join(
@@ -1071,7 +1071,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         Regression test for the fixed ``COMPILE_MAX_CHARS``: under the token-
         derived budget (default settings), the editorial pass must run.
         """
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         settings = make_settings(note_chunk_chars=400, note_compile=True)
         document = "\n\n".join(
@@ -1091,7 +1091,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(notes.sections)
 
     async def test_compile_failure_falls_back_to_merge(self):
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         settings = make_settings(note_chunk_chars=400, note_compile=True)
         document = "\n\n".join(
@@ -1107,7 +1107,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(notes.title.startswith("جزوهٔ "))
 
     async def test_compile_disabled_skips_reduce(self):
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         settings = make_settings(note_chunk_chars=400, note_compile=False)
         document = "\n\n".join(
@@ -1121,7 +1121,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_explicit_compile_cap_skips_reduce(self):
         """A merged booklet above the operator's compile cap is merged, not sent."""
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         settings = make_settings(
             note_chunk_chars=400, note_compile=True, note_compile_max_chars=10
@@ -1137,7 +1137,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(session.calls), len(chunks))
 
     async def test_missing_map_chunk_never_delivers_a_partial_booklet(self):
-        from gamas_bot.transcript import split_transcript
+        from gamas.transcript import split_transcript
 
         document = "\n\n".join(
             f"موضوع {index}: " + "جملهٔ آموزشی برای تقسیم متن. " * 20
@@ -1160,7 +1160,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
                 raise StructuringError("test map failure")
             return notes_from_dict(json.loads(sample_notes_json()))
 
-        with mock.patch("gamas_bot.notes._structure_piece", side_effect=map_one):
+        with mock.patch("gamas.notes._structure_piece", side_effect=map_one):
             with self.assertRaisesRegex(StructuringError, "جزوهٔ ناقص"):
                 await structure_transcript(document, settings, FakeSession([]))
 
@@ -1168,7 +1168,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings(note_chunk_chars=100000)
         session = FakeSession([])
         session.post = lambda *a, **k: _AsyncCM(_FakeResponse(500, {}))
-        with mock.patch("gamas_bot.llm.MAX_TRANSIENT_RETRIES", 0), \
+        with mock.patch("gamas.llm.MAX_TRANSIENT_RETRIES", 0), \
              mock.patch("asyncio.sleep", new=lambda *_a, **_k: _noop()):
             notes = await structure_transcript("متن کوتاه.", settings, session)
         self.assertEqual(notes.quality_state, "RECOVERED")
@@ -1298,7 +1298,7 @@ class PresentationPipelineTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_compile_topic_map_preserves_positions_and_is_not_mislabeled_as_source(self):
-        from gamas_bot.notes import LectureContext, build_source_digest
+        from gamas.notes import LectureContext, build_source_digest
 
         digest = build_source_digest(LectureContext(topics=("", "موضوع دوم")))
 
@@ -1720,7 +1720,7 @@ class StrictPipelineTests(unittest.IsolatedAsyncioTestCase):
         }
         settings = make_settings(note_strict_grounding=True, note_quality_gate="warn")
         session = FakeSession([json.dumps(answer, ensure_ascii=False)])
-        with self.assertLogs("gamas_bot.notes", level="INFO"):
+        with self.assertLogs("gamas.notes", level="INFO"):
             notes = await structure_transcript(self.SOURCE, settings, session)
         self.assertEqual(len(session.calls), 1)
         self.assertEqual(len(notes.practical_tips), 0)
@@ -1898,7 +1898,7 @@ class SkeletonPromptTests(unittest.TestCase):
 
     def test_compile_rejects_content_loss_even_when_shape_passes(self):
         """Body/structure counts expose omissions; the evidence gate marks them partial."""
-        from gamas_bot.notes import (
+        from gamas.notes import (
             NoteCallout,
             PracticalTip,
             _notes_body_chars,

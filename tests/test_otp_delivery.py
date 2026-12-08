@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import StreamRequestHandler, ThreadingTCPServer
 from unittest import mock
 
-from gamas_bot.otp_delivery import (
+from gamas.otp_delivery import (
     CODE_TTL_MINUTES,
     DELIVERED,
     DevOutboxSender,
@@ -33,7 +33,7 @@ from gamas_bot.otp_delivery import (
     SmtpOtpSender,
     otp_sender_from_env,
 )
-from gamas_bot import web_auth
+from gamas import web_auth
 
 # The delivered message advertises the same lifetime the verifier enforces.
 assert CODE_TTL_MINUTES * 60 == web_auth.OTP_TTL_SECONDS

@@ -6,7 +6,7 @@ Two process-wide behaviours of the application need teardown in a test process:
    pytest", but nothing enforced it. A test that forgets to script a model
    reply opens a real socket to the configured provider host and waits out the
    request timeout, twice, because a transient failure is retried.
-2. **Worker threads.** ``DatabaseBroker`` (``gamas_bot.db_broker``) caches one
+2. **Worker threads.** ``DatabaseBroker`` (``gamas.db_broker``) caches one
    ``Database`` per file for the life of the process. Each ``aiosqlite``
    connection owns a **non-daemon** worker thread, so a broker entry that is
    never closed keeps the interpreter alive after the last test: ``unittest``
@@ -99,7 +99,7 @@ def _release_shared_broker():
     """
     yield
     try:
-        from gamas_bot.db_broker import reset_broker
+        from gamas.db_broker import reset_broker
 
         reset_broker()
     except Exception:  # pragma: no cover - teardown must never fail a test
@@ -110,7 +110,7 @@ def _release_shared_broker():
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     """Last-resort close so a leaked broker can never block interpreter exit."""
     try:
-        from gamas_bot.db_broker import reset_broker
+        from gamas.db_broker import reset_broker
 
         reset_broker()
     except Exception:  # pragma: no cover

@@ -10,7 +10,7 @@ from datetime import datetime
 
 from lxml import etree
 
-from gamas_bot.docx_export import (
+from gamas.docx_export import (
     ACCENT_HEX,
     ACCENT_SOFT_HEX,
     CALLOUT_BORDERS,
@@ -35,7 +35,7 @@ from gamas_bot.docx_export import (
     sanitize_filename_part,
     xml_safe,
 )
-from gamas_bot.notes import NoteSection, NoteTable, PracticalTip, StructuredNotes
+from gamas.notes import NoteSection, NoteTable, PracticalTip, StructuredNotes
 from tests.support import docx_text, sample_notes_json
 
 #: Shorthand for the wordprocessingml namespace used by the raw-XML assertions.
@@ -172,7 +172,7 @@ class NotesDocxTests(unittest.TestCase):
             self.assertIn(False, directions)
 
     def test_mixed_script_heading_keeps_logical_order_and_parentheses(self):
-        from gamas_bot.docx_export import build_plain_docx
+        from gamas.docx_export import build_plain_docx
 
         data = build_plain_docx(
             "جزوهٔ ترکیبی",
@@ -240,7 +240,7 @@ class NotesDocxTests(unittest.TestCase):
 
         document = docx_library.Document(io.BytesIO(data))
         self.assertEqual(document.core_properties.title, "فارماکولوژی دیابت")
-        self.assertEqual(document.core_properties.author, "Gamas Bot")
+        self.assertEqual(document.core_properties.author, "Gamas")
         self.assertEqual(document.core_properties.comments, "")
 
 
@@ -325,7 +325,7 @@ class PracticalTipsAndTablesTests(unittest.TestCase):
         self.assertIn("w:shd", etree.tostring(body, encoding="unicode"))
 
     def test_tips_are_part_of_the_length_estimate(self):
-        from gamas_bot.docx_export import _document_chars
+        from gamas.docx_export import _document_chars
 
         base = self._notes()
         without_tips = StructuredNotes(
@@ -337,7 +337,7 @@ class PracticalTipsAndTablesTests(unittest.TestCase):
         )
 
     def test_tables_are_part_of_the_length_estimate(self):
-        from gamas_bot.docx_export import _document_chars, _sections_chars
+        from gamas.docx_export import _document_chars, _sections_chars
 
         section = self._notes().sections[0]
         bare = NoteSection(heading=section.heading, paragraphs=section.paragraphs)
@@ -708,7 +708,7 @@ class BookletSkeletonDocxTests(unittest.TestCase):
     def test_toc_is_generated_for_a_multi_section_booklet(self):
         notes = full_notes()
         # add sibling sections so the long-document TOC gate is satisfied
-        from gamas_bot.notes import NoteSection
+        from gamas.notes import NoteSection
         notes = StructuredNotes(
             title=notes.title, summary=notes.summary, learning_objectives=notes.learning_objectives,
             key_points=notes.key_points, glossary=notes.glossary,
@@ -735,7 +735,7 @@ class NoDuplicateRecapTests(unittest.TestCase):
     """
 
     def _notes(self, **kwargs):
-        from gamas_bot.notes import NoteSection
+        from gamas.notes import NoteSection
 
         base = {
             "title": "درس",

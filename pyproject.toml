@@ -67,9 +67,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-# Retain the legacy import namespace until every app/test/migration/tool reference
-# is explicitly migrated; this does not install a Telegram client.
-include = ["gamas_bot", "gamas_bot.*"]
+include = ["gamas", "gamas.*"]
 
 [tool.ruff]
 target-version = "py311"
@@ -102,6 +100,6 @@ python_version = "3.11"
 # partially unannotated are checked at signature level (mypy skips untyped
 # bodies by default); whatever is annotated must stay correct, and no module is
 # silenced with a blanket ignore.
-files = ["gamas_bot"]
+files = ["gamas"]
 ignore_missing_imports = true
 warn_unused_ignores = true

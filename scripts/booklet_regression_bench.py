@@ -18,11 +18,11 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from gamas_bot import llm, notes
-from gamas_bot.artifact_validation import validate_docx_artifact, validate_pdf_artifact
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx
-from gamas_bot.metrics import peak_rss_bytes
-from gamas_bot.notes_pdf import build_notes_pdf
+from gamas import llm, notes
+from gamas.artifact_validation import validate_docx_artifact, validate_pdf_artifact
+from gamas.docx_export import DocumentMeta, build_notes_docx
+from gamas.metrics import peak_rss_bytes
+from gamas.notes_pdf import build_notes_pdf
 from tests.support import make_settings
 
 TOPICS = (

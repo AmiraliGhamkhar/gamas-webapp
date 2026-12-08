@@ -14,10 +14,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.db import Database
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
-from tests.test_webapp_api import BOT_TOKEN, _call_wsgi, _sign_init_data
+from tests.test_webapp_api import _call_wsgi, create_web_session_headers
 
 ALICE = 101
 BOB = 202
@@ -384,18 +384,18 @@ class ReviewRepositoryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ReviewApiTests(unittest.IsolatedAsyncioTestCase):
-    """The same relationship, over the real WSGI app and signed initData."""
+    """The same relationship, over the real WSGI app and web session auth."""
 
     async def asyncSetUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN, db_path=root / "api.db", temp_dir=root / "tmp"
+            db_path=root / "api.db", temp_dir=root / "tmp"
         )
         self.db = Database(self.settings.db_path)
         await self.db.connect()
-        await self.db.ensure_user(ALICE, "Alice")
-        await self.db.ensure_user(BOB, "Bob")
+        self.alice = await create_web_session_headers(self.db, ALICE, "Alice")
+        self.bob = await create_web_session_headers(self.db, BOB, "Bob")
         self.pack_id, _, self.session_id = await make_pack(
             self.db, ALICE, title="آناتومی انسان جلسهٔ یک", count=20
         )
@@ -404,8 +404,6 @@ class ReviewApiTests(unittest.IsolatedAsyncioTestCase):
         )
         await self.db.close()
         self.app = make_wsgi_app(self.settings, private_assets_dir=root / "assets")
-        self.alice = {"X-Telegram-Init-Data": _sign_init_data(ALICE)}
-        self.bob = {"X-Telegram-Init-Data": _sign_init_data(BOB)}
 
     async def asyncTearDown(self) -> None:
         self._tmp.cleanup()

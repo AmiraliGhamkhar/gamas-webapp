@@ -13,24 +13,19 @@ from __future__ import annotations
 
 import io
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 import unicodedata
 
 from docx import Document
 
-from gamas_bot import texts
-from gamas_bot.artifact_validation import validate_docx_artifact, validate_pdf_artifact
-from gamas_bot.bot import GamasBot
-from gamas_bot.db import Database
-from gamas_bot.document.qa import inspect_docx, inspect_pdf
-from gamas_bot.document.rtl import parse_emphasis_spans, strip_emphasis_markers
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx
-from gamas_bot.llm import complete_json
-from gamas_bot.llm_profiles import fold_system_into_user, model_supports_system_prompt
-from gamas_bot.notes import (
+from gamas.artifact_validation import validate_docx_artifact, validate_pdf_artifact
+from gamas.document.qa import inspect_docx, inspect_pdf
+from gamas.document.rtl import parse_emphasis_spans, strip_emphasis_markers
+from gamas.docx_export import DocumentMeta, build_notes_docx
+from gamas.llm import complete_json
+from gamas.llm_profiles import fold_system_into_user, model_supports_system_prompt
+from gamas.notes import (
     GlossaryEntry,
     NoteCallout,
     NoteDefinition,
@@ -42,14 +37,14 @@ from gamas_bot.notes import (
     notes_response_schema,
     structure_transcript,
 )
-from gamas_bot.notes_pdf import build_notes_pdf
-from gamas_bot.notes_typst import build_notes_pdf_typst
-from gamas_bot.review_sheet import (
+from gamas.notes_pdf import build_notes_pdf
+from gamas.notes_typst import build_notes_pdf_typst
+from gamas.review_sheet import (
     build_review_planning_document,
     build_review_units,
     parse_review_plan,
 )
-from gamas_bot.review_sheet_html import render_review_sheet_html
+from gamas.review_sheet_html import render_review_sheet_html
 from tests.test_notes import make_settings
 
 
@@ -206,7 +201,7 @@ def _extract_pdf_text(pdf_bytes: bytes) -> str:
 
 class SystemPromptCompatibilityTests(unittest.IsolatedAsyncioTestCase):
     def test_model_supports_system_prompt_matrix(self) -> None:
-        from gamas_bot.llm_profiles import (
+        from gamas.llm_profiles import (
             MODEL_PROFILES,
             ModelCapabilityProfile,
             normalize_model_id,
@@ -364,7 +359,7 @@ class MultiFormatScientificRenderTests(unittest.TestCase):
     def test_build_notes_pdf_falls_back_to_reportlab_on_typst_error(self) -> None:
         notes = _rich_scientific_notes()
         with mock.patch(
-            "gamas_bot.notes_typst.build_notes_pdf_typst",
+            "gamas.notes_typst.build_notes_pdf_typst",
             side_effect=RuntimeError("synthetic typst outage"),
         ):
             pdf = build_notes_pdf(notes, engine="typst")
@@ -454,219 +449,6 @@ class DirectScientificModeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(notes.sections[0].callouts[0].kind, "تأکید استاد")
 
 
-class RawTextAndOfficeBookletIntakeTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        root = Path(self._tmp.name)
-        (root / "tmp").mkdir(parents=True, exist_ok=True)
-        (root / "receipts").mkdir(parents=True, exist_ok=True)
-        self.settings = make_settings(
-            db_path=root / "bot.sqlite3",
-            temp_dir=root / "tmp",
-            receipt_dir=root / "receipts",
-            session_path=root / "session",
-            avalai_api_key="note-key",
-            note_compile=False,
-            office_enabled=True,
-        )
-        self.db = Database(self.settings.db_path)
-        await self.db.connect()
-        self.bot = GamasBot(self.settings, db=self.db, client=mock.MagicMock())
-
-    async def asyncTearDown(self) -> None:
-        await self.db.close()
-        self._tmp.cleanup()
-
-    async def test_booklet_command_prompts_then_accepts_raw_text(self) -> None:
-        from tests.test_bot import FakeMessageEvent
-
-        user_id = 7001
-        cmd_event = FakeMessageEvent(user_id, "/booklet")
-        await self.bot._handle_message(cmd_event)
-        self.assertEqual(cmd_event.replies[-1], texts.RAW_TEXT_BOOKLET_PROMPT)
-        self.assertIn(user_id, self.bot._pending_raw_text)
-
-        called: list[str] = []
-
-        async def fake_accept(_event, _uid, raw_text):
-            called.append(raw_text)
-
-        with mock.patch.object(self.bot, "_accept_raw_text", side_effect=fake_accept):
-            msg_event = FakeMessageEvent(
-                user_id, "متفورمین خط اول درمان دیابت نوع ۲ است و گلوکونئوژنز را مهار می‌کند."
-            )
-            await self.bot._handle_message(msg_event)
-        self.assertEqual(len(called), 1)
-        self.assertIn("متفورمین", called[0])
-        self.assertNotIn(user_id, self.bot._pending_raw_text)
-
-    async def test_substantial_raw_text_paste_auto_triggers_scientific_booklet(self) -> None:
-        from tests.test_bot import FakeMessageEvent
-
-        user_id = 7002
-        long_study_text = (
-            "در جلسه امروز درس فارماکولوژی درباره داروی متفورمین صحبت کردیم که خط اول درمان "
-            "دیابت نوع دو محسوب می‌شود و با فعال‌سازی مسیر AMPK تولید گلوکز کبدی را کاهش می‌دهد. "
-            "استاد تاکید کرد که در بیماران با eGFR کمتر از سی مصرف این دارو به دلیل خطر اسیدوز لاکتیک ممنوع است."
-        )
-        called: list[str] = []
-
-        async def fake_accept(_event, _uid, raw_text):
-            called.append(raw_text)
-
-        with mock.patch.object(self.bot, "_accept_raw_text", side_effect=fake_accept):
-            event = FakeMessageEvent(user_id, long_study_text)
-            await self.bot._handle_message(event)
-        self.assertEqual(called, [long_study_text])
-
-    async def test_raw_text_job_persists_pdf_docx_and_review_html(self) -> None:
-        from gamas_bot.jobs import Job
-        from gamas_bot.progress import JobProgress
-        from tests.test_bot import FakeMessageEvent
-
-        user_id = 7003
-        await self.db.ensure_user(user_id, "tester")
-        await self.db.add_credit(user_id, 1_200, note="raw-text booklet test")
-        raw_text = (
-            "در این جلسه داروی متفورمین به عنوان خط اول درمان دیابت نوع ۲ بررسی شد. "
-            "معیار منع مصرف کلیوی eGFR < 30 است و باید پیش از تجویز بررسی شود."
-        )
-        event = FakeMessageEvent(user_id, raw_text)
-        submission_id = await self.db.create_submission(user_id, "text", "raw-text.txt")
-        progress = await JobProgress.create(event, submission_id=submission_id)
-        job = Job(
-            submission_id=submission_id,
-            user_id=user_id,
-            kind="text",
-            filename="raw-text.txt",
-            message=event.message,
-            is_admin=False,
-            duration_hint=0.0,
-            meta={"progress": progress, "raw_text": raw_text},
-        )
-        rich_notes = _rich_scientific_notes()
-        plan_json = json.dumps(
-            _sample_review_plan_payload(rich_notes),
-            ensure_ascii=False,
-        )
-
-        class _ReviewResp:
-            status = 200
-            headers: dict[str, str] = {}
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_exc):
-                return False
-
-            async def read(self) -> bytes:
-                return json.dumps(
-                    {"choices": [{"message": {"content": plan_json}, "finish_reason": "stop"}]}
-                ).encode("utf-8")
-
-            async def json(self, content_type=None) -> dict:
-                return {"choices": [{"message": {"content": plan_json}, "finish_reason": "stop"}]}
-
-        class _ReviewSession:
-            def post(self, _url: str, **_kwargs):
-                return _ReviewResp()
-
-        with mock.patch.object(
-            self.bot, "_generate_notes", new=mock.AsyncMock(return_value=rich_notes)
-        ), mock.patch.object(
-            self.bot, "_http_session", return_value=_ReviewSession()
-        ):
-            await self.bot._run_job(job)
-
-        pdf_row = await self.db.binary_artifact(submission_id, user_id, "booklet")
-        docx_row = await self.db.binary_artifact(submission_id, user_id, "docx")
-        html_row = await self.db.binary_artifact(submission_id, user_id, "review_html")
-        self.assertIsNotNone(pdf_row)
-        self.assertIsNotNone(docx_row)
-        self.assertIsNotNone(html_row)
-        assert pdf_row is not None and docx_row is not None and html_row is not None
-        validate_pdf_artifact(bytes(pdf_row["content"]))
-        validate_docx_artifact(bytes(docx_row["content"]))
-        self.assertIn("فارماکولوژی", bytes(html_row["content"]).decode("utf-8"))
-        self.assertEqual(await self.db.available_seconds(user_id), 600)
-        debit_rows = await self.db.read_db.execute_fetchall(
-            "SELECT seconds FROM ledger WHERE user_id = ? AND kind = 'debit'",
-            (user_id,),
-        )
-        self.assertEqual([row[0] for row in debit_rows], [600])
-
-    async def test_office_format_keyboard_offers_scientific_booklet(self) -> None:
-        from tests.test_bot import menu_payloads
-
-        keyboard = self.bot._office_format_keyboard()
-        self.assertIn(b"office:fmt:booklet", menu_payloads(keyboard))
-
-    async def test_office_session_booklet_callback_generates_pdf_docx_and_html(self) -> None:
-        from tests.test_bot import FakeCallbackEvent, FakeMessageEvent
-
-        user_id = 7004
-        await self.db.ensure_user(user_id, "office_user")
-        await self.db.add_credit(user_id, 1_200, note="office booklet test")
-        session = self.bot._office_new_session(user_id, FakeMessageEvent(user_id, "start").message)
-        assert session is not None
-        session.add(
-            "داروی متفورمین خط اول درمان دیابت نوع ۲ است و با مهار گلوکونئوژنز کبدی "
-            "قند خون را کاهش می‌دهد. در eGFR کمتر از ۳۰ منع مصرف دارد."
-        )
-        delivered: list[tuple[str, bytes]] = []
-
-        async def fake_send_file(_chat, path, **_kwargs):
-            p = Path(path)
-            delivered.append((p.name, p.read_bytes()))
-            return mock.MagicMock(id=901)
-
-        rich_notes = _rich_scientific_notes()
-        plan_json = json.dumps(_sample_review_plan_payload(rich_notes), ensure_ascii=False)
-
-        class _ReviewResp:
-            status = 200
-            headers: dict[str, str] = {}
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_exc):
-                return False
-
-            async def read(self) -> bytes:
-                return json.dumps(
-                    {"choices": [{"message": {"content": plan_json}, "finish_reason": "stop"}]}
-                ).encode("utf-8")
-
-            async def json(self, content_type=None) -> dict:
-                return {"choices": [{"message": {"content": plan_json}, "finish_reason": "stop"}]}
-
-        class _ReviewSession:
-            def post(self, _url: str, **_kwargs):
-                return _ReviewResp()
-
-        cb = FakeCallbackEvent(user_id, b"office:fmt:booklet")
-        with mock.patch(
-            "gamas_bot.bot_documents.generate_full_booklet",
-            new=mock.AsyncMock(return_value=(rich_notes, False)),
-        ), mock.patch.object(
-            self.bot, "_send_telegram_file", side_effect=fake_send_file
-        ), mock.patch.object(
-            self.bot, "_http_session", return_value=_ReviewSession()
-        ):
-            await self.bot._handle_callback(cb)
-
-        exts = {Path(name).suffix.lower() for name, _ in delivered}
-        self.assertEqual(exts, {".pdf", ".docx", ".html"})
-        for name, data in delivered:
-            if name.endswith(".pdf"):
-                validate_pdf_artifact(data)
-            elif name.endswith(".docx"):
-                validate_docx_artifact(data)
-            elif name.endswith(".html"):
-                self.assertIn("فارماکولوژی", data.decode("utf-8"))
-        self.assertEqual(await self.db.available_seconds(user_id), 600)
 
 
 if __name__ == "__main__":

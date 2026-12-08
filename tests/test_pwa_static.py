@@ -1,7 +1,7 @@
 """The PWA artifact set must be servable by the root SPA deployment.
 
 Mirrors docs/PWA.md: the manifest, the service worker, the offline fallback
-and the icons all live in miniapp/dist; the WSGI layer must publish them
+and the icons all live in web/dist; the WSGI layer must publish them
 without weakening the API/static split asserted in tests/test_root_webapp.py.
 """
 
@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
 from tests.test_capacity_improvements import _call_full
 
@@ -55,7 +55,7 @@ class PwaStaticServingTests(unittest.TestCase):
         (dist / "assets" / "index-DEADBEEF.js").write_text("console.log(1)", encoding="utf-8")
         self.app = make_wsgi_app(
             make_settings(db_path=root / "g.db", temp_dir=root / "tmp"),
-            miniapp_dist=dist,
+            web_dist=dist,
             root_spa=True,
         )
 
@@ -101,7 +101,7 @@ class PwaStaticServingTests(unittest.TestCase):
             self.assertNotIn(b"shell", body)
 
     def test_tinyasr_artifacts_are_served_when_deployed(self) -> None:
-        # fetch_tinyasr_assets.py writes miniapp/public/tinyasr/, which Vite
+        # fetch_tinyasr_assets.py writes web/public/tinyasr/, which Vite
         # copies into dist — the WSGI layer must publish those public GPL
         # binaries (never by falling back to HTML).
         root = Path(self.tmp.name)
@@ -118,7 +118,7 @@ class PwaStaticServingTests(unittest.TestCase):
 
         app = make_wsgi_app(
             make_settings(db_path=root / "g2.db", temp_dir=root / "tmp2"),
-            miniapp_dist=dist,
+            web_dist=dist,
             root_spa=True,
         )
         status, _, body = _call_full(app, "GET", "/tinyasr/models/tinyasr-fa.tzf.gz")

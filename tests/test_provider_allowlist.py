@@ -6,8 +6,8 @@ from unittest import mock
 
 import pytest
 
-from gamas_bot import config
-from gamas_bot.config import from_env, note_routes, note_slot_credentials
+from gamas import config
+from gamas.config import from_env, note_routes, note_slot_credentials
 from tests.test_config import note_env
 
 

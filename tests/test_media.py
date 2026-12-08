@@ -10,7 +10,6 @@ so a regression in extraction from a video or a deck is caught here.
 
 from __future__ import annotations
 
-import asyncio
 import functools
 import io
 import json
@@ -23,9 +22,8 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot import media_worker
-from gamas_bot.bot import GamasBot
-from gamas_bot.media import (
+from gamas import media_worker
+from gamas.media import (
     AudioMergeResult,
     MediaInfo,
     MergedClipSpan,
@@ -39,7 +37,7 @@ from gamas_bot.media import (
     probe_media_many,
     parse_merge_output,
 )
-from gamas_bot.presentations import (
+from gamas.presentations import (
     ClipSpan,
     MediaClip,
     PreparedAudio,
@@ -57,7 +55,7 @@ from gamas_bot.presentations import (
     read_presentation,
     slides_outline,
 )
-from gamas_bot.transcript import RawTranscript, Word
+from gamas.transcript import RawTranscript, Word
 from tests.support import (
     AUDIO_REL,
     FIXTURES_DIR,
@@ -79,11 +77,6 @@ _video = functools.lru_cache(maxsize=None)(
 _mp3 = functools.lru_cache(maxsize=None)(lambda duration: mp3_bytes(duration))
 
 
-class _AudioPipelineStub:
-    """Just enough surface for ``GamasBot._prepare_audio`` (it reads settings only)."""
-
-    def __init__(self, settings):
-        self.settings = settings
 
 
 class MediaTempCase(unittest.IsolatedAsyncioTestCase):
@@ -174,25 +167,6 @@ class ExtractTests(MediaTempCase):
         self.assertAlmostEqual(result.clip_spans[1].end_seconds, 2.5, delta=0.05)
 
 
-class MediaOperationLimitTests(unittest.IsolatedAsyncioTestCase):
-    async def test_media_stages_obey_the_configured_semaphore(self):
-        stub = _AudioPipelineStub(make_settings(media_worker_concurrency=1))
-        stub._media_semaphore = asyncio.Semaphore(stub.settings.media_worker_concurrency)
-        active = 0
-        high_water = 0
-
-        async def operation():
-            nonlocal active, high_water
-            active += 1
-            high_water = max(high_water, active)
-            await asyncio.sleep(0.005)
-            active -= 1
-
-        await asyncio.gather(*(
-            GamasBot._run_media_operation(stub, operation)
-            for _ in range(4)
-        ))
-        self.assertEqual(high_water, 1)
 
 
 class MergeReportTests(unittest.TestCase):
@@ -278,90 +252,6 @@ class FormatPolicyTests(unittest.TestCase):
             )
 
 
-class PrepareAudioRoutingTests(MediaTempCase):
-    """The bot must forward the measured duration to extraction."""
-
-    async def test_prepare_audio_forwards_the_probed_duration(self):
-        captured: dict = {}
-
-        async def fake_probe(_path, _settings):
-            return MediaInfo(True, 123.5, "aac")
-
-        async def fake_extract(
-            source, _workdir, _settings, *, total_duration=None,
-            max_output_bytes=None, egress_bytes_per_second=None, stem="audio",
-            channels=None,
-        ):
-            captured["total_duration"] = total_duration
-            captured["max_output_bytes"] = max_output_bytes
-            captured["egress_bytes_per_second"] = egress_bytes_per_second
-            return source
-
-        stub = _AudioPipelineStub(self.settings)
-        with mock.patch("gamas_bot.bot.probe_media", new=fake_probe), mock.patch(
-            "gamas_bot.bot.extract_audio_track", new=fake_extract
-        ):
-            result = await GamasBot._prepare_audio(
-                stub,
-                Path("v.mp4"),
-                self.tmp,
-                "v.mp4",
-                "video",
-                egress_bytes_per_second=2_000_000.0,
-            )
-        self.assertEqual(captured["total_duration"], 123.5)
-        # The prepared file is sized to the STT chain's largest ceiling, not
-        # only to MAX_FILE_SIZE: a WAV no provider accepts is never produced.
-        self.assertIsNotNone(captured["max_output_bytes"])
-        self.assertLessEqual(captured["max_output_bytes"], self.settings.max_file_size)
-        # The measured transfer rate reaches the format decision, which is what
-        # makes AUDIO_FORMAT_POLICY=auto a time trade rather than a size trade.
-        self.assertEqual(captured["egress_bytes_per_second"], 2_000_000.0)
-        self.assertEqual(result, Path("v.mp4"))
-
-    async def test_passthrough_audio_is_kept_when_preprocessing_is_opted_out(self):
-        """Gamas 2.0 preprocessing is mandatory; the opt-out keeps the old path."""
-        from dataclasses import replace
-
-        async def fake_probe(_path, _settings):
-            return MediaInfo(True, 10.0, "mp3")
-
-        async def fail_extract(*_args, **_kwargs):  # pragma: no cover - must not run
-            raise AssertionError("passthrough audio must not be extracted")
-
-        stub = _AudioPipelineStub(replace(self.settings, stt_preprocess=False))
-        source = self.write("a.mp3", _mp3(0.5))
-        with mock.patch("gamas_bot.bot.probe_media", new=fake_probe), mock.patch(
-            "gamas_bot.bot.extract_audio_track", new=fail_extract
-        ):
-            result = await GamasBot._prepare_audio(
-                stub, source, self.tmp, "a.mp3", "audio"
-            )
-        self.assertEqual(result, source)
-
-    async def test_mandatory_preprocessing_reencodes_a_valid_mp3(self):
-        """An uploadable audio file still goes through the adaptive PyAV chain."""
-        from gamas_bot.media import MediaInfo
-
-        async def fake_probe(_path, _settings):
-            return MediaInfo(True, 10.0, "mp3")
-
-        captured: dict[str, object] = {}
-
-        async def fake_extract(path, workdir, settings, **kwargs):
-            captured.update(kwargs)
-            return path
-
-        stub = _AudioPipelineStub(self.settings)
-        source = self.write("a.mp3", _mp3(0.5))
-        with mock.patch("gamas_bot.bot.probe_media", new=fake_probe), mock.patch(
-            "gamas_bot.bot.extract_audio_track", new=fake_extract
-        ):
-            result = await GamasBot._prepare_audio(
-                stub, source, self.tmp, "a.mp3", "audio"
-            )
-        self.assertEqual(result, source)
-        self.assertIn("max_output_bytes", captured)
 
 
 class PresentationTests(MediaTempCase):
@@ -708,8 +598,8 @@ class PresentationLimitTests(MediaTempCase):
                 ),
             )
 
-        with mock.patch("gamas_bot.presentations.probe_media_many", new=fake_probe), mock.patch(
-            "gamas_bot.presentations.merge_audio_tracks", new=fake_merge
+        with mock.patch("gamas.presentations.probe_media_many", new=fake_probe), mock.patch(
+            "gamas.presentations.merge_audio_tracks", new=fake_merge
         ):
             with self.assertRaises(PresentationError):
                 await prepare_audio(content, merged_path.parent, settings)
@@ -781,7 +671,7 @@ class SmartArtAndChartTests(MediaTempCase):
             ],
         )
         with mock.patch(
-            "gamas_bot.presentations._extract_slide_text_with_pptx",
+            "gamas.presentations._extract_slide_text_with_pptx",
             new=lambda _path: [],
         ):
             content = read_presentation(deck, self.tmp / "media", self.settings)
@@ -848,7 +738,7 @@ class SlideTextFallbackTests(MediaTempCase):
             SlideText(2),
         ]
         with mock.patch(
-            "gamas_bot.presentations._extract_slide_text_with_pptx",
+            "gamas.presentations._extract_slide_text_with_pptx",
             new=lambda _path: partial,
         ):
             content = read_presentation(deck, self.tmp / "media", self.settings)
@@ -871,7 +761,7 @@ class SlideTextFallbackTests(MediaTempCase):
     def test_slide_text_survives_a_deck_python_pptx_cannot_open(self):
         deck = self.build()
         with mock.patch(
-            "gamas_bot.presentations._extract_slide_text_with_pptx",
+            "gamas.presentations._extract_slide_text_with_pptx",
             new=lambda _path: [],
         ):
             content = read_presentation(deck, self.tmp / "media", self.settings)

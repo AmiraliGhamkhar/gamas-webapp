@@ -32,8 +32,8 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx
-from gamas_bot.notes import (
+from gamas.docx_export import DocumentMeta, build_notes_docx
+from gamas.notes import (
     GlossaryEntry,
     NoteCallout,
     NoteDefinition,
@@ -41,7 +41,7 @@ from gamas_bot.notes import (
     NoteTable,
     StructuredNotes,
 )
-from gamas_bot.notes_pdf import build_notes_pdf
+from gamas.notes_pdf import build_notes_pdf
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "notes" / "references"
 META = DocumentMeta(

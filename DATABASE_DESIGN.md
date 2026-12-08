@@ -2,7 +2,7 @@
 
 SQLite (WAL, one writer, append-only money) is the only datastore. Numbered
 files in `migrations/v3/` create and evolve the schema. `APPLICATION_TABLES` in
-`gamas_bot/db_core.py` is the exact inventory of application tables; CI checks
+`gamas/db_core.py` is the exact inventory of application tables; CI checks
 that a fresh database has exactly this set after applying every migration. The
 separate `schema_migrations` table is migration bookkeeping and is not in that
 inventory.
@@ -138,7 +138,7 @@ the feed labels them *awaiting verification* rather than pretending otherwise.
 The seeder backfills **only NULL/empty** columns of `seed_key` rows
 (`COALESCE(NULLIF(col, ''), ?)`), so a curator's correction is never overwritten
 and no question is ever deleted, re-created or re-numbered. The catalog itself
-lives in code (`gamas_bot/explore_sources.py`), not in the UI: adding a question
+lives in code (`gamas/explore_sources.py`), not in the UI: adding a question
 needs one bank entry plus one catalog entry, no React change and no migration.
 
 ### `explore_impressions` (engagement signal)

@@ -1,1 +1,1 @@
-"""Optional operational scripts for the bot."""
+"""Operational CLI and maintenance scripts for Gamas."""

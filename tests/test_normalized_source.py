@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot.doc_extract import (
+from gamas.doc_extract import (
     DocExtractError,
     DocSection,
     ExtractedDoc,
@@ -17,12 +17,12 @@ from gamas_bot.doc_extract import (
     chunks_to_json,
     extract_document,
 )
-from gamas_bot.llm import LLMContextOverflowError, LLMOutputBudgetError
-from gamas_bot.document_model import NormalizedDocument
-from gamas_bot.notes import build_presentation_document, structure_document
-from gamas_bot.office_notes import generate_full_booklet, office_source_chunks, source_text
-from gamas_bot.presentations import CHART_NS, DIAGRAM_NS, DRAWING_NS, _chart_lines, _diagram_lines
-from gamas_bot.transcript import Paragraph, TranscriptDocument, split_transcript
+from gamas.llm import LLMContextOverflowError, LLMOutputBudgetError
+from gamas.document_model import NormalizedDocument
+from gamas.notes import build_presentation_document, structure_document
+from gamas.office_notes import generate_full_booklet, office_source_chunks, source_text
+from gamas.presentations import CHART_NS, DIAGRAM_NS, DRAWING_NS, _chart_lines, _diagram_lines
+from gamas.transcript import Paragraph, TranscriptDocument, split_transcript
 from tests.support import make_settings
 
 
@@ -122,7 +122,7 @@ class NormalizedBookletTests(unittest.IsolatedAsyncioTestCase):
         text = build_presentation_document(outline, narration)
         for fragment in ("مقدمهٔ مستقل اسلایدها.", "مقدمهٔ مستقل گفتار.", "عنوان جایگزین", "بدنهٔ اول.", "بدنهٔ دیگر.", "گفتار اصلی."):
             self.assertEqual(text.count(fragment), 1)
-        with mock.patch("gamas_bot.notes.complete_json", new=mock.AsyncMock(return_value=_payload("نمونهٔ آموزشی."))):
+        with mock.patch("gamas.notes.complete_json", new=mock.AsyncMock(return_value=_payload("نمونهٔ آموزشی."))):
             notes = await structure_document(text, make_settings(note_chunk_chars=90), object(), presentation=True)
         self.assertGreater(len(notes.input_ranges), 1)
         self.assertEqual(notes.input_ranges[-1].end_offset, len(text))
@@ -133,7 +133,7 @@ class NormalizedBookletTests(unittest.IsolatedAsyncioTestCase):
         doc = NormalizedDocument.from_source_text(source, source_type="txt")
         settings = make_settings(note_chunk_chars=96, note_compile=True, note_completeness_fill=True)
         provider = mock.AsyncMock()
-        with mock.patch("gamas_bot.notes.complete_json", new=provider):
+        with mock.patch("gamas.notes.complete_json", new=provider):
             notes = await structure_document(doc, settings, object())
         self.assertEqual(provider.await_count, 215)
         self.assertEqual(notes.quality_state, "RECOVERED")
@@ -155,7 +155,7 @@ class NormalizedBookletTests(unittest.IsolatedAsyncioTestCase):
                         raise error("synthetic budget exhaustion")
                     return _payload(body)
 
-                with mock.patch("gamas_bot.notes.complete_json", new=provider):
+                with mock.patch("gamas.notes.complete_json", new=provider):
                     await structure_document(text, make_settings(note_compile=False), object())
                 self.assertGreater(len(sent), 2)
                 NormalizedDocument.from_source_text(text, source_type="txt").chunk_ranges(sent[1:])

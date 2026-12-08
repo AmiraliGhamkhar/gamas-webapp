@@ -15,7 +15,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
 from tests.test_web_auth import Browser, RecordingSender, call
 
@@ -364,7 +364,7 @@ class AuditTrailTests(CmsHarness):
         import asyncio
 
         async def rows():
-            from gamas_bot.db import Database
+            from gamas.db import Database
 
             database = Database(self.settings.db_path)
             await database.connect()

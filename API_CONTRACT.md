@@ -1,8 +1,8 @@
 # API Contract
 
-The JSON API is served by `gamas_bot/webapp_api.py` (stdlib WSGI, no framework)
+The JSON API is served by `gamas/webapp_api.py` (stdlib WSGI, no framework)
 from the same origin as the standalone WSGI website, and is consumed by the
-browser frontend in `miniapp/`. Unrecognized API paths return `404`, rather than the SPA shell.
+browser frontend in `web/`. Unrecognized API paths return `404`, rather than the SPA shell.
 
 ## Authentication
 
@@ -24,7 +24,7 @@ the readable ``gamas_csrf`` cookie and hash to the session's stored
 ``csrf_hash``; failure is ``403 {"error": "csrf"}``.
 
 Administrative routes additionally require an administrative **role**
-(`gamas_bot/web_rbac.py`); otherwise `403 Forbidden` with
+(`gamas/web_rbac.py`); otherwise `403 Forbidden` with
 `{"error": "forbidden"}` — before any handler runs, for known and unknown
 admin paths alike. The effective role is the highest of the persisted `role`
 column on `internal_users` (`user` < `admin` < `super_admin`, migration 051)
@@ -34,7 +34,7 @@ See [docs/PERMISSIONS.md](docs/PERMISSIONS.md) for the capability map.
 
 ## Web sessions
 
-Independent web identity served by `gamas_bot/web_auth.py` (migration 047).
+Independent web identity served by `gamas/web_auth.py` (migration 047).
 Passwords are stored as salted scrypt digests; session cookies carry opaque
 secrets of which only the sha256 digest is persisted. Session tokens are never
 accepted from `localStorage` or request bodies — only from the cookie.
@@ -95,7 +95,7 @@ Articles include `slug`, `title`, `excerpt`, `category`, `tags`, `cover_url`,
 `published_at`, `updated_at`, and `body_format` (`markdown` for CMS content,
 `plain` for legacy rows). `body_text` is stored as Markdown source or plain
 text — never trusted HTML; clients render it through an allowlist renderer
-(the miniapp's `lib/markdown.tsx`, which produces React nodes only and never
+(the web app's `lib/markdown.tsx`, which produces React nodes only and never
 interprets raw HTML). These endpoints are public and read-only; the complete
 write lifecycle lives behind the administrative API below.
 
@@ -246,7 +246,7 @@ answered; an unanswered question never exposes the key.
 complete, safe (`https`, no credentials) and in a known evidence tier. The client
 must render such a question as *awaiting verification*, never as sourced.
 `correct_index` and `explanation` never appear in a feed item — only in the answer
-response. `explain` is the four weighted ranking components (`gamas_bot/explore_recommender.py`),
+response. `explain` is the four weighted ranking components (`gamas/explore_recommender.py`),
 exposed so a ranking can be inspected in production instead of guessed at.
 
 ### Cursor semantics
@@ -267,7 +267,7 @@ between "served" and "impressioned".
 
 ## Administrative API
 
-Served by `gamas_bot/web_admin.py`, delegated from the web frontend's WSGI router for
+Served by `gamas/web_admin.py`, delegated from the web frontend's WSGI router for
 every `path.startswith("/api/v1/admin/")`. Every route requires a web session and the CSRF pair on mutations, plus an
 administrative role resolved
 server-side; super-admin-only capabilities are noted per row and enforced

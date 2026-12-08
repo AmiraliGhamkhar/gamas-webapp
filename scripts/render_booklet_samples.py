@@ -11,7 +11,7 @@ Writes DOCX, PDF, page PNGs and a ``qa.json`` report under
 * **C — mixed Persian/English/numbers**: technical terms, units, LTR formulas
   and a long unbreakable token.
 
-The script is QA tooling, not part of the bot's runtime path.
+The script is QA tooling, not part of the runtime request/worker path.
 """
 
 from __future__ import annotations
@@ -21,10 +21,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from gamas_bot.document.assets import all_assets, topic_for, validate_manifest
-from gamas_bot.document.qa import inspect_docx, inspect_pdf, write_pdf_pages
-from gamas_bot.docx_export import DocumentMeta, build_notes_docx, resolve_design, resolve_fonts
-from gamas_bot.notes import (
+from gamas.document.assets import all_assets, topic_for, validate_manifest
+from gamas.document.qa import inspect_docx, inspect_pdf, write_pdf_pages
+from gamas.docx_export import DocumentMeta, build_notes_docx, resolve_design, resolve_fonts
+from gamas.notes import (
     GlossaryEntry,
     NoteCallout,
     NoteDefinition,
@@ -33,7 +33,7 @@ from gamas_bot.notes import (
     PracticalTip,
     StructuredNotes,
 )
-from gamas_bot.notes_pdf import build_notes_pdf
+from gamas.notes_pdf import build_notes_pdf
 
 OUTPUT = Path(__file__).resolve().parent.parent / ".render" / "booklet-samples"
 META = DocumentMeta(

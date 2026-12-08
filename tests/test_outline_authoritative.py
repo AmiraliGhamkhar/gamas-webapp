@@ -16,12 +16,12 @@ from unittest.mock import patch
 
 import pytest
 
-from gamas_bot.booklet.coverage import build_coverage, notes_ranges
-from gamas_bot.document_model import NormalizedDocument, plan_from_document
-from gamas_bot.booklet.planning import _content_plan_from_outline
-from gamas_bot.booklet.outline import _outline_source_units
-from gamas_bot.notes import SectionCheckpoint, structure_document
-from gamas_bot.semantic_segments import build_semantic_topics
+from gamas.booklet.coverage import build_coverage, notes_ranges
+from gamas.document_model import NormalizedDocument, plan_from_document
+from gamas.booklet.planning import _content_plan_from_outline
+from gamas.booklet.outline import _outline_source_units
+from gamas.notes import SectionCheckpoint, structure_document
+from gamas.semantic_segments import build_semantic_topics
 from tests.support import make_settings
 
 
@@ -234,8 +234,8 @@ def test_the_generation_plan_covers_the_full_source_without_a_global_outline():
 
     async def run():
         settings = make_settings(avalai_api_key="synthetic-planner-key", note_compile=False, note_completeness_fill=False)
-        with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider), \
-             patch("gamas_bot.notes.complete_json", side_effect=provider):
+        with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
+             patch("gamas.notes.complete_json", side_effect=provider):
             result = await structure_document(document, settings, object(), on_section_checkpoint=save)
         return result
 
@@ -262,7 +262,7 @@ def test_invalid_canonical_plan_is_rejected_before_any_generation_request():
         raise AssertionError("generation must not start with an invalid plan")
 
     async def run():
-        with patch("gamas_bot.notes.complete_json", side_effect=provider):
+        with patch("gamas.notes.complete_json", side_effect=provider):
             await structure_document(
                 document, make_settings(note_compile=False), object(), section_checkpoint=checkpoint,
             )
@@ -286,8 +286,8 @@ def test_a_malformed_outline_uses_deterministic_fallback_before_generation():
 
     async def run():
         settings = make_settings(avalai_api_key="synthetic-planner-key", note_compile=False, note_completeness_fill=False)
-        with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider), \
-             patch("gamas_bot.notes.complete_json", side_effect=provider):
+        with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
+             patch("gamas.notes.complete_json", side_effect=provider):
             await structure_document(document, settings, object(), section_checkpoint=checkpoint)
 
     asyncio.run(run())
@@ -299,9 +299,9 @@ def test_pipeline_stages_share_the_identical_canonical_plan():
     """Generation, chunking, synthesis, verification and reporting share one object."""
     import hashlib
 
-    import gamas_bot.notes as notes_module
-    import gamas_bot.booklet.pipeline as booklet_pipeline
-    import gamas_bot.booklet.verification as verification_module
+    import gamas.notes as notes_module
+    import gamas.booklet.pipeline as booklet_pipeline
+    import gamas.booklet.verification as verification_module
 
     document = NormalizedDocument.from_source_text(_source())
     observed: dict[str, list] = {name: [] for name in (
@@ -363,17 +363,17 @@ def test_pipeline_stages_share_the_identical_canonical_plan():
         settings = make_settings(avalai_api_key="synthetic-planner-key", note_compile=True,
                                  note_completeness_fill=False, note_strict_grounding=False)
         trace = booklet_pipeline.PipelineTrace()
-        with patch("gamas_bot.booklet_outline.complete_json", side_effect=provider), \
-             patch("gamas_bot.notes.complete_json", side_effect=provider), \
-             patch("gamas_bot.notes.build_semantic_topics", side_effect=chunk), \
+        with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
+             patch("gamas.notes.complete_json", side_effect=provider), \
+             patch("gamas.notes.build_semantic_topics", side_effect=chunk), \
              patch.object(notes_module.SectionWriter, "bind", bind), \
              patch.object(notes_module.SectionWriter, "write_unit", write), \
-             patch("gamas_bot.notes.booklet_needs_compile", return_value=True), \
-             patch("gamas_bot.notes.compile_will_run", return_value=True), \
-             patch("gamas_bot.notes.synthesize_booklet", side_effect=synthesize), \
-             patch("gamas_bot.booklet.verification.verify_and_repair", side_effect=verify), \
-             patch("gamas_bot.booklet.pipeline.build_coverage", side_effect=coverage), \
-             patch("gamas_bot.booklet.pipeline.diagnose", side_effect=diagnose):
+             patch("gamas.notes.booklet_needs_compile", return_value=True), \
+             patch("gamas.notes.compile_will_run", return_value=True), \
+             patch("gamas.notes.synthesize_booklet", side_effect=synthesize), \
+             patch("gamas.booklet.verification.verify_and_repair", side_effect=verify), \
+             patch("gamas.booklet.pipeline.build_coverage", side_effect=coverage), \
+             patch("gamas.booklet.pipeline.diagnose", side_effect=diagnose):
             result = await booklet_pipeline.generate(document, settings, object(), trace=trace)
         return result, trace
 

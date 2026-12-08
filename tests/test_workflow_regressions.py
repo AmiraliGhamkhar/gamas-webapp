@@ -5,14 +5,9 @@ import asyncio
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from unittest import mock
-from dataclasses import replace
 
-from gamas_bot.db import Database, InsufficientBalanceError, OpenPaymentError, UserBannedError
-from gamas_bot.billing import format_toman
-from gamas_bot.jobs import Job
-from gamas_bot.progress import JobProgress
+from gamas.db import Database, InsufficientBalanceError, OpenPaymentError, UserBannedError
 from tests.test_db_billing import DatabaseTestCase
-from tests.test_bot import BotPipelineTestCase, FakeCallbackEvent, USER_ID, menu_payloads
 
 
 class CreditLotTests(DatabaseTestCase):
@@ -24,10 +19,10 @@ class CreditLotTests(DatabaseTestCase):
 
     async def test_renewal_does_not_pay_for_old_usage_again(self):
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now):
+        with mock.patch("gamas.db.utc_now", return_value=now):
             await self.grant(100, 3600, days=1)
             await self.spend(1800)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now + timedelta(days=2)):
+        with mock.patch("gamas.db.utc_now", return_value=now + timedelta(days=2)):
             await self.grant(100, 3600, days=30)
             self.assertEqual(await self.db.available_seconds(100), 3600)
             await self.spend(3600)
@@ -35,34 +30,34 @@ class CreditLotTests(DatabaseTestCase):
 
     async def test_earliest_expiry_consumed_before_lifetime_credit(self):
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now):
+        with mock.patch("gamas.db.utc_now", return_value=now):
             await self.grant(100, 100)  # permanent, inserted first
             await self.grant(100, 100, days=2)
             await self.grant(100, 100, days=1)
             await self.spend(150)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now + timedelta(days=1, seconds=1)):
+        with mock.patch("gamas.db.utc_now", return_value=now + timedelta(days=1, seconds=1)):
             self.assertEqual(await self.db.available_seconds(100), 150)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now + timedelta(days=3)):
+        with mock.patch("gamas.db.utc_now", return_value=now + timedelta(days=3)):
             self.assertEqual(await self.db.available_seconds(100), 100)
 
     async def test_hold_survives_expiry_without_consuming_a_new_purchase(self):
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now):
+        with mock.patch("gamas.db.utc_now", return_value=now):
             await self.grant(100, 100, days=1)
             sid = await self.db.create_submission(100, "audio", "a")
             await self.db.reserve(100, sid, 100)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now + timedelta(days=2)):
+        with mock.patch("gamas.db.utc_now", return_value=now + timedelta(days=2)):
             await self.grant(100, 200, days=1)
             await self.db.settle_hold(sid, 80)
             self.assertEqual(await self.db.available_seconds(100), 200)
 
     async def test_releasing_expired_hold_does_not_revive_expired_credit(self):
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now):
+        with mock.patch("gamas.db.utc_now", return_value=now):
             await self.grant(100, 100, days=1)
             sid = await self.db.create_submission(100, "audio", "a")
             await self.db.reserve(100, sid, 100)
-        with mock.patch("gamas_bot.db.utc_now", return_value=now + timedelta(days=2)):
+        with mock.patch("gamas.db.utc_now", return_value=now + timedelta(days=2)):
             await self.db.release_hold(sid, "failed")
             self.assertEqual(await self.db.available_seconds(100), 0)
 
@@ -307,146 +302,12 @@ class TransactionAndPaymentTests(DatabaseTestCase):
         self.assertEqual(await self.db.recover_interrupted(), 0)
 
 
-class WorkflowBotTests(BotPipelineTestCase):
-    async def test_queued_banned_job_never_enters_pipeline(self):
-        event = self.media_event()
-        await self.db.set_banned(USER_ID, True)
-        sid = await self.db.create_submission(USER_ID, "audio", "a")
-        job = Job(sid, USER_ID, "audio", "a", message=event.message)
-        with mock.patch.object(self.bot, "_process_media", new_callable=mock.AsyncMock) as process:
-            await self.bot._run_job(job)
-        process.assert_not_awaited()
-        self.assertEqual((await self.db.submission(sid)).status, "rejected")
-
-    async def test_queued_banned_job_closes_its_progress_message(self):
-        # The banned-before-processing branch used to reject the job without
-        # touching the queue progress message, leaving it (and the animation
-        # ticker) alive next to the "cancelled" reply.
-        event = self.media_event()
-        await self.db.set_banned(USER_ID, True)
-        sid = await self.db.create_submission(USER_ID, "audio", "a")
-        progress = await JobProgress.create(event, submission_id=sid)
-        job = Job(
-            sid, USER_ID, "audio", "a",
-            message=event.message, meta={"progress": progress},
-        )
-        with mock.patch.object(self.bot, "_process_media", new_callable=mock.AsyncMock) as process:
-            await self.bot._run_job(job)
-        process.assert_not_awaited()
-        self.assertEqual((await self.db.submission(sid)).status, "rejected")
-        self.assertTrue(
-            any(
-                "پردازش تکمیل نشد" in text for text in event.edits + event.responses
-            ),
-            "the stale progress message must be replaced by a failure notice",
-        )
-
-    async def test_exception_after_raw_delivery_preserves_billed_usage(self):
-        event = self.media_event()
-        self.bot.settings = replace(
-            self.settings,
-            avalai_api_key="note-key",
-        )
-        with (
-            mock.patch.object(self.bot, "_generate_notes", new=mock.AsyncMock(return_value=None)),
-            mock.patch.object(self.bot, "_deliver_booklet", side_effect=RuntimeError("booklet failed")),
-        ):
-            sid = await self.run_media_job(event, transcribe=self._raw())
-        self.assertEqual((await self.db.submission(sid)).status, "partial")
-        self.assertEqual(await self.db.available_seconds(USER_ID), 3500)
-        self.assertEqual((await self.db.stats())["seconds_transcribed"], 100)
-
-    async def test_reopened_quote_uses_snapshot_even_when_plan_disabled(self):
-        self.bot.settings = replace(self.settings, payment_card_number="6037991234567890")
-        pid = await self.db.create_payment(USER_ID, "paid_5h_30d")
-        await self.db._write("UPDATE plans SET hours = 10, price = 75000, active = 0")
-        event = FakeCallbackEvent(USER_ID, b"plan:paid_5h_30d")
-        await self.bot._handle_callback(event)
-        text, buttons = event.responses[-1]
-        self.assertIn(format_toman(50000), text)
-        self.assertNotIn(format_toman(75000), text)
-        self.assertIn(f"payc:{pid}".encode(), menu_payloads(buttons))
-        await self.db.set_payment_receipt(pid, "receipt.jpg", user_id=USER_ID)
-        await self.db.review_payment(pid, True, 1)
-        self.assertEqual(await self.db.available_seconds(USER_ID), 18000)
-
-    async def test_resume_and_cancel_from_account_after_restart(self):
-        self.bot.settings = replace(self.settings, payment_card_number="6037991234567890")
-        pid = await self.db.create_payment(USER_ID, "paid_5h_30d")
-        event = FakeCallbackEvent(USER_ID, b"wallet")
-        await self.bot._handle_callback(event)
-        self.assertIn(f"payopen:{pid}".encode(), menu_payloads(event.edits[-1][1]))
-        event = FakeCallbackEvent(USER_ID, f"payc:{pid}".encode())
-        await self.bot._handle_callback(event)
-        self.assertEqual((await self.db.payment(pid))["status"], "cancelled")
-
-    async def test_payment_callbacks_cannot_access_other_users_request(self):
-        await self.db.ensure_user(222)
-        pid = await self.db.create_payment(222, "paid_5h_30d")
-        for action in ("payopen", "payc", "payr"):
-            event = FakeCallbackEvent(USER_ID, f"{action}:{pid}".encode())
-            await self.bot._handle_callback(event)
-        self.assertEqual((await self.db.payment(pid))["status"], "awaiting_payment")
-        self.assertNotIn(USER_ID, self.bot._pending_payments)
-
-    async def test_invalid_payment_callback_does_not_crash(self):
-        for action in ("payopen", "payc", "payr"):
-            await self.bot._handle_callback(FakeCallbackEvent(USER_ID, f"{action}:invalid".encode()))
-
-    async def test_a_failed_booklet_upload_does_not_recharge_or_refund(self):
-        """Delivery and billing are two different concerns now.
-
-        The old contract charged only after a push succeeded, which meant a
-        Telegram hiccup could throw away a finished transcription. The transcript
-        is persisted instead, so the delivery attempt neither repeats the charge
-        nor rolls back work the user already paid for — they can fetch it by
-        button as soon as the chat accepts messages again.
-        """
-        event = self.media_event()
-        event.client.fail_file_delivery = True
-        sid = await self.run_media_job(event, transcribe=self._raw())
-        self.assertEqual((await self.db.submission(sid)).status, "done")
-        self.assertEqual(await self.db.available_seconds(USER_ID), 3600 - 100)
-        self.assertEqual((await self.db.stats())["seconds_transcribed"], 100)
-        transcript = await self.db.transcription(sid)
-        self.assertIn("سلام دوستان", transcript["text"])
-
-    async def test_cancel_button_available_without_payment_card(self):
-        pid = await self.db.create_payment(USER_ID, "paid_5h_30d")
-        self.bot.settings = replace(self.settings, payment_card_number="")
-        event = FakeCallbackEvent(USER_ID, b"wallet")
-        await self.bot._handle_callback(event)
-        self.assertIn(f"payc:{pid}".encode(), menu_payloads(event.edits[-1][1]))
-        await self.bot._handle_callback(FakeCallbackEvent(USER_ID, f"payc:{pid}".encode()))
-        self.assertEqual((await self.db.payment(pid))["status"], "cancelled")
-
-    async def test_submitted_receipt_screen_does_not_invite_duplicate_payment(self):
-        self.bot.settings = replace(self.settings, payment_card_number="6037991234567890")
-        pid = await self.db.create_payment(USER_ID, "paid_5h_30d")
-        await self.db.set_payment_receipt(pid, "receipt.jpg")
-        event = FakeCallbackEvent(USER_ID, f"payopen:{pid}".encode())
-        await self.bot._handle_callback(event)
-        text, buttons = event.edits[-1]
-        self.assertIn("نیازی به واریز مجدد نیست", text)
-        self.assertNotIn(f"payc:{pid}".encode(), menu_payloads(buttons))
-        self.assertNotIn(f"payr:{pid}".encode(), menu_payloads(buttons))
-
-    async def test_submitted_order_status_remains_visible_when_new_payments_are_disabled(self):
-        pid = await self.db.create_payment(USER_ID, "paid_5h_30d")
-        await self.db.set_payment_receipt(pid, "receipt.jpg", user_id=USER_ID)
-        self.bot.settings = replace(self.settings, payment_card_number="")
-        event = FakeCallbackEvent(USER_ID, f"payopen:{pid}".encode())
-        await self.bot._handle_callback(event)
-        text, buttons = event.edits[-1]
-        self.assertIn("در انتظار بررسی", text)
-        self.assertNotIn("اطلاعات واریز", text)
-        self.assertNotIn(f"payr:{pid}".encode(), menu_payloads(buttons))
 
 
 class LegacyAllocationMigrationTests(DatabaseTestCase):
     async def legacy_database(self):
         """Construct a genuine pre-allocation database, not a new-schema mock."""
-        from gamas_bot.db import MIGRATIONS_DIR
+        from gamas.db import MIGRATIONS_DIR
         await self.db.close()
         self.path.unlink()
         conn = sqlite3.connect(self.path)
@@ -525,7 +386,7 @@ class LegacyAllocationMigrationTests(DatabaseTestCase):
                 VALUES(100, 1000, 'credit', '2026-01-01T00:00:00+00:00');
         """)
         conn.close()
-        with self.assertLogs("gamas_bot.db", level="WARNING"):
+        with self.assertLogs("gamas.db", level="WARNING"):
             await self.db.connect()
         self.assertEqual(await self.db.available_seconds(100), 1000)
 

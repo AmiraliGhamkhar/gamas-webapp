@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from gamas_bot.logging_config import (
+from gamas.logging_config import (
      configure_logging,
     is_valid_log_level,
     log_job_id,
@@ -61,7 +61,7 @@ class LoggingConfigTests(unittest.TestCase):
             configure_logging(settings, stream=buf_run)
 
             self.assertEqual(root.level, logging.DEBUG)
-            logging.getLogger("gamas_bot.test").debug("debug trace after bootstrap")
+            logging.getLogger("gamas.test").debug("debug trace after bootstrap")
             for handler in root.handlers:
                 handler.flush()
 
@@ -81,7 +81,7 @@ class LoggingConfigTests(unittest.TestCase):
                 log_backup_count=2,
             )
             configure_logging(settings, stream=buf)
-            test_logger = logging.getLogger("gamas_bot.rotation_test")
+            test_logger = logging.getLogger("gamas.rotation_test")
             for idx in range(30):
                 test_logger.info("line %02d padding=%s", idx, "x" * 40)
             for handler in logging.getLogger().handlers:
@@ -123,7 +123,7 @@ class LoggingConfigTests(unittest.TestCase):
                 log_file=log_path,
             )
             configure_logging(settings, stream=buf)
-            log = logging.getLogger("gamas_bot.scrub_test")
+            log = logging.getLogger("gamas.scrub_test")
             try:
                 raise RuntimeError(f"upstream failed key={api_key}")
             except RuntimeError:
@@ -148,7 +148,7 @@ class LoggingConfigTests(unittest.TestCase):
                 )
                 buf = io.StringIO()
                 configure_logging(settings, stream=buf)
-                logging.getLogger("gamas_bot.scrub_test").warning("synthetic echo %s", " ".join(keys.values()))
+                logging.getLogger("gamas.scrub_test").warning("synthetic echo %s", " ".join(keys.values()))
                 output = buf.getvalue()
                 for value in keys.values():
                     self.assertNotIn(value, output)
@@ -158,7 +158,7 @@ class LoggingConfigTests(unittest.TestCase):
         buf = io.StringIO()
         settings = make_settings(log_format="json", log_file=None)
         configure_logging(settings, stream=buf)
-        log = logging.getLogger("gamas_bot.ctx_test")
+        log = logging.getLogger("gamas.ctx_test")
 
         log.info("outside before")
         token = log_job_id.set("job-77")

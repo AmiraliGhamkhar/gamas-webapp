@@ -1,6 +1,6 @@
 # Local TinyASR speech recognition
 
-The miniapp can transcribe Persian (and English) speech **entirely in the
+The web app can transcribe Persian (and English) speech **entirely in the
 browser**. The audio or video file never leaves the device: it is decoded with
 the browser's own demuxer/decoder, resampled to mono float32 16 kHz, and fed to
 the TinyASR WebAssembly runtime inside a Web Worker. Only the edited transcript
@@ -18,16 +18,16 @@ header comment still says 8. The manifest therefore pins `apiVersion: 9`.
 
 | Layer | File | Responsibility |
 | --- | --- | --- |
-| Manifest | `miniapp/src/tinyasr/manifest.ts` | Pinned commit, file names, byte sizes, SHA-256, default base URLs, storage keys. |
-| Storage | `miniapp/src/tinyasr/storage.ts` | OPFS bytes with an IndexedDB blob fallback and in-memory last resort; metadata always in IndexedDB. |
-| Integrity | `miniapp/src/tinyasr/integrity.ts` | SHA-256 (WebCrypto with a synchronous fallback). |
-| Download | `miniapp/src/tinyasr/download.ts` | Resumable (`Range`), cancellable, hash-verified download; partial bytes kept under a `:part` key. |
-| Media | `miniapp/src/tinyasr/media.ts` | Browser-side decode to mono f32 16 kHz, format inspection, AudioWorklet microphone resampler. |
-| Worker | `miniapp/src/tinyasr/worker.ts` + `glue.ts` | WASM instantiation, model load, `tinyasr_file_*` and `tinyasr_session_*` calls, event streaming. |
-| Protocol | `miniapp/src/tinyasr/protocol.ts` | The real worker messages and the library's JSON events; transcript assembly. |
-| Runtime manager | `miniapp/src/tinyasr/runtimeManager.ts` | One leased runtime per tab, navigation reuse, idle/page-hide resource release. |
-| Session | `miniapp/src/tinyasr/session.ts` | Orchestration: capabilities, variant choice, install, file/live jobs, drafts. |
-| UI | `miniapp/src/features/tinyasr/*` | Model manager, transcription workspace, transcript editor, booklet settings. |
+| Manifest | `web/src/tinyasr/manifest.ts` | Pinned commit, file names, byte sizes, SHA-256, default base URLs, storage keys. |
+| Storage | `web/src/tinyasr/storage.ts` | OPFS bytes with an IndexedDB blob fallback and in-memory last resort; metadata always in IndexedDB. |
+| Integrity | `web/src/tinyasr/integrity.ts` | SHA-256 (WebCrypto with a synchronous fallback). |
+| Download | `web/src/tinyasr/download.ts` | Resumable (`Range`), cancellable, hash-verified download; partial bytes kept under a `:part` key. |
+| Media | `web/src/tinyasr/media.ts` | Browser-side decode to mono f32 16 kHz, format inspection, AudioWorklet microphone resampler. |
+| Worker | `web/src/tinyasr/worker.ts` + `glue.ts` | WASM instantiation, model load, `tinyasr_file_*` and `tinyasr_session_*` calls, event streaming. |
+| Protocol | `web/src/tinyasr/protocol.ts` | The real worker messages and the library's JSON events; transcript assembly. |
+| Runtime manager | `web/src/tinyasr/runtimeManager.ts` | One leased runtime per tab, navigation reuse, idle/page-hide resource release. |
+| Session | `web/src/tinyasr/session.ts` | Orchestration: capabilities, variant choice, install, file/live jobs, drafts. |
+| UI | `web/src/features/tinyasr/*` | Model manager, transcription workspace, transcript editor, booklet settings. |
 
 ### Worker protocol (mirrors the upstream demo)
 
@@ -108,7 +108,7 @@ TinyASR's library **and** model files are GPL-3.0-or-later. This repository is
 `Proprietary`, so the GPL artifacts are **not** committed and **not** bundled
 into the app build. `scripts/fetch_tinyasr_assets.py` downloads exactly the
 pinned files (commit, size and SHA-256 verified) into the gitignored
-`miniapp/public/tinyasr/` directory at development/deploy time. Any
+`web/public/tinyasr/` directory at development/deploy time. Any
 redistribution of the fetched files must comply with GPL-3.0-or-later, including
 source-release obligations. The upstream model also attributes YODAS v3
 (CC BY 3.0) and Silero VAD (MIT).

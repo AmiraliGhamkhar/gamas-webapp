@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 
-from gamas_bot import notes as n
-from gamas_bot._prompt_block import section_writer_system_prompt
-from gamas_bot.booklet.merge import merge_structured_notes
-from gamas_bot.booklet.models import NoteDefinition, NoteSection, StructuredNotes
-from gamas_bot.document_model import ContentPlan, PlannedTopic
+from gamas import notes as n
+from gamas._prompt_block import section_writer_system_prompt
+from gamas.booklet.merge import merge_structured_notes
+from gamas.booklet.models import NoteDefinition, NoteSection, StructuredNotes
+from gamas.document_model import ContentPlan, PlannedTopic
 
 
 def _multi_topic_plan_with_outline() -> ContentPlan:

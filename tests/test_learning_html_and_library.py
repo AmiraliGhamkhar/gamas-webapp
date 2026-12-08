@@ -10,18 +10,13 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest import mock
 
-from gamas_bot.artifact_validation import validate_learning_html_artifact
-from gamas_bot.bot import GamasBot
-from gamas_bot.db import MIGRATIONS_DIR, Database
-from gamas_bot.learning_html import (
+from gamas.artifact_validation import validate_learning_html_artifact
+from gamas.db import MIGRATIONS_DIR, Database
+from gamas.learning_html import (
     LearningHtmlRenderError,
     render_quiz_html,
 )
-from tests.support import FakeCallbackEvent, FakeTelegramClient, make_settings
-from tests.test_bot import menu_payloads
 
 OWNER = 901
 OTHER = 902
@@ -259,158 +254,6 @@ class Migration035UpgradeTests(unittest.IsolatedAsyncioTestCase):
             await db.close()
 
 
-class CategorizedDeliveredLibraryTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        root = Path(self._tmp.name)
-        self.settings = make_settings(
-            db_path=root / "lib.db",
-            temp_dir=root / "tmp",
-            avalai_api_key="avalai-test-key",
-        )
-        self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
-        self.db = Database(self.settings.db_path)
-        await self.db.connect()
-        self.bot = GamasBot(self.settings)
-        self.bot.db = self.db
-        self.recorder = SimpleNamespace(files=[], file_payloads=[], replies=[], edits=[])
-        self.client = FakeTelegramClient(self.recorder)
-        self.bot.client = self.client
-        await self.db.ensure_user(OWNER)
-        await self.db.ensure_user(OTHER)
-
-    async def asyncTearDown(self) -> None:
-        await self.bot.shutdown()
-        await self.db.close()
-        self._tmp.cleanup()
-
-    def _event(self, data: bytes, user_id: int = OWNER) -> FakeCallbackEvent:
-        ev = FakeCallbackEvent(self.client, data=data, chat_id=user_id)
-        ev.client = self.client
-        return ev
-
-    async def test_categorized_home_tabs_counts_blob_redownload_and_delete(self) -> None:
-        # 1) Delivered booklet with blob
-        booklet_id = await self.db.library_record_delivered_file(
-            OWNER,
-            "booklet",
-            title="جزوهٔ فیزیولوژی",
-            chat_id=OWNER,
-            message_id=501,
-            artifact_kind="pdf",
-            filename="physiology.pdf",
-            content_type="application/pdf",
-            content=b"%PDF-1.4 sample booklet",
-            content_text="متن کامل فیزیولوژی برای ساخت آزمون",
-        )
-        # 2) Delivered interactive quiz HTML with blob
-        quiz_html = render_quiz_html(
-            "آزمون فیزیولوژی",
-            LearningHtmlRendererTests._sample_questions(),
-            source_title="جزوهٔ فیزیولوژی",
-        )
-        quiz_id = await self.db.library_record_delivered_file(
-            OWNER,
-            "quiz",
-            title="آزمون فیزیولوژی (۲ سؤال)",
-            chat_id=OWNER,
-            message_id=502,
-            artifact_kind="quiz_html",
-            filename=quiz_html.filename,
-            content_type="text/html; charset=utf-8",
-            content=quiz_html.content,
-        )
-        # 3) Historical delivered flashcards HTML (counted in "other")
-        fc_id = await self.db.library_record_delivered_file(
-            OWNER,
-            "flashcards",
-            title="فلش‌کارت فیزیولوژی (۲ کارت)",
-            chat_id=OWNER,
-            message_id=503,
-            artifact_kind="flashcards_html",
-            filename="fc.html",
-            content_type="text/html; charset=utf-8",
-            content=b"<html>historical flashcards</html>",
-        )
-        # 4) Delivered transcript ("other" tab)
-        other_id = await self.db.library_record_delivered_file(
-            OWNER,
-            "transcript",
-            title="متن خام جلسه اول",
-            chat_id=OWNER,
-            message_id=504,
-            artifact_kind="txt",
-            filename="transcript.txt",
-            content_type="text/plain; charset=utf-8",
-            content="متن خام جلسه".encode("utf-8"),
-        )
-        # 5) Internal undownloaded row (must NEVER appear in counts or category tabs!)
-        await self.db.library_add(
-            OWNER,
-            "booklet",
-            0,
-            0,
-            title="منبع داخلی",
-            delivered=False,
-            artifact_kind="learning_source",
-        )
-
-        # Home screen shows all 4 category buttons with exact count 1 each.
-        home = self._event(b"library")
-        await self.bot._handle_callback(home)
-        home_buttons = home.edits[-1]["buttons"]
-        payloads = menu_payloads(home_buttons)
-        self.assertIn(b"lib:cat:booklet:0", payloads)
-        self.assertIn(b"lib:cat:quiz:0", payloads)
-        self.assertIn(b"lib:cat:other:0", payloads)
-        counts = await self.db.library_category_counts(OWNER)
-        self.assertEqual(
-            counts, {"booklet": 1, "quiz": 1, "other": 2, "total": 4}
-        )
-
-        # Open Quizzes tab -> lists ONLY the quiz HTML item (1-click download + delete).
-        quiz_tab = self._event(b"lib:cat:quiz:0")
-        await self.bot._handle_callback(quiz_tab)
-        tab_payloads = menu_payloads(quiz_tab.edits[-1]["buttons"])
-        self.assertIn(f"lib:f:{quiz_id}".encode(), tab_payloads)
-        self.assertIn(f"lib:del:{quiz_id}".encode(), tab_payloads)
-        self.assertNotIn(f"lib:f:{booklet_id}".encode(), tab_payloads)
-        self.assertNotIn(f"lib:f:{fc_id}".encode(), tab_payloads)
-        self.assertNotIn(f"lib:f:{other_id}".encode(), tab_payloads)
-
-        # 1-click re-download works straight from SQLite blob EVEN IF Telegram message was deleted!
-        self.client.forward_messages = mock.AsyncMock(
-            side_effect=RuntimeError("MESSAGE_ID_INVALID")
-        )
-        redownload = self._event(f"lib:f:{quiz_id}".encode())
-        await self.bot._handle_callback(redownload)
-        self.client.forward_messages.assert_not_awaited()
-        self.assertTrue(
-            any(str(d["path"]).endswith(".html") for d in self.client.deliveries)
-        )
-        self.assertEqual(self.recorder.file_payloads[-1][1], quiz_html.content)
-
-        # Foreign user cannot access or delete OWNER's library items or blobs.
-        foreign_open = self._event(f"lib:f:{quiz_id}".encode(), user_id=OTHER)
-        await self.bot._handle_callback(foreign_open)
-        self.assertEqual(foreign_open.answers[-1][1], True)
-        self.assertIsNone(await self.db.library_file_blob(OTHER, quiz_id))
-        foreign_del = self._event(f"lib:delok:{quiz_id}".encode(), user_id=OTHER)
-        await self.bot._handle_callback(foreign_del)
-        self.assertIsNotNone(await self.db.library_item(OWNER, quiz_id))
-
-        # Owner deletes the quiz item via confirmation flow -> blob cascades cleanly.
-        confirm = self._event(f"lib:del:{quiz_id}".encode())
-        await self.bot._handle_callback(confirm)
-        self.assertIn(f"lib:delok:{quiz_id}".encode(), menu_payloads(confirm.edits[-1]["buttons"]))
-        delete = self._event(f"lib:delok:{quiz_id}".encode())
-        await self.bot._handle_callback(delete)
-        self.assertIsNone(await self.db.library_item(OWNER, quiz_id))
-        self.assertIsNone(await self.db.library_file_blob(OWNER, quiz_id))
-        self.assertEqual(
-            await self.db.library_category_counts(OWNER),
-            {"booklet": 1, "quiz": 0, "other": 2, "total": 3},
-        )
 
 
 if __name__ == "__main__":

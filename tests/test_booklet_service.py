@@ -6,9 +6,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from gamas_bot.booklet_service import generate_transcript_booklet
-from gamas_bot.document_model import NormalizedDocument
-from gamas_bot.notes import StructuringError
+from gamas.booklet_service import generate_transcript_booklet
+from gamas.document_model import NormalizedDocument
+from gamas.notes import StructuringError
 
 
 class BookletServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -19,7 +19,7 @@ class BookletServiceTests(unittest.IsolatedAsyncioTestCase):
         pipeline = AsyncMock(return_value=notes)
         finalized = SimpleNamespace(notes=notes, quality_state="VERIFIED")
         stage, incomplete, structure = object(), object(), object()
-        with patch("gamas_bot.booklet_service.finalize", return_value=finalized) as finish:
+        with patch("gamas.booklet_service.finalize", return_value=finalized) as finish:
             result = await generate_transcript_booklet(
                 document, settings, object(), submission_id=7,
                 on_stage=stage, on_incomplete=incomplete,
@@ -42,7 +42,7 @@ class BookletServiceTests(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_invalid_finalization_is_rejected(self) -> None:
-        with patch("gamas_bot.booklet_service.finalize", return_value=SimpleNamespace(notes=None)):
+        with patch("gamas.booklet_service.finalize", return_value=SimpleNamespace(notes=None)):
             with self.assertRaises(StructuringError):
                 await generate_transcript_booklet(
                     "text", SimpleNamespace(note_mode="full"), object(),

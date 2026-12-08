@@ -7,11 +7,11 @@ from unittest.mock import patch
 
 import pytest
 
-from gamas_bot._prompt_block import SECTION_EXPANSION_MATRIX
-from gamas_bot.document_model import NormalizedDocument, SourceRange, plan_from_document
-from gamas_bot.llm import LLMContextOverflowError, LLMResponseError
-from gamas_bot.semantic_segments import SemanticSource, build_semantic_topics, pack_semantic_units
-from gamas_bot.notes import (
+from gamas._prompt_block import SECTION_EXPANSION_MATRIX
+from gamas.document_model import NormalizedDocument, SourceRange, plan_from_document
+from gamas.llm import LLMContextOverflowError, LLMResponseError
+from gamas.semantic_segments import SemanticSource, build_semantic_topics, pack_semantic_units
+from gamas.notes import (
     SectionCheckpoint,
     SectionGenerationError,
     SectionWriter,
@@ -66,7 +66,7 @@ def test_packed_overflow_children_keep_only_their_own_topic_and_provenance():
         title = _topic(user)["topic"]["title"]
         return _payload(title, f"{title} evidence explains the concept.")
 
-    with patch("gamas_bot.notes.complete_json", side_effect=provider):
+    with patch("gamas.notes.complete_json", side_effect=provider):
         result = asyncio.run(writer.write_unit(plan.topics[0], source, packed[0], plan,
                                                position=1, index=1, total=1))
     assert len(messages) == 3
@@ -98,7 +98,7 @@ def test_packed_overflow_checkpoint_resumes_only_failed_rebound_leaf():
         return _payload(title, "Alpha explanation and evidence.")
 
     async def run():
-        with patch("gamas_bot.notes.complete_json", side_effect=provider):
+        with patch("gamas.notes.complete_json", side_effect=provider):
             with pytest.raises(SectionGenerationError):
                 await writer.write_unit(plan.topics[0], source, packed[0], plan, position=1, index=1, total=1)
         restored = SectionCheckpoint.from_payload(writer.checkpoint.to_payload())
@@ -111,7 +111,7 @@ def test_packed_overflow_checkpoint_resumes_only_failed_rebound_leaf():
             new_calls.append(title)
             return _payload(title, "Beta explanation and evidence.")
 
-        with patch("gamas_bot.notes.complete_json", side_effect=retry):
+        with patch("gamas.notes.complete_json", side_effect=retry):
             result = await resumed.write_unit(plan.topics[0], source, packed[0], plan,
                                               position=1, index=1, total=1)
         assert new_calls == ["Beta"]
@@ -145,7 +145,7 @@ def test_zero_chunk_ceiling_uses_provider_budget_without_losing_input():
         return _payload("Topic", "Source evidence.")
 
     settings = make_settings(note_chunk_chars=0, note_pack_target_chars=0, note_compile=False)
-    with patch("gamas_bot.notes.complete_json", side_effect=provider):
+    with patch("gamas.notes.complete_json", side_effect=provider):
         result = asyncio.run(structure_document(document, settings, object()))
     assert len(calls) == 1
     assert "".join(document.text[r.start_offset:r.end_offset] for r in result.input_ranges) == document.text
@@ -164,7 +164,7 @@ def test_source_units_beyond_batch_size_are_all_generated_in_order():
 
     settings = make_settings(note_pack_target_chars=0, note_compile=False,
                              note_enable_deterministic_fallback=False, note_completeness_fill=False)
-    with patch("gamas_bot.notes.MAX_NOTE_CHUNKS", 2), patch("gamas_bot.notes.complete_json", side_effect=provider):
+    with patch("gamas.notes.MAX_NOTE_CHUNKS", 2), patch("gamas.notes.complete_json", side_effect=provider):
         result = asyncio.run(structure_document(document, settings, object()))
     assert seen == [f"Topic {i}" for i in range(5)]
     assert "".join(document.text[r.start_offset:r.end_offset] for r in result.input_ranges) == document.text
@@ -199,7 +199,7 @@ def test_topic_writer_parallel_is_bounded_ordered_and_only_receives_relevant_evi
         return _payload(plan.topics[local].title, ["Prism detail.", "Lens detail.", "Wave detail."][local])
 
     settings = make_settings(note_concurrency=2, note_structured_output=True, note_compile=False)
-    with patch("gamas_bot.notes.complete_json", side_effect=provider):
+    with patch("gamas.notes.complete_json", side_effect=provider):
         notes = asyncio.run(structure_document(doc, settings, object()))
     assert len(seen) == 3 and peak == 2 and finished[0] != 0
     assert [section.heading for section in notes.sections] == ["Optics", "Lenses", "Sound"]
@@ -249,7 +249,7 @@ def test_serializable_checkpoint_resumes_only_failed_section_or_leaf(split_failu
         saved.append(json.loads(json.dumps(checkpoint.to_payload())))
 
     async def run():
-        with patch("gamas_bot.notes.complete_json", side_effect=provider):
+        with patch("gamas.notes.complete_json", side_effect=provider):
             with pytest.raises(SectionGenerationError) as caught:
                 await structure_document(document, settings, object(), on_section_checkpoint=persist)
         assert len(caught.value.failures) == 1
@@ -264,7 +264,7 @@ def test_serializable_checkpoint_resumes_only_failed_section_or_leaf(split_failu
             resumed.append(user)
             return _payload("Failing", "Recovered section on retry.")
 
-        with patch("gamas_bot.notes.complete_json", side_effect=repaired):
+        with patch("gamas.notes.complete_json", side_effect=repaired):
             notes = await structure_document(document, settings, object(), section_checkpoint=checkpoint)
         assert len(resumed) == 1 and _topic(resumed[0])["topic"]["title"] == "Failing"
         assert ("FIRST_HALF" not in resumed[0]) == split_failure
@@ -290,7 +290,7 @@ def test_live_verifier_recovers_unbacked_measurement_only_in_the_affected_topic(
             return _payload(title, "دوز آزمایشی گزارش‌شده ۹۹۹ میلی‌گرم است.")
         return _payload(title, "Synthetic lens evidence.")
 
-    with patch("gamas_bot.notes.complete_json", side_effect=provider):
+    with patch("gamas.notes.complete_json", side_effect=provider):
         notes = asyncio.run(structure_document(document, settings, object()))
     assert calls == ["BOOKLET_GENERATION"] * 2
     assert notes.quality_state == "RECOVERED"
@@ -309,5 +309,5 @@ def test_standalone_strict_section_checks_claims_against_its_own_source():
     async def provider(*args, **kwargs):
         return _payload("Lab", "The only measured mass was 999 mg.")
 
-    with patch("gamas_bot.notes.complete_json", side_effect=provider), pytest.raises(SectionGenerationError):
+    with patch("gamas.notes.complete_json", side_effect=provider), pytest.raises(SectionGenerationError):
         asyncio.run(generate_section(plan.topics[0], source, plan, SectionWriter(settings, object())))

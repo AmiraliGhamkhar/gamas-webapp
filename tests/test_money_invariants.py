@@ -8,8 +8,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.db_core import iso
+from gamas.db import Database
+from gamas.db_core import iso
 
 
 class MoneyInvariantTests(unittest.IsolatedAsyncioTestCase):
@@ -100,7 +100,7 @@ class MoneyInvariantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.db.db.execute_fetchall("SELECT COUNT(*) FROM balance_dirty"))[0][0], 0)
 
     async def test_startup_detects_and_repairs_cache_corruption(self):
-        from gamas_bot.metrics import METRICS
+        from gamas.metrics import METRICS
         before = METRICS.snapshot()["balance_repairs"]
         await self.db._write("UPDATE user_balances SET available_seconds=1 WHERE user_id=100")
         await self.db.close()

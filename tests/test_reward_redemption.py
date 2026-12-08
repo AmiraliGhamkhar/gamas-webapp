@@ -16,11 +16,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot.db import Database
-from gamas_bot.rewards import REWARD_CATALOG, reward_cost_points
-from gamas_bot.webapp_api import make_wsgi_app
+from gamas.db import Database
+from gamas.rewards import REWARD_CATALOG, reward_cost_points
+from gamas.webapp_api import make_wsgi_app
 from tests.support import make_settings
-from tests.test_webapp_api import BOT_TOKEN, _call_wsgi, _sign_init_data
+from tests.test_webapp_api import _call_wsgi, create_web_session_headers
 
 USER = 900
 OTHER = 901
@@ -48,7 +48,6 @@ class RewardRedemptionRepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN,
             db_path=root / "rewards.db",
             temp_dir=root / "tmp",
         )
@@ -344,16 +343,14 @@ class RewardRedemptionApiTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.settings = make_settings(
-            bot_token=BOT_TOKEN,
             db_path=root / "rewards_api.db",
             temp_dir=root / "tmp",
         )
         self.db = Database(self.settings.db_path)
         await self.db.connect()
-        await self.db.ensure_user(101, "Alice")
+        self.alice = await create_web_session_headers(self.db, 101, "Alice")
         await self.db.close()
         self.app = make_wsgi_app(self.settings)
-        self.alice = {"X-Telegram-Init-Data": _sign_init_data(101)}
 
     async def asyncTearDown(self) -> None:
         self.tmp.cleanup()

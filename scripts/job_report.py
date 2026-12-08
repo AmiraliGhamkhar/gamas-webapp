@@ -22,9 +22,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from gamas_bot.config import from_env  # noqa: E402
-from gamas_bot.db import Database  # noqa: E402
-from gamas_bot.jobs_report import fetch_daily_job_report  # noqa: E402
+from gamas.config import from_env  # noqa: E402
+from gamas.db import Database  # noqa: E402
+from gamas.jobs_report import fetch_daily_job_report  # noqa: E402
 
 
 async def _report(db_path: Path, days: int) -> dict[str, Any]:

@@ -143,7 +143,7 @@ class ImportV2TestCase(unittest.TestCase):
 
     def test_imported_allocations_survive_bot_startup(self):
         import asyncio
-        from gamas_bot.db import Database
+        from gamas.db import Database
 
         result = self.run_import()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -316,7 +316,7 @@ class ImportV2TestCase(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         import asyncio
-        from gamas_bot.db import Database
+        from gamas.db import Database
 
         async def check_available():
             db = Database(self.target_path)

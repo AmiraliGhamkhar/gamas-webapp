@@ -9,9 +9,9 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from gamas_bot import notes as notes_mod
-from gamas_bot.llm import LLMError, LLMOutputBudgetError, LLMResponseError
-from gamas_bot.notes import (
+from gamas import notes as notes_mod
+from gamas.llm import LLMError, LLMOutputBudgetError, LLMResponseError
+from gamas.notes import (
     QUALITY_DEGRADED,
     QUALITY_RECOVERED,
     REPAIR_MISSING_NUMBER,

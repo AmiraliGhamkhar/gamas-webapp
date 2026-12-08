@@ -10,13 +10,10 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
 
-from gamas_bot.bot import GamasBot
-from gamas_bot.db import Database
-from tests.support import FakeCallbackEvent, FakeTelegramClient, make_settings
-from tests.test_bot import FakeMessageEvent
+from gamas.db import Database
+from tests.support import make_settings
 
 HUGE_ID = 770000000123456789  # > 2**53: a float round-trip would corrupt it
 #: ``make_settings`` configures exactly one admin id.
@@ -31,13 +28,9 @@ class UserIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(self.settings.db_path)
         await self.db.connect()
-        self.bot = GamasBot(self.settings)
-        self.bot.db = self.db
-        self.client = FakeTelegramClient()
-        self.bot.client = self.client
+
 
     async def asyncTearDown(self):
-        await self.bot.shutdown()
         await self.db.close()
         self._tmp.cleanup()
 
@@ -63,15 +56,6 @@ class UserIdentityTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(rows[0][0], "integer")
 
-    async def test_double_start_does_not_duplicate_the_row(self):
-        event = FakeMessageEvent(HUGE_ID, "/start")
-        await self.bot._handle_message(event)
-        await self.bot._handle_message(FakeMessageEvent(HUGE_ID, "/start"))
-        rows = await self.db.db.execute_fetchall(
-            "SELECT COUNT(*) FROM users WHERE telegram_id = ?", (HUGE_ID,)
-        )
-        self.assertEqual(rows[0][0], 1)
-        self.assertEqual(await self.db.count_users(), 1)
 
     async def test_username_change_propagates_and_latest_wins(self):
         await self.db.ensure_user(HUGE_ID, "علی", username="old_name")
@@ -80,32 +64,13 @@ class UserIdentityTests(unittest.IsolatedAsyncioTestCase):
         assert identity is not None
         self.assertEqual(identity["username"], "new_name")
 
-    async def test_identity_is_captured_from_the_telegram_sender(self):
-        from types import SimpleNamespace
-
-        sender = SimpleNamespace(first_name="سارا", last_name="محمدی", username="sara_m")
-        event = FakeMessageEvent(HUGE_ID, "/start")
-        event.sender = sender
-        await self.bot._handle_message(event)
-        identity = await self.db.user_identity(HUGE_ID)
-        assert identity is not None
-        self.assertEqual(identity["username"], "sara_m")
-        self.assertEqual(identity["first_name"], "سارا")
-        self.assertEqual(identity["last_name"], "محمدی")
-        self.assertTrue(identity["last_seen_at"])
 
     async def test_a_missing_username_is_stored_as_null_and_rendered_with_a_dash(self):
         await self.db.ensure_user(HUGE_ID)
         identity = await self.db.user_identity(HUGE_ID)
         assert identity is not None
         self.assertEqual(identity["username"], "")
-        line = self.bot._identity_line(
-            username=identity["username"],
-            telegram_id=identity["telegram_id"],
-            display_name="",
-        )
-        self.assertIn("— · شناسه:", line)
-        self.assertIn(str(HUGE_ID), line)
+
 
     async def test_search_finds_by_id_and_by_username(self):
         await self.db.ensure_user(HUGE_ID, "علی", username="Search_Me")
@@ -182,37 +147,7 @@ class UserIdentityTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "reference integrity"):
             await self.db.assert_user_reference_integrity()
 
-    async def test_admin_user_card_shows_username_id_and_name(self):
-        await self.db.ensure_user(ADMIN_ID, "مدیر", username="boss")
-        await self.db.ensure_user(HUGE_ID, "علی", username="ali_user", last_name="رضایی")
-        event = FakeCallbackEvent(
-            self.client, data=f"adm:hub:usr:card:{HUGE_ID}".encode(), chat_id=ADMIN_ID
-        )
-        event.client = self.client
-        with mock.patch.object(self.db, "count_user_payments", wraps=self.db.count_user_payments) as count:
-            await self.bot._handle_callback(event)
-        count.assert_awaited_once_with(HUGE_ID)
-        text = event.edits[-1]["text"]
-        self.assertIn("@ali_user", text)
-        self.assertIn(f"شناسه: {HUGE_ID}", text)
-        self.assertIn("علی رضایی", text)
-        self.assertIn("هدیهٔ اولین بار", text)
 
-    async def test_admin_search_by_username_opens_the_card(self):
-        await self.db.ensure_user(ADMIN_ID, "مدیر", username="boss")
-        await self.db.ensure_user(HUGE_ID, "علی", username="ali_user")
-        hub = FakeCallbackEvent(self.client, data=b"adm:hub:usr", chat_id=ADMIN_ID)
-        hub.client = self.client
-        await self.bot._handle_callback(hub)
-        self.assertIn(ADMIN_ID, self.bot._pending_user_search)
-        search = FakeMessageEvent(ADMIN_ID, "@ali_user")
-        await self.bot._handle_message(search)
-        self.assertNotIn(ADMIN_ID, self.bot._pending_user_search)
-        sent = "\n".join(search.replies) + "\n".join(
-            item["text"] for item in search.client.texts
-        )
-        self.assertIn("@ali_user", sent)
-        self.assertIn(f"شناسه: {HUGE_ID}", sent)
 
 
     async def test_signed_int64_boundaries_and_lossy_inputs(self):
@@ -227,33 +162,7 @@ class UserIdentityTests(unittest.IsolatedAsyncioTestCase):
                 await self.db.ensure_user(invalid)
             self.assertEqual(await self.db.search_users(str(invalid)), [])
 
-    async def test_repeated_start_refreshes_identity_without_duplicate(self):
-        from types import SimpleNamespace
 
-        first = FakeMessageEvent(HUGE_ID, "/start")
-        first.sender = SimpleNamespace(first_name="نام قدیمی", last_name="پیشین", username="old")
-        await self.bot._handle_message(first)
-        await self.db._write("UPDATE users SET last_seen_at='2020-01-01' WHERE telegram_id=?", (HUGE_ID,))
-        second = FakeMessageEvent(HUGE_ID, "/start")
-        second.sender = SimpleNamespace(first_name="نام تازه", last_name="جدید", username="new")
-        await self.bot._handle_message(second)
-        identity = await self.db.user_identity(HUGE_ID)
-        self.assertEqual((identity["username"], identity["first_name"], identity["last_name"]),
-                         ("new", "نام تازه", "جدید"))
-        self.assertGreater(identity["last_seen_at"], "2020-01-01")
-        self.assertEqual(await self.db.count_users(), 1)
-
-    async def test_callback_refreshes_identity_and_clears_removed_handle(self):
-        from types import SimpleNamespace
-
-        await self.db.ensure_user(HUGE_ID, "نام", username="old", last_name="قدیمی")
-        await self.db._write("UPDATE users SET last_seen_at='2020-01-01' WHERE telegram_id=?", (HUGE_ID,))
-        event = FakeCallbackEvent(self.client, data=b"menu:main", chat_id=HUGE_ID)
-        event.sender = SimpleNamespace(first_name="تازه", last_name=None, username=None)
-        await self.bot._handle_callback(event)
-        identity = await self.db.user_identity(HUGE_ID)
-        self.assertEqual((identity["username"], identity["first_name"], identity["last_name"]), ("", "تازه", ""))
-        self.assertGreater(identity["last_seen_at"], "2020-01-01")
 
 
 if __name__ == "__main__":

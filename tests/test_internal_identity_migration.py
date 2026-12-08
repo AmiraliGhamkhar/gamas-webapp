@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.db import MIGRATIONS_DIR, Database
+from gamas.db import MIGRATIONS_DIR, Database
 
 MIGRATION = MIGRATIONS_DIR / "045_internal_identity_foundation.sql"
 

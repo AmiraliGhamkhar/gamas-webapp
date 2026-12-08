@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.db import Database
-from gamas_bot.maintenance import initialize_database, run_maintenance
+from gamas.db import Database
+from gamas.maintenance import initialize_database, run_maintenance
 from tests.support import make_settings
 
 

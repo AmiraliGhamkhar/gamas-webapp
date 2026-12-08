@@ -4,29 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import gzip
-import hashlib
-import hmac
 import io
 import json
 import os
 import stat
 import tempfile
-import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
 
-from gamas_bot import telegram_auth, web_auth, webapp_api
-from gamas_bot.config import Settings
-from gamas_bot.db import Database
-from gamas_bot.db_blog import BlogError, slugify
-from gamas_bot.db_jobs import LeaseLostError
-from gamas_bot.job_service import JobSubmissionService
-from gamas_bot.job_worker import sync_plans_from_settings
-from gamas_bot.study_storage import save_private_asset
+from gamas import web_auth, webapp_api
+from gamas.config import Settings
+from gamas.db import Database
+from gamas.db_blog import BlogError, slugify
+from gamas.db_jobs import LeaseLostError
+from gamas.job_service import JobSubmissionService
+from gamas.job_worker import sync_plans_from_settings
+from gamas.study_storage import save_private_asset
 from tests.support import make_settings as _base_make_settings
 
 
@@ -107,15 +103,12 @@ def _wsgi_call(
 
 
 def _make_settings(
-    tmp: Path, *, admin_ids: set[int] | None = None, bot_token: str = ""
+    tmp: Path, *, admin_ids: set[int] | None = None
 ) -> Settings:
     return _base_make_settings(
         db_path=tmp / "gamas.db",
         temp_dir=tmp / "tmp",
-        admin_ids=admin_ids or set(),
-        bot_token=bot_token,
-        api_id=0,
-        api_hash="",
+        admin_ids=frozenset(admin_ids or set()),
     )
 
 
@@ -143,7 +136,7 @@ class ProductionReadinessRegressionTests(unittest.TestCase):
         asyncio.run(self._init_db())
         self.app = webapp_api.make_wsgi_app(
             settings=self.settings,
-            miniapp_dist=self.dist,
+            web_dist=self.dist,
             root_spa=True,
             otp_sender=self.otp,
         )
@@ -215,13 +208,12 @@ class ProductionReadinessRegressionTests(unittest.TestCase):
         self.assertEqual(login.code, 403)
         self.assertEqual(login.json["error"], "user_banned")
 
-        # Even via Telegram initData auth, a banned admin is rejected on /api/v1/admin/*.
-        bot_token = "123456:ADMIN_BAN_TOKEN"
-        admin_uid = 999001
-        admin_settings = _make_settings(self.root, admin_ids={admin_uid}, bot_token=bot_token)
+        # Banned admin session is also immediately revoked and rejected on /api/v1/admin/*.
+        admin_cookies, _admin_csrf, admin_uid = self._register_and_login("admin_banned@example.com")
+        admin_settings = _make_settings(self.root, admin_ids={admin_uid})
         admin_app = webapp_api.make_wsgi_app(
             settings=admin_settings,
-            miniapp_dist=self.dist,
+            web_dist=self.dist,
             root_spa=True,
             otp_sender=self.otp,
         )
@@ -230,76 +222,51 @@ class ProductionReadinessRegressionTests(unittest.TestCase):
             db = Database(admin_settings.db_path)
             await db.connect()
             try:
-                await db.ensure_user(admin_uid, "Admin")
                 await db.set_banned(admin_uid, True)
             finally:
                 await db.close()
 
         asyncio.run(_ban_admin())
-        pairs = {
-            "auth_date": str(int(time.time())),
-            "user": json.dumps({"id": admin_uid, "first_name": "Admin"}, separators=(",", ":")),
-        }
-        dcs = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
-        secret = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
-        pairs["hash"] = hmac.new(secret, dcs.encode("utf-8"), hashlib.sha256).hexdigest()
         adm_res = _wsgi_call(
             admin_app,
             "GET",
             "/api/v1/admin/overview",
-            headers={"X-Telegram-Init-Data": urlencode(pairs)},
+            cookies=admin_cookies,
         )
-        self.assertEqual(adm_res.code, 403)
-        self.assertEqual(adm_res.json["error"], "user_banned")
+        self.assertEqual(adm_res.code, 401)
 
-    def test_banned_telegram_initdata_user_blocked_on_packs_and_rewards(self) -> None:
-        bot_token = "123456:TEST_BOT_TOKEN_FOR_AUDIT"
-        self.settings = _make_settings(self.root, bot_token=bot_token)
-        self.app = webapp_api.make_wsgi_app(
-            settings=self.settings,
-            miniapp_dist=self.dist,
-            root_spa=True,
-            otp_sender=self.otp,
-        )
-        uid = 777123
+    def test_banned_web_session_user_blocked_on_packs_and_rewards(self) -> None:
+        cookies, csrf, uid = self._register_and_login("banned_packs@example.com")
 
         async def _setup() -> None:
             db = Database(self.settings.db_path)
             await db.connect()
             try:
-                await db.ensure_user(uid, "کاربر مسدود")
                 await db.set_banned(uid, True)
             finally:
                 await db.close()
 
         asyncio.run(_setup())
 
-        user_json = json.dumps({"id": uid, "first_name": "Test"}, separators=(",", ":"))
-        pairs = {"auth_date": str(int(time.time())), "user": user_json}
-        dcs = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
-        secret = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
-        pairs["hash"] = hmac.new(secret, dcs.encode("utf-8"), hashlib.sha256).hexdigest()
-        init_data = urlencode(pairs)
-
         res_pack = _wsgi_call(
             self.app,
             "POST",
-            "/api/packs",
+            "/api/v1/library",
             body={"title": "Pack"},
-            headers={"X-Telegram-Init-Data": init_data},
+            cookies=cookies,
+            headers={"X-CSRF-Token": csrf},
         )
-        self.assertEqual(res_pack.code, 403)
-        self.assertEqual(res_pack.json["error"], "user_banned")
+        self.assertEqual(res_pack.code, 401)
 
         res_reward = _wsgi_call(
             self.app,
             "POST",
             "/api/v1/rewards/redeem",
             body={"code": "free_10m"},
-            headers={"X-Telegram-Init-Data": init_data},
+            cookies=cookies,
+            headers={"X-CSRF-Token": csrf},
         )
-        self.assertEqual(res_reward.code, 403)
-        self.assertEqual(res_reward.json["error"], "user_banned")
+        self.assertEqual(res_reward.code, 401)
 
     # F-02: Display name preserved across /api/v1/me, /referrals, /packs
     def test_display_name_not_wiped_by_me_or_referrals_or_pack_create(self) -> None:
@@ -312,7 +279,7 @@ class ProductionReadinessRegressionTests(unittest.TestCase):
         created = _wsgi_call(
             self.app,
             "POST",
-            "/api/packs",
+            "/api/v1/library",
             body={"title": "فیزیک ۱"},
             cookies=cookies,
             headers={"X-CSRF-Token": csrf},
@@ -513,7 +480,7 @@ class ProductionReadinessRegressionTests(unittest.TestCase):
         failing = _RecordingOtpSender(should_fail=True)
         app = webapp_api.make_wsgi_app(
             settings=self.settings,
-            miniapp_dist=self.dist,
+            web_dist=self.dist,
             root_spa=True,
             otp_sender=failing,
         )
@@ -641,18 +608,14 @@ class ProductionReadinessRegressionTests(unittest.TestCase):
             self.assertEqual(r.header("Referrer-Policy"), "strict-origin-when-cross-origin")
             self.assertEqual(r.header("Permissions-Policy"), "camera=(), geolocation=()")
 
-        # telegram_auth rejects bool and >= 2**63 IDs
-        token = "123:ABC"
-        for bad_id in (True, 0, -5, 1 << 63):
-            pairs = {
-                "auth_date": str(int(time.time())),
-                "user": json.dumps({"id": bad_id}),
-            }
-            dcs = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
-            secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
-            pairs["hash"] = hmac.new(secret, dcs.encode(), hashlib.sha256).hexdigest()
-            with self.assertRaises(telegram_auth.InitDataError):
-                telegram_auth.validate_init_data(urlencode(pairs), token)
+        # Legacy X-Telegram-Init-Data header is never accepted as authentication
+        unauth = _wsgi_call(
+            self.app,
+            "GET",
+            "/api/v1/me",
+            headers={"X-Telegram-Init-Data": "auth_date=1&user=%7B%22id%22%3A1%7D&hash=deadbeef"},
+        )
+        self.assertEqual(unauth.code, 401)
 
         # Protocol-relative cover URL rejected in db_blog
         async def _bad_cover() -> None:
@@ -756,7 +719,7 @@ class ProductionReadinessRegressionTests(unittest.TestCase):
         unit = Path(__file__).resolve().parent.parent / "deploy" / "gamas-job-worker.service"
         self.assertTrue(unit.is_file())
         text = unit.read_text(encoding="utf-8")
-        self.assertIn("gamas_bot.job_worker --sync-plans", text)
+        self.assertIn("gamas.job_worker --sync-plans", text)
 
 
 if __name__ == "__main__":

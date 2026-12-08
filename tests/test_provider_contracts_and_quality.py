@@ -4,23 +4,19 @@ from __future__ import annotations
 
 import copy
 import json
-import random
 import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import urlsplit
 from unittest import mock
 
-from gamas_bot import llm, office_ai
-from gamas_bot.bot import GamasBot
-from gamas_bot.config import NoteRoute, note_routes
-from gamas_bot.db import Database
-from gamas_bot.learning import (
+from gamas import llm, office_ai
+from gamas.config import NoteRoute, note_routes
+from gamas.learning import (
     QUIZ_SCHEMA,
-    parse_quiz_payload,
 )
-from gamas_bot.llm import extract_json_object
-from gamas_bot.llm_profiles import (
+from gamas.llm import extract_json_object
+from gamas.llm_profiles import (
     MODEL_PROFILES,
     ModelCapabilityProfile,
     get_model_profile,
@@ -29,21 +25,21 @@ from gamas_bot.llm_profiles import (
     to_gemini_response_format_schema,
     to_strict_openai_json_schema,
 )
-from gamas_bot.notes import (
+from gamas.notes import (
     COVERAGE_FILL_SYSTEM_PROMPT,
     NoteSection,
     StructuredNotes,
     build_fill_document,
     fill_coverage_gaps,
 )
-from gamas_bot.notes_evidence import audit_notes, extract_signals, mask_structural
-from gamas_bot.office_notes import (
+from gamas.notes_evidence import audit_notes, extract_signals, mask_structural
+from gamas.office_notes import (
     COMPACT_NOTE_SCHEMA,
     OfficeSourceChunk,
     _full_result_is_grounded,
     _parse_compact_payload,
 )
-from tests.support import FakeTelegramClient, make_settings
+from tests.support import make_settings
 
 
 class _ChunkedStreamContent:
@@ -528,7 +524,7 @@ class StreamingAndExtractionTests(unittest.IsolatedAsyncioTestCase):
                 headers={"AvalAI-Request-Id": "avalai_stream_123"},
             )
         ])
-        with self.assertLogs("gamas_bot.llm", level="INFO") as logs:
+        with self.assertLogs("gamas.llm", level="INFO") as logs:
             result = await llm._complete_on_route(
                 route, session, settings, system="S", user="U"
             )
@@ -635,7 +631,7 @@ class GroundingAndOfficeFidelityTests(unittest.IsolatedAsyncioTestCase):
             note_completeness_fill=True,
         )
         with mock.patch(
-            "gamas_bot.notes.complete_json",
+            "gamas.notes.complete_json",
             new=mock.AsyncMock(return_value=hallucinated_payload),
         ):
             merged = await fill_coverage_gaps(object(), settings, source, draft)
@@ -689,67 +685,6 @@ class GroundingAndOfficeFidelityTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("می‌توانی خودت انتخاب کنی", office_ai.TABLE_SYSTEM_PROMPT)
 
 
-class LearningRobustnessTests(unittest.IsolatedAsyncioTestCase):
-    def test_parse_quiz_payload_handles_aliases_dict_options_and_text_answer_keys(self) -> None:
-        payload = {
-            "quiz": [
-                {
-                    "سوال": "کدام پروتکل امن است؟",
-                    "choices": {
-                        "الف": "الف) HTTPS",
-                        "ب": "ب) HTTP",
-                        "ج": "ج) FTP",
-                        "د": "د) Telnet",
-                    },
-                    "answer": "HTTPS",
-                    "rationale": "زیرا از رمزنگاری TLS استفاده می‌کند.",
-                    "سطح": "دشوار",
-                    "منبع": "صفحهٔ ۴",
-                }
-            ]
-        }
-        parsed = parse_quiz_payload(payload, 5, rng=random.Random(7), require_source=True)
-        self.assertEqual(len(parsed), 1)
-        q = parsed[0]
-        self.assertEqual(q["options"][q["correct_index"]], "HTTPS")
-        self.assertEqual(q["difficulty"], "hard")
-        self.assertEqual(q["source"], "صفحهٔ ۴")
-
-    async def test_learning_html_delivery_failure_refunds_credit_and_stores_no_library_item(self) -> None:
-        from tests.support import FakeCallbackEvent
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            settings = make_settings(
-                db_path=root / "cur.db",
-                temp_dir=root / "tmp",
-                avalai_api_key="avalai-test-key",
-            )
-            settings.temp_dir.mkdir(parents=True, exist_ok=True)
-            db = Database(settings.db_path)
-            await db.connect()
-            await db.ensure_user(77)
-            await db.grant_free_plan_once(77, 1000)
-            await db.consume_free_use(77, "quiz")
-            item_id = await db.library_add(77, "booklet", 77, 10, None, title="درس", content_text="متن کافی برای ساخت آزمون " * 30)
-            client = FakeTelegramClient()
-            client.send_file = mock.AsyncMock(side_effect=RuntimeError("telegram upload down"))
-            bot = GamasBot(settings, db=db, client=client)
-            try:
-                questions = {"questions": [
-                    {"question": f"پرسش {i}", "options": ["الف", "ب", "ج", "د"],
-                     "correct": 0, "explain": "چرا", "difficulty": "medium",
-                     "source": "بخش ۱"}
-                    for i in range(5)
-                ]}
-                ev = FakeCallbackEvent(client, data=f"quiz:go:{item_id}:5".encode(), chat_id=77)
-                ev.client = client
-                with mock.patch("gamas_bot.bot.complete_json", new=mock.AsyncMock(return_value=questions)):
-                    await bot._handle_callback(ev)
-                self.assertEqual(await db.available_seconds(77), 1000)
-            finally:
-                await bot.shutdown()
-                await db.close()
 
 
 if __name__ == "__main__":

@@ -14,9 +14,9 @@ import os
 import unittest
 from unittest import mock
 
-from gamas_bot import llm
-from gamas_bot.llm import LLMResponseError, _parse_json_object, extract_json_object
-from gamas_bot.notes import (
+from gamas import llm
+from gamas.llm import LLMResponseError, _parse_json_object, extract_json_object
+from gamas.notes import (
     MAX_TEXT_CHARS,
     TABLE_CELL_MAX_CHARS,
     NoteSection,

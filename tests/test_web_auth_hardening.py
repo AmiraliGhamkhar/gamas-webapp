@@ -19,9 +19,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gamas_bot import web_auth
-from gamas_bot.db import Database
-from gamas_bot.webapp_api import (
+from gamas import web_auth
+from gamas.db import Database
+from gamas.webapp_api import (
     AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE,
     AUTH_OTP_POSTS_PER_IP_PER_MINUTE,
     make_wsgi_app,

@@ -28,7 +28,7 @@ import math
 
 from PIL import Image, ImageDraw
 
-from gamas_bot.document.theme import THEME
+from gamas.document.theme import THEME
 
 P = THEME.palette
 ROOT = Path(__file__).resolve().parent.parent / "assets" / "booklet"
@@ -556,7 +556,7 @@ def save(image: Image.Image, relative: str, size: tuple[int, int]) -> None:
 
 
 def main() -> int:
-    from gamas_bot.document.assets import manifest, validate_manifest
+    from gamas.document.assets import manifest, validate_manifest
 
     payload = manifest()
     assets = payload.get("assets") or {}

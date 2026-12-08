@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 import unicodedata
 
-from gamas_bot.titles import (
+from gamas.titles import (
     FALLBACK_BOOKLET,
     FALLBACK_OFFICE,
     MAX_TITLE_CHARS,

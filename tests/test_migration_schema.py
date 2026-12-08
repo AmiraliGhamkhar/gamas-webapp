@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gamas_bot.db import APPLICATION_TABLES, MIGRATIONS_DIR, Database
+from gamas.db import APPLICATION_TABLES, MIGRATIONS_DIR, Database
 
 
 class MigrationSchemaTests(unittest.IsolatedAsyncioTestCase):
