@@ -41,11 +41,9 @@ import io
 import logging
 import math
 import re
-import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from .document.theme import THEME
 from .docx_export import ACCENT_HEX, ACCENT_SOFT_HEX, portable_text, sanitize_filename_part
@@ -72,9 +70,8 @@ FORMAT_EXTENSIONS = {"word": ".docx", "excel": ".xlsx", "ppt": ".pptx", "pdf": "
 TEXT_FILE_EXTENSIONS = frozenset({".txt", ".md", ".markdown", ".csv", ".tsv"})
 
 #: Only MIME types that describe text are accepted for the corresponding
-#: extension. Empty/octet-stream MIME values are tolerated because Telegram
-#: clients sometimes omit a useful type; content signatures are checked after
-#: download before decoding.
+#: extension. Empty/octet-stream MIME values are tolerated because some upload clients
+#: omit a useful type; content signatures are checked before decoding.
 _TEXT_MIME_TYPES = {
     ".txt": frozenset({"text/plain"}),
     ".md": frozenset({"text/markdown", "text/plain"}),
@@ -92,7 +89,6 @@ DEFAULT_TITLE = "سند"
 #: sections. A deployment that still wants a cap sets ``OFFICE_MAX_SLIDES``.
 MAX_TABLE_ROWS = 2000
 MAX_TABLE_COLUMNS = 40
-MAX_OFFICE_SESSION_PARTS = 200
 #: Lines per slide when the text has no headings of its own.
 FALLBACK_LINES_PER_SLIDE = 6
 
@@ -173,47 +169,6 @@ class OfficeDocument:
             for block in self.blocks
             if block.kind in ("paragraph", "bullet") and block.text
         )
-
-
-@dataclass
-class OfficeSession:
-    """One user's in-flight Free Office request.
-
-    The session is what makes the section forgiving: the content and the
-    format may arrive in any order (a user may paste the text first and
-    choose the format afterwards, or the other way round), and several
-    messages may be collected into one document.
-
-    ``kind`` is ``None`` while the format is still unknown. ``parts`` holds
-    the content in the order it arrived, and ``message`` is the Telegram
-    message the content came with — the document is delivered as a reply to
-    it, so the result stays threaded to the request.
-    """
-
-    kind: str | None = None
-    parts: list[str] = field(default_factory=list)
-    filename: str | None = None
-    title: str = ""
-    message: Any = None
-    #: ``time.monotonic()`` of the last change. It defaults to *now* rather
-    #: than ``0.0`` so a draft can never look expired on a host whose uptime
-    #: is already larger than the configured TTL.
-    updated_at: float = field(default_factory=time.monotonic)
-
-    @property
-    def text(self) -> str:
-        """Everything the user sent, in order."""
-        return "\n".join(part for part in self.parts if part.strip())
-
-    def add(self, content: str) -> None:
-        """Append one piece of content without allowing an unbounded part list."""
-        if not content or not content.strip():
-            return
-        if len(self.parts) >= MAX_OFFICE_SESSION_PARTS:
-            raise OfficeError(
-                f"یک سند حداکثر {MAX_OFFICE_SESSION_PARTS} پیام یا فایل متنی می‌پذیرد."
-            )
-        self.parts.append(content)
 
 
 def detect_title(blocks: list[TextBlock], text: str) -> str:

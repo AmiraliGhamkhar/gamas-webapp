@@ -16,7 +16,7 @@ import { PREFETCH_MARGIN, useExploreFeed } from "./useExploreFeed";
  * horizontal swiper, and no "next" button driving the feed — scrolling *is*
  * the navigation, which is what makes it feel like a feed rather than a quiz.
  *
- * Everything else is chosen for the WebView it runs in:
+ * Everything else is chosen for standard mobile and desktop browsers:
  *  * `overscroll-contain` keeps a hard flick at the end from bouncing the
  *    the browser's own share sheet;
  *  * the snap container is the scroll parent, so `position: sticky` headers and
@@ -102,8 +102,8 @@ export function ExploreTab({ onReward }: { onReward: () => void }) {
     reported.current = new Set();
     setAnsweredCount(0);
     setActiveIndex(0);
-    // Older WebViews may not implement scrollTo on elements; the feed is
-    // still usable, the reader just keeps their position.
+    // Older browser engines may not implement scrollTo on elements; the feed
+    // remains usable, though the reader may keep their current position.
     scrollerRef.current?.scrollTo?.({ top: 0 });
     feed.restart();
   };

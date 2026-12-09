@@ -181,12 +181,11 @@ class SupportDatabaseTests(DatabaseTestCase):
             "technical",
             "مشکل تازه",
             initial_message="شرح مشکل",
-            telegram_message_id=77,
         )
         self.assertEqual(ticket["status"], "awaiting_admin")
         messages = await self.db.ticket_messages(ticket["id"])
         self.assertEqual(messages[0]["message_text"], "شرح مشکل")
-        self.assertEqual(messages[0]["telegram_message_id"], 77)
+        self.assertIsNone(messages[0]["telegram_message_id"])
 
 
 class SupportMigrationTests(unittest.IsolatedAsyncioTestCase):

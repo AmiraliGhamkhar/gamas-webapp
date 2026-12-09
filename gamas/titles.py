@@ -2,7 +2,7 @@
 
 The library is a *list of names*, not a list of files: a model-written lesson
 title can be a full sentence («جزوهٔ جامع فیزیولوژی قلب و عروق برای آزمون پایان
-ترم»), and a raw Telegram caption carries a reference code («📖 جزوهٔ Word —
+ ترم»), and an imported source label may carry a reference code («📖 جزوهٔ Word —
 GMS-000123»). Both are too long for a button (``button_label`` caps at 64 UTF-16
 units) and unreadable in a list, so every artifact that reaches the library is
 named with this module instead.
@@ -20,7 +20,7 @@ Rules that make the result predictable:
   booklet's cover, filename, caption and library row cannot disagree.
 
 The same title is used for the booklet itself, which is why the function is
-pure and lives outside ``bot.py``: the Telegram layer only orchestrates.
+pure and lives outside transport and request-handling code.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from .textnorm import normalize_display
 #: The product contract: a library title is two to four words.
 MIN_TITLE_WORDS = 2
 MAX_TITLE_WORDS = 4
-#: A button label must stay comfortably under Telegram's 64-unit cap (R13).
+#: Keep titles compact enough for buttons and other narrow UI surfaces (R13).
 MAX_TITLE_CHARS = 60
 
 #: Decoration that is never part of a name: emoji/pictographs, arrows, quotes,

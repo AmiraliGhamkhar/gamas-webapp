@@ -44,17 +44,18 @@ tables are marked):
 `internal_users.id` is an independently allocated internal identity key.
 `internal_users.legacy_user_id` is a nullable, unique bridge to the existing
 `users.telegram_id`, and `user_identities` maps a unique `(provider, subject)`
-to an internal user. Migration 045 backfills existing Telegram identities and
-an insert trigger maps subsequent legacy users atomically. It does not alter
-existing ownership keys, balances or historical records. No fake Telegram IDs
-are allocated for internal-only rows. Resolution helpers are internal lookups,
-not authentication or proof of account ownership.
+to an internal user. Migration 045 backfills historical Telegram identities;
+web registration creates a separate `web` identity while retaining the existing
+ownership key through a synthetic negative `users.telegram_id`. Migration 052
+adds canonical owner references and synchronization triggers without rewriting
+legacy ownership, balances, or historical records.
 
-This is **preparatory infrastructure only**: existing business operations and
-foreign keys still use `users.telegram_id`; independent registration, sessions,
-account linking and web-only access to these records do not yet exist. Do not
-consider an internal-only row a functional account. The transition inventory
-and remaining cutover requirements are in [Identity transition](docs/IDENTITY_TRANSITION.md).
+This remains an **incomplete canonical cutover**: active application repositories
+and foreign keys still use `users.telegram_id` for ownership. Web accounts,
+registration, sessions, and authenticated access are implemented independently
+of Telegram. Legacy identity mappings are retained as historical data; they do
+not authenticate a Telegram user. See [Identity transition](docs/IDENTITY_TRANSITION.md)
+and [Identity cutover](docs/IDENTITY_CUTOVER.md) for constraints.
 Back up the database before migration; rolling back migration 045 requires
 restoring a matching database backup, not merely rolling back application code.
 
@@ -109,7 +110,7 @@ the migration itself.
 - `correct_index INTEGER NOT NULL` (`0..3`)
 - `explanation TEXT NOT NULL DEFAULT ''`
 - `status TEXT NOT NULL DEFAULT 'approved'` (`pending`, `approved`, `rejected`)
-- `created_by INTEGER` (admin `telegram_id`; `NULL` for seeded questions)
+- `created_by INTEGER` (legacy ownership key for the admin; `NULL` for seeded questions)
 - `seed_key TEXT` (`NULL` for user-published questions; unique when present, so
   re-seeding is idempotent — migration 042)
 - `created_at TEXT NOT NULL`
@@ -161,8 +162,8 @@ CHECK), `quiz_claim` (in-flight claim token), `updated_at`. The retired
 flashcard columns (`free_deck_used`, `deck_claim`) were dropped by migration 043.
 
 ### Online web payments (`payments`, migration 050)
-Migration `050_web_payments.sql` extends `payments` additively so manual Telegram
-receipt workflows (`payment_channel = 'manual'`) and online web IPG orders
+Migration `050_web_payments.sql` extends `payments` additively so the existing
+manual receipt workflow (`payment_channel = 'manual'`) and online web IPG orders
 (`payment_channel = 'gateway'`) share one immutable order table and one atomic
 credit ledger:
 - Columns: `payment_channel` (`'manual'` default | `'gateway'`),

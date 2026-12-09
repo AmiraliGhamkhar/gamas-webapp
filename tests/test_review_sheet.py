@@ -19,7 +19,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from gamas import artifacts
 from gamas.artifact_validation import (
     MAX_REVIEW_HTML_BYTES,
     inspect_review_html,
@@ -597,7 +596,6 @@ class ValidatorTests(unittest.TestCase):
 
 class ArtifactContractTests(unittest.TestCase):
     def test_kind_is_a_binary_artifact(self):
-        self.assertEqual(artifacts.KIND_REVIEW_HTML, "review_html")
         self.assertIn("review_html", BINARY_ARTIFACT_KINDS)
 
 

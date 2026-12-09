@@ -2,8 +2,8 @@
 
 ``booklet PDF/Word builds are CPU-heavy (Typst compilation or ReportLab
 layout). :func:`gamas.fileio.run_file_io` / ``asyncio.to_thread`` keep the
-event loop unblocked, but the GIL still serialises ReportLab work against the
-bot's Telegram updates. This module routes the *build* step through a small
+event loop unblocked, but the GIL still serialises ReportLab work against
+other concurrent application work. This module routes the *build* step through a small
 ``spawn``-based process pool when the deployment opts in, so the parent's GIL
 is released for the whole compile.
 

@@ -828,7 +828,7 @@ class StructuredNotes:
         return json.dumps(self.to_payload(), ensure_ascii=False)
 
     def to_markdown(self) -> str:
-        """Render as the Markdown subset the Telegram renderer understands."""
+        """Render as the supported Markdown subset for plain-text consumers."""
         parts: list[str] = [f"# {self.display_title}"]
         if self.subtitle:
             parts.append(f"**{self.subtitle}**")

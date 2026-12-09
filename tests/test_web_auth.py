@@ -3,7 +3,7 @@
 These tests drive the real WSGI app over the real database schema. They cover
 the critical flows end to end — registration, login, session restoration,
 logout, CSRF enforcement, password recovery with one-use OTP codes, password
-change, rate limiting and the still-supported Telegram ``initData`` path — so
+change, rate limiting and rejection of legacy transport authentication — so
 a contract drift fails here instead of in a browser.
 """
 

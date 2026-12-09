@@ -18,7 +18,7 @@ Covers:
    delayed callback / manual inquiry recovery (`POST /api/v1/me/payments/{id}/verify`).
 8. Order expiration, cancellation, idempotent order creation, and SQLite
    trigger enforcement against invalid state transitions or financial mutations
-   while keeping Telegram manual receipt payments intact.
+   while preserving the existing manual receipt payment flow.
 """
 
 from __future__ import annotations

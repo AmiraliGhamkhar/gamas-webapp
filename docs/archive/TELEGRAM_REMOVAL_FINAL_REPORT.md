@@ -1,6 +1,12 @@
-# Telegram-to-Web migration: production-readiness audit report
+# Telegram-to-Web migration: historical audit report
 
-**Audit status: INCOMPLETE — NOT A PRODUCTION SIGN-OFF.** This report records repository evidence and executed checks. The requested exhaustive semantic classification and production data/deployment verification remain outstanding; failures and unknowns are deliberately not marked passed.
+> **Historical snapshot (2026-12-08, earlier branch/worktree). Superseded by
+> subsequent repository changes and tests.** The recorded inventory, paths,
+> status, and test results are not current. Preserve for audit history only;
+> use the current [Architecture](../../ARCHITECTURE.md), [Deployment](../../docs/DEPLOYMENT.md),
+> and [Testing](../../docs/TESTING.md) documents for present behavior.
+
+**Audit status at the time: INCOMPLETE — NOT A PRODUCTION SIGN-OFF.** This report records repository evidence and executed checks. The requested exhaustive semantic classification and production data/deployment verification remain outstanding; failures and unknowns are deliberately not marked passed.
 
 **Repository/branch:** `AmiraliGhamkhar/gamas-webapp`, branch `arena/65141a7f-gamas-webapp`, based on `87e43e15fa0721e066c1ba75514464753fe16ec8`.
 **Evidence date:** 2026-12-08 UTC. Worktree contains extensive ongoing migration changes; this report does not imply they are committed, deployed, or applied to production.

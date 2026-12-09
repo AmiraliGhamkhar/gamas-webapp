@@ -39,27 +39,20 @@ non-positive overrides fall back to the corresponding catalog default and
 without touching custom plans, payment history, snapshots or balances; partial
 syncs do not deactivate unrelated plans.
 
-## Transcription charges
+## Web booklet charges
 
-- The measured **source duration** is held before STT. An unmeasurable file is
-  refused rather than estimated.
-- The charge is committed once the transcript has been produced and stored, so a
-  chat that refuses a message does not cost the user twice or erase a finished
-  transcript.
-- Failure or cancellation before settlement releases the hold; startup recovery
-  releases interrupted holds. Settlement occurs before the results notification,
-  not when the user downloads the transcript.
-- A later booklet or results-notification failure leaves a `partial` job when
-  the base transcript was retained. The measured transcription charge stands
-  even if no PDF booklet was persisted: booklet generation is optional and has
-  no separate user charge. Only a persisted PDF artifact counts as a
-  booklet-ready result; a DOCX alone does not count as the PDF booklet.
-- Failure/restart recovery uses a saved non-empty transcript to distinguish
-  `partial` from `failed`; a billing settlement or `delivered_at` timestamp by
-  itself is not evidence that transcript content was persisted.
-- PowerPoint with narration charges its measured source audio duration, not
-  inserted silence. If it has no narration and a booklet is generated, the flat
-  10-minute non-audio booklet tariff applies; slide-text extraction alone is free.
+Speech recognition is browser-local TinyASR and has no server transcription
+charge. A user-approved transcript is submitted as text to the durable booklet
+queue. The server determines the booklet tariff and reserves credits atomically
+with admission; settlement/release follows the durable job lifecycle. The
+current default flat booklet reservation is 600 seconds (`booklet_price_seconds`)
+and is not client-controlled. Failed admission does not create a charge; job
+failure, cancellation and recovery use the queue's hold settlement rules.
+
+The older duration-based transcription and narrated-presentation charging
+workflow is historical. The corresponding tables and ledger history remain
+preserved for existing records; they are not a supported web transcription
+path. Do not infer a live server-side recognition workflow from those records.
 
 ## Learning and booklet charges
 
@@ -129,8 +122,8 @@ banned user or capacity rejection rolls the whole admission back — there is no
 job without its credits and no reservation without its job.
 
 The Web API exposes this as `POST /api/v1/jobs` (identity from the validated
-session/initData, CSRF enforced for cookies, `402` with the exact required and
-available seconds when the balance is short, `201`/`200`+`deduplicated` on
+web session, CSRF enforced for cookie-authenticated writes, `402` with the exact
+required and available seconds when the balance is short, `201`/`200`+`deduplicated` on
 replay). `GET /api/v1/jobs`, `GET /api/v1/jobs/<id>`,
 `POST /api/v1/jobs/cancel` and `GET /api/v1/me/credits/events` are owner-scoped
 reads/cancels.
@@ -147,8 +140,8 @@ reads/cancels.
 `billing_status` only moves `none → reserved → settled|released`, enforced by
 `trg_jobs_billing_status_monotonic`. Settlement and release are exactly-once
 guarded `UPDATE`s, so a replayed worker attempt is a no-op instead of a second
-charge. `reconcile_orphaned_reservations()` (run at bot startup via
-`recover_interrupted()` and at worker startup) releases reservations whose job
+charge. `reconcile_orphaned_reservations()` (run during worker startup)
+releases reservations whose job
 is terminal or whose submission has no live job.
 
 ### Exactly-once refunds
@@ -174,8 +167,9 @@ movement a stable `event_id`, transaction type (`purchase`, `adjustment`,
 
 ## Online web payments (migration `050_web_payments.sql`)
 
-Web checkout uses the exact same `plans` catalog and integer-second `ledger` as
-Telegram manual payments, with strict server-side pricing and verification:
+Web checkout uses the exact same `plans` catalog and integer-second `ledger`
+alongside the preserved manual receipt-payment flow, with strict server-side
+pricing and verification:
 
 - **Authoritative pricing & currency**: `POST /api/v1/me/payments` accepts only
   `plan_code` and an optional `idempotency_key`. Any client-supplied price or

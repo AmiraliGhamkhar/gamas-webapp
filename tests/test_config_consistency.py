@@ -162,7 +162,6 @@ DOCUMENTED_DEFAULTS: tuple[tuple[str, str, str], ...] = (
     ("OFFICE_MAX_INPUT_BYTES", "office_max_input_bytes", "int"),
     ("OFFICE_MAX_CHARS", "office_max_chars", "int"),
     ("OFFICE_MAX_SLIDES", "office_max_slides", "int"),
-    ("OFFICE_SESSION_TTL_MINUTES", "office_session_ttl_minutes", "int"),
     ("OFFICE_JOB_CONCURRENCY", "office_job_concurrency", "int"),
     ("OFFICE_MIN_INTERVAL_SECONDS", "office_min_interval_seconds", "float"),
     ("PRESENTATION_MAX_CLIPS", "presentation_max_clips", "int"),
@@ -377,20 +376,13 @@ class DocumentedDefaultsTests(unittest.TestCase):
 class ProviderDefaultsDocumentationTests(unittest.TestCase):
     """Keep the documented model inventory aligned with code defaults."""
 
-    def test_stt_defaults_live_in_the_environment_inventory(self):
+    def test_legacy_stt_defaults_are_marked_unsupported(self):
         env_text = ENV_EXAMPLE.read_text(encoding="utf-8")
         provider_text = (REPO_ROOT / "docs/PROVIDERS.md").read_text(encoding="utf-8")
-        settings = default_settings()
-        self.assertIn(config.DEFAULT_STT_PROVIDERS, env_text)
-        for model in (
-            settings.speechmatics_model,
-            settings.deepgram_model,
-            settings.stt_openai_model,
-        ):
-            self.assertIn(f"{model}", env_text)
-        self.assertIn("Speechmatics is the", provider_text)
-        self.assertIn("non-blocking overflow", provider_text)
-        self.assertIn(".env.example", provider_text)
+        self.assertIn("Legacy server-STT settings (unsupported; do not configure)", env_text)
+        self.assertIn("TinyASR in the browser is the only supported speech recognizer", provider_text)
+        self.assertIn("legacy server-side STT adapters", provider_text)
+        self.assertIn("preflight", provider_text)
 
     def test_note_defaults_live_in_the_environment_inventory(self):
         env_text = ENV_EXAMPLE.read_text(encoding="utf-8")

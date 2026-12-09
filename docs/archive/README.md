@@ -9,7 +9,7 @@ current code. Use the [current documentation index](../README.md) instead.
 | Record | Why it remains |
 | --- | --- |
 | `AUDIT_*`, `AUDIT_architecture.md`, `AUDIT_notes.md`, `AUDIT_REPORT.md` | Prior repository, pipeline, Mini App, security and reliability findings, including evidence and residual-risk notes. Useful for understanding past decisions; not a current security assessment. |
-| `PRODUCTION_READINESS.md`, `AUDIT_PHASE_8_ROLLOUT.md` | Historical verification snapshots with the exact test/deployment checks reported at the time. They do not establish current readiness. |
+| `PRODUCTION_READINESS.md`, `AUDIT_PHASE_8_ROLLOUT.md`, `TELEGRAM_REMOVAL_FINAL_REPORT.md` | Historical verification snapshots with the exact test/deployment checks reported at the time. The Telegram-removal report predates later code and test changes; none establish current readiness. |
 | `AUDIT_CAPACITY_PLAN.md` | Prior capacity measurements and proposals. Treat its estimates as historical, not current sizing advice. |
 | `BOOKLET_COMPREHENSIVENESS_REPORT.md`, `PROMPT_1_OUTLINE_AUTHORITATIVE_REPORT.md`, `PROMPT_2_CONTENT_LOSS_REPORT.md` | Implementation rationale and regression evidence for the booklet pipeline. Current contracts are in [Booklet pipeline](../BOOKLET_PIPELINE.md). |
 | `CHANGELOG_HISTORY.md` | Earlier detailed implementation history; current configuration and behavior are documented elsewhere. |

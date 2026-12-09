@@ -608,7 +608,6 @@ class Settings:
     #: the deck grows with the text and the renderer keeps slides readable by
     #: splitting over-full sections into continuation slides.
     office_max_slides: int
-    office_session_ttl_minutes: int
     office_min_interval_seconds: float
 
     # --- Billing / payments --------------------------------------------------
@@ -1319,9 +1318,6 @@ def from_env(env_file: str | None = None) -> Settings:
         # into readable continuation slides instead of refusing the build.
         office_max_slides=_env_int(
             "OFFICE_MAX_SLIDES", 0, minimum=0, maximum=100_000
-        ),
-        office_session_ttl_minutes=_env_int(
-            "OFFICE_SESSION_TTL_MINUTES", 30, minimum=1, maximum=1440
         ),
         # The section is free and its xlsx/pptx builds can call the note model
         # (``infer_table`` / ``plan_deck``), so one user must not be able to loop

@@ -208,7 +208,6 @@ def make_settings(**overrides) -> Settings:
         office_max_input_bytes=1_000_000,
         office_max_chars=20_000,
         office_max_slides=30,
-        office_session_ttl_minutes=30,
         office_min_interval_seconds=0.0,
         payment_card_number="5022291332906625",
         payment_card_holder="تستر",

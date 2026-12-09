@@ -393,7 +393,7 @@ class BillingRepositoryMixin(DatabaseCore):
         """Reserve *seconds* for a submission, topping up an open hold if needed.
 
         Admission reserves a *server estimate*; the worker may then measure a
-        larger real cost (a longer recording than the Telegram hint). In that
+        larger real cost (for example, a recording longer than the client estimate). In that
         case the open hold is increased by the difference instead of failing the
         job it was admitted for, and the extra seconds are allocated from the
         same FIFO credit lots. A top-up that cannot be covered raises

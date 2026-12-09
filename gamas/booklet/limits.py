@@ -17,7 +17,6 @@ The classes are:
 * ``OUTPUT``        -- a limit on what one model *response* may produce.
 * ``PACKING``       -- an internal limit used to pack/merge work units.
 * ``DELIVERY``      -- a limit on artifacts handed to the user/storage.
-* ``UI``            -- a limit imposed by a presentation surface.
 
 A ``SOURCE`` limit of ``None`` means the canonical source is intentionally
 *not* truncated: the system relies on provider-safe chunking instead.
@@ -28,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 #: The six limit classes required by the refactor brief.
-LIMIT_CLASSES = ("SOURCE", "REQUEST", "OUTPUT", "PACKING", "DELIVERY", "UI")
+LIMIT_CLASSES = ("SOURCE", "REQUEST", "OUTPUT", "PACKING", "DELIVERY")
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,14 +192,6 @@ _LIMITS: tuple[Limit, ...] = (
         None,
         "config.DEFAULT_MAX_FILE_SIZE_BYTES",
         "Upload/intake size ceiling for media and documents.",
-    ),
-    # --- UI (presentation surface) -----------------------------------------
-    Limit(
-        "telegram_message_chars",
-        "UI",
-        None,
-        "telegram_text.render_pages",
-        "Telegram message/page size limit for progressive delivery preview.",
     ),
 )
 

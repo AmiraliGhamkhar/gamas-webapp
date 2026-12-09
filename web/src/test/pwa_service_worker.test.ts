@@ -268,6 +268,19 @@ describe("service worker", () => {
     expect(fx.respondWithCalled()).toBe(false);
   });
 
+  it("never shares public-path API responses for credential-bearing requests", async () => {
+    for (const header of ["authorization", "cookie"]) {
+      env = makeSwEnv(async () => blogResponse());
+      const fx = fetchEvent(fakeRequest(`${ORIGIN}/api/v1/blog`, {
+        headers: { [header]: header === "authorization" ? "Bearer secret" : "session=private" },
+      }));
+      await env.run("fetch", fx.event);
+      expect(fx.respondWithCalled()).toBe(false);
+      expect(env.cacheStores.size).toBe(0);
+      expect(env.fetch).not.toHaveBeenCalled();
+    }
+  });
+
   it("serves public blog content network-first and caches it", async () => {
     env = makeSwEnv(async (req) => {
       if (keyOf(req).startsWith(`${ORIGIN}/api/v1/blog`)) return blogResponse();

@@ -34,7 +34,7 @@ async def generate_transcript_booklet(
     """Generate and finalize through the existing pipeline, without a transport.
 
     ``on_stage`` and ``on_incomplete`` are optional callbacks supplied by a
-    caller; this function never constructs a Telegram job, event or message.
+    caller; this function does not construct transport-specific work items or messages.
     It does not hide provider or quality failures as successful results.
     """
     scope = enter_job_scope(submission_id)

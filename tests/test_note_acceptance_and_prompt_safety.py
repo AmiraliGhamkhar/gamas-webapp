@@ -171,13 +171,13 @@ class PromptRoutingTests(unittest.IsolatedAsyncioTestCase):
         from gamas.document_model import NormalizedDocument
 
         fake_key = "sk-or-v1-abcdefghijklmno123456789"
-        fake_token = "123456:AAEAAabcdeFGHIJKLMNopqrs12345"
+        fake_token = "Bearer abcdefghijklmnopqrstuvwxyz123456"
         educational = (
             "Synthetic case: Patient ID 765432109, student@example.invalid, Dr. Example.",
             "تاریخ ۱۴۰۵/۰۳/۱۲، کمیت ۱۲٫۵ mg و پیوند‌واژه در تمرین حفظ می‌شوند.",
             "Educational labels: anonymous survey, privacy, medical history, employment law.",
         )
-        raw = "\ufeff" + "\r\n".join((*educational, f"API_KEY={fake_key}", f"Telegram token {fake_token}"))
+        raw = "\ufeff" + "\r\n".join((*educational, f"API_KEY={fake_key}", f"Authorization: {fake_token}"))
         source = NormalizedDocument.from_source_text(raw, source_type="txt")
         answer = _Response(200, {"choices": [{
             "message": {"content": json.dumps(note_payload(educational[1]), ensure_ascii=False)},
@@ -205,7 +205,6 @@ class PromptSecretProtectionTests(unittest.TestCase):
             "openrouter": "configured-openrouter-secret-789",
             "deepgram": "configured-deepgram-secret-321",
         }
-        bot_like_token = "123456:AAEAAabcdeFGHIJKLMNopqrs12345"
         environment_secret = "custom-environment-secret-value"
         settings = make_settings(
             note_providers=("avalai",),
@@ -220,7 +219,6 @@ class PromptSecretProtectionTests(unittest.TestCase):
                 "PASSWORD=hunter2",
                 "Authorization: Bearer provider-token-abcdefghi",
                 "OpenRouter token sk-or-v1-abcdefghijklmnopqrstu",
-                f"Bot-format token {bot_like_token}",
                 f"Inactive provider keys: {provider_secrets['gemini']} {provider_secrets['openrouter']} {provider_secrets['deepgram']}",
                 f"Other environment value: {environment_secret}",
                 "DATABASE_URL=postgres://service:db-secret@example.invalid/app",
@@ -239,7 +237,6 @@ class PromptSecretProtectionTests(unittest.TestCase):
         prompt = json.dumps(payload, ensure_ascii=False)
         for secret in (
             *provider_secrets.values(),
-            bot_like_token,
             environment_secret,
             "generic-api-secret-123",
             "hunter2",

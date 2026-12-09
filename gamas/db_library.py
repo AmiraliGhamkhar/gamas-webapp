@@ -1,4 +1,4 @@
-"""Submissions, transcriptions, and Telegram-reference library repository (SRP)."""
+"""Submissions, transcriptions, and legacy-source library references (SRP)."""
 
 from __future__ import annotations
 

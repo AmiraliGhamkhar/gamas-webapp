@@ -11,10 +11,11 @@ location, and include that path in backups.
 
 ## Configuration by topic
 
-- **Provider credentials, model overrides, route order, quotas and fallback
-  behavior:** [Providers](PROVIDERS.md). The dedicated variables and their
-  defaults are in `.env.example`; retired generic variables do not activate a
-  route.
+- **Text-generation provider credentials, model overrides, route order, quotas
+  and fallback behavior:** [Providers](PROVIDERS.md). These LLM routes generate
+  booklet content; they are not speech recognizers. Legacy server-STT settings
+  remain in the parser but are unsupported and currently block clean offline
+  preflight; see the deployment blocker and audit report.
 - **Plan prices, durations and billing behavior:** [Billing](BILLING.md#the-unit-and-standard-catalog).
   `PLAN_*` overrides are described by the plan catalog in code and reflected in
   `.env.example`.
@@ -37,9 +38,13 @@ Do not convert legacy Telegram IDs into admin grants automatically.
 Web registration, login, sessions and password recovery are served by
 `gamas/webapp_api.py` over opaque, HttpOnly session cookies with
 double-submit CSRF (see [API contract](../API_CONTRACT.md#web-sessions)). There is
-no Telegram `initData` authentication path. Web accounts continue to use the
-existing ownership key; legacy identity and transaction rows are not rewritten
-(see [Identity transition](IDENTITY_TRANSITION.md)).
+no Telegram `initData` authentication path, Telegram client, bot startup, or
+Telegram delivery mode. The web process and durable worker require no Telegram
+credentials or SDK. Web accounts continue to use the existing ownership key;
+legacy identity and transaction rows are not rewritten (see
+[Identity transition](IDENTITY_TRANSITION.md)). Legacy Telegram ownership columns
+are retained as historical database compatibility fields, not as a supported
+login or messaging interface.
 
 ### One-time-code delivery
 

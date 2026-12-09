@@ -89,7 +89,7 @@ def _without_applied_columns(target: sqlite3.Connection, raw_sql: str) -> str:
 
 
 def ensure_v3_schema(target: sqlite3.Connection) -> None:
-    """Apply the v3 migrations to a fresh target (same as bot startup)."""
+    """Apply the v3 migrations to a fresh target (same migration runner as the app)."""
     target.execute(
         "CREATE TABLE IF NOT EXISTS schema_migrations ("
         "name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"

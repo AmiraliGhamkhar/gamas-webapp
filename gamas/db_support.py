@@ -75,7 +75,6 @@ class SupportRepositoryMixin(DatabaseCore):
         subject: str,
         *,
         initial_message: str | None = None,
-        telegram_message_id: int | None = None,
         max_open_tickets: int = 3,
         cooldown_seconds: int = 600,
     ) -> dict[str, Any]:
@@ -126,8 +125,8 @@ class SupportRepositoryMixin(DatabaseCore):
                 await self.db.execute(
                     "INSERT INTO support_messages(ticket_id, sender_id, sender_role, "
                     "message_text, telegram_message_id, created_at) "
-                    "VALUES (?, ?, 'user', ?, ?, ?)",
-                    (ticket_id, user_id, initial_message, telegram_message_id, now),
+                    "VALUES (?, ?, 'user', ?, NULL, ?)",
+                    (ticket_id, user_id, initial_message, now),
                 )
                 await self.db.execute(
                     "UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?",
@@ -210,7 +209,6 @@ class SupportRepositoryMixin(DatabaseCore):
         sender_id: int,
         sender_role: str,
         message_text: str,
-        telegram_message_id: int | None = None,
     ) -> dict[str, Any]:
         if sender_role not in ("user", "admin"):
             raise ValueError("invalid role")
@@ -233,15 +231,8 @@ class SupportRepositoryMixin(DatabaseCore):
             target = self._transition(event, current)
             cursor = await self.db.execute(
                 "INSERT INTO support_messages(ticket_id, sender_id, sender_role, message_text, "
-                "telegram_message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    ticket_id,
-                    sender_id,
-                    sender_role,
-                    message_text,
-                    telegram_message_id,
-                    now,
-                ),
+                "telegram_message_id, created_at) VALUES (?, ?, ?, ?, NULL, ?)",
+                (ticket_id, sender_id, sender_role, message_text, now),
             )
             message_id = int(cursor.lastrowid or 0)
             await self.db.execute(

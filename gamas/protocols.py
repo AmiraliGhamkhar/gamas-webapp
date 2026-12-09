@@ -110,14 +110,14 @@ class UserStoreProtocol(Protocol):
 
     async def ensure_user(
         self,
-        telegram_id: int,
+        user_id: int,
         first_name: str | None = None,
         *,
         username: str | None = None,
         last_name: str | None = None,
     ) -> UserRow: ...
 
-    async def is_banned(self, telegram_id: int) -> bool: ...
+    async def is_banned(self, user_id: int) -> bool: ...
     async def is_unlimited(self, user_id: int) -> bool: ...
     async def user_identity(self, user_id: int) -> dict[str, Any] | None: ...
     async def identities_for(
@@ -251,7 +251,6 @@ class SupportStoreProtocol(Protocol):
         subject: str,
         *,
         initial_message: str | None = None,
-        telegram_message_id: int | None = None,
         max_open_tickets: int = 3,
         cooldown_seconds: int = 600,
     ) -> dict[str, Any]: ...
@@ -276,7 +275,6 @@ class SupportStoreProtocol(Protocol):
         sender_id: int,
         sender_role: str,
         message_text: str,
-        telegram_message_id: int | None = None,
     ) -> dict[str, Any]: ...
 
     async def close_ticket(
@@ -290,7 +288,7 @@ class SupportStoreProtocol(Protocol):
 
 @runtime_checkable
 class LibraryStoreProtocol(Protocol):
-    """Narrow persistence view for submissions and Telegram-backed library items."""
+    """Narrow persistence view for submissions and legacy source references."""
 
     async def submission(self, submission_id: int) -> SubmissionRow | None: ...
     async def library_add(

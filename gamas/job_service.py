@@ -51,8 +51,8 @@ JOB_TYPE_MEDIA_TRANSCRIPTION = "media_transcription"
 JOB_TYPE_PRESENTATION_BOOKLET = "presentation_booklet"
 JOB_TYPE_DOCUMENT_BOOKLET = "document_booklet"
 
-# Only text_booklet has a production durable handler and web/API contract.
-# Other names remain constants solely to reject/recognize retired payloads.
+# All input modalities are normalized to approved transcript text before queue
+# admission. The durable queue has one executable job type and no media handlers.
 ALL_JOB_TYPES: frozenset[str] = frozenset({JOB_TYPE_TEXT_BOOKLET})
 
 VALID_OUTPUT_FORMATS: frozenset[str] = frozenset({"pdf", "docx", "md", "html", "txt"})
