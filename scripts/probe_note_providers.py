@@ -7,7 +7,7 @@ Offline configuration inspection (no network, no provider quota)::
     python -m scripts.probe_note_providers --show-config
 
     Prints the effective provider order and the non-secret note settings the
-    *next* bot start will use, plus each route's effective outgoing output
+    *next* application start will use, plus each route's effective outgoing output
     budget. No API key or URL credential is ever printed. This is also the
     first step of every other stage.
 
@@ -30,7 +30,7 @@ Generation stage (opt-in, CONSUMES PROVIDER QUOTA)::
 
     Sends one real map-style note request per eligible route — the bot's own
     system prompt plus the first chunk-sized excerpt of the given transcript,
-    built and parsed with the bot's own request/JSON code — and reports
+    built and parsed with the application's request/JSON code — and reports
     per-route success, elapsed time and section count. Only this stage can
     verify that a model actually generates valid Persian study notes. Use a
     non-sensitive test transcript; expect one generation request per route
@@ -94,7 +94,7 @@ def _safe_base_url(base_url: str) -> str:
 
 
 def _effective_output_tokens(route, settings) -> int | None:
-    """The output budget the bot's own request builder will really send."""
+    """The output budget the application's request builder will really send."""
     try:
         _url, _headers, payload = _build_request_for(route, settings, "", "")
     except Exception:  # noqa: BLE001 - a diagnostic must never abort the probe
@@ -309,7 +309,7 @@ def _check_openai_models(route) -> bool:
 async def _generate(route, settings, text: str) -> bool:
     """One map-style note request against exactly ``route``.
 
-    The request is built, sent and parsed with the bot's own LLM code for
+    The request is built, sent and parsed with the application's LLM code for
     that single route (no failover, no Settings surgery), so a pass proves
     the route's model accepts the real prompt shape and answers with valid,
     schema-conforming Persian notes JSON.

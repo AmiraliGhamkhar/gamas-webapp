@@ -42,7 +42,7 @@ from .textnorm import to_persian_digits
 logger = logging.getLogger(__name__)
 
 #: MIME types the ingestion flow accepts. The PowerPoint MIME list also covers
-#: the slideshow/template variants Telegram clients report for a plain .pptx.
+#: slideshow/template variants some upload clients report for a plain .pptx.
 PDF_MIME = "application/pdf"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -161,8 +161,8 @@ def normalize_mime(mime_type: str | None) -> str:
 def classify_document(filename: str | None, mime_type: str | None) -> str | None:
     """Return ``"pdf" | "docx" | "pptx"`` for an accepted upload, else ``None``.
 
-    MIME wins because it is what Telegram actually reports; the extension is a
-    fallback for clients that send ``application/octet-stream``.
+    MIME wins when available; the extension is a fallback for clients that send
+    ``application/octet-stream``.
     """
     mime = normalize_mime(mime_type)
     if mime == PDF_MIME:

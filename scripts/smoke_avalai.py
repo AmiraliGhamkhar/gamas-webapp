@@ -26,8 +26,8 @@ Three stages, each reported before the next one spends quota:
     — chunking, the editorial compile and the coverage fill — and reports the
     final booklet, so the compile prompt and the gates are exercised too.
 
-Nothing is written to the database, no Telegram client is created, and the API
-key is never printed. Exit code is 1 when any stage fails.
+No database state is written and the API key is never printed. Exit code is 1
+when any stage fails.
 """
 
 from __future__ import annotations
@@ -184,7 +184,7 @@ async def _check_metadata(route, settings) -> bool:
 
 
 async def _generate(route, settings, text: str) -> bool:
-    """One real chunk request, built and parsed by the bot's own code."""
+    """One real chunk request, built and parsed by the application's code."""
     import aiohttp
 
     from gamas.llm import _complete_json_on_route, _usage_summary

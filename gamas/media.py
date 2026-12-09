@@ -391,10 +391,9 @@ def choose_merge_format(
     ``AUDIO_FORMAT_POLICY=auto`` (the default) is a time decision, not a size
     decision: a 2-hour lecture is 230 MB of PCM or 29 MB of Opus, so the PCM
     upload can cost minutes on a shared host while the Opus encode costs
-    seconds. ``egress_bytes_per_second`` is the measured rate of the same job's
-    Telegram download (the only transfer measurement the bot has for free);
-    without it the historical size-only rule applies, which keeps every caller
-    that cannot measure a rate on exactly its previous behaviour.
+    seconds. ``egress_bytes_per_second`` is an optional transfer-rate measurement supplied
+    by the caller; without it the size-only rule applies, preserving behavior
+    for workloads that cannot measure transfer time.
 
     ``wav`` and ``opus`` force one container, still bounded by the budget: a
     policy may not produce a file the temp partition or the provider ceiling

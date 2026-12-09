@@ -50,9 +50,22 @@ class InternalIdentityMigrationTests(unittest.IsolatedAsyncioTestCase):
                 internal_id = rows[0][0]
                 self.assertNotEqual(internal_id, owner)
                 self.assertEqual((rows[0][1], rows[0][2]), ("telegram", str(owner)))
-                self.assertEqual(await db.canonical_user_for_telegram(owner), internal_id)
-                self.assertEqual(await db.legacy_user_for_canonical(internal_id), owner)
-                self.assertIsNone(await db.canonical_user_for_telegram(owner + 10))
+                identity = await db.db.execute_fetchall(
+                    "SELECT user_id FROM user_identities WHERE provider='telegram' AND subject=?",
+                    (str(owner),),
+                )
+                self.assertEqual(identity[0][0], internal_id)
+                legacy_mapping = await db.db.execute_fetchall(
+                    "SELECT legacy_user_id FROM internal_users WHERE id=?", (internal_id,)
+                )
+                self.assertEqual(legacy_mapping[0][0], owner)
+                self.assertEqual(
+                    await db.db.execute_fetchall(
+                        "SELECT user_id FROM user_identities WHERE provider='telegram' AND subject=?",
+                        (str(owner + 10),),
+                    ),
+                    [],
+                )
                 self.assertEqual(await db.available_seconds(owner), 1200)
                 self.assertEqual((await db.study_packs.study_pack_list(owner))[0]["title"], "owned")
                 self.assertEqual(await db.study_packs.study_pack_list(owner + 1), [])

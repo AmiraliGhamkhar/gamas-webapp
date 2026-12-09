@@ -1,4 +1,4 @@
-"""SQLite-backed durable job queue repository (transport-neutral, zero Telegram deps).
+"""SQLite-backed durable job queue repository for the standalone application.
 
 Persists jobs in the ``jobs`` table (migration ``048_durable_jobs.sql``) using
 the repository's shared SQLite WAL connection, serialized ``BEGIN IMMEDIATE``
@@ -59,6 +59,9 @@ ACTIVE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "running", "retry
 CLAIMABLE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "retry_wait"})
 TERMINAL_DURABLE_STATUSES: frozenset[str] = frozenset({"completed", "failed", "cancelled"})
 VALID_JOB_SOURCES: frozenset[str] = frozenset({"web", "system"})
+# The durable queue executes booklet generation only. Presentation and document
+# inputs are extracted/normalized before admission and enter as approved text.
+SUPPORTED_JOB_TYPES: frozenset[str] = frozenset({"text_booklet"})
 
 VALID_JOB_TRANSITIONS: dict[str, frozenset[str]] = {
     "queued": frozenset({"running", "cancelled"}),
@@ -615,8 +618,8 @@ class JobRepository:
         """
         uid = _validate_user_id(user_id)
         jtype = str(job_type or "").strip().lower()
-        if jtype == "media_transcription":
-            raise InvalidJobPayloadError("media_transcription jobs are prohibited; use local TinyASR")
+        if jtype not in SUPPORTED_JOB_TYPES:
+            raise InvalidJobPayloadError(f"unsupported durable job type: {jtype or 'empty'}")
         if not _JOB_TYPE_RE.fullmatch(jtype):
             raise InvalidJobPayloadError(f"invalid job_type: {job_type!r}")
         src = str(source or "web").strip().lower()
@@ -758,8 +761,8 @@ class JobRepository:
         """
         uid = _validate_user_id(user_id)
         jtype = str(job_type or "").strip().lower()
-        if jtype == "media_transcription":
-            raise InvalidJobPayloadError("media_transcription jobs are prohibited; use local TinyASR")
+        if jtype not in SUPPORTED_JOB_TYPES:
+            raise InvalidJobPayloadError(f"unsupported durable job type: {jtype or 'empty'}")
         if not _JOB_TYPE_RE.fullmatch(jtype):
             raise InvalidJobPayloadError(f"invalid job_type: {job_type!r}")
         src = str(source or "web").strip().lower()
@@ -1004,13 +1007,17 @@ class JobRepository:
         token = uuid.uuid4().hex
         filter_params: list[Any] = [now_str]
 
+        allowed_types = set(SUPPORTED_JOB_TYPES)
         if job_types is not None:
-            clean_types = sorted({str(t).strip().lower() for t in job_types if str(t).strip()})
-            if not clean_types:
-                return None
-            placeholders = ",".join("?" for _ in clean_types)
-            filters.append(f"j.job_type IN ({placeholders})")
-            filter_params.extend(clean_types)
+            allowed_types.intersection_update(
+                str(t).strip().lower() for t in job_types if str(t).strip()
+            )
+        clean_types = sorted(allowed_types)
+        if not clean_types:
+            return None
+        placeholders = ",".join("?" for _ in clean_types)
+        filters.append(f"j.job_type IN ({placeholders})")
+        filter_params.extend(clean_types)
 
         if sources is not None:
             clean_sources = sorted({str(s).strip().lower() for s in sources if str(s).strip()})

@@ -537,21 +537,6 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
                 pass
         self.assertIn("discarded uncommitted transaction", logs.output[0])
 
-    async def test_pending_gate_action_is_taken_once_concurrently(self):
-        await self.db.ensure_user(1234)
-        await self.db.save_pending_gate_action(
-            1234, chat_id=1234, message_id=7, kind="callback", callback_data="quiz:go"
-        )
-        results = await asyncio.gather(
-            self.db.take_pending_gate_action(1234),
-            self.db.take_pending_gate_action(1234),
-        )
-        self.assertEqual(sum(result is not None for result in results), 1)
-        self.assertEqual(next(result for result in results if result)["message_id"], 7)
-
-
-
-
     async def test_concurrent_sqlite_wal_reads_and_writes_without_lock_errors(self):
         for uid in range(5000, 5012):
             await self.db.ensure_user(uid)

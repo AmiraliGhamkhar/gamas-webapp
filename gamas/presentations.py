@@ -24,7 +24,6 @@ from lxml import etree
 
 from .config import Settings
 from .media import merge_audio_tracks, needs_transcode, probe_media_many
-from .stt import largest_configured_upload
 from .transcript import RawTranscript, Word, build_document
 
 logger = logging.getLogger(__name__)
@@ -209,7 +208,7 @@ class PresentationNarration:
 
 
 def classify_presentation(filename: str | None, mime_type: str | None) -> str | None:
-    """Return 'native', 'legacy', 'unsupported' or None for a Telegram document."""
+    """Return 'native', 'legacy', 'unsupported' or None for a presentation file."""
     suffix = Path(filename).suffix.lower() if filename else ""
     if suffix in NATIVE_EXTENSIONS:
         return "native"
@@ -1322,16 +1321,10 @@ async def prepare_audio(
             "مدت صدای ادغام‌شدهٔ این ارائه (با فاصله‌های بین کلیپ‌ها) از سقف ربات بیشتر است."
         )
 
-    # The prepared audio exists only to be uploaded to an STT provider, so its
-    # size budget is the tightest of the temp budget, MAX_FILE_SIZE and the
-    # largest ceiling among the *configured* providers. Without this the merge
-    # happily produced a WAV that every configured provider then rejected.
-    stt_ceiling = largest_configured_upload(settings)
-    upload_budget = (
-        settings.max_file_size
-        if stt_ceiling is None
-        else min(settings.max_file_size, stt_ceiling)
-    )
+    # Audio preparation is retained for media decoding/normalization and is
+    # consumed by the local browser recognition workflow; no server STT upload
+    # budget or provider configuration applies here.
+    upload_budget = settings.max_file_size
 
     if len(usable) == 1:
         clip = usable[0]

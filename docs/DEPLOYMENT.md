@@ -20,7 +20,14 @@ Run the environment preflight before starting services:
 python scripts/cpanel_preflight.py --offline
 ```
 
-For provider reachability checks, omit `--offline`. The preflight checks Python/runtime packages, application configuration, storage permissions, the worker lock and media/document tooling. It does not probe Telegram services.
+**Current deployment blocker:** the offline preflight still requires a legacy
+server-side speech-recognition credential, although supported transcription is
+browser-local TinyASR only. Do not configure a recognition provider to bypass
+this stale check. The checked-in audit report records the observed failure;
+remove the stale settings/check and rerun this gate before declaring a
+TinyASR-only deployment ready. The preflight also checks Python/runtime
+packages, storage permissions, the worker lock and media/document tooling; it
+does not contact Telegram services.
 
 Run a one-shot worker smoke check against an isolated test database before production rollout:
 

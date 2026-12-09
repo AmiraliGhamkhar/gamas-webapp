@@ -453,7 +453,6 @@ classify_limit("office_max_chars")        # "DELIVERY"
 | `raw_fallback_max_files` | DELIVERY | `config` |
 | `office_max_chars` | DELIVERY | `config` |
 | `MAX_FILE_SIZE_BYTES` | DELIVERY | `config.DEFAULT_MAX_FILE_SIZE_BYTES` |
-| `telegram_message_chars` | UI | `telegram_text.render_pages` |
 
 The full list with owners and purposes is `gamas.booklet.limits.all_limits()`.
 

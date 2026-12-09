@@ -2,7 +2,7 @@
 
 Run ``python -m scripts.document_chunk_bench``. This intentionally calls the
 chunker directly: large test sizes can exceed the upload extraction limit. It
-does not benchmark PDF parsing, SQLite, model calls, Telegram or live traffic.
+does not benchmark PDF parsing, SQLite, model calls or live traffic.
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@
 ## Approved text-generation routes
 
 For the results-screen and billing behavior after transcription, see
-[Features](FEATURES.md) and [Billing](BILLING.md#transcription-charges).
+[Features](FEATURES.md) and [Billing](BILLING.md#web-booklet-charges).
 
 Only **Gemini**, **AvalAI** and **OpenRouter** are routable. Shared
 OpenAI-compatible HTTP/schema code serves AvalAI and OpenRouter; it does not
@@ -121,8 +121,10 @@ reconciled; absent usage on success retains the full token estimate. Failure
 releases unused tokens and in-flight capacity; request allowances remain
 counted conservatively. Conservative reservations can underutilize budget.
 Bounded transport/compatibility retries still consume provider requests.
-This ledger is separate from user credits: media keeps its existing single
-settlement by transcription duration, regardless of note retries or fallback.
+This LLM quota ledger is separate from user credits. The web product has no
+server media-transcription charge; approved transcript text enters the flat-rate
+booklet job lifecycle documented in [Billing](BILLING.md#web-booklet-charges).
+Legacy duration-based accounting records are retained for history only.
 
 The SQLite circuit breaker opens after three consecutive transient/auth
 failures and permits one recovery probe after cooldown. Invalid requests and
@@ -144,9 +146,9 @@ and grounding/completeness checks are unchanged.
 There is no document-content sensitivity classifier or route gate: the configured
 providers may receive educational source text in the task-specific attempt order.
 This is not de-identification or a consent guarantee. Before a request is built,
-the client removes configured provider/Telegram credentials, values of
-secret-named environment variables, common API/bearer/Telegram token patterns,
-and explicitly labelled password/key/secret assignments from prompt text.
+the client removes configured provider credentials, values of secret-named
+environment variables, common API/bearer token patterns, and explicitly labelled
+password/key/secret assignments from prompt text.
 Names, identifiers, case narratives, email addresses and other ordinary source
 content are otherwise passed through unchanged. Review provider terms and obtain
 any consent your deployment requires; never use live credentials or real user
@@ -255,11 +257,18 @@ configured route, with bounded retries, and **consumes quota**. Use synthetic
 text only. Neither live metadata nor generation probes belong in
 routine CI. Never paste keys, private text or provider bodies into a report.
 
-## Speech-to-text providers
+## Speech recognition boundary
 
-Speech-to-text is a separate pipeline from text generation. Speechmatics is the
-primary route, Deepgram handles non-blocking overflow, and an explicitly
-configured OpenAI-compatible **transcription** endpoint is the last route.
-Persian is the default language. Provider keys, model IDs, endpoint overrides,
-route order and upload limits are maintained once in [`.env.example`](../.env.example).
-This is not a generic LLM route.
+TinyASR in the browser is the only supported speech recognizer. Audio/video is
+decoded and transcribed on-device; source media is not submitted to the backend
+for recognition. Transcript text reaches booklet generation only after the
+user reviews and explicitly submits it. The Persian/English recognizer, model
+storage and offline behavior are documented in [TinyASR](TINYASR.md).
+
+**Repository cleanup remains incomplete:** legacy server-side STT adapters and
+configuration are still present in `gamas/stt.py` and `gamas/config.py`. They
+are not part of the supported product contract and must not be enabled or used
+as a fallback. The current deployment preflight still checks for a server STT
+credential, so a clean TinyASR-only production configuration does not yet pass
+preflight. Treat deployment as blocked until that stale dependency is removed
+and regression-tested; do not add provider credentials to work around it.

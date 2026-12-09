@@ -1,21 +1,9 @@
-"""Speaker diarization, button-driven delivery and the bottom keyboard.
-
-These three features share one acceptance rule: the chat must only ever contain
-what the user asked for. Diarization decides *who* a paragraph belongs to, the
-delivery layer decides *when* an artifact appears, and the reply keyboard decides
-*where* the navigation lives. Each is tested against the promise it makes rather
-than against its implementation.
-"""
+"""Speaker diarization and transcript rendering behavior."""
 
 from __future__ import annotations
 
-import json
 import unittest
 
-from gamas.artifacts import (
-    key_points_of,
-    reference_for,
-)
 from gamas.transcript import (
     MAX_SPEAKERS,
     SPEAKER_UNKNOWN,
@@ -186,23 +174,6 @@ class DiarizedDocumentTests(unittest.TestCase):
         self.assertEqual(document.speakers, 0)
         self.assertFalse(document.diarization_attempted)
         self.assertNotIn("گویندهٔ", document.plain())
-
-
-class ArtifactHelpersTests(unittest.TestCase):
-    def test_reference_format(self):
-        self.assertEqual(reference_for(12), "GMS-12")
-
-    def test_key_points_are_read_from_the_stored_notes(self):
-        notes = json.dumps({"key_points": ["الف", "ب", " "], "summary": "x"})
-        self.assertEqual(key_points_of(notes), ["الف", "ب"])
-
-    def test_unreadable_notes_report_no_key_points(self):
-        self.assertEqual(key_points_of(None), [])
-        self.assertEqual(key_points_of(""), [])
-        self.assertEqual(key_points_of("{not json"), [])
-        self.assertEqual(key_points_of("[1, 2, 3]"), [])
-        self.assertEqual(key_points_of(json.dumps({"key_points": "abc"})), [])
-        self.assertEqual(key_points_of(json.dumps({"key_points": []})), [])
 
 
 class TranscriptDocumentSpeakerRenderingTests(unittest.TestCase):

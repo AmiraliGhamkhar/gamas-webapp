@@ -48,9 +48,6 @@ async def _outline_provider(_session, _settings, *, user, **_kwargs):
 
 def _shipped_settings(tmp_path, **extra):
     env = {
-        "TELEGRAM_BOT_TOKEN": "123:synthetic",
-        "TELEGRAM_API_ID": "1",
-        "TELEGRAM_API_HASH": "synthetic-hash",
         "ADMIN_IDS": "1",
         "SUBSCRIPTION_REQUIRED": "false",
         "AVALAI_API_KEY": "avalai-synthetic",

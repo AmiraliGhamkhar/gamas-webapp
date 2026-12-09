@@ -435,11 +435,11 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_priority_and_per_user_fairness_scheduling(self) -> None:
         # User 1001 queues 3 normal jobs; user 1002 queues 1 normal job; user 1001 queues 1 urgent & 1 low.
-        j_low = (await self.db.jobs.enqueue(user_id=1001, job_type="demo", payload={"n": "low"}, priority=PRIORITY_LOW)).job.job_id
-        j_u1_a = (await self.db.jobs.enqueue(user_id=1001, job_type="demo", payload={"n": "u1a"}, priority=PRIORITY_NORMAL)).job.job_id
-        j_u1_b = (await self.db.jobs.enqueue(user_id=1001, job_type="demo", payload={"n": "u1b"}, priority=PRIORITY_NORMAL)).job.job_id
-        j_u2_a = (await self.db.jobs.enqueue(user_id=1002, job_type="demo", payload={"n": "u2a"}, priority=PRIORITY_NORMAL)).job.job_id
-        j_urgent = (await self.db.jobs.enqueue(user_id=1001, job_type="demo", payload={"n": "urg"}, priority=PRIORITY_URGENT)).job.job_id
+        j_low = (await self.db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={"n": "low"}, priority=PRIORITY_LOW)).job.job_id
+        j_u1_a = (await self.db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={"n": "u1a"}, priority=PRIORITY_NORMAL)).job.job_id
+        j_u1_b = (await self.db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={"n": "u1b"}, priority=PRIORITY_NORMAL)).job.job_id
+        j_u2_a = (await self.db.jobs.enqueue(user_id=1002, job_type="text_booklet", payload={"n": "u2a"}, priority=PRIORITY_NORMAL)).job.job_id
+        j_urgent = (await self.db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={"n": "urg"}, priority=PRIORITY_URGENT)).job.job_id
 
         c1 = await self.db.jobs.claim_next(worker_id="w1", lease_seconds=60)
         assert c1 is not None
@@ -461,7 +461,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         total_jobs = 24
         for i in range(total_jobs):
             uid = 1001 if i % 2 == 0 else 1002
-            await self.db.jobs.enqueue(user_id=uid, job_type="batch", payload={"idx": i})
+            await self.db.jobs.enqueue(user_id=uid, job_type="text_booklet", payload={"idx": i})
 
         # Three independent Database connections on the same WAL file + 3 worker pools.
         db_a = Database(self.db_path)
@@ -486,7 +486,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
                 in_flight.discard(ctx.job_id)
 
         reg = JobHandlerRegistry()
-        reg.register("batch", _handle)
+        reg.register(JOB_TYPE_TEXT_BOOKLET, _handle)
 
         workers = [
             DurableJobWorker(
@@ -522,7 +522,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
     async def test_multiprocess_atomic_claiming_across_os_processes(self) -> None:
         total_jobs = 15
         for i in range(total_jobs):
-            await self.db.jobs.enqueue(user_id=1001, job_type="mp", payload={"i": i})
+            await self.db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={"i": i})
 
         child_code = (
             "import asyncio, json, sys\n"
@@ -564,7 +564,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(set(all_claimed)), total_jobs)
 
     async def test_heartbeat_renews_lease_and_fencing_blocks_zombie_worker(self) -> None:
-        enq = await self.db.jobs.enqueue(user_id=1001, job_type="slow", payload={})
+        enq = await self.db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={})
         real_db = Database(self.db_path)
         await real_db.connect()
         heartbeats_seen: list[str] = []
@@ -579,7 +579,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
             return {"finished": True}
 
         reg = JobHandlerRegistry()
-        reg.register("slow", _slow_handler)
+        reg.register(JOB_TYPE_TEXT_BOOKLET, _slow_handler)
         worker = DurableJobWorker(
             real_db,
             reg,
@@ -605,7 +605,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(set(heartbeats_seen)), 2)
 
         # Direct fencing verification using deterministic clock.
-        await self.db.jobs.enqueue(user_id=1001, job_type="fence", payload={}, max_attempts=3)
+        await self.db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={}, max_attempts=3)
         claim_a = await self.db.jobs.claim_next(worker_id="worker-a", lease_seconds=10.0)
         assert claim_a is not None and claim_a.lease_token is not None
 
@@ -655,8 +655,8 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
                 raise
 
         reg = JobHandlerRegistry()
-        reg.register("hang", _hang)
-        enq = await real_db.jobs.enqueue(user_id=1001, job_type="hang", payload={}, max_attempts=2)
+        reg.register(JOB_TYPE_TEXT_BOOKLET, _hang)
+        enq = await real_db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={}, max_attempts=2)
         worker = DurableJobWorker(
             real_db,
             reg,
@@ -689,8 +689,8 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         await self.db.add_credit(1001, 1200, note="test credit")
         res = await self.db.jobs.enqueue_with_submission(
             user_id=1001,
-            job_type="media",
-            submission_kind="audio",
+            job_type=JOB_TYPE_TEXT_BOOKLET,
+            submission_kind=JOB_TYPE_TEXT_BOOKLET,
             filename="crash.mp3",
             payload={"file_name": "crash.mp3"},
             max_attempts=2,
@@ -807,10 +807,19 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         async def _banned_handler(ctx: JobContext) -> None:
             calls["banned"] += 1
 
-        reg.register("flaky", _flaky)
-        reg.register("always_transient", _always_transient)
-        reg.register("permanent", _permanent)
-        reg.register("banned_job", _banned_handler)
+        async def _dispatch(ctx: JobContext):
+            handlers = {
+                "flaky": _flaky,
+                "always_transient": _always_transient,
+                "permanent": _permanent,
+                "banned": _banned_handler,
+            }
+            handler = handlers[ctx.payload["test_handler"]]
+            return await handler(ctx)
+
+        # The production queue intentionally has one supported type. Test
+        # payloads select isolated behaviors without inventing extra job types.
+        reg.register(JOB_TYPE_TEXT_BOOKLET, _dispatch)
 
         worker = DurableJobWorker(
             self.db,
@@ -827,7 +836,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         )
 
         # 1. Flaky job succeeds on attempt 3 with exponential backoff 10s -> 20s.
-        j_flaky = (await self.db.jobs.enqueue(user_id=1001, job_type="flaky", payload={}, max_attempts=3)).job.job_id
+        j_flaky = (await self.db.jobs.enqueue(user_id=1001, job_type=JOB_TYPE_TEXT_BOOKLET, payload={"test_handler": "flaky"}, max_attempts=3)).job.job_id
         self.assertTrue(await worker.run_once())
         r1 = await self.db.jobs.get(j_flaky)
         assert r1 is not None
@@ -852,7 +861,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r3.parsed_result_reference(), {"attempts": 3})
 
         # 2. Always-transient hits max_attempts=2 and terminates as failed.
-        j_fail = (await self.db.jobs.enqueue(user_id=1001, job_type="always_transient", payload={}, max_attempts=2)).job.job_id
+        j_fail = (await self.db.jobs.enqueue(user_id=1001, job_type=JOB_TYPE_TEXT_BOOKLET, payload={"test_handler": "always_transient"}, max_attempts=2)).job.job_id
         self.assertTrue(await worker.run_once())
         self.clock.advance(10.0)
         self.assertTrue(await worker.run_once())
@@ -864,7 +873,7 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await worker.run_once())
 
         # 3. Permanent error fails immediately on attempt 1 (no retry).
-        j_perm = (await self.db.jobs.enqueue(user_id=1001, job_type="permanent", payload={}, max_attempts=5)).job.job_id
+        j_perm = (await self.db.jobs.enqueue(user_id=1001, job_type=JOB_TYPE_TEXT_BOOKLET, payload={"test_handler": "permanent"}, max_attempts=5)).job.job_id
         self.assertTrue(await worker.run_once())
         rp = await self.db.jobs.get(j_perm)
         assert rp is not None
@@ -872,16 +881,20 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rp.attempts, 1)
         self.assertEqual(calls["permanent"], 1)
 
-        # 4. Unknown job_type fails cleanly on attempt 1.
-        j_unk = (await self.db.jobs.enqueue(user_id=1001, job_type="no_such_type", payload={}, max_attempts=3)).job.job_id
-        self.assertTrue(await worker.run_once())
+        # 4. Unknown types are rejected at admission; a supported type with no
+        # registered handler is failed terminally by the worker.
+        with self.assertRaises(InvalidJobPayloadError):
+            await self.db.jobs.enqueue(user_id=1001, job_type="no_such_type", payload={})
+        j_unk = (await self.db.jobs.enqueue(user_id=1001, job_type=JOB_TYPE_TEXT_BOOKLET, payload={})).job.job_id
+        unknown_worker = DurableJobWorker(self.db, JobHandlerRegistry())
+        self.assertTrue(await unknown_worker.run_once())
         ru = await self.db.jobs.get(j_unk)
         assert ru is not None
         self.assertEqual(ru.status, "failed")
         self.assertEqual(ru.error_code, "unknown_job_type")
 
         # 5. Banned user's already-queued job is cancelled before calling handler.
-        j_ban = (await self.db.jobs.enqueue(user_id=1002, job_type="banned_job", payload={})).job.job_id
+        j_ban = (await self.db.jobs.enqueue(user_id=1002, job_type=JOB_TYPE_TEXT_BOOKLET, payload={"test_handler": "banned"})).job.job_id
         await self.db.set_banned(1002, True)
         self.assertTrue(await worker.run_once())
         rb = await self.db.jobs.get(j_ban)
@@ -1050,9 +1063,9 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
                 return {"done": True}
 
             reg = JobHandlerRegistry()
-            reg.register("fast", _fast)
-            j1 = (await real_db.jobs.enqueue(user_id=1001, job_type="fast", payload={})).job.job_id
-            j2 = (await real_db.jobs.enqueue(user_id=1001, job_type="fast", payload={})).job.job_id
+            reg.register(JOB_TYPE_TEXT_BOOKLET, _fast)
+            j1 = (await real_db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={})).job.job_id
+            j2 = (await real_db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={})).job.job_id
 
             w1 = DurableJobWorker(
                 real_db,
@@ -1086,14 +1099,14 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
                 return {"never": True}
 
             reg2 = JobHandlerRegistry()
-            reg2.register("slow", _slow)
-            js = (await real_db.jobs.enqueue(user_id=1001, job_type="slow", payload={}, max_attempts=2)).job.job_id
+            reg2.register(JOB_TYPE_TEXT_BOOKLET, _slow)
+            js = (await real_db.jobs.enqueue(user_id=1001, job_type="text_booklet", payload={}, max_attempts=2)).job.job_id
             w2 = DurableJobWorker(
                 real_db,
                 reg2,
                 config=WorkerConfig(
                     concurrency=1,
-                    job_types=("slow",),
+                    job_types=(JOB_TYPE_TEXT_BOOKLET,),
                     poll_interval_seconds=0.02,
                     shutdown_grace_seconds=0.08,
                     requeue_on_shutdown=True,

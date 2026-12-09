@@ -390,7 +390,6 @@ _PROMPT_CREDENTIAL_ASSIGNMENT_RE = re.compile(
 )
 _PROMPT_SECRET_TOKEN_RE = re.compile(
     r"(?:Bearer\s+[A-Za-z0-9._~+/=-]{8,}|"
-    r"(?:bot)?\d{5,}:[A-Za-z0-9_-]{20,}|"
     r"sk-(?:nry-|or-v1-)?[A-Za-z0-9_-]{16,}|"
     r"AIza[0-9A-Za-z_-]{20,}|"
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
@@ -436,8 +435,8 @@ def _looks_like_credential_value(value: str) -> bool:
 def _prompt_secret_values(settings: Settings) -> tuple[str, ...]:
     """Configured credentials plus secret-named environment values, longest first.
 
-    Configured provider/Telegram secrets are always removed: they are known
-    credentials whatever their shape. Environment values are removed only when
+    Configured provider secrets are always removed: they are known credentials
+    whatever their shape. Environment values are removed only when
     their *name* says secret **and** their value looks like one.
     """
     values = set(collect_configured_secrets(settings))

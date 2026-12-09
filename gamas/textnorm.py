@@ -146,8 +146,8 @@ def normalize_whitespace(text: str) -> str:
 def normalize_display(text: str) -> str:
     """The normal form used for rendering: letters + horizontal whitespace.
 
-    This is the single entry point the DOCX renderer and the Telegram text
-    renderer should use. It is idempotent, so applying it on an already
+    This is the shared entry point for document rendering and other text
+    consumers. It is idempotent, so applying it on an already
     normalised string is a no-op and cannot be applied twice by accident. Line
     breaks and tabs are preserved; only Persian letter variants and repeated
     horizontal spaces change.

@@ -14,7 +14,7 @@ import { toFa } from "../../lib/format";
  *    borrowing credibility it does not have. The server marks a source verified
  *    only when it carries a title, an institution, an https URL and a known
  *    evidence tier; anything less arrives as `null`.
- * 2. **Never hand the WebView an arbitrary link.** Only an `https:` URL is
+ * 2. **Never hand the browser an arbitrary link.** Only an `https:` URL is
  *    opened, and it opens in a new browser tab like any web citation,
  *    keeps its viewport and back behaviour.
  */

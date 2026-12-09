@@ -67,9 +67,6 @@ async def _noop(*_args, **_kwargs):
 def deployment_env(**overrides):
     """The exact tested profile, plus the credentials a route needs."""
     base = {
-        "TELEGRAM_BOT_TOKEN": "123:abc",
-        "TELEGRAM_API_ID": "42",
-        "TELEGRAM_API_HASH": "hash",
         "ADMIN_IDS": "111",
         "SPEECHMATICS_API_KEY": "sm",
         "GEMINI_API_KEY": "g-key-not-a-secret",

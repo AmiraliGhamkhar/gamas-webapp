@@ -218,7 +218,12 @@ self.addEventListener("fetch", (event) => {
   if (request.headers.get("range")) return;
 
   if (pathname.startsWith("/api/")) {
-    if (blogCacheablePath(pathname)) {
+    // Even nominally public endpoints must not share a cached response when
+    // the request carries credentials. This avoids a future auth-aware blog
+    // response leaking between users through the origin-wide SW cache.
+    const carriesCredentials = request.headers.get("authorization") !== null ||
+      request.headers.get("cookie") !== null;
+    if (blogCacheablePath(pathname) && !carriesCredentials) {
       event.respondWith(networkFirst(request, BLOG_CACHE, NETWORK_TIMEOUT_MS));
     }
     // Every other API route (auth, account, wallet, payments, rewards,

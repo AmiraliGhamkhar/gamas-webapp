@@ -39,58 +39,36 @@ class UsersRepositoryMixin(DatabaseCore):
             )
         return max(0, int(sessions.rowcount or 0)) + max(0, int(otps.rowcount or 0))
 
-    async def canonical_user_for_telegram(self, telegram_id: int) -> int | None:
-        """Resolve a *verified* Telegram identity to the additive internal key.
-
-        This lookup does not authenticate the caller and must never be used to
-        claim an account from an unverified client-supplied ID.
-        """
-        rows = await _rows(
-            self.read_db,
-            "SELECT user_id FROM user_identities WHERE provider = 'telegram' AND subject = ?",
-            (str(telegram_id),),
-        )
-        return int(rows[0][0]) if rows else None
-
-    async def legacy_user_for_canonical(self, user_id: int) -> int | None:
-        """Return the legacy ownership key, if this internal user has one."""
-        rows = await _rows(
-            self.read_db,
-            "SELECT legacy_user_id FROM internal_users WHERE id = ?",
-            (user_id,),
-        )
-        return int(rows[0][0]) if rows and rows[0][0] is not None else None
-
-    async def user_exists(self, telegram_id: int) -> bool:
-        """Whether this Telegram account has ever used the bot."""
+    async def user_exists(self, user_id: int) -> bool:
+        """Whether this application account has a persisted ownership row."""
         rows = await _rows(
             self.read_db,
             "SELECT 1 FROM users WHERE telegram_id = ?",
-            (telegram_id,),
+            (user_id,),
         )
         return bool(rows)
 
     async def ensure_user(
         self,
-        telegram_id: int,
+        user_id: int,
         first_name: str | None = None,
         *,
         username: str | None = None,
         last_name: str | None = None,
     ) -> UserRow:
         """Upsert the user and refresh the identity fields we were given."""
-        if isinstance(telegram_id, bool) or not isinstance(telegram_id, int):
-            raise TypeError("Telegram user IDs must be exact integers")
-        if not -(1 << 63) <= telegram_id < (1 << 63):
-            raise ValueError("Telegram user ID is outside SQLite's int64 range")
+        if isinstance(user_id, bool) or not isinstance(user_id, int):
+            raise TypeError("User IDs must be exact integers")
+        if not -(1 << 63) <= user_id < (1 << 63):
+            raise ValueError("User ID is outside SQLite's int64 range")
         now = iso(self._now())
         await self._write(
             "INSERT OR IGNORE INTO users(telegram_id, joined_at, last_seen_at) "
             "VALUES (?, ?, ?)",
-            (telegram_id, now, now),
+            (user_id, now, now),
         )
         await self.update_identity(
-            telegram_id,
+            user_id,
             first_name=first_name,
             username=username,
             last_name=last_name,
@@ -99,10 +77,10 @@ class UsersRepositoryMixin(DatabaseCore):
             self.read_db,
             "SELECT telegram_id, joined_at, banned, first_name, username "
             "FROM users WHERE telegram_id = ?",
-            (telegram_id,),
+            (user_id,),
         )
         if not row:
-            raise RuntimeError(f"user {telegram_id} vanished after insert")
+            raise RuntimeError(f"user {user_id} vanished after insert")
         return UserRow(
             int(row[0][0]),
             row[0][1],
@@ -149,19 +127,19 @@ class UsersRepositoryMixin(DatabaseCore):
         )
 
     async def set_banned(
-        self, telegram_id: int, banned: bool, *, admin_id: int | None = None
+        self, user_id: int, banned: bool, *, admin_id: int | None = None
     ) -> None:
         now = iso(self._now())
         async with self._transaction():
             await self.db.execute(
                 "UPDATE users SET banned = ? WHERE telegram_id = ?",
-                (int(banned), telegram_id),
+                (int(banned), user_id),
             )
             if banned:
                 await self.db.execute(
                     "UPDATE web_sessions SET revoked_at = ? "
                     "WHERE user_id = ? AND revoked_at IS NULL",
-                    (now, telegram_id),
+                    (now, user_id),
                 )
             if admin_id is not None:
                 await self.db.execute(
@@ -171,181 +149,18 @@ class UsersRepositoryMixin(DatabaseCore):
                         admin_id,
                         "user_banned" if banned else "user_unbanned",
                         "ban flag changed",
-                        telegram_id,
+                        user_id,
                         now,
                     ),
                 )
 
-    async def is_banned(self, telegram_id: int) -> bool:
+    async def is_banned(self, user_id: int) -> bool:
         rows = await _rows(
             self.read_db,
             "SELECT banned FROM users WHERE telegram_id = ?",
-            (telegram_id,),
+            (user_id,),
         )
         return bool(rows and rows[0][0])
-
-    async def set_subscription_state(
-        self,
-        telegram_id: int,
-        status: str,
-        *,
-        verified_at: str | None = None,
-        checked_at: str | None = None,
-    ) -> None:
-        """Record the last observed membership status (observability only)."""
-        await self._write(
-            "UPDATE users SET subscription_status = ?, subscription_verified_at = ?, "
-            "subscription_checked_at = COALESCE(?, subscription_checked_at) "
-            "WHERE telegram_id = ?",
-            (str(status), verified_at, checked_at, telegram_id),
-        )
-
-    async def users_for_membership_sweep(
-        self, limit: int, *, active_since: str
-    ) -> list[int]:
-        """Active, unbanned users ordered by the least-recently-checked first.
-
-        ``subscription_checked_at`` makes the sweep resumable: after a restart
-        it continues with the users whose membership has gone longest without
-        a fresh check instead of starting over at the first id.
-        """
-        rows = await _rows(
-            self.read_db,
-            "SELECT telegram_id FROM users "
-            "WHERE banned = 0 AND last_seen_at >= ? "
-            "ORDER BY (subscription_checked_at IS NOT NULL), "
-            "subscription_checked_at ASC, telegram_id ASC LIMIT ?",
-            (active_since, max(1, int(limit))),
-        )
-        return [int(row[0]) for row in rows]
-
-    async def save_pending_gate_action(
-        self,
-        user_id: int,
-        *,
-        chat_id: int,
-        message_id: int,
-        kind: str,
-        callback_data: str = "",
-    ) -> None:
-        """Remember one blocked request; a newer blocked request replaces it."""
-        await self._write(
-            "INSERT INTO pending_gate_actions"
-            "(user_id, chat_id, message_id, kind, callback_data, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(user_id) DO UPDATE SET chat_id=excluded.chat_id, "
-            "message_id=excluded.message_id, kind=excluded.kind, "
-            "callback_data=excluded.callback_data, created_at=excluded.created_at",
-            (user_id, chat_id, message_id, kind, callback_data, iso(self._now())),
-        )
-
-    async def take_pending_gate_action(self, user_id: int) -> dict[str, Any] | None:
-        """Return and remove the user's pending blocked request, if any."""
-        async with self._transaction():
-            rows = await _rows(
-                self.db,
-                "SELECT user_id, chat_id, message_id, kind, callback_data, created_at "
-                "FROM pending_gate_actions WHERE user_id = ?",
-                (user_id,),
-            )
-            if not rows:
-                return None
-            row = rows[0]
-            await self.db.execute(
-                "DELETE FROM pending_gate_actions WHERE user_id = ?", (user_id,)
-            )
-        return {
-            "user_id": int(row[0]),
-            "chat_id": int(row[1]),
-            "message_id": int(row[2]),
-            "kind": str(row[3]),
-            "callback_data": str(row[4] or ""),
-            "created_at": str(row[5]),
-        }
-
-    async def clear_expired_pending_gate_actions(self, cutoff: str) -> int:
-        """Drop requests older than the resume window; return how many."""
-        rows = await _rows(
-            self.read_db,
-            "SELECT COUNT(*) FROM pending_gate_actions WHERE created_at < ?",
-            (cutoff,),
-        )
-        count = int(rows[0][0]) if rows else 0
-        if count:
-            await self._write(
-                "DELETE FROM pending_gate_actions WHERE created_at < ?", (cutoff,)
-            )
-        return count
-
-    async def user_ids_after(self, last_id: int, limit: int = 500) -> list[int]:
-        rows = await _rows(
-            self.read_db,
-            "SELECT telegram_id FROM users WHERE banned = 0 AND broadcast_hard_fails < 3 "
-            "AND telegram_id > ? ORDER BY telegram_id LIMIT ?",
-            (int(last_id), min(500, max(1, int(limit)))),
-        )
-        return [int(row[0]) for row in rows]
-
-    async def count_broadcast_targets(self, admin_id: int, *, after_id: int = 0) -> int:
-        rows = await _rows(
-            self.read_db,
-            "SELECT COUNT(*) FROM users WHERE banned=0 AND broadcast_hard_fails < 3 "
-            "AND telegram_id > ? AND telegram_id != ?",
-            (int(after_id), int(admin_id)),
-        )
-        return int(rows[0][0])
-
-    async def broadcast_create_run(self, admin_id: int, text_hash: str) -> int:
-        now = iso(self._now())
-        async with self._transaction():
-            cursor = await self.db.execute(
-                "INSERT INTO broadcast_runs(admin_id,text_hash,pages,created_at,updated_at) "
-                "VALUES(?,?,1,?,?)", (int(admin_id), text_hash, now, now),
-            )
-            # A successful INSERT always populates lastrowid.
-            assert cursor.lastrowid is not None
-            return int(cursor.lastrowid)
-
-    async def broadcast_get_run(self, run_id: int) -> dict[str, Any] | None:
-        rows = await _rows(self.read_db, "SELECT * FROM broadcast_runs WHERE id=?", (int(run_id),))
-        return dict(rows[0]) if rows else None
-
-    async def broadcast_checkpoint(self, run_id: int, last_id: int, sent: int, failed: int,
-                                   outcomes: list[tuple[int, str]], status: str = "running") -> None:
-        if status not in ("running", "done", "stopped"):
-            raise ValueError("invalid broadcast status")
-        async with self._transaction():
-            for user_id, outcome in outcomes:
-                if outcome == "success":
-                    await self.db.execute("UPDATE users SET broadcast_hard_fails=0 WHERE telegram_id=?", (int(user_id),))
-                elif outcome == "hard":
-                    await self.db.execute("UPDATE users SET broadcast_hard_fails=broadcast_hard_fails+1 WHERE telegram_id=?", (int(user_id),))
-            await self.db.execute(
-                "UPDATE broadcast_runs SET last_telegram_id=?, sent=?, failed=?, status=?, updated_at=? WHERE id=?",
-                (int(last_id), int(sent), int(failed), status, iso(self._now()), int(run_id)),
-            )
-
-    async def broadcast_recover_runs(self) -> list[dict[str, Any]]:
-        async with self._transaction():
-            rows = await _rows(self.db, "SELECT * FROM broadcast_runs WHERE status='running' ORDER BY id")
-            if rows:
-                await self.db.execute("UPDATE broadcast_runs SET status='stopped', updated_at=? WHERE status='running'", (iso(self._now()),))
-            return [dict(row) for row in rows]
-
-    async def broadcast_resume_run(self, run_id: int, admin_id: int, text_hash: str) -> bool:
-        async with self._transaction():
-            cursor = await self.db.execute(
-                "UPDATE broadcast_runs SET status='running', updated_at=? "
-                "WHERE id=? AND admin_id=? AND text_hash=? AND status='stopped'",
-                (iso(self._now()), int(run_id), int(admin_id), text_hash),
-            )
-            return bool(cursor.rowcount)
-
-    async def user_ids(self) -> list[int]:
-        rows = await _rows(
-            self.read_db, "SELECT telegram_id FROM users ORDER BY telegram_id"
-        )
-        return [int(row[0]) for row in rows]
 
     async def list_users(self, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]:
         now = iso(self._now())

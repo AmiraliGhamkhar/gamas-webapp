@@ -518,7 +518,7 @@ def sanitize_filename_part(value: str, *, max_chars: int = MAX_FILENAME_TITLE_CH
     cleaned = UNSAFE_FILENAME_CHARS.sub(" ", value).strip(" .")
     cleaned = re.sub(r"\s+", " ", cleaned)
     # Truncating can expose a trailing space or dot ("title …" -> "title "), which
-    # Telegram and desktop file managers strip or turn into a confusing extension.
+    # Some download clients and desktop file managers strip or obscure the extension.
     return cleaned[:max_chars].strip(" .")
 
 

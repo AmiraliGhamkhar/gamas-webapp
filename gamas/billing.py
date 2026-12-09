@@ -7,18 +7,18 @@ and one second costs exactly 100/3 credits. The ledger never stores a fraction,
 so :func:`seconds_to_credits` rounds up and :func:`credits_to_seconds` rounds
 down — the user is never charged more time than the credits they hold.
 
-That ratio is the single definition the ledger, the Telegram plan screen
-and the tests share; no screen may invent its own conversion.
+That ratio is the single definition shared by the ledger, the web wallet and
+the tests; no screen may invent its own conversion.
 
 The catalogue in this module is the single source of truth used by the database
-seed/upsert, by the Telegram plan screen, the wallet and the tests, so a price
-or duration can never diverge between the promise and the code.
+seed/upsert, web pricing and wallet flows, and tests, so a price or duration
+cannot diverge between the promise and the code.
 
 An operator may still override any tariff value through the environment (see
 :data:`gamas.config.PLAN_ENV_FIELDS`); the resolved values are what the
-database rows, the UI and the entitlements use. Plans an administrator creates
-or edits from the in-bot panel live in the same ``plans`` table, but they are
-marked ``is_custom`` there and are deliberately outside this catalogue.
+database rows, the UI and the entitlements use. Administrator-managed custom
+plans live in the same ``plans`` table and are deliberately outside this
+catalogue.
 """
 
 from __future__ import annotations
@@ -337,8 +337,8 @@ def round_display_credits(credits: int) -> int:
 def format_credits_number(credits: int | float | None) -> str:
     """The bare grouped credit number, in Persian digits, without the unit.
 
-    Buttons need this: a Telegram inline button label must stay short, so the
-    unit word lives in the surrounding template instead of every label.
+    Compact labels can use this unit-free form when the surrounding UI already
+    supplies the unit word.
     """
     if credits is None:
         return "نامشخص"

@@ -5,7 +5,7 @@ Architecture:
 * :mod:`gamas.db_core` — WAL connection, read-only secondary handle,
   ``BEGIN IMMEDIATE`` write lock, numbered additive migrations, and permissions.
 * :mod:`gamas.db_users` — user accounts, identity, bans, and free tries.
-* :mod:`gamas.db_library` — submissions, transcripts, and Telegram library.
+* :mod:`gamas.db_library` — submissions, transcripts, and user library.
 * :mod:`gamas.db_documents` — owner-scoped study document cache.
 * :mod:`gamas.db_learning` — quizzes (historical flashcard tables are preserved in the schema).
 * :mod:`gamas.db_billing` — append-only ledger, FIFO lots, and holds.

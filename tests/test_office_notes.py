@@ -136,7 +136,7 @@ class OfficeNoteProgressTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings()
 
         async def broken(_name: str) -> None:
-            raise RuntimeError("telegram edit failed")
+            raise RuntimeError("document update failed")
 
         notes, _fallback = await generate_full_booklet(
             self._chunks(),

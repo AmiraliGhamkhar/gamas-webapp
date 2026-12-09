@@ -197,13 +197,12 @@ class FromEnvTests(unittest.TestCase):
 
 
 def note_env(**values):
-    """Telegram plus exactly the note-provider settings a test gives."""
+    """Exactly the note-provider settings a test gives; no transport secrets."""
     base = {
-        "TELEGRAM_BOT_TOKEN": "123:abc",
-        "TELEGRAM_API_ID": "42",
-        "TELEGRAM_API_HASH": "hash",
         "ADMIN_IDS": "111",
-        "SPEECHMATICS_API_KEY": "sm",
+        # The current config checker still treats the dormant legacy STT adapter
+        # as required; the audit records this as a cleanup blocker.
+        "SPEECHMATICS_API_KEY": "synthetic-stt-key",
     }
     base.update(values)
     return base

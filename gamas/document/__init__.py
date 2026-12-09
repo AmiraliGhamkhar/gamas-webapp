@@ -3,7 +3,7 @@
 The pipeline this package supports:
 
     LLM → validated ``StructuredNotes`` → document engine → DOCX + PDF
-        → automated QA → artifact validation → Telegram delivery
+        → automated QA → artifact validation → web application delivery
 
 Division of responsibility, and the reason this package exists:
 
