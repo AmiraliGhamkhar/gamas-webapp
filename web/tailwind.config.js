@@ -1,53 +1,38 @@
 /**
- * The Gamas Web theme.
- *
- * Every value here comes from the Gamas identity documented in
- * `docs/BOOKLET_DESIGN.md` and pinned in `gamas/document/theme.py`
- * (`Palette`): deep navy structure, teal/cyan accent, warm cream paper,
- * ink-black text — and red reserved for warnings, failures and critical
- * distinctions only. Components never hardcode colours (`src/test/design_lint.test.ts`
- * fails the build on a raw hex literal in `src/`).
- *
- * Surface registers (see `web/DESIGN.md`):
- *   chrome  — bg / surface / surface2 / surface3 (navy ink scale)
- *   paper   — paper / paper2 with ink text (study content only)
- *   banner  — banner (booklet navy_700), one per screen at most
+ * Gamas tokens. Palette values are defined once as CSS variables in
+ * `src/index.css`; Tailwind utilities consume those variables. Components must
+ * never carry literal colours — see `src/test/design_lint.test.ts`.
  */
 export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
       colors: {
-        // --- chrome: navy ink scale (darkened from Palette.navy_950…navy_700)
-        bg: "#03181F",
-        surface: "#07242D",
-        surface2: "#0A2F3A",
-        surface3: "#0E3C49",
-        line: "#16414D",
-        line2: "#103843",
-        text: "#EDF4F5",
-        muted: "#9CBAC3",
-        faint: "#70939E",
-        // --- accent: Palette.teal_400 / derived ink
-        brand: "#3FC0CB",
-        brandInk: "#04222A",
-        brandSoft: "#0B3641",
-        // --- paper register: Palette.cream_50 / cream_100 / ink / muted
-        paper: "#FFF9ED",
-        paper2: "#F8F2E6",
-        ink: "#102B36",
-        inkMuted: "#60747C",
-        // ECG trace on paper: Palette.teal_700
-        trace: "#087F8C",
-        // --- status: Palette semantics; red is reserved.
-        ok: "#4ED6A6",
-        okSoft: "#0E2E27",
-        okInk: "#1F8A70",
-        bad: "#FF8A8A",
-        badSoft: "#2E1A1D",
-        badInk: "#A73822",
-        // --- the navy banner register: Palette.navy_700
-        banner: "#0B4658",
+        bg: "rgb(var(--canvas) / <alpha-value>)",
+        surface: "rgb(var(--panel) / <alpha-value>)",
+        surface2: "rgb(var(--panel-2) / <alpha-value>)",
+        surface3: "rgb(var(--panel-3) / <alpha-value>)",
+        line: "rgb(var(--cream) / 0.07)",
+        line2: "rgb(var(--cream) / 0.13)",
+        text: "rgb(var(--cream) / <alpha-value>)",
+        muted: "rgb(var(--muted) / <alpha-value>)",
+        faint: "rgb(var(--faint) / <alpha-value>)",
+        brand: "rgb(var(--teal) / <alpha-value>)",
+        brandInk: "rgb(var(--accent-ink) / <alpha-value>)",
+        brandSoft: "rgb(var(--accent-soft) / <alpha-value>)",
+        paper: "rgb(var(--cream) / <alpha-value>)",
+        paper2: "rgb(var(--paper-2) / <alpha-value>)",
+        ink: "rgb(var(--accent-ink) / <alpha-value>)",
+        inkMuted: "rgb(var(--paper-muted) / <alpha-value>)",
+        trace: "rgb(var(--teal) / <alpha-value>)",
+        marker: "rgb(var(--marker) / <alpha-value>)",
+        ok: "rgb(var(--ok) / <alpha-value>)",
+        okSoft: "rgb(var(--ok-soft) / <alpha-value>)",
+        okInk: "rgb(var(--ok-ink) / <alpha-value>)",
+        bad: "rgb(var(--bad) / <alpha-value>)",
+        badSoft: "rgb(var(--bad-soft) / <alpha-value>)",
+        badInk: "rgb(var(--bad-ink) / <alpha-value>)",
+        banner: "rgb(var(--panel-2) / <alpha-value>)",
       },
       fontFamily: {
         sans: [
@@ -58,17 +43,24 @@ export default {
           "system-ui",
           "sans-serif",
         ],
+        display: ["Lalezar", "Vazirmatn Variable", "sans-serif"],
+      },
+      fontSize: {
+        "display-xl": ["96px", { lineHeight: "1.15" }],
+        "display-l": ["58px", { lineHeight: "1.25" }],
+        "display-m": ["40px", { lineHeight: "1.3" }],
+        title: ["28px", { lineHeight: "1.3" }],
       },
       borderRadius: {
         card: "20px",
-        field: "14px",
+        field: "12px",
+        key: "14px",
         pill: "999px",
       },
       boxShadow: {
-        // The chrome is flat; paper is the one surface allowed to lift.
-        paper: "0 14px 34px -18px rgba(0,0,0,0.65), 0 2px 8px -4px rgba(0,0,0,0.4)",
-        float: "0 -8px 30px -18px rgba(0,0,0,0.9)",
-        brand: "0 10px 24px -14px rgba(63,192,203,0.45)",
+        paper: "0 18px 44px -24px rgba(0, 0, 0, 0.78), 0 4px 12px -8px rgba(0, 0, 0, 0.5)",
+        lift: "0 24px 70px -28px rgba(0, 0, 0, 0.82), 0 8px 24px -14px rgba(0, 0, 0, 0.55)",
+        key: "0 10px 0 rgb(var(--panel-3)), 0 18px 24px -12px rgba(0, 0, 0, 0.75)",
       },
       transitionTimingFunction: {
         smooth: "cubic-bezier(0.22, 0.61, 0.36, 1)",
@@ -86,22 +78,26 @@ export default {
           "0%": { opacity: "0", transform: "translateY(28px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },
         },
-        shimmer: {
-          "0%": { backgroundPosition: "200% 0" },
-          "100%": { backgroundPosition: "-200% 0" },
-        },
-        // The Gamas pulse: one segment of the ECG trace sweeping the line.
         ecg: {
           "0%": { strokeDashoffset: "560" },
           "100%": { strokeDashoffset: "0" },
+        },
+        beamDrift: {
+          "0%": { transform: "translate3d(-1.5%, -1%, 0) rotate(-1deg)" },
+          "100%": { transform: "translate3d(1.5%, 1%, 0) rotate(1deg)" },
+        },
+        paletteIn: {
+          "0%": { opacity: "0", transform: "scale(0.98)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
         },
       },
       animation: {
         rise: "rise 0.28s cubic-bezier(0.22,0.61,0.36,1) both",
         fade: "fade 0.22s ease-out both",
         sheet: "sheet 0.26s cubic-bezier(0.22,0.61,0.36,1) both",
-        shimmer: "shimmer 1.5s linear infinite",
         ecg: "ecg 2.2s linear infinite",
+        "beam-drift": "beamDrift 52s ease-in-out infinite alternate",
+        "palette-in": "paletteIn 160ms ease-out both",
       },
     },
   },

@@ -5,48 +5,97 @@
 @layer base {
   :root {
     color-scheme: dark;
-    /* Respect the device's own safe area (notch, home indicator). */
+    /* RGB channels keep Tailwind's opacity modifiers token-driven. */
+    --canvas: 5 14 17;
+    --panel: 10 23 27;
+    --panel-2: 14 29 34;
+    --panel-3: 19 38 44;
+    --cream: 255 249 237;
+    --muted: 147 166 168;
+    --faint: 95 115 118;
+    --teal: 63 192 203;
+    --accent-ink: 7 18 22;
+    --accent-soft: 15 46 51;
+    --paper-2: 248 242 230;
+    --paper-muted: 79 98 101;
+    --marker: 242 181 68;
+    --ok: 78 214 166;
+    --ok-soft: 15 54 43;
+    --ok-ink: 46 158 126;
+    --bad: 255 138 138;
+    --bad-soft: 54 28 31;
+    --bad-ink: 167 56 34;
+    --hairline: rgb(var(--cream) / 0.07);
+    --hairline-strong: rgb(var(--cream) / 0.13);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --ease-smooth: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --shadow-lift: 0 24px 70px -28px rgb(0 0 0 / 0.82),
+      0 8px 24px -14px rgb(0 0 0 / 0.55);
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
   }
 
   html,
   body,
   #root {
-    height: 100%;
+    min-height: 100%;
+  }
+
+  html {
+    scroll-behavior: smooth;
   }
 
   body {
     margin: 0;
-    /* Navy ink ground from the Gamas palette (see tailwind.config.js). */
-    background-color: #03181f;
-    color: #edf4f5;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background-color: rgb(var(--canvas));
+    color: rgb(var(--cream));
     font-family: "Vazirmatn Variable", "Vazirmatn", "Segoe UI", Tahoma, system-ui,
       sans-serif;
+    font-size: 15px;
+    line-height: 1.8;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     overscroll-behavior-y: none;
   }
 
-  /* Mobile taps should feel like the surface answered, not like a selection. */
-  * {
-    -webkit-tap-highlight-color: transparent;
+  h1,
+  h2,
+  h3 {
+    font-family: "Lalezar", "Vazirmatn Variable", sans-serif;
+    font-weight: 400;
+    line-height: 1.3;
   }
 
   button,
-  input {
+  input,
+  select,
+  textarea {
     font: inherit;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
     color: inherit;
   }
 
   :focus-visible {
-    outline: 2px solid #3fc0cb;
-    outline-offset: 2px;
+    outline: 2px solid rgb(var(--teal));
+    outline-offset: 3px;
     border-radius: 8px;
   }
 
   ::selection {
-    background: rgba(63, 192, 203, 0.28);
+    background: rgb(var(--teal) / 0.28);
+    color: rgb(var(--cream));
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -62,16 +111,123 @@
 }
 
 @layer components {
-  /* --- surface registers (web/DESIGN.md) ---------------------------------- */
-
-  /* Paper: the study-content register — warm cream, ink text, lifted. */
-  .paper {
-    @apply rounded-card bg-paper text-ink shadow-paper;
+  /* Register 01 — Canvas: near-black study chrome. */
+  .canvas {
+    background-color: rgb(var(--canvas));
+    color: rgb(var(--cream));
   }
 
-  /* Every tappable surface answers with the same 2% press, never a bounce. */
+  /* Register 02 — Glass: reserved for command, nav-on-scroll and overlays. */
+  .glass {
+    background: rgb(var(--panel) / 0.78);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: inset 0 1px 0 rgb(var(--cream) / 0.08), var(--shadow-lift);
+    -webkit-backdrop-filter: blur(28px);
+    backdrop-filter: blur(28px);
+  }
+
+  /* Register 03 — Paper: readable study content; the ECG rule sits above it. */
+  .paper {
+    border-radius: 20px;
+    background: rgb(var(--cream));
+    color: rgb(var(--accent-ink));
+    box-shadow: 0 18px 44px -24px rgb(0 0 0 / 0.78),
+      0 4px 12px -8px rgb(0 0 0 / 0.5);
+  }
+
+  /* Register 04 — Key: tactile, pressable feature/action tile. */
+  .key {
+    position: relative;
+    border: 1px solid rgb(var(--cream) / 0.1);
+    border-radius: 14px;
+    background: linear-gradient(160deg, rgb(var(--panel-3)), rgb(var(--panel)) 74%);
+    box-shadow: 0 10px 0 rgb(var(--panel-3)),
+      0 18px 24px -12px rgb(0 0 0 / 0.75),
+      inset 0 1px 0 rgb(var(--cream) / 0.08);
+    transition: transform 140ms var(--ease-smooth), box-shadow 140ms var(--ease-smooth),
+      border-color 140ms var(--ease-smooth);
+  }
+
+  .key:active {
+    transform: translateY(2px);
+    box-shadow: 0 8px 0 rgb(var(--panel-3)),
+      0 13px 19px -12px rgb(0 0 0 / 0.7),
+      inset 0 1px 0 rgb(var(--cream) / 0.08);
+  }
+
+  .key-hot {
+    border-color: rgb(var(--teal) / 0.42);
+    background: linear-gradient(160deg, rgb(var(--accent-soft)), rgb(var(--panel)) 78%);
+    box-shadow: 0 10px 0 rgb(var(--accent-soft)),
+      0 18px 24px -12px rgb(0 0 0 / 0.75),
+      inset 0 1px 0 rgb(var(--teal) / 0.16);
+  }
+
+  /* Register 05 — Hero: atmospheric beams are marketing/empty-state only. */
+  .beams {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    isolation: isolate;
+  }
+
+  .beams::before,
+  .beams::after {
+    position: absolute;
+    inset: -24%;
+    content: "";
+    pointer-events: none;
+  }
+
+  .beams::before {
+    background:
+      linear-gradient(124deg, transparent 26%, rgb(var(--teal) / 0.055) 28%, transparent 35%),
+      linear-gradient(124deg, transparent 48%, rgb(var(--cream) / 0.035) 50%, transparent 55%),
+      linear-gradient(124deg, transparent 69%, rgb(var(--teal) / 0.035) 71%, transparent 76%);
+    animation: beam-drift 52s ease-in-out infinite alternate;
+  }
+
+  .beams::after {
+    background: radial-gradient(ellipse at 53% 38%, rgb(var(--teal) / 0.12), transparent 54%);
+  }
+
+  .hero-glow {
+    position: absolute;
+    width: min(56vw, 44rem);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(var(--teal) / 0.13), transparent 68%);
+    filter: blur(22px);
+    pointer-events: none;
+  }
+
+  .marker-underline {
+    position: relative;
+    z-index: 0;
+    white-space: nowrap;
+  }
+
+  .marker-underline::after {
+    position: absolute;
+    z-index: -1;
+    right: -0.03em;
+    bottom: 0.02em;
+    left: -0.03em;
+    height: 0.24em;
+    content: "";
+    background: rgb(var(--marker) / 0.92);
+    transform: rotate(-1.3deg);
+    transform-origin: center;
+  }
+
   .pressable {
-    @apply transition-transform duration-150 ease-smooth active:scale-[0.985];
+    transition: transform 150ms var(--ease-smooth), color 150ms ease,
+      background-color 150ms ease, border-color 150ms ease;
+  }
+
+  .pressable:active {
+    transform: scale(0.985);
   }
 
   .nums {
@@ -79,16 +235,16 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* List skeletons keep the card rhythm; the sweep carries a faint teal cast. */
   .skeleton {
-    background-image: linear-gradient(
-      90deg,
-      rgba(63, 192, 203, 0.04) 25%,
-      rgba(63, 192, 203, 0.09) 37%,
-      rgba(63, 192, 203, 0.04) 63%
-    );
-    background-size: 200% 100%;
-    @apply animate-shimmer rounded-field bg-surface2;
+    border-radius: 12px;
+    background: rgb(var(--panel-2));
+    animation: skeleton-pulse 1.7s ease-in-out infinite;
+  }
+
+  @keyframes skeleton-pulse {
+    0%,
+    100% { opacity: 0.58; }
+    50% { opacity: 1; }
   }
 
   .no-scrollbar {
@@ -103,12 +259,10 @@
     padding-bottom: calc(var(--safe-bottom) + 0.5rem);
   }
 
-  /* A list that arrives without a hard cut: the stagger is capped in JS. */
   .stagger > * {
     animation: rise 0.3s var(--ease-smooth) both;
   }
 
-  /* Route-level code splitting fallback. */
   .route-loading {
     min-height: 45vh;
     display: flex;
@@ -119,6 +273,7 @@
     opacity: 0.75;
     font-size: 0.9rem;
   }
+
   .route-loading-dot {
     width: 0.75rem;
     height: 0.75rem;
@@ -126,12 +281,24 @@
     background: currentColor;
     animation: route-loading-pulse 1.1s ease-in-out infinite;
   }
+
   @keyframes route-loading-pulse {
     0%, 100% { transform: scale(0.7); opacity: 0.5; }
     50% { transform: scale(1); opacity: 1; }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .route-loading-dot { animation: none; }
-  }
 
+  @media (prefers-reduced-motion: reduce) {
+    .beams::before,
+    .key,
+    .route-loading-dot,
+    .skeleton {
+      animation: none;
+      transition: none;
+    }
+
+    .key:active,
+    .pressable:active {
+      transform: none;
+    }
+  }
 }
