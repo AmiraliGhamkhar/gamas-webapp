@@ -5,6 +5,7 @@ import "@fontsource/lalezar/arabic-400.css";
 import "@fontsource/lalezar/latin-400.css";
 import "./index.css";
 import "./styles/website.css";
+import "./styles/app.css";
 import App from "./App";
 
 createRoot(document.getElementById("root")!).render(

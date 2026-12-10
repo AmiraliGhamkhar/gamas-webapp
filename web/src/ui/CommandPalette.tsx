@@ -19,17 +19,22 @@ interface PaletteItem {
 
 const SUGGESTIONS: PaletteItem[] = [
   { id: "make-booklet", label: "ساخت جزوه", detail: "از فایل یا متن درس", icon: "doc", to: "/app/library", keywords: "فایل pdf درس", group: "suggestions" },
-  { id: "review-40", label: "۴۰ سؤال مرور", detail: "ادامهٔ مرور سؤال‌ها", icon: "review", to: "/app/review", keywords: "سؤال تمرین", group: "suggestions" },
+  { id: "continue-review", label: "ادامهٔ مرور", detail: "سؤال‌های بسته‌های شما", icon: "review", to: "/app/review", keywords: "سؤال تمرین", group: "suggestions" },
   { id: "summary", label: "خلاصه یک‌صفحه‌ای", detail: "ساخت بستهٔ مطالعاتی", icon: "text", to: "/app/library", keywords: "جزوه خلاصه", group: "suggestions" },
   { id: "transcribe", label: "رونویسی صوت", detail: "پردازش محلی در مرورگر", icon: "audio", to: "/app/tinyasr", keywords: "گفتار صدا", group: "suggestions" },
   { id: "explore", label: "کاوش", detail: "پرسش‌های منبع‌دار", icon: "explore", to: "/app/explore", keywords: "اکسپلور", group: "suggestions" },
 ];
 
 const DESTINATIONS: PaletteItem[] = [
+  { id: "dashboard", label: "داشبورد", icon: "home", to: "/app", group: "destinations" },
   { id: "library", label: "کتابخانه", icon: "library", to: "/app/library", group: "destinations" },
   { id: "review", label: "مرور", icon: "review", to: "/app/review", group: "destinations" },
   { id: "explore-home", label: "کاوش", icon: "explore", to: "/app/explore", group: "destinations" },
+  { id: "transcribe-home", label: "گفتار محلی", icon: "audio", to: "/app/tinyasr", group: "destinations" },
+  { id: "transcribe-models", label: "مدل‌های محلی", icon: "download", to: "/app/tinyasr-models", group: "destinations" },
   { id: "wallet", label: "کیف پول", icon: "wallet", to: "/app/wallet", group: "destinations" },
+  { id: "rewards", label: "جوایز و پاداش", icon: "gift", to: "/app/rewards", group: "destinations" },
+  { id: "referrals", label: "دعوت دوستان", icon: "send", to: "/app/referrals", group: "destinations" },
   { id: "profile", label: "پروفایل", icon: "account", to: "/app/profile", group: "destinations" },
 ];
 
@@ -284,7 +289,7 @@ export function CommandPalette({
             <strong className="font-display nums">{creditSeconds === null ? "—" : formatCredit(creditSeconds)}</strong>
           </span>
           <span className="command-hints">
-            <span><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></span>
+            <span dir="ltr"><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></span>
             <span><Kbd>↑</Kbd><Kbd>↓</Kbd></span>
             <span><Kbd>↵</Kbd><span>انتخاب</span></span>
           </span>

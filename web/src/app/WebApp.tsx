@@ -5,6 +5,7 @@ import { RequireAuth } from "../auth/RequireAuth";
 import { PublicLayout } from "../layouts/PublicLayout";
 import { HomePage } from "../pages/HomePage";
 import { PwaControls } from "../pwa/PwaControls";
+import { CommandPaletteProvider } from "../ui/CommandPaletteProvider";
 
 // Route-level code splitting: every screen behind the landing route loads
 // on demand, so first paint never pays for admin or TinyASR code. TinyASR's
@@ -132,75 +133,77 @@ export function WebApp() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Suspense fallback={<RouteFallback />}>
-          <Routes>
-            <Route element={<PublicLayout />}>
-              <Route index element={<HomePage />} />
-              <Route path="en" element={<HomePage />} />
-              <Route path="features" element={<FeaturesPage />} />
-              <Route path="pricing" element={<PricingPage />} />
-              <Route path="faq" element={<FaqPage />} />
-              <Route path="blog" element={<BlogIndex />} />
-              <Route path="blog/:slug" element={<BlogArticle />} />
-              {/* Public/local route remains available offline when server auth cannot restore. */}
-              <Route path="transcribe" element={<TinyAsrTranscribePage />} />
-              <Route path="transcribe/models" element={<TinyAsrModelsPage />} />
-              <Route path="login" element={<LoginPage />} />
-              <Route path="register" element={<RegisterPage />} />
-              <Route path="recovery" element={<RecoveryPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
+        <CommandPaletteProvider>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route element={<PublicLayout />}>
+                <Route index element={<HomePage />} />
+                <Route path="en" element={<HomePage />} />
+                <Route path="features" element={<FeaturesPage />} />
+                <Route path="pricing" element={<PricingPage />} />
+                <Route path="faq" element={<FaqPage />} />
+                <Route path="blog" element={<BlogIndex />} />
+                <Route path="blog/:slug" element={<BlogArticle />} />
+                {/* Public/local route remains available offline when server auth cannot restore. */}
+                <Route path="transcribe" element={<TinyAsrTranscribePage />} />
+                <Route path="transcribe/models" element={<TinyAsrModelsPage />} />
+                <Route path="login" element={<LoginPage />} />
+                <Route path="register" element={<RegisterPage />} />
+                <Route path="recovery" element={<RecoveryPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
 
-            <Route
-              path="/app"
-              element={
-                <RequireAuth>
-                  <AppLayout />
-                </RequireAuth>
-              }
-            >
-              <Route index element={<DashboardPage />} />
-              <Route path="library" element={<LibraryPage />} />
-              <Route path="review" element={<ReviewPage />} />
-              <Route path="explore" element={<ExplorePage />} />
-              <Route path="tinyasr" element={<TinyAsrTranscribePage />} />
-              <Route path="tinyasr-models" element={<TinyAsrModelsPage />} />
-              <Route path="wallet" element={<WalletPage />} />
-              <Route path="rewards" element={<RewardsPage />} />
-              <Route path="referrals" element={<ReferralsPage />} />
-              <Route path="profile" element={<ProfilePage />} />
-            </Route>
+              <Route
+                path="/app"
+                element={
+                  <RequireAuth>
+                    <AppLayout />
+                  </RequireAuth>
+                }
+              >
+                <Route index element={<DashboardPage />} />
+                <Route path="library" element={<LibraryPage />} />
+                <Route path="review" element={<ReviewPage />} />
+                <Route path="explore" element={<ExplorePage />} />
+                <Route path="tinyasr" element={<TinyAsrTranscribePage />} />
+                <Route path="tinyasr-models" element={<TinyAsrModelsPage />} />
+                <Route path="wallet" element={<WalletPage />} />
+                <Route path="rewards" element={<RewardsPage />} />
+                <Route path="referrals" element={<ReferralsPage />} />
+                <Route path="profile" element={<ProfilePage />} />
+              </Route>
 
-            <Route path="/dashboard" element={<Navigate to="/app" replace />} />
-            <Route path="/dashboard/*" element={<Navigate to="/app" replace />} />
+              <Route path="/dashboard" element={<Navigate to="/app" replace />} />
+              <Route path="/dashboard/*" element={<Navigate to="/app" replace />} />
 
-            {/* Administrative dashboard: the guard only renders the shell for
-                admin sessions — every API call inside re-checks the role. */}
-            <Route
-              path="/admin"
-              element={
-                <RequireAuth adminOnly>
-                  <AdminLayout />
-                </RequireAuth>
-              }
-            >
-              <Route index element={<AdminOverviewPage />} />
-              <Route path="users" element={<AdminUsersPage />} />
-              <Route path="jobs" element={<AdminJobsPage />} />
-              <Route path="payments" element={<AdminPaymentsPage />} />
-              <Route path="credits" element={<AdminCreditsPage />} />
-              <Route path="blog" element={<AdminBlogListPage />} />
-              <Route path="blog/new" element={<AdminBlogEditorPage />} />
-              <Route path="blog/:id" element={<AdminBlogEditorPage />} />
-              <Route path="explore" element={<AdminPage />} />
-              <Route path="reports" element={<AdminReportsPage />} />
-              <Route path="status" element={<AdminStatusPage />} />
-              <Route path="audit" element={<AdminAuditPage />} />
-              <Route path="*" element={<AdminOverviewPage />} />
-            </Route>
-          </Routes>
-        </Suspense>
-        <PwaControls />
+              {/* Administrative dashboard: the guard only renders the shell for
+                  admin sessions — every API call inside re-checks the role. */}
+              <Route
+                path="/admin"
+                element={
+                  <RequireAuth adminOnly>
+                    <AdminLayout />
+                  </RequireAuth>
+                }
+              >
+                <Route index element={<AdminOverviewPage />} />
+                <Route path="users" element={<AdminUsersPage />} />
+                <Route path="jobs" element={<AdminJobsPage />} />
+                <Route path="payments" element={<AdminPaymentsPage />} />
+                <Route path="credits" element={<AdminCreditsPage />} />
+                <Route path="blog" element={<AdminBlogListPage />} />
+                <Route path="blog/new" element={<AdminBlogEditorPage />} />
+                <Route path="blog/:id" element={<AdminBlogEditorPage />} />
+                <Route path="explore" element={<AdminPage />} />
+                <Route path="reports" element={<AdminReportsPage />} />
+                <Route path="status" element={<AdminStatusPage />} />
+                <Route path="audit" element={<AdminAuditPage />} />
+                <Route path="*" element={<AdminOverviewPage />} />
+              </Route>
+            </Routes>
+          </Suspense>
+          <PwaControls />
+        </CommandPaletteProvider>
       </BrowserRouter>
     </AuthProvider>
   );

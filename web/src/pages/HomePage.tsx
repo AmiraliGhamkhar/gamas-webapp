@@ -20,6 +20,10 @@ function MarkedWord({ children }: { children: ReactNode }) {
 
 export function HomePage() {
   const english = useLocation().pathname === "/en";
+  const shortcutKey =
+    typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform)
+      ? "⌘"
+      : "Ctrl";
   return (
     <>
       <link rel="preload" as="image" href={gamasIconCutoutWebp} type="image/webp" />
@@ -74,7 +78,7 @@ export function HomePage() {
                 <i className="launcher-led" aria-hidden="true" />
                 {english ? "Study workspace" : "فضای کار مطالعه"}
               </span>
-              <span><Kbd>{english ? "Ctrl" : "⌘"}</Kbd> <Kbd>K</Kbd></span>
+              <span dir="ltr"><Kbd>{shortcutKey}</Kbd> <Kbd>K</Kbd></span>
             </div>
             <div className="launcher-body">
               <div className="launcher-file">

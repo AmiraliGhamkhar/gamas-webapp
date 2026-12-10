@@ -412,7 +412,7 @@ export function WalletPage() {
             <Button
               variant="ghost"
               onClick={() => setCallbackBanner(null)}
-              className="min-h-[32px] px-2.5 text-xs"
+              className="min-h-[44px] px-2.5 text-xs"
             >
               بستن
             </Button>
@@ -512,7 +512,7 @@ export function WalletPage() {
                             variant="secondary"
                             disabled={busy || creatingOrder}
                             onClick={() => void handleVerifyOrder(openOrder.payment_id)}
-                            className="min-h-[36px] px-3 text-xs"
+                            className="min-h-[44px] px-3 text-xs"
                           >
                             {busy ? "در حال بررسی…" : "استعلام وضعیت"}
                           </Button>
@@ -522,7 +522,7 @@ export function WalletPage() {
                             variant="danger"
                             disabled={busy || creatingOrder}
                             onClick={() => void handleCancelOrder(openOrder.payment_id)}
-                            className="min-h-[36px] px-3 text-xs"
+                            className="min-h-[44px] px-3 text-xs"
                           >
                             لغو
                           </Button>

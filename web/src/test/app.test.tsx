@@ -273,6 +273,43 @@ describe("Gamas workspace", () => {
     expect(await screen.findByText("۳")).toBeTruthy();
   });
 
+  it("labels the TinyASR model manager in the workspace breadcrumb", async () => {
+    installFetch();
+    visit("/app/tinyasr-models");
+    expect(
+      await screen.findByRole("heading", { name: "مدیریت مدل‌های محلی TinyASR" }),
+    ).toBeTruthy();
+    expect(document.querySelector(".workspace-breadcrumb strong")?.textContent).toBe(
+      "مدل‌های محلی",
+    );
+  });
+
+  it("opens the global command palette with Ctrl-K and navigates by keyboard", async () => {
+    installFetch();
+    const user = userEvent.setup();
+    visit("/app");
+    await screen.findByText("اعتبار گاماس");
+    await user.keyboard("{Control>}k{/Control}");
+
+    const dialog = await screen.findByRole("dialog", { name: "فرمان‌های گاماس" });
+    const search = within(dialog).getByRole("combobox", { name: "جست‌وجو در فرمان‌ها" });
+    await user.type(search, "کیف پول");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { name: "کیف پول" })).toBeTruthy();
+  });
+
+  it("keeps secondary workspace sections reachable from mobile More navigation", async () => {
+    installFetch();
+    const user = userEvent.setup();
+    visit("/app");
+    await screen.findByText("اعتبار گاماس");
+    await user.click(screen.getByRole("button", { name: "بیشتر" }));
+
+    const moreNavigation = screen.getByRole("navigation", { name: "ابزارها و حساب" });
+    await user.click(within(moreNavigation).getByRole("link", { name: "کیف پول" }));
+    expect(await screen.findByRole("heading", { name: "کیف پول" })).toBeTruthy();
+  });
+
   it("offers retry when the dashboard endpoint fails, then recovers", async () => {
     const failing = new Set(["/api/v1/me"]);
     vi.stubGlobal(
