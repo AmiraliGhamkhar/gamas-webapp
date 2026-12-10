@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><defs>
+  <linearGradient id="tealGlass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3FC0CB" stop-opacity=".95"/><stop offset=".54" stop-color="#0F2E33" stop-opacity=".95"/><stop offset="1" stop-color="#3FC0CB" stop-opacity=".74"/></linearGradient>
+  <linearGradient id="tealEdge" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#FFF9ED" stop-opacity=".82"/><stop offset=".18" stop-color="#3FC0CB"/><stop offset=".58" stop-color="#0F2E33"/><stop offset="1" stop-color="#93A6A8" stop-opacity=".8"/></linearGradient>
+  <linearGradient id="smokedGlass" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#13262C"/><stop offset=".6" stop-color="#0A171B"/><stop offset="1" stop-color="#050E11"/></linearGradient>
+  <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#D9E3DD"/><stop offset=".26" stop-color="#5F7376"/><stop offset=".54" stop-color="#13262C"/><stop offset=".8" stop-color="#93A6A8"/><stop offset="1" stop-color="#223338"/></linearGradient>
+  <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFF9ED"/><stop offset="1" stop-color="#F8F2E6"/></linearGradient>
+  <filter id="shadow" x="-35%" y="-35%" width="170%" height="190%"><feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#050E11" flood-opacity=".62"/></filter>
+  <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+</defs><ellipse cx="256" cy="404" rx="125" ry="17" fill="#3FC0CB" opacity=".12" filter="url(#softGlow)"/><g filter="url(#shadow)">
+    <path d="M210 86h92M225 93v104l-91 137c-19 29 2 67 36 67h172c34 0 55-38 36-67l-91-137V93" fill="url(#smokedGlass)" stroke="url(#chrome)" stroke-width="11" stroke-linejoin="round"/>
+    <path d="M170 315c42-20 128-20 172 0l34 51c7 12-2 27-16 27H152c-14 0-23-15-16-27z" fill="url(#tealGlass)" stroke="#3FC0CB" stroke-opacity=".8" stroke-width="5"/>
+    <path d="M239 96v106l-66 99M284 99v91l33 47" fill="none" stroke="#FFF9ED" stroke-opacity=".56" stroke-width="8" stroke-linecap="round"/>
+    <path d="M202 83h108v29H202z" fill="url(#chrome)" stroke="#FFF9ED" stroke-opacity=".38" stroke-width="5"/>
+  </g></svg>

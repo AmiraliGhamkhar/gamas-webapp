@@ -376,7 +376,7 @@ export function TinyAsrTranscribePage() {
               type="button"
               onClick={() => setLang(code)}
               aria-pressed={lang === code}
-              className={`pressable min-h-[36px] rounded-pill border px-3.5 text-[11px] font-medium ${
+              className={`pressable min-h-[44px] rounded-pill border px-3.5 text-[11px] font-medium ${
                 lang === code
                   ? "border-brand/40 bg-brandSoft text-brand"
                   : "border-line bg-surface text-faint"

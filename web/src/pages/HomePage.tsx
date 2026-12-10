@@ -1,29 +1,246 @@
 import { Link, useLocation } from "react-router-dom";
+import type { ReactNode } from "react";
+import bookletPng from "../assets/marketing/booklet-photo.png";
+import bookletWebp from "../assets/marketing/booklet-photo.webp";
+import micPng from "../assets/marketing/mic-3d.png";
+import micWebp from "../assets/marketing/mic-3d.webp";
+import gamasIconCutoutPng from "../assets/brand/gamas-icon-cutout.png";
+import gamasIconCutoutWebp from "../assets/brand/gamas-icon-cutout.webp";
+import { Beams } from "../ui/Beams";
+import { BentoCard, BentoGrid } from "../ui/BentoGrid";
+import { Icon } from "../ui/Icon";
+import { Kbd } from "../ui/Kbd";
+import { KeyTile } from "../ui/KeyTile";
+
+const waveHeights = [22, 34, 48, 32, 68, 44, 84, 52, 31, 62, 40, 73, 51, 27, 55, 36, 44, 23];
+
+function MarkedWord({ children }: { children: ReactNode }) {
+  return <span className="marker-underline">{children}</span>;
+}
 
 export function HomePage() {
   const english = useLocation().pathname === "/en";
+  const shortcutKey =
+    typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform)
+      ? "⌘"
+      : "Ctrl";
   return (
     <>
-      <section className="site-container hero-grid">
+      <link rel="preload" as="image" href={gamasIconCutoutWebp} type="image/webp" />
+      <section className="site-container hero-grid" aria-labelledby="home-title">
+        <Beams />
+        <span className="hero-glow" aria-hidden="true" style={{ top: "-4rem", left: "12%" }} />
         <div className="hero-copy">
-          <span className="eyebrow"><span className="eyebrow-dot" />{english ? "A considered space for learning" : "گاماس · همراه مسیر یادگیری شما"}</span>
-          <h1>{english ? <>From lectures to <em>lasting knowledge.</em></> : <>از جلسهٔ درس تا <em>یادگیری عمیق‌تر.</em></>}</h1>
-          <p>{english ? "A thoughtful vision for turning learning materials into organized study resources, while keeping the student in control." : "گاماس برای نظم دادن به محتوای آموزشی و ساده‌تر کردن مسیر مطالعه طراحی شده است؛ از متن درس تا مرور آموخته‌ها."}</p>
-          <div className="hero-actions"><Link className="site-button" to="/features">{english ? "Explore the vision" : "آشنایی با امکانات"} <span aria-hidden="true">←</span></Link><Link className="site-button secondary" to="/blog">{english ? "Read the journal" : "مجله آموزشی"}</Link></div>
-          <p className="availability-note">{english ? "The standalone web workspace is available — create an account to begin." : "نسخهٔ مستقل وب گاماس در دسترس است؛ از «ایجاد حساب» شروع کنید."}</p>
-        </div>
-        <div className="hero-visual" aria-label={english ? "Illustration of the intended workflow" : "نمایی مفهومی از مسیر مطالعه"}>
-          <div className="visual-top"><span className="visual-dots"><i /><i /><i /></span><span dir="ltr">GAMAS / LEARNING WORKSPACE</span></div>
-          <div className="visual-body">
-            <div className="visual-label"><span>{english ? "A more focused workflow" : "مسیر مطالعه، در یک نگاه"}</span><span dir="ltr">01 — 03</span></div>
-            <div className="visual-wave" aria-hidden="true">{[26,48,68,42,82,54,92,64,38,72,45,84,60,38,66,32,48,22].map((height, i) => <i key={i} style={{ height: `${height}%` }} />)}</div>
-            <div className="visual-document"><div className="document-top"><span>{english ? "Your learning materials" : "محتوای آموزشی شما"}</span><span dir="ltr">GAMAS</span></div><span className="document-rule long" /><span className="document-rule" /><span className="document-rule medium" /><div className="document-bottom"><span>{english ? "Study" : "مطالعه"}</span><span>{english ? "Review" : "مرور"}</span><span>{english ? "Organize" : "نظم‌دهی"}</span></div></div>
+          <h1 id="home-title">
+            {english ? (
+              <>Your shortcut to any <MarkedWord>booklet.</MarkedWord></>
+            ) : (
+              <>میانبر تو به هر <MarkedWord>جزوه‌ای</MarkedWord>.</>
+            )}
+          </h1>
+          <p>
+            {english
+              ? "Bring in a PDF, slides, notes or a lecture recording. Get a sourced study booklet and review questions, all in one workspace."
+              : "فایل PDF، اسلاید، متن یا صدای درس را وارد کن؛ جزوهٔ منبع‌دار و پرسش‌های مرور را در یک فضای کار بساز."}
+          </p>
+          <div className="hero-actions">
+            <Link className="site-button" to="/register">
+              {english ? "Start studying" : "شروع رایگان"}
+              <span aria-hidden="true">{english ? "→" : "←"}</span>
+            </Link>
+            <Link className="site-button secondary" to="/features">
+              {english ? "See how it works" : "دیدن امکانات"}
+            </Link>
           </div>
-          <div className="visual-foot"><span>{english ? "Conceptual illustration" : "تصویر مفهومی · نمای محصول"}</span><span dir="ltr">GAMAS / 01</span></div>
+          <p className="availability-note">
+            {english
+              ? "Audio transcription runs in your browser; the recording stays on this device."
+              : "رونویسی صوت در مرورگر انجام می‌شود؛ فایل صدا از دستگاه بیرون نمی‌رود."}
+          </p>
+        </div>
+
+        <div className="hero-visual" role="group" aria-label={english ? "A PDF becoming a study booklet" : "تبدیل PDF به جزوهٔ مطالعاتی"}>
+          <picture className="hero-product">
+            <source srcSet={gamasIconCutoutWebp} type="image/webp" />
+            <img
+              className="hero-icon"
+              src={gamasIconCutoutPng}
+              alt={english ? "Teal glass Gamas ECG app icon" : "نشان شیشه‌ای گاماس با خط نوار قلب"}
+              width={1024}
+              height={1024}
+              loading="eager"
+              decoding="async"
+            />
+          </picture>
+          <div className="glass launcher-preview" aria-label={english ? "Product preview" : "پیش‌نمایش فضای کار"}>
+            <div className="launcher-top">
+              <span className="launcher-title">
+                <i className="launcher-led" aria-hidden="true" />
+                {english ? "Study workspace" : "فضای کار مطالعه"}
+              </span>
+              <span dir="ltr"><Kbd>{shortcutKey}</Kbd> <Kbd>K</Kbd></span>
+            </div>
+            <div className="launcher-body">
+              <div className="launcher-file">
+                <div className="launcher-file-head">
+                  <span className="file-mark"><Icon name="doc" size={15} /></span>
+                  <span>
+                    <strong dir="ltr">Cardiac-cycle.pdf</strong>
+                    <small>{english ? "Lecture slides · 18 pages" : "اسلاید درس · ۱۸ صفحه"}</small>
+                  </span>
+                </div>
+                <div className="launcher-wave" aria-hidden="true">
+                  {waveHeights.map((height, index) => <i key={index} style={{ height: `${height}%` }} />)}
+                </div>
+                <div className="launcher-file-lines" aria-hidden="true">
+                  <i /><i /><i /><i />
+                </div>
+              </div>
+              <div className="launcher-output">
+                <div className="launcher-output-head">
+                  <strong>{english ? "Study output" : "خروجی مطالعه"}</strong>
+                  <span>{english ? "Ready" : "آماده"}</span>
+                </div>
+                <div className="launcher-output-row">
+                  <Icon name="library" size={14} />
+                  {english ? "Sourced booklet" : "جزوهٔ منبع‌دار"}
+                </div>
+                <div className="launcher-output-row">
+                  <Icon name="review" size={14} />
+                  {english ? "Review questions" : "پرسش‌های مرور"}
+                </div>
+                <div className="launcher-output-row">
+                  <Icon name="text" size={14} />
+                  {english ? "One-page summary" : "خلاصهٔ یک‌صفحه‌ای"}
+                </div>
+              </div>
+            </div>
+            <div className="launcher-bottom">
+              <span>{english ? "Source references kept with each answer" : "ارجاع منبع کنار هر پاسخ می‌ماند"}</span>
+              <span><Kbd>↵</Kbd> {english ? "Open" : "باز کردن"}</span>
+            </div>
+          </div>
         </div>
       </section>
-      <section className="site-container editorial-strip"><div><span className="section-number" dir="ltr">01 / THE IDEA</span><h2>{english ? "A clearer path from information to insight." : "مسیر روشن‌تر از اطلاعات تا یادگیری"}</h2></div><p>{english ? "Built around the rhythm of studying: collect, organize, and revisit. Explore the design and the work still ahead." : "گردآوری، نظم‌دهی و مرور؛ سه گام ساده برای همراهی با شیوه واقعی مطالعه. با چشم‌انداز محصول و مسیر پیش روی آن آشنا شوید."}</p><Link className="text-link" to="/features">{english ? "Explore features" : "مشاهده امکانات"} ←</Link></section>
-      <section className="journal-band"><div className="site-container journal-inner"><div><span className="section-number" dir="ltr">02 / THE JOURNAL</span><h2>{english ? "Notes for curious minds." : "مجله‌ای برای ذهن‌های کنجکاو"}</h2></div><Link className="site-button light" to="/blog">{english ? "Visit the journal" : "رفتن به مجله"} ←</Link></div></section>
+
+      <section className="site-container home-key-row" aria-label={english ? "Workspace qualities" : "ویژگی‌های فضای کار"}>
+        <KeyTile
+          title={english ? "Sourced" : "مستند"}
+          description={english ? "Study back to the page." : "هر پاسخ تا صفحهٔ منبع."}
+          glyph="↗"
+          to="/features"
+          className="home-key"
+        />
+        <KeyTile
+          title={english ? "Quick" : "سریع"}
+          description={english ? "From material to review." : "از فایل تا مرور درس."}
+          glyph="⌁"
+          hot
+          to="/features"
+          className="home-key"
+        />
+        <KeyTile
+          title={english ? "Private" : "خصوصی"}
+          description={english ? "Audio stays in the browser." : "صدا روی دستگاه می‌ماند."}
+          glyph="◌"
+          to="/transcribe"
+          className="home-key"
+        />
+        <KeyTile
+          title={english ? "Persian-first" : "فارسی"}
+          description={english ? "Built for RTL study material." : "برای محتوای راست‌به‌چپ."}
+          glyph="ع"
+          to="/features"
+          className="home-key"
+        />
+      </section>
+
+      <section className="site-container" aria-labelledby="home-bento-title">
+        <div className="home-section-head">
+          <h2 id="home-bento-title">{english ? "A closer look at the work." : "مطالعه، با جزئیات روشن‌تر."}</h2>
+          <p>
+            {english
+              ? "Keep the original material, the generated booklet and each source reference close together."
+              : "محتوای اصلی، جزوهٔ ساخته‌شده و ارجاع هر پرسش را کنار هم نگه دار."}
+          </p>
+        </div>
+        <BentoGrid className="home-bento-grid">
+          <BentoCard className="bento-card bento-review">
+            <div>
+              <h3>{english ? "Review with context." : "مرور با ارجاع."}</h3>
+              <p>{english ? "Each question stays connected to its source page." : "هر پرسش به صفحه‌ای که از آن آمده وصل می‌ماند."}</p>
+            </div>
+            <div className="paper-question">
+              <p>{english ? "Where is the mitral valve located?" : "دریچهٔ میترال بین کدام حفره‌ها قرار دارد؟"}</p>
+              <div className="paper-choice-list" aria-label={english ? "Example answers" : "گزینه‌های نمونه"}>
+                <span className="paper-choice">{english ? "Right atrium and ventricle" : "دهلیز راست و بطن راست"}</span>
+                <span className="paper-choice is-correct">{english ? "Left atrium and ventricle" : "دهلیز چپ و بطن چپ"}</span>
+                <span className="paper-choice">{english ? "Left and right ventricles" : "بطن چپ و راست"}</span>
+                <span className="paper-choice">{english ? "Aorta and left ventricle" : "آئورت و بطن چپ"}</span>
+              </div>
+              <small>{english ? "Sample lecture PDF · page 12" : "نمونهٔ آموزشی · صفحهٔ ۱۲"}</small>
+            </div>
+          </BentoCard>
+
+          <BentoCard className="bento-card bento-booklet">
+            <div>
+              <h3>{english ? "A booklet you can read." : "جزوه‌ای برای خواندن."}</h3>
+              <p>{english ? "Warm paper, clear structure and references that remain visible." : "ساختار روشن و ارجاع‌هایی که در متن دیده می‌شوند."}</p>
+            </div>
+            <picture>
+              <source srcSet={bookletWebp} type="image/webp" />
+              <img
+                src={bookletPng}
+                alt={english ? "Open cream study booklet on an ink desk" : "جزوهٔ چاپی باز روی میز تیره"}
+                width={1376}
+                height={768}
+                loading="lazy"
+                decoding="async"
+              />
+            </picture>
+          </BentoCard>
+
+          <BentoCard className="bento-card bento-transcribe">
+            <div>
+              <h3>{english ? "Transcribe on-device." : "رونویسی، روی دستگاه."}</h3>
+              <p>{english ? "TinyASR turns a lecture recording into editable text in your browser." : "TinyASR صدای درس را در مرورگر به متن قابل ویرایش تبدیل می‌کند."}</p>
+            </div>
+            <picture className="bento-mic">
+              <source srcSet={micWebp} type="image/webp" />
+              <img
+                src={micPng}
+                alt={english ? "Frosted teal glass microphone" : "میکروفون شیشه‌ای فیروزه‌ای"}
+                width={1024}
+                height={1024}
+                loading="lazy"
+                decoding="async"
+              />
+            </picture>
+          </BentoCard>
+
+          <BentoCard className="bento-card bento-privacy">
+            <div>
+              <h3>{english ? "Audio stays here." : "صدا از مرورگر بیرون نمی‌رود."}</h3>
+              <p>{english ? "The recording is processed locally; only the text you choose to save remains in the workspace." : "فایل صدا محلی پردازش می‌شود؛ فقط متنی که ذخیره می‌کنی در فضای کار می‌ماند."}</p>
+              <Link className="text-link" to="/transcribe">{english ? "Explore transcription" : "آشنایی با رونویسی"} <span aria-hidden="true">←</span></Link>
+            </div>
+            <div className="bento-privacy-icon" aria-hidden="true"><Icon name="lock" size={24} /></div>
+          </BentoCard>
+        </BentoGrid>
+      </section>
+
+      <section className="home-journal">
+        <div className="site-container journal-inner">
+          <div>
+            <h2>{english ? "Notes for the next study session." : "یادداشت‌هایی برای جلسهٔ بعدی مطالعه."}</h2>
+            <p>{english ? "Read the Gamas journal on learning, research and study practice." : "یادداشت‌های مجلهٔ گاماس دربارهٔ یادگیری، پژوهش و شیوهٔ مطالعه."}</p>
+          </div>
+          <Link className="site-button secondary" to="/blog">
+            {english ? "Open the journal" : "رفتن به مجله"}
+            <span aria-hidden="true">←</span>
+          </Link>
+        </div>
+      </section>
     </>
   );
 }

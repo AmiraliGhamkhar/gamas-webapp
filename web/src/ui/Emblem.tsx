@@ -1,17 +1,25 @@
 /**
- * Topic emblems from the booklet asset set (`assets/booklet/icons/`, the same
- * illustrations the covers use). Empty states show a real piece of the brand
- * instead of the generic circle-badge-icon cliché.
+ * Topic emblems from the Gamas booklet asset set. Each 3D-style render has an
+ * SVG source, a WebP delivery image and a PNG fallback for older browsers.
  */
-import bone from "../assets/emblems/bone.png";
-import book from "../assets/emblems/book.png";
-import capsule from "../assets/emblems/capsule.png";
-import chart from "../assets/emblems/chart.png";
-import cross from "../assets/emblems/cross.png";
-import flask from "../assets/emblems/flask.png";
-import heart from "../assets/emblems/heart.png";
-import leaf from "../assets/emblems/leaf.png";
-import network from "../assets/emblems/network.png";
+import bonePng from "../assets/emblems/bone.png";
+import boneWebp from "../assets/emblems/bone.webp";
+import bookPng from "../assets/emblems/book.png";
+import bookWebp from "../assets/emblems/book.webp";
+import capsulePng from "../assets/emblems/capsule.png";
+import capsuleWebp from "../assets/emblems/capsule.webp";
+import chartPng from "../assets/emblems/chart.png";
+import chartWebp from "../assets/emblems/chart.webp";
+import crossPng from "../assets/emblems/cross.png";
+import crossWebp from "../assets/emblems/cross.webp";
+import flaskPng from "../assets/emblems/flask.png";
+import flaskWebp from "../assets/emblems/flask.webp";
+import heartPng from "../assets/emblems/heart.png";
+import heartWebp from "../assets/emblems/heart.webp";
+import leafPng from "../assets/emblems/leaf.png";
+import leafWebp from "../assets/emblems/leaf.webp";
+import networkPng from "../assets/emblems/network.png";
+import networkWebp from "../assets/emblems/network.webp";
 
 export type EmblemName =
   | "bone"
@@ -24,16 +32,16 @@ export type EmblemName =
   | "leaf"
   | "network";
 
-const EMBLEMS: Record<EmblemName, string> = {
-  bone,
-  book,
-  capsule,
-  chart,
-  cross,
-  flask,
-  heart,
-  leaf,
-  network,
+const EMBLEMS: Record<EmblemName, { png: string; webp: string }> = {
+  bone: { png: bonePng, webp: boneWebp },
+  book: { png: bookPng, webp: bookWebp },
+  capsule: { png: capsulePng, webp: capsuleWebp },
+  chart: { png: chartPng, webp: chartWebp },
+  cross: { png: crossPng, webp: crossWebp },
+  flask: { png: flaskPng, webp: flaskWebp },
+  heart: { png: heartPng, webp: heartWebp },
+  leaf: { png: leafPng, webp: leafWebp },
+  network: { png: networkPng, webp: networkWebp },
 };
 
 export function Emblem({
@@ -43,15 +51,21 @@ export function Emblem({
   name: EmblemName;
   size?: number;
 }) {
+  const asset = EMBLEMS[name];
   return (
-    <img
-      src={EMBLEMS[name]}
-      alt=""
-      aria-hidden="true"
-      width={size}
-      height={size}
-      className="h-auto w-auto select-none"
-      style={{ width: size, height: size }}
-    />
+    <picture className="relative z-10 block shrink-0">
+      <source srcSet={asset.webp} type="image/webp" />
+      <img
+        src={asset.png}
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        loading="lazy"
+        decoding="async"
+        className="select-none object-contain"
+        style={{ width: size, height: size }}
+      />
+    </picture>
   );
 }

@@ -110,7 +110,7 @@ export function SourcePanel({
               onClick={() => {
                 openExternal(verifiedUrl);
               }}
-              className="pressable mt-0.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-pill border border-trace/40 px-3 text-[11px] font-medium text-trace"
+              className="pressable mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border border-trace/40 px-3 text-[11px] font-medium text-trace"
             >
               <Icon name="forward" size={13} />
               مشاهده منبع

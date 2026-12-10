@@ -6,11 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/build-sw.mjs",
+    "assets:generate": "node scripts/generate-brand-assets.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/vazirmatn": "^5.3.0",
+    "@fontsource/lalezar": "^5.3.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.7"
@@ -27,6 +29,7 @@
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^25.0.1",
     "postcss": "^8.4.49",
+    "sharp": "^0.35.6",
     "tailwindcss": "^3.4.15",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",

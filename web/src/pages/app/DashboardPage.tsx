@@ -1,9 +1,11 @@
 import { useNavigate } from "react-router-dom";
-import { api, MeResponse, PlanSummaryResponse } from "../../services/api";
+import { api, type MeResponse, type PlanSummaryResponse } from "../../services/api";
 import { formatDate, formatNumber, splitCredit, toFa } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
-import { Icon } from "../../ui/Icon";
-import { Banner, Chip, Group, Row, ScreenHeader } from "../../ui/primitives";
+import { BentoCard, BentoGrid } from "../../ui/BentoGrid";
+import { Icon, type IconName } from "../../ui/Icon";
+import { KeyTile } from "../../ui/KeyTile";
+import { Button, Banner, ScreenHeader } from "../../ui/primitives";
 import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
 /**
@@ -20,7 +22,7 @@ export function DashboardPage() {
   if (me.loading && !me.data) return <ListSkeleton rows={3} />;
   if (!me.data) {
     return (
-      <div className="space-y-4">
+      <div className="workspace-page space-y-4">
         <ScreenHeader title="داشبورد" />
         <ErrorState message={me.error ?? "خطای نامشخص"} onRetry={me.reload} />
       </div>
@@ -32,7 +34,7 @@ export function DashboardPage() {
   const unlimited = Boolean(plan.data?.unlimited);
 
   return (
-    <div className="space-y-5">
+    <div className="workspace-page space-y-6">
       <ScreenHeader
         title="داشبورد"
         subtitle={
@@ -52,111 +54,124 @@ export function DashboardPage() {
         </InlineNote>
       )}
 
-      <Banner>
-        <div className="flex items-start justify-between gap-3">
+      <Banner className="dashboard-credit-banner">
+        <div className="dashboard-credit-main">
           <div>
-            <p className="text-xs text-paper/70">اعتبار گاماس</p>
-            <p className="mt-1.5 flex items-baseline gap-1.5">
-              <span className="nums text-[30px] font-semibold leading-none text-paper">
-                {unlimited ? "نامحدود" : credit.value}
-              </span>
+            <p className="dashboard-overline">اعتبار گاماس</p>
+            <p className="dashboard-credit-value">
+              <span className="nums">{unlimited ? "نامحدود" : credit.value}</span>
               {!unlimited && (
-                <span className="text-xs text-paper/70">
+                <span className="dashboard-credit-unit">
                   {credit.unit}
                   {credit.rest ? ` و ${credit.rest}` : ""}
                 </span>
               )}
             </p>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            icon="wallet"
             onClick={() => navigate("/app/wallet")}
-            className="pressable -mt-1 inline-flex items-center gap-1.5 rounded-pill border border-brand/40 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brandSoft"
+            className="dashboard-wallet-action"
           >
-            <Icon name="wallet" size={15} />
             کیف پول
-          </button>
+          </Button>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 pb-1.5 text-[11px] text-paper/70">
+        <div className="dashboard-credit-meta">
           <span>
-            امتیاز پاداش: <span className="nums">{formatNumber(user.reward_points)}</span>
+            امتیاز پاداش: <bdi className="nums">{formatNumber(user.reward_points)}</bdi>
           </span>
           {plan.data?.plan && !unlimited && (
             <>
-              <span aria-hidden>·</span>
+              <span aria-hidden="true">·</span>
               <span>
-                بستهٔ <span className="nums">{toFa(plan.data.plan.hours ?? 0)}</span> ساعته
+                بستهٔ <bdi className="nums">{toFa(plan.data.plan.hours ?? 0)}</bdi> ساعته
               </span>
             </>
           )}
           {plan.data && !plan.data.plan && !unlimited && (
             <>
-              <span aria-hidden>·</span>
+              <span aria-hidden="true">·</span>
               <span>بستهٔ فعالی ندارید</span>
             </>
           )}
         </div>
       </Banner>
 
-      {/* Partial results: each summary card owns its loading/error state. */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <SummaryCard
-          label="اعتبار باقی‌مانده"
-          loading={plan.loading && !plan.data}
-          error={plan.error && !plan.data ? plan.error : null}
-          onRetry={plan.reload}
-          value={
-            plan.data
-              ? unlimited
-                ? "نامحدود"
-                : `${formatNumber(Math.floor(plan.data.credit_seconds / 60))} دقیقه`
-              : "—"
-          }
-        />
-        <SummaryCard
-          label="امتیاز پاداش"
-          loading={me.loading && !me.data}
-          error={null}
-          onRetry={me.reload}
-          value={formatNumber(user.reward_points)}
-        />
-        <SummaryCard
-          label="دوستان دعوت‌شده"
-          loading={refs.loading && !refs.data}
-          error={refs.error && !refs.data ? refs.error : null}
-          onRetry={refs.reload}
-          value={refs.data ? toFa(refs.data.invited_count) : "—"}
-        />
-      </div>
+      <section className="workspace-section" aria-label="خلاصهٔ حساب">
+        <div className="workspace-section-heading">
+          <h2>خلاصهٔ حساب</h2>
+          <p>اعتبار، پاداش و دعوت‌ها</p>
+        </div>
+        <BentoGrid className="dashboard-summary-grid">
+          <SummaryCard
+            icon="clock"
+            label="اعتبار باقی‌مانده"
+            loading={plan.loading && !plan.data}
+            error={plan.error && !plan.data ? plan.error : null}
+            onRetry={plan.reload}
+            value={
+              plan.data
+                ? unlimited
+                  ? "نامحدود"
+                  : `${formatNumber(Math.floor(plan.data.credit_seconds / 60))} دقیقه`
+                : "—"
+            }
+          />
+          <SummaryCard
+            icon="gift"
+            label="امتیاز پاداش"
+            loading={me.loading && !me.data}
+            error={null}
+            onRetry={me.reload}
+            value={formatNumber(user.reward_points)}
+          />
+          <SummaryCard
+            icon="send"
+            label="دوستان دعوت‌شده"
+            loading={refs.loading && !refs.data}
+            error={refs.error && !refs.data ? refs.error : null}
+            onRetry={refs.reload}
+            value={refs.data ? toFa(refs.data.invited_count) : "—"}
+          />
+        </BentoGrid>
+      </section>
 
-      <Group title="شروع سریع">
-        <Row
-          icon="library"
-          title="کتابخانهٔ مطالعاتی"
-          meta="بسته‌ها، خروجی‌ها و دانلودها"
-          onClick={() => navigate("/app/library")}
-        />
-        <Row
-          icon="review"
-          title="مرور پرسش‌ها"
-          meta="سؤال‌های ساخته‌شده از بسته‌های شما"
-          onClick={() => navigate("/app/review")}
-        />
-        <Row
-          icon="explore"
-          title="اکسپلور"
-          meta="بانک پرسش‌های تأییدشده"
-          onClick={() => navigate("/app/explore")}
-        />
-        <Row
-          icon="gift"
-          title="تبدیل امتیاز به اعتبار"
-          meta="جوایز و پاداش‌ها"
-          onClick={() => navigate("/app/rewards")}
-        />
-      </Group>
+      <section className="workspace-section" aria-label="شروع سریع">
+        <div className="workspace-section-heading">
+          <h2>شروع سریع</h2>
+          <p>رفتن مستقیم به ابزارهای مطالعه</p>
+        </div>
+        <div className="dashboard-quick-grid">
+          <KeyTile
+            title="کتابخانه"
+            description="بسته‌ها، جزوه‌ها و فایل‌ها"
+            glyph={<Icon name="library" size={18} />}
+            hot
+            to="/app/library"
+          />
+          <KeyTile
+            title="مرور"
+            description="سؤال‌های ساخته‌شده از بسته‌ها"
+            glyph={<Icon name="review" size={18} />}
+            to="/app/review"
+          />
+          <KeyTile
+            title="اکسپلور"
+            description="پرسش‌های دانشگاهی منبع‌دار"
+            glyph={<Icon name="explore" size={18} />}
+            to="/app/explore"
+          />
+          <KeyTile
+            title="گفتار محلی"
+            description="رونویسی صوت روی همین دستگاه"
+            glyph={<Icon name="audio" size={18} />}
+            to="/app/tinyasr"
+          />
+        </div>
+      </section>
 
-      <p className="pt-1 text-center text-[10px] leading-5 text-faint">
+      <p className="workspace-source-note">
         اعتبار، پرداخت و امتیاز از سرور گاماس خوانده می‌شود.
       </p>
     </div>
@@ -164,12 +179,14 @@ export function DashboardPage() {
 }
 
 function SummaryCard({
+  icon,
   label,
   value,
   loading,
   error,
   onRetry,
 }: {
+  icon: IconName;
   label: string;
   value: string;
   loading: boolean;
@@ -177,17 +194,20 @@ function SummaryCard({
   onRetry: () => void;
 }) {
   return (
-    <div className="rounded-card border border-line bg-surface p-4">
-      <p className="text-[11px] text-faint">{label}</p>
+    <BentoCard className="dashboard-summary-card">
+      <div className="dashboard-summary-label">
+        <Icon name={icon} size={16} />
+        <span>{label}</span>
+      </div>
       {loading ? (
-        <div className="skeleton mt-2 h-5 w-2/3" aria-busy="true" />
+        <div className="skeleton mt-3 h-6 w-2/3" aria-busy="true" />
       ) : error ? (
-        <div className="mt-2">
+        <div className="mt-3">
           <ErrorState compact message={error} onRetry={onRetry} />
         </div>
       ) : (
-        <p className="nums mt-1.5 text-lg font-semibold text-text">{value}</p>
+        <p className="dashboard-summary-value nums">{value}</p>
       )}
-    </div>
+    </BentoCard>
   );
 }

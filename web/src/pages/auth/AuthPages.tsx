@@ -4,6 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { toFa } from "../../lib/format";
 import { useCountdown } from "../../lib/useCountdown";
 import { describeError } from "../../lib/useAsync";
+import { Beams } from "../../ui/Beams";
 
 /** Mirrors the backend's OTP_RESEND_COOLDOWN_SECONDS and OTP_TTL_SECONDS. */
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -36,6 +37,7 @@ function AuthShell({
 }) {
   return (
     <div className="site-container auth-wrap">
+      <Beams />
       <div className="auth-steps" dir="rtl">
         {steps.map((step, index) => (
           <span key={step} className={index === activeStep ? "active" : ""}>
@@ -43,7 +45,7 @@ function AuthShell({
           </span>
         ))}
       </div>
-      <div className="auth-card">
+      <div className="glass auth-card">
         <h1>{title}</h1>
         <p className="auth-lead">{lead}</p>
         {children}

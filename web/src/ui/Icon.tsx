@@ -229,13 +229,20 @@ export function Icon({
   size = 20,
   className = "",
   strokeWidth = 1.7,
+  active = false,
 }: {
   name: IconName;
   size?: number;
   className?: string;
   strokeWidth?: number;
+  /** Selected navigation/action state: teal tile with an ink stroke. */
+  active?: boolean;
 }) {
-  return (
+  const classes = className.split(/\\s+/).filter(Boolean);
+  const layoutClasses = classes.filter((item) => !item.startsWith("text-")).join(" ");
+  const toneClass = classes.find((item) => ["text-ok", "text-bad", "text-okInk", "text-badInk"].includes(item));
+
+  const drawing = (
     <svg
       viewBox="0 0 24 24"
       width={size}
@@ -247,9 +254,46 @@ export function Icon({
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
-      className={className}
+      className={toneClass}
     >
       {PATHS[name]}
     </svg>
+  );
+
+  // Small inline glyphs inside answer markers and compact controls stay inline;
+  // feature and navigation icons get the standard ink/teal tile.
+  if (size <= 14) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        focusable="false"
+        className={className}
+      >
+        {PATHS[name]}
+      </svg>
+    );
+  }
+
+  const tileSize = size <= 16 ? 30 : 36;
+  return (
+    <span
+      className={`icon-tile inline-flex shrink-0 items-center justify-center rounded-field border ${
+        active
+          ? "border-brand bg-brand text-brandInk"
+          : "border-line bg-surface2 text-brand"
+      } ${toneClass && !active ? toneClass : ""} ${layoutClasses}`}
+      style={{ width: tileSize, height: tileSize }}
+      aria-hidden="true"
+    >
+      {drawing}
+    </span>
   );
 }

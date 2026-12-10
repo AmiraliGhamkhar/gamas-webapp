@@ -39,8 +39,8 @@ describe("standalone public website", () => {
     stubSession();
     const user = userEvent.setup();
     visit("/");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("یادگیری عمیق‌تر");
-    await user.click(screen.getByRole("link", { name: /آشنایی با امکانات/ }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("جزوه‌ای");
+    await user.click(screen.getByRole("link", { name: /دیدن امکانات/ }));
     expect(await screen.findByRole("heading", { level: 1, name: /ابزارهایی برای مطالعه/ })).toBeTruthy();
     expect(screen.getAllByText(/کتابخانهٔ مطالعاتی/).length).toBeGreaterThan(0);
   });
@@ -48,7 +48,7 @@ describe("standalone public website", () => {
   it("uses English direction on the English homepage", async () => {
     stubSession();
     visit("/en");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("lasting knowledge");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("booklet");
     await waitFor(() => expect(document.documentElement.dir).toBe("ltr"));
     expect(document.documentElement.lang).toBe("en");
   });
@@ -77,7 +77,7 @@ describe("standalone public website", () => {
       }),
     );
     visit("/pricing");
-    expect(await screen.findByText("بستهٔ 5 ساعته")).toBeTruthy();
+    expect(await screen.findByText("بستهٔ ۵ ساعته")).toBeTruthy();
     expect(screen.getByText(/49٬000|۴۹/)).toBeTruthy();
   });
 

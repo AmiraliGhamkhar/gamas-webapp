@@ -111,6 +111,10 @@ function visit(path: string) {
   return render(<WebApp />);
 }
 
+function accountTrigger() {
+  return screen.getAllByRole("button", { name: "حساب کاربری" })[0];
+}
+
 describe("web session authentication", () => {
   it("redirects anonymous visitors from protected routes to the login page", async () => {
     installFetch();
@@ -126,8 +130,9 @@ describe("web session authentication", () => {
     expect(await screen.findByText("اعتبار گاماس")).toBeTruthy();
     // No login form, and the workspace header carries the identity.
     expect(screen.queryByRole("heading", { name: "ورود به گاماس" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "حساب کاربری" }));
-    expect(await screen.findByText("sara@example.com")).toBeTruthy();
+    await user.click(accountTrigger());
+    const accountMenu = await screen.findByRole("region", { name: "حساب کاربری" });
+    expect(accountMenu.textContent).toContain("sara@example.com");
   });
 
   it("keeps the session and exposes a retryable error when logout fails", async () => {
@@ -136,7 +141,7 @@ describe("web session authentication", () => {
     const user = userEvent.setup();
     visit("/app");
     expect(await screen.findByText("اعتبار گاماس")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "حساب کاربری" }));
+    await user.click(accountTrigger());
     await user.click(screen.getByRole("button", { name: "خروج از حساب" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("سرور گاماس پاسخ نداد");
@@ -300,7 +305,7 @@ describe("web session authentication", () => {
     const user = userEvent.setup();
     visit("/app");
     await screen.findByText("اعتبار گاماس");
-    await user.click(screen.getByRole("button", { name: "حساب کاربری" }));
+    await user.click(accountTrigger());
     await user.click(await screen.findByRole("button", { name: "خروج از حساب" }));
     expect(await screen.findByRole("heading", { level: 1 })).toBeTruthy();
     cleanup();
