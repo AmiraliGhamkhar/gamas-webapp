@@ -8,6 +8,8 @@ All generated product renders share this art direction: premium studio product r
 
 > Square 1:1 premium studio product render of one floating rounded-square app icon, thick translucent teal glass (#3FC0CB) shell, smoked dark glass inset, a single glowing warm-cream ECG line inside, brushed dark chrome edge, crisp specular highlights, soft teal rim light and a restrained glow directly beneath. Slight three-quarter angle. Pure solid #050E11 background. Centered with a clear silhouette and generous negative space. Raycast/Apple product-render quality, not a generic AI illustration. No text, no letters, no logo, no watermark, no purple, no rainbow. 1024 by 1024.
 
+> The hero uses `brand/gamas-icon-cutout.png` and `.webp`, deterministic transparent derivatives generated from this source. The asset generator estimates the ink background from the image border and flood-fills only connected background-colored pixels, keeping enclosed smoked-glass details intact. The original opaque render remains the source for the app-icon family.
+
 ### `brand/monogram.svg`
 
 > Vector construction specification (hand-authored, not AI-generated): a simple rounded square in Gamas teal with an ink-colored ECG pulse, flat two-color geometry, clean path joins, accessible viewBox, no text, no gradient, no shadow. Export as SVG source and use it for the nav mark, favicon and PWA icon family.

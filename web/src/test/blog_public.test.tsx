@@ -140,8 +140,8 @@ describe("public blog rendering", () => {
     vi.stubGlobal("fetch", fetcher);
     const user = userEvent.setup();
     visit("/blog");
-    await screen.findByText("مطالعه (2)");
-    await user.click(screen.getByText("مطالعه (2)"));
+    await screen.findByText("مطالعه (۲)");
+    await user.click(screen.getByText("مطالعه (۲)"));
     await waitFor(() =>
       expect(
         fetcher.mock.calls.some(([target]) =>
@@ -149,7 +149,7 @@ describe("public blog rendering", () => {
         ),
       ).toBe(true),
     );
-    await user.click(screen.getByText("#یادگیری (2)"));
+    await user.click(screen.getByText("#یادگیری (۲)"));
     await waitFor(() =>
       expect(
         fetcher.mock.calls.some(([target]) =>

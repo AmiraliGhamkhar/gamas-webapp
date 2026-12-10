@@ -149,6 +149,100 @@ await sharp(heroIcon)
   .resize({ width: 1024, withoutEnlargement: true })
   .webp({ quality: 82, effort: 6, alphaQuality: 88 })
   .toFile(path.join(brandDir, "gamas-icon-3d.webp"));
+
+// The hero render was generated on the brand's ink background, but the landing
+// page needs the object itself to sit naturally over its responsive ambient
+// light. Flood-fill only background-colored pixels connected to the canvas
+// edge, which preserves enclosed smoked-glass details inside the icon.
+const heroMeta = await sharp(heroIcon).metadata();
+const heroWidth = heroMeta.width ?? 1024;
+const heroHeight = heroMeta.height ?? 1024;
+const { data: heroRgb, info: heroInfo } = await sharp(heroIcon)
+  .removeAlpha()
+  .raw()
+  .toBuffer({ resolveWithObject: true });
+const heroChannels = heroInfo.channels;
+const pixelOffset = (x, y) => (y * heroWidth + x) * heroChannels;
+const edgeSamples = [];
+for (let x = 0; x < heroWidth; x += 4) {
+  for (const y of [0, heroHeight - 1]) {
+    const offset = pixelOffset(x, y);
+    edgeSamples.push([heroRgb[offset], heroRgb[offset + 1], heroRgb[offset + 2]]);
+  }
+}
+for (let y = 4; y < heroHeight - 1; y += 4) {
+  for (const x of [0, heroWidth - 1]) {
+    const offset = pixelOffset(x, y);
+    edgeSamples.push([heroRgb[offset], heroRgb[offset + 1], heroRgb[offset + 2]]);
+  }
+}
+const medianChannel = (channel) => {
+  const values = edgeSamples.map((sample) => sample[channel]).sort((a, b) => a - b);
+  return values[Math.floor(values.length / 2)];
+};
+const background = [0, 1, 2].map(medianChannel);
+const pixelCount = heroWidth * heroHeight;
+const backgroundMask = new Uint8Array(pixelCount);
+const queue = new Int32Array(pixelCount);
+let queueHead = 0;
+let queueTail = 0;
+const isBackgroundPixel = (x, y) => {
+  const offset = pixelOffset(x, y);
+  const red = heroRgb[offset] - background[0];
+  const green = heroRgb[offset + 1] - background[1];
+  const blue = heroRgb[offset + 2] - background[2];
+  return red * red + green * green + blue * blue <= 34 * 34;
+};
+const enqueueBackgroundPixel = (x, y) => {
+  const index = y * heroWidth + x;
+  if (!backgroundMask[index] && isBackgroundPixel(x, y)) {
+    backgroundMask[index] = 1;
+    queue[queueTail++] = index;
+  }
+};
+for (let x = 0; x < heroWidth; x++) {
+  enqueueBackgroundPixel(x, 0);
+  enqueueBackgroundPixel(x, heroHeight - 1);
+}
+for (let y = 1; y < heroHeight - 1; y++) {
+  enqueueBackgroundPixel(0, y);
+  enqueueBackgroundPixel(heroWidth - 1, y);
+}
+while (queueHead < queueTail) {
+  const index = queue[queueHead++];
+  const x = index % heroWidth;
+  const y = Math.floor(index / heroWidth);
+  if (x > 0) enqueueBackgroundPixel(x - 1, y);
+  if (x + 1 < heroWidth) enqueueBackgroundPixel(x + 1, y);
+  if (y > 0) enqueueBackgroundPixel(x, y - 1);
+  if (y + 1 < heroHeight) enqueueBackgroundPixel(x, y + 1);
+}
+const heroRgba = Buffer.alloc(pixelCount * 4);
+for (let index = 0; index < pixelCount; index++) {
+  const inputOffset = index * heroChannels;
+  const outputOffset = index * 4;
+  heroRgba[outputOffset] = heroRgb[inputOffset];
+  heroRgba[outputOffset + 1] = heroRgb[inputOffset + 1];
+  heroRgba[outputOffset + 2] = heroRgb[inputOffset + 2];
+  if (!backgroundMask[index]) {
+    heroRgba[outputOffset + 3] = 255;
+    continue;
+  }
+  const red = heroRgb[inputOffset] - background[0];
+  const green = heroRgb[inputOffset + 1] - background[1];
+  const blue = heroRgb[inputOffset + 2] - background[2];
+  const distance = Math.sqrt(red * red + green * green + blue * blue);
+  const edge = Math.max(0, Math.min(1, (distance - 15) / 29));
+  heroRgba[outputOffset + 3] = Math.round(edge * edge * (3 - 2 * edge) * 255);
+}
+const heroCutout = sharp(heroRgba, {
+  raw: { width: heroWidth, height: heroHeight, channels: 4 },
+});
+await heroCutout.clone().png({ compressionLevel: 9, adaptiveFiltering: true })
+  .toFile(path.join(brandDir, "gamas-icon-cutout.png"));
+await heroCutout.webp({ quality: 86, alphaQuality: 94, effort: 6 })
+  .toFile(path.join(brandDir, "gamas-icon-cutout.webp"));
+
 const marketingDir = path.join(assets, "marketing");
 for (const entry of await readdir(marketingDir, { withFileTypes: true })) {
   if (!entry.isFile() || !entry.name.endsWith(".png")) continue;
