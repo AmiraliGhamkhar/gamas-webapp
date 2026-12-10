@@ -50,6 +50,8 @@ export function Emblem({
       aria-hidden="true"
       width={size}
       height={size}
+      loading="lazy"
+      decoding="async"
       className="h-auto w-auto select-none"
       style={{ width: size, height: size }}
     />

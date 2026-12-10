@@ -1,23 +1,14 @@
 import {
-  ButtonHTMLAttributes,
-  ReactNode,
+  type ButtonHTMLAttributes,
+  type ReactNode,
   useEffect,
   useRef,
 } from "react";
 import { toFa } from "../lib/format";
 import { EcgRule } from "./Ecg";
-import { Icon, IconName } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
-/**
- * The app's surface vocabulary (see `web/DESIGN.md`):
- *
- *   chrome  — Card / Group rows: flat navy, hairline borders
- *   paper   — PaperCard: warm cream, ink text, an ECG rule along the top
- *   banner  — Banner: the booklet's navy banner register, one per screen
- *
- * Anything that looks like a setting or a record is a Row inside a Group, not
- * a card; a card is reserved for things with real boundaries.
- */
+/** Shared Canvas/Paper vocabulary. Study records remain rows, not nested cards. */
 
 export function Card({
   children,
@@ -28,7 +19,11 @@ export function Card({
   className?: string;
   as?: "div" | "section" | "article";
 }) {
-  return <Tag className={`rounded-card border border-line bg-surface p-4 ${className}`}>{children}</Tag>;
+  return (
+    <Tag className={`rounded-card border border-line bg-surface p-4 ${className}`}>
+      {children}
+    </Tag>
+  );
 }
 
 export function PaperCard({
@@ -60,7 +55,7 @@ export function Banner({
 }) {
   return (
     <div
-      className={`relative overflow-hidden rounded-card border border-line bg-banner ${className}`}
+      className={`relative overflow-hidden rounded-card border border-line2 bg-banner ${className}`}
     >
       <div className="p-4">{children}</div>
       <EcgRule className="absolute inset-x-0 bottom-0 h-3 w-full text-brand/70" />
@@ -84,7 +79,9 @@ export function Group({
   return (
     <section className={className}>
       {title && (
-        <h2 className="mb-2 px-1 text-[13px] font-medium text-muted">{title}</h2>
+        <h2 className="mb-2 px-1 font-sans text-[13px] font-medium text-muted">
+          {title}
+        </h2>
       )}
       <div
         className={`divide-y divide-line2 overflow-hidden rounded-card border border-line bg-surface ${listClassName}`}
@@ -113,15 +110,18 @@ export function Row({
 }) {
   const body = (
     <>
-      {icon && <Icon name={icon} size={19} className="shrink-0 text-faint" />}
+      {icon && <Icon name={icon} size={17} className="shrink-0" />}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-text">{title}</span>
-        {meta && <span className="mt-0.5 block truncate text-[11px] text-faint">{meta}</span>}
+        {meta && (
+          <span className="mt-0.5 block truncate text-[11px] text-faint">{meta}</span>
+        )}
       </span>
-      {trailing ?? (onClick ? <Icon name="forward" size={16} className="shrink-0 text-faint" /> : null)}
+      {trailing ??
+        (onClick ? <Icon name="forward" size={15} className="shrink-0" /> : null)}
     </>
   );
-  const classes = `flex w-full items-center gap-3 px-4 py-3.5 text-right ${className}`;
+  const classes = `flex min-h-[60px] w-full items-center gap-3 px-4 py-3 text-right ${className}`;
   return onClick ? (
     <button type="button" onClick={onClick} className={`pressable ${classes}`}>
       {body}
@@ -131,10 +131,7 @@ export function Row({
   );
 }
 
-/**
- * A bottom sheet over the current tab (chrome register). Money and settings
- * live here so the tabs can stay about studying.
- */
+/** Glass bottom sheet over the current tab. */
 export function Sheet({
   open,
   onClose,
@@ -174,25 +171,25 @@ export function Sheet({
         type="button"
         aria-label="بستن"
         onClick={onClose}
-        className="absolute inset-0 animate-fade bg-black/60"
+        className="absolute inset-0 bg-bg/80"
       />
       <div
         ref={panelRef}
-        className="safe-bottom relative max-h-[85vh] w-full max-w-md animate-sheet overflow-y-auto no-scrollbar rounded-t-[24px] border-t border-line bg-surface pb-4"
+        className="glass safe-bottom relative max-h-[85vh] w-full max-w-md animate-sheet overflow-y-auto rounded-t-[24px] border-t border-line2 pb-4"
       >
-        <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line2 bg-surface px-4 pb-3 pt-2.5">
+        <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line2 bg-surface/90 px-4 pb-3 pt-2.5">
           <span
             aria-hidden
-            className="absolute inset-x-0 top-1 mx-auto h-1 w-10 rounded-pill bg-line"
+            className="absolute inset-x-0 top-1 mx-auto h-1 w-10 rounded-pill bg-line2"
           />
-          <h2 className="flex-1 pt-1 text-[15px] font-semibold text-text">{title}</h2>
+          <h2 className="flex-1 pt-1 font-display text-[20px] text-text">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="بستن"
-            className="pressable flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2"
+            className="pressable flex min-h-[44px] min-w-[44px] items-center justify-center rounded-field text-muted hover:bg-surface2"
           >
-            <Icon name="close" size={18} />
+            <Icon name="close" size={17} />
           </button>
         </div>
         <div className="space-y-5 p-4">{children}</div>
@@ -213,8 +210,8 @@ export function SectionTitle({
   return (
     <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
       <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold text-text">{title}</h2>
-        {hint && <p className="mt-0.5 text-xs leading-5 text-faint">{hint}</p>}
+        <h2 className="text-[19px] text-text">{title}</h2>
+        {hint && <p className="mt-0.5 font-sans text-xs leading-5 text-faint">{hint}</p>}
       </div>
       {action}
     </div>
@@ -224,7 +221,7 @@ export function SectionTitle({
 type Tone = "neutral" | "brand" | "ok" | "bad";
 
 const TONES: Record<Tone, string> = {
-  neutral: "border-line bg-surface2 text-muted",
+  neutral: "border-line2 bg-surface2 text-muted",
   brand: "border-brand/35 bg-brandSoft text-brand",
   ok: "border-ok/30 bg-okSoft text-ok",
   bad: "border-bad/30 bg-badSoft text-bad",
@@ -232,9 +229,9 @@ const TONES: Record<Tone, string> = {
 
 const PAPER_TONES: Record<Tone, string> = {
   neutral: "border-ink/15 bg-paper2 text-inkMuted",
-  brand: "border-trace/30 bg-trace/12 text-trace",
-  ok: "border-okInk/30 bg-ok/15 text-okInk",
-  bad: "border-badInk/30 bg-bad/15 text-badInk",
+  brand: "border-trace/30 bg-trace/12 text-ink",
+  ok: "border-okInk/30 bg-ok/15 text-ink",
+  bad: "border-badInk/30 bg-bad/15 text-ink",
 };
 
 export function Chip({
@@ -253,7 +250,7 @@ export function Chip({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-pill border px-2.5 py-1 text-[11px] font-medium ${
+      className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-pill border px-2.5 py-1 font-sans text-[11px] font-medium ${
         onPaper ? PAPER_TONES[tone] : TONES[tone]
       } ${className}`}
     >
@@ -267,11 +264,12 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "bg-brand text-brandInk shadow-brand hover:brightness-[1.04] disabled:bg-surface3 disabled:text-faint disabled:shadow-none",
+    "border border-paper bg-paper text-ink hover:bg-paper2 disabled:border-surface3 disabled:bg-surface3 disabled:text-faint",
   secondary:
-    "bg-surface3 text-text hover:bg-surface2 disabled:text-faint",
-  ghost: "bg-transparent text-brand hover:bg-brandSoft disabled:text-faint",
-  danger: "bg-badSoft text-bad hover:brightness-110 disabled:text-faint",
+    "border border-line2 bg-surface/80 text-text hover:border-brand/40 hover:bg-surface2 disabled:text-faint",
+  ghost: "border border-transparent bg-transparent text-brand hover:bg-brandSoft disabled:text-faint",
+  danger:
+    "border border-bad/30 bg-badSoft text-bad hover:border-bad/50 hover:bg-badSoft/80 disabled:text-faint",
 };
 
 export function Button({
@@ -290,11 +288,11 @@ export function Button({
     <button
       type="button"
       {...rest}
-      className={`pressable inline-flex min-h-[44px] items-center justify-center gap-2 rounded-field px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+      className={`pressable inline-flex min-h-[44px] items-center justify-center gap-2 rounded-field px-4 font-sans text-sm font-medium transition-colors disabled:cursor-not-allowed ${
         VARIANTS[variant]
       } ${block ? "w-full" : ""} ${className}`}
     >
-      {icon && <Icon name={icon} size={18} />}
+      {icon && <Icon name={icon} size={16} />}
       {children}
     </button>
   );
@@ -318,18 +316,16 @@ export function ScreenHeader({
           type="button"
           onClick={onBack}
           aria-label="بازگشت"
-          className="pressable -mr-1 mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface2"
+          className="pressable mt-0.5 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-field text-muted hover:bg-surface2"
         >
-          {/* Back points to the right in a right-to-left layout. */}
-          <Icon name="back" size={20} />
+          {/* Back points right in a right-to-left layout. */}
+          <Icon name="back" size={16} />
         </button>
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[19px] font-semibold leading-7 text-text">
-          {title}
-        </h1>
+        <h1 className="truncate text-[23px] leading-8 text-text">{title}</h1>
         {subtitle && (
-          <div className="mt-0.5 text-xs leading-5 text-faint">{subtitle}</div>
+          <div className="mt-0.5 font-sans text-xs leading-5 text-faint">{subtitle}</div>
         )}
       </div>
       {actions}
@@ -351,7 +347,7 @@ export function Progress({
   const ratio = total > 0 ? Math.min(1, Math.max(0, value / total)) : 0;
   return (
     <div
-      className="h-1.5 w-full overflow-hidden rounded-pill bg-surface3"
+      className="h-2 w-full overflow-hidden rounded-pill bg-surface3"
       role="progressbar"
       aria-valuemin={0}
       aria-valuemax={total}
@@ -381,14 +377,14 @@ export function Stat({
 }) {
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-1.5 text-[11px] text-faint">
+      <div className="flex items-center gap-1.5 font-sans text-[11px] text-faint">
         {icon && <Icon name={icon} size={14} />}
         <span>{label}</span>
       </div>
-      <div className="nums mt-1 truncate text-[15px] font-semibold text-text">
+      <div className="nums mt-1 truncate font-display text-[26px] leading-tight text-text">
         {value}
       </div>
-      {hint && <div className="mt-0.5 truncate text-[11px] text-faint">{hint}</div>}
+      {hint && <div className="mt-0.5 truncate font-sans text-[11px] text-faint">{hint}</div>}
     </div>
   );
 }
@@ -418,8 +414,8 @@ export function Segmented<T extends string>({
             type="button"
             onClick={() => onChange(option.value)}
             aria-pressed={active}
-            className={`min-h-[36px] rounded-pill px-3.5 text-[11px] font-medium transition-colors ${
-              active ? "bg-surface3 text-text" : "text-faint"
+            className={`min-h-[44px] rounded-pill px-3.5 font-sans text-[11px] font-medium transition-colors ${
+              active ? "bg-brand text-brandInk" : "text-faint hover:bg-surface2 hover:text-text"
             }`}
           >
             {option.label}
@@ -434,19 +430,18 @@ export function Divider() {
   return <div className="h-px w-full bg-line2" aria-hidden />;
 }
 
-/* --- paper quiz vocabulary (مرور and اکسپلور share it) ------------------- */
-
+/* Paper quiz vocabulary (مرور and اکسپلور share it). */
 export type PaperOptionState = "idle" | "chosen" | "correct" | "wrong" | "muted";
 
 const PAPER_OPTION_STYLES: Record<PaperOptionState, string> = {
-  idle: "border-ink/15 bg-paper2 text-ink hover:bg-paper",
+  idle: "border-ink/15 bg-paper2 text-ink hover:border-ink/30 hover:bg-paper",
   chosen: "border-trace/60 bg-trace/10 text-ink",
-  correct: "border-ok/60 bg-ok/12 text-ink",
-  wrong: "border-bad/60 bg-bad/12 text-ink",
+  correct: "border-okInk/60 bg-ok/15 text-ink",
+  wrong: "border-badInk/60 bg-bad/12 text-ink",
   muted: "border-ink/10 text-inkMuted opacity-80",
 };
 
-/** One answer option on a paper card: ink borders, numbered in Persian. */
+/** One answer option on paper, numbered in Persian. */
 export function PaperOption({
   label,
   index,
@@ -465,7 +460,7 @@ export function PaperOption({
       type="button"
       onClick={onPick}
       disabled={disabled}
-      className={`pressable flex w-full items-start gap-3 rounded-field border px-3.5 py-3 text-right text-[13px] leading-6 transition-colors ${PAPER_OPTION_STYLES[state]}`}
+      className={`pressable flex min-h-[48px] w-full items-start gap-3 rounded-field border px-3.5 py-3 text-right font-sans text-[13px] leading-6 transition-colors ${PAPER_OPTION_STYLES[state]}`}
     >
       <span
         className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] ${
@@ -478,9 +473,9 @@ export function PaperOption({
         aria-hidden
       >
         {state === "correct" ? (
-          <Icon name="check" size={12} strokeWidth={3} />
+          <Icon name="check" size={12} />
         ) : state === "wrong" ? (
-          <Icon name="close" size={12} strokeWidth={3} />
+          <Icon name="close" size={12} />
         ) : (
           toFa(index + 1)
         )}
