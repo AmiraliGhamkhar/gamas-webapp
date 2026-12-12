@@ -49,6 +49,20 @@ class RewardRepository:
         """Authoritative point balance (the sum of the append-only ledger)."""
         return await self._core.study_packs.reward_points_balance(int(user_id))
 
+    async def history(self, user_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        """Most recent points-ledger entries for one user, newest first."""
+        rows = await _rows(
+            self._core.read_db,
+            """
+            SELECT entry_id, delta, reason, ref_id, created_at
+            FROM reward_points_ledger
+            WHERE user_id = ?
+            ORDER BY entry_id DESC LIMIT ?
+            """,
+            (int(user_id), max(1, min(200, int(limit)))),
+        )
+        return [dict(row) for row in rows]
+
     async def redeem(
         self,
         user_id: int,
