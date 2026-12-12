@@ -20,6 +20,49 @@ class ExploreRepository:
     def __init__(self, core: Any) -> None:
         self._core = core
 
+    async def list_recent_impressions(
+        self, user_id: int, *, limit: int = 500
+    ) -> list[dict[str, Any]]:
+        """Recent impressions joined to their topics, newest impression first."""
+        rows = await self._core.db.execute_fetchall(
+            """
+            SELECT i.question_id, i.shown_at, i.signal, q.topic
+            FROM explore_impressions i
+            JOIN explore_questions q ON q.question_id = i.question_id
+            WHERE i.user_id = ?
+            ORDER BY i.impression_id DESC
+            LIMIT ?
+            """,
+            (int(user_id), max(1, min(1000, int(limit)))),
+        )
+        return [dict(r) for r in rows]
+
+    async def approved_candidates(
+        self, user_id: int, *, max_candidates: int
+    ) -> list[dict[str, Any]]:
+        """Approved questions the user has never seen, in id order.
+
+        Seen questions are excluded in SQL — never in a post-filter over a capped
+        window — so a question the user already met cannot consume a slot.
+        """
+        rows = await self._core.db.execute_fetchall(
+            """
+            SELECT question_id, topic, difficulty, question_text, options_json,
+                   created_at, source_type, source_title, source_author,
+                   source_institution, source_url, source_year,
+                   source_page_or_section, evidence_level, verified_at
+            FROM explore_questions
+            WHERE status = 'approved'
+              AND question_id NOT IN (
+                  SELECT question_id FROM explore_impressions WHERE user_id = ?
+              )
+            ORDER BY question_id ASC
+            LIMIT ?
+            """,
+            (int(user_id), int(max_candidates)),
+        )
+        return [dict(r) for r in rows]
+
     async def record_impression(
         self,
         user_id: int,

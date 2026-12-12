@@ -23,6 +23,8 @@ from .limiters import (
 )
 from .settings import get_settings as _resolve_settings
 
+_DEFAULT_SETTINGS = lambda: _resolve_settings(None)  # noqa: E731
+
 
 class AppDependencies:
     """Shared services wired into the WSGI middleware stack."""
@@ -38,8 +40,10 @@ class AppDependencies:
         pay_gateway: Any,
         gzip_cache: dict[tuple[str, int, int], bytes] | None = None,
         clock: Callable[[], datetime] | None = None,
+        settings_resolver: Callable[[], Settings] | None = None,
     ) -> None:
         self._explicit_settings = settings
+        self._settings_resolver = settings_resolver
         self.web_dist = web_dist
         self.private_assets_dir = private_assets_dir
         self.root_spa = root_spa
@@ -59,7 +63,13 @@ class AppDependencies:
 
     @property
     def settings(self) -> Settings:
-        return _resolve_settings(self._explicit_settings)
+        if self._explicit_settings is not None:
+            return self._explicit_settings
+        # The production composition root passes the webapp_api-local
+        # resolver so tests patching it there keep working; everything else
+        # falls back to the module default.
+        resolver = self._settings_resolver if self._settings_resolver is not None else _DEFAULT_SETTINGS
+        return resolver()
 
     @property
     def otp_delivery(self) -> Any:

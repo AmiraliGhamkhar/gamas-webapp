@@ -98,9 +98,15 @@ class RequestContext:
     def query(self) -> dict[str, str]:
         return query_params(self.environ)
 
+    _body_cache: dict[str, Any] | None = None
+
     @property
     def body(self) -> dict[str, Any]:
-        return read_json_body(self.environ)
+        # The WSGI body stream is consumed by the first read, so the parsed
+        # body must be memoized for every subsequent access in the request.
+        if self._body_cache is None:
+            object.__setattr__(self, "_body_cache", read_json_body(self.environ))
+        return self._body_cache
 
     @property
     def client_ip(self) -> str:
