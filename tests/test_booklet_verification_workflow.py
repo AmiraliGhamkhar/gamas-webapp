@@ -26,7 +26,7 @@ from gamas.booklet.repair import (
     iterative_repair,
 )
 from gamas.booklet.verification import diagnose
-from gamas.booklet_verification import (
+from gamas.booklet.verification import (
     REPAIRABLE_ISSUE_CODES,
     verify_and_repair,
     verify_booklet,

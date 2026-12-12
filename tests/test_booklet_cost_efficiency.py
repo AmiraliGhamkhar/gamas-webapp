@@ -11,14 +11,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gamas import llm, notes as n
-from gamas.booklet_telemetry import (
+from gamas.booklet.telemetry import (
     BookletTelemetry,
     current_job_id,
     enter_job_scope,
     exit_job_scope,
     telemetry_scope,
 )
-from gamas.booklet_verification import _deterministic_pre_gate, verify_and_repair
+from gamas.booklet.verification import _deterministic_pre_gate, verify_and_repair
 from gamas.document_model import NormalizedDocument, SourceBlock, plan_from_document
 from gamas.llm import LLMContextOverflowError, LLMError
 from gamas.semantic_segments import SemanticSource, build_semantic_topics, pack_semantic_units
@@ -299,9 +299,9 @@ def test_telemetry_reports_all_job_counters_and_survives_broken_metrics(tmp_path
     assert row["planner_requests"] == row["synthesis_requests"] == 0
     assert row["semantic_verification_requests"] == row["repair_requests"] == 0
 
-    with patch("gamas.booklet_telemetry.estimate_tokens", side_effect=RuntimeError("broken")), \
-            patch("gamas.booklet_telemetry.logger.info", side_effect=RuntimeError("broken")), \
-            patch("gamas.booklet_telemetry.current_telemetry", side_effect=RuntimeError("broken")):
+    with patch("gamas.booklet.telemetry.estimate_tokens", side_effect=RuntimeError("broken")), \
+            patch("gamas.booklet.telemetry.logger.info", side_effect=RuntimeError("broken")), \
+            patch("gamas.booklet.telemetry.current_telemetry", side_effect=RuntimeError("broken")):
         broken, _ = asyncio.run(_run(source, _settings(tmp_path)))
     assert broken.sections and broken.verification_report is not None
 

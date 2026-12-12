@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from gamas import notes as n
-from gamas.booklet_verification import (
+from gamas.booklet.verification import (
     VerificationIssue, VerificationReport, verify_and_repair, verify_booklet, with_report,
 )
 from gamas.document_model import NormalizedDocument, plan_from_document
@@ -395,7 +395,7 @@ def test_closest_sentence_index_is_identical_to_the_linear_scan():
     ties still resolve to the first candidate, so findings and excerpts do not
     change.
     """
-    from gamas.booklet_verification import _closest, _SentenceIndex
+    from gamas.booklet.verification import _closest, _SentenceIndex
     from gamas.notes_evidence import content_words
 
     sentences = ("طول نمونه 75 mm است.", "جهت تابش تغییر می‌کند.", "طول نمونه در آزمایش ثبت شد.")
@@ -414,7 +414,7 @@ def test_sections_sharing_one_scope_share_one_analysis_and_keep_their_findings()
     is per `_inspect` call and must never merge two sections' findings; this
     fixture keeps the per-section report (exact code and section) unchanged.
     """
-    from gamas import booklet_verification as verification
+    from gamas.booklet import verification as verification
 
     document = NormalizedDocument.from_source_text("در آزمایش جرم خاک برابر 125 g و دما 25 C ثبت شد.")
     plan = plan_from_document(document)

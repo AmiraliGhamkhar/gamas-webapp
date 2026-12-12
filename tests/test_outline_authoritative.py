@@ -234,7 +234,7 @@ def test_the_generation_plan_covers_the_full_source_without_a_global_outline():
 
     async def run():
         settings = make_settings(avalai_api_key="synthetic-planner-key", note_compile=False, note_completeness_fill=False)
-        with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
+        with patch("gamas.booklet.outline.complete_json", side_effect=provider), \
              patch("gamas.notes.complete_json", side_effect=provider):
             result = await structure_document(document, settings, object(), on_section_checkpoint=save)
         return result
@@ -286,7 +286,7 @@ def test_a_malformed_outline_uses_deterministic_fallback_before_generation():
 
     async def run():
         settings = make_settings(avalai_api_key="synthetic-planner-key", note_compile=False, note_completeness_fill=False)
-        with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
+        with patch("gamas.booklet.outline.complete_json", side_effect=provider), \
              patch("gamas.notes.complete_json", side_effect=provider):
             await structure_document(document, settings, object(), section_checkpoint=checkpoint)
 
@@ -363,7 +363,7 @@ def test_pipeline_stages_share_the_identical_canonical_plan():
         settings = make_settings(avalai_api_key="synthetic-planner-key", note_compile=True,
                                  note_completeness_fill=False, note_strict_grounding=False)
         trace = booklet_pipeline.PipelineTrace()
-        with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
+        with patch("gamas.booklet.outline.complete_json", side_effect=provider), \
              patch("gamas.notes.complete_json", side_effect=provider), \
              patch("gamas.notes.build_semantic_topics", side_effect=chunk), \
              patch.object(notes_module.SectionWriter, "bind", bind), \

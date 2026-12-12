@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from gamas import llm, llm_quota, notes as n
 from gamas._prompt_block import CHUNK_TOPICS_PREFIX
-from gamas.booklet_verification import verify_and_repair
+from gamas.booklet.verification import verify_and_repair
 from gamas.config import (
     DEFAULT_NOTE_CONTEXT_TOKENS,
     DEFAULT_NOTE_MAX_OUTPUT_TOKENS,

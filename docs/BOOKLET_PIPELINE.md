@@ -652,29 +652,27 @@ section writer still live in ``gamas/notes.py``, and
 remain their own modules; the package wires them together rather than
 duplicating them.
 
-Compatibility facades keep every historical import working, and each one
-aliases the *same module object* (not a copy), so monkeypatched collaborator
-seams keep working too:
+The top-level `booklet_*`/`note_planning` compatibility shims were removed;
+`gamas/booklet/` is their only home, so every import, patch seam and logger
+selector uses the package paths (`gamas.booklet.outline.complete_json`,
+`gamas.booklet.verification`, ...). Two compatibility layers remain:
 
-* `gamas/booklet_outline.py` -> `booklet.outline`
-* `gamas/booklet_synthesis.py` -> `booklet.synthesis`
-* `gamas/booklet_verification.py` -> `booklet.verification`
-* `gamas/booklet_telemetry.py` -> `booklet.telemetry`
-* `gamas/note_planning.py` -> `booklet.planning`
 * `gamas/notes.py` re-exports the model, the merge, the gate, the fallback
   and the section writer (`from gamas.notes import StructuredNotes` still
-  works);
+  works, and patches to `gamas.notes` still reach the pipeline);
 * `gamas/notes_evidence.py` re-exports the evidence stack.
 
-The telemetry logger names (`gamas.booklet_telemetry`,
-`gamas.booklet_synthesis`, `gamas.booklet_outline`,
-`gamas.booklet_verification`, `gamas.note_planning`) are preserved
-explicitly, so existing log filters, dashboards and `assertLogs`/`caplog`
-selectors keep their current names.
+The logger names (`gamas.booklet_outline`,
+`gamas.booklet_synthesis`, `gamas.booklet_telemetry`,
+`gamas.booklet_verification`) are preserved explicitly — they live on the
+canonical modules, not on legacy shims — so existing log filters, dashboards
+and `assertLogs`/`caplog` selectors keep their current names.
 
 These contracts are locked by `tests/test_booklet_compat_api.py`, which also
 asserts that the re-exported names are the *same objects*, not copies, and that
-`import gamas.booklet` does not pull in `gamas.notes` or the LLM client.
+`import gamas.booklet` does not pull in `gamas.notes` or the LLM client. The
+removed shims are locked against resurrection by
+`tests/test_booklet_architecture.py`.
 
 ---
 

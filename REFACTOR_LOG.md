@@ -224,3 +224,12 @@ Notes: `docs/FINAL_ARCHITECTURE_AUDIT.md` is a historical snapshot and still say
 - API behaviour: none. `json_response` emits identical bytes/headers; `paging`/`query_params`/`read_json_body` semantics unchanged; `retry_after_seconds`/`read_error_body` unchanged.
 
 Verification: `pytest -q` **2082 passed, 636 subtests** (identical count) · `ruff check .` clean · `mypy` 117 files clean · `compileall` clean · `sync_requirements --check` up to date · wheel build clean · clean-venv wheel import gate passes (web/worker/booklet modules, `import web_wsgi`) · `gamas.job_worker --once` runs clean (migrations apply, 0 jobs, exit 0) · frontends unchanged (not part of this phase).
+
+## PHASE 1 — item 3 (booklet shims) — COMPLETE
+
+- Deleted the five legacy shims: `gamas/booklet_outline.py`, `gamas/booklet_synthesis.py`, `gamas/booklet_telemetry.py`, `gamas/booklet_verification.py`, `gamas/note_planning.py`.
+- Updated every test import and `patch("...")` seam to the canonical `gamas.booklet.*` modules (imports + `patch()` paths + `caplog`/logger selectors kept on the preserved legacy logger names `gamas.booklet_outline`/`gamas.booklet_synthesis`/`gamas.booklet_telemetry`/`gamas.booklet_verification`).
+- `tests/test_booklet_architecture.py` rewritten as an import test: canonical modules import, legacy shims are gone (ModuleNotFoundError), repair policy single-owner, package import-light, canonical patch seams reach the caller. Kept: `gamas.notes`/`gamas.notes_evidence` re-export compatibility (`tests/test_booklet_compat_api.py`, unchanged) and `gamas.booklet_service`/`gamas.booklet_output` (not shims).
+- Docs: `docs/BOOKLET_PIPELINE.md` facade section rewritten; logger-name preservation note updated.
+
+Verification: `pytest -q` **2078 passed, 636 subtests** (count drops 4 vs baseline 2082 + 636 because the shim-alias parametrize tests were replaced by the new import test) · `ruff check .` clean · `mypy` 112 files clean · `compileall` clean · wheel/import gate unchanged · web `tsc -b` clean · `npm test` 215/215.
