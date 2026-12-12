@@ -459,7 +459,6 @@ def make_wsgi_app(
     settings: Settings | None = None,
     *,
     web_dist: Path | None = None,
-    miniapp_dist: Path | None = None,
     private_assets_dir: Path | None = None,
     root_spa: bool = False,
     otp_sender: web_auth.OtpSender | None = None,
@@ -467,17 +466,17 @@ def make_wsgi_app(
 ) -> Callable:
     """Create a WSGI callable for ``/api/*``, ``/api/v1/*``, and the Gamas Web SPA.
 
-    ``otp_sender`` is the one-time-code delivery channel for web verification
-    and recovery. ``None`` defers to :func:`web_auth.otp_sender_from_env`; with
-    nothing configured, the dependent flows are refused honestly (``503``)
-    instead of pretending a message was sent.
-    ``gateway`` is the online payment gateway adapter; ``None`` defers to
-    :func:`payment_gateway.payment_gateway_from_env`.
+    ``web_dist`` is the built web SPA directory; ``None`` defaults to
+    ``<repo>/web/dist``. ``otp_sender`` is the one-time-code delivery channel
+    for web verification and recovery. ``None`` defers to
+    :func:`web_auth.otp_sender_from_env`; with nothing configured, the
+    dependent flows are refused honestly (``503``) instead of pretending a
+    message was sent. ``gateway`` is the online payment gateway adapter;
+    ``None`` defers to :func:`payment_gateway.payment_gateway_from_env`.
     """
-    resolved_dist = web_dist if web_dist is not None else miniapp_dist
     dist_dir = (
-        Path(resolved_dist)
-        if resolved_dist is not None
+        Path(web_dist)
+        if web_dist is not None
         else Path(__file__).resolve().parent.parent / "web" / "dist"
     )
     otp_delivery = (

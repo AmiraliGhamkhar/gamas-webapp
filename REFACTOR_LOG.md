@@ -232,4 +232,10 @@ Verification: `pytest -q` **2082 passed, 636 subtests** (identical count) · `ru
 - `tests/test_booklet_architecture.py` rewritten as an import test: canonical modules import, legacy shims are gone (ModuleNotFoundError), repair policy single-owner, package import-light, canonical patch seams reach the caller. Kept: `gamas.notes`/`gamas.notes_evidence` re-export compatibility (`tests/test_booklet_compat_api.py`, unchanged) and `gamas.booklet_service`/`gamas.booklet_output` (not shims).
 - Docs: `docs/BOOKLET_PIPELINE.md` facade section rewritten; logger-name preservation note updated.
 
-Verification: `pytest -q` **2078 passed, 636 subtests** (count drops 4 vs baseline 2082 + 636 because the shim-alias parametrize tests were replaced by the new import test) · `ruff check .` clean · `mypy` 112 files clean · `compileall` clean · wheel/import gate unchanged · web `tsc -b` clean · `npm test` 215/215.
+Verification: `pytest -q` **2078 passed, 636 subtests** (the shim-alias/legacy-patch parametrize tests were replaced by the new import test, so the count moved by 4) · `ruff check .` clean · `mypy` 112 files clean · `compileall` clean · wheel/import gate unchanged · web `tsc -b` clean · `npm test` 215/215.
+
+## PHASE 1 — item 4 (miniapp_dist) — COMPLETE
+
+- Removed the deprecated `miniapp_dist` keyword from `make_wsgi_app` (nothing passed it; `web_dist` is the public name and remains the only parameter). Docstring now documents `web_dist` explicitly. No behavioural change.
+
+Verification: targeted suites green (`test_root_webapp`/`test_pwa_static`/`test_production_readiness_regressions` 22/22) · `ruff check .` clean · `mypy` 112 files clean.
