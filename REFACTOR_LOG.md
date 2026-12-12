@@ -245,3 +245,9 @@ Verification: targeted suites green (`test_root_webapp`/`test_pwa_static`/`test_
 - Added `tests/test_migration_ordering.py`: deterministic filename order (sorted glob, identical on repeated scans), prefix uniqueness with exactly one documented duplicate (016: `016_office_library_kind.sql` / `016_subscription_enforcement.sql`), gap-less numbering 001..latest (053), and idempotent re-apply (ledger unchanged across two fresh connections). The two 016 files are intentionally kept under their original names (no renames; ledger history must not be rewritten).
 - Documented the duplicate 016 in `DATABASE_DESIGN.md` ("Migration ordering and the duplicate 016").
 - Verified with the migration suite: `tests/test_migration_schema.py` + `tests/test_migration_ordering.py` green.
+
+## PHASE 1 — item 6 (root reports) — COMPLETE
+
+- Moved `E2E_VALIDATION_REPORT.md`, `PRODUCTION_READINESS_REPORT.md`, `VALIDATION_REPORT.md` -> `docs/archive/` (git rename; no content changes).
+- Verified no live references outside the archived reports themselves (README/docs/.github/tests/scripts contain none; the three root reports are self-contained historical records and the archived TELEGRAM_REMOVAL_FINAL_REPORT.md mentions them as historical filenames — historical context, left unchanged).
+- `stitch-reference/` left alone — proposed for move-out in the final report.
