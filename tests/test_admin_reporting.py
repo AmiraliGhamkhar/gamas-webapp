@@ -24,7 +24,6 @@ from pathlib import Path
 from unittest import mock
 
 from gamas.db import MIGRATIONS_DIR, Database
-from tests.support import make_settings
 
 USER_ID = 555
 ADMIN_ID = 1
@@ -573,44 +572,6 @@ class StatusStampTests(ReportingTestCase):
 
 class ProviderMetricTests(unittest.IsolatedAsyncioTestCase):
     """The health panel's timeout/rate-limit counts come from the error kind."""
-
-    async def test_transient_kind_drives_the_metric_bucket(self):
-        from gamas import stt as stt_module
-        from gamas.metrics import METRICS
-
-        stt_module.reset_cooldowns()
-        before = METRICS.snapshot()["providers"].get("stt", {}).get("bench", {})
-        before = {
-            key: int(before.get(key, 0) or 0)
-            for key in ("timeouts", "server_errors", "rate_limits")
-        }
-
-        async def timed_out(session, audio_path, settings):
-            # The wording must not matter: only the declared kind does.
-            raise stt_module.STTTransientError("مهلت سرویس تمام شد", kind="timeout")
-
-        spec = stt_module.ProviderSpec(
-            slug="bench",
-            label="Bench",
-            configured=lambda settings: True,
-            max_upload=1_000,
-            run=timed_out,
-        )
-        with self.assertRaises(stt_module.STTTransientError):
-            await stt_module._attempt_provider(
-                spec, object(), Path("unused.wav"), make_settings()
-            )
-        after = METRICS.snapshot()["providers"]["stt"]["bench"]
-        self.assertEqual(after["timeouts"] - before["timeouts"], 1)
-        self.assertEqual(after["server_errors"] - before["server_errors"], 0)
-        self.assertGreater(stt_module._cooldown_remaining("bench"), 0)
-        stt_module.reset_cooldowns()
-
-    async def test_unknown_kind_falls_back_to_server_error(self):
-        from gamas import stt as stt_module
-
-        error = stt_module.STTTransientError("x", kind="not-a-bucket")
-        self.assertEqual(error.kind, "server_error")
 
     async def test_provider_with_no_completed_attempts_has_no_success_rate(self):
         from gamas.metrics import METRICS

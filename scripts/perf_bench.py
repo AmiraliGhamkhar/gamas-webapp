@@ -8,7 +8,7 @@ machine (a cPanel host included) before and after a change.
     python -m scripts.perf_bench audio  --minutes 10     # format/encoder matrix
     python -m scripts.perf_bench frames --minutes 10     # where transcode time goes
     python -m scripts.perf_bench cpu    --chars 108000   # note layer deterministic work
-    python -m scripts.perf_bench json                    # STT response parsing
+    python -m scripts.perf_bench json                    # response parsing fast paths
     python -m scripts.perf_bench prompts --chars 108000  # prompt sizes and chunk counts
     python -m scripts.perf_bench all
 
@@ -30,9 +30,8 @@ What each group answers:
     lecture lengths so scaling is visible. These run on the event loop, so their
     cost matters even though it is small.
 ``json``
-    Reading and parsing a provider transcript response of realistic size: the
-    bounded reader's chunk accumulation, ``orjson`` vs the standard library, and
-    building the ``Word`` list the paragraphing engine consumes.
+    Reading and parsing a provider response of realistic size: the bounded
+    reader's chunk accumulation and ``orjson`` vs the standard library.
 ``prompts``
     Prompt sizes and chunk counts for a given transcript length. The system
     prompt is re-sent with every map request, so its byte size decides whether a
@@ -121,8 +120,8 @@ def _encode_aac(source: Path, target: Path) -> None:
             out.mux(packet)
 
 
-#: Format matrix: (label, filename, transcode kwargs). Sizes are what the STT
-#: provider receives, so they are quoted per audio hour in the plan.
+#: Format matrix: (label, filename, transcode kwargs). Sizes are quoted per
+#: audio hour so they can be read against the media pipeline's budget logic.
 AUDIO_CASES: tuple[tuple[str, str, dict], ...] = (
     ("wav 16k mono pcm_s16le", "out.wav", {"rate": 16000, "codec": "pcm_s16le"}),
     (
@@ -374,8 +373,8 @@ def bench_cpu(chars: int) -> None:
 
 
 def bench_json(minutes: float = 120) -> None:
-    """Provider-response reading/parsing cost at a realistic transcript size."""
-    from gamas.stt import _deepgram_transcript, _read_bounded
+    """Provider-response reading/parsing cost at a realistic size."""
+    from gamas.http_util import read_error_body
 
     words = int(minutes * 60 * 2.5)
     payload = {
@@ -412,8 +411,6 @@ def bench_json(minutes: float = 120) -> None:
         print("orjson is not installed; the shipped fast path is unavailable")
     else:
         _timed(f"orjson.loads ({len(blob) / 1e6:.1f} MB)", lambda: orjson.loads(blob))
-    _timed("_deepgram_transcript (build Word list)", lambda: _deepgram_transcript(payload))
-
     class _Content:
         def __init__(self, data: bytes) -> None:
             self._data = data
@@ -430,9 +427,9 @@ def bench_json(minutes: float = 120) -> None:
 
     async def reader_bench() -> None:
         started = time.perf_counter()
-        body = await _read_bounded("bench", _Response(blob), len(blob))
+        body = await read_error_body(_Response(blob), limit=len(blob))
         print(
-            f"{'_read_bounded 256 KiB chunks':46s} {time.perf_counter() - started:7.3f}s"
+            f"{'bounded read (256 KiB chunks)':46s} {time.perf_counter() - started:7.3f}s"
             f"  {len(body) / 1e6:.1f} MB"
         )
 
@@ -506,7 +503,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         bench_cpu(args.chars)
         print()
     if args.group in ("json", "all"):
-        print("=== STT response reading/parsing ===")
+        print("=== Bounded response reading/parsing ===")
         bench_json()
         print()
     if args.group in ("prompts", "all"):

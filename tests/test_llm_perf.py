@@ -568,16 +568,6 @@ class PlanDeckConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
 class PipelinePerfOptimizationsTests(unittest.IsolatedAsyncioTestCase):
 
-    def test_stt_adaptive_poll_interval_ramps_to_steady_state(self):
-        from gamas.stt import _adaptive_poll_interval
-
-        self.assertAlmostEqual(_adaptive_poll_interval(2.0, 1), 0.5)
-        self.assertAlmostEqual(_adaptive_poll_interval(2.0, 2), 1.0)
-        self.assertAlmostEqual(_adaptive_poll_interval(2.0, 3), 1.5)
-        self.assertAlmostEqual(_adaptive_poll_interval(2.0, 4), 2.0)
-        self.assertAlmostEqual(_adaptive_poll_interval(2.0, 10), 2.0)
-
-
     async def test_gemini_sse_streaming_collects_chunks_and_filters_thoughts(self):
         lines = [
             b'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"thinking..."}]}}]}\n',

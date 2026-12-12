@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 #: An inter-word pause longer than this (seconds) ends a paragraph. Lecturers
-#: pause between topics; STT word timings make that structure recoverable.
+#: pause between topics; recognizer word timings make that structure recoverable.
 PARAGRAPH_GAP_SECONDS = 1.6
 
 #: A pause longer than this is treated as a sentence break even without

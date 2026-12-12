@@ -16,18 +16,15 @@ exercised on honest content instead of on hand-written shapes.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 from gamas import config, maintenance, notes as notes_module
-from gamas import stt
 from gamas.db import Database, iso, utc_now
 from gamas.notes import NoteSection, structure_transcript
 from tests.support import make_settings
@@ -174,219 +171,12 @@ class GroupedCompileTests(unittest.IsolatedAsyncioTestCase):
 
 
 
-class RecordingSession:
-    """Scripted POST/GET responses that record every call's arguments."""
-
-    def __init__(self, *, posts, gets):
-        self.posts = list(posts)
-        self.gets = list(gets)
-        self.post_kwargs: list[dict] = []
-        self.get_kwargs: list[dict] = []
-
-    def post(self, _url, **kwargs):
-        self.post_kwargs.append(kwargs)
-        return _AsyncCM(self.posts.pop(0))
-
-    def get(self, _url, **kwargs):
-        self.get_kwargs.append(kwargs)
-        return _AsyncCM(self.gets.pop(0))
-
-
-class _Clock:
-    """A monotonic clock a test can advance (patched into ``gamas.stt``)."""
-
-    def __init__(self) -> None:
-        self.now = 1_000.0
-
-    def monotonic(self) -> float:
-        return self.now
-
-
-def audio_file(name: str = "large.wav") -> Path:
-    path = Path(tempfile.gettempdir()) / f"gamas-large-{name}"
-    path.write_bytes(b"fake-audio")
-    return path
-
-
-class ChainDeadlineAndTransferTests(unittest.IsolatedAsyncioTestCase):
-    """F-3/F-6: one chain deadline, no re-upload, bounded transfers."""
-
-    def setUp(self) -> None:
-        # The provider cooldowns are module state: a transient failure in one
-        # test must not silently skip the provider in the next one.
-        stt.reset_cooldowns()
-
-    def tearDown(self) -> None:
-        stt.reset_cooldowns()
-
-    async def test_the_whole_chain_shares_one_deadline(self):
-        clock = _Clock()
-        calls: list[str] = []
-
-        async def slow_run(_session, _path, _settings):
-            calls.append("speechmatics")
-            clock.now += 1_000.0  # well past the 60s chain budget
-            raise stt.STTTransientError("hiccup")
-
-        async def should_not_run(_session, _path, _settings):
-            calls.append("deepgram")
-            return stt.RawTranscript.from_text("متن", engine="deepgram")
-
-        settings = make_settings(
-            stt_providers=("speechmatics", "deepgram"), stt_job_timeout=60.0
-        )
-        with mock.patch.dict(
-            stt.PROVIDERS,
-            {
-                "speechmatics": replace_run(stt.PROVIDERS["speechmatics"], slow_run),
-                "deepgram": replace_run(stt.PROVIDERS["deepgram"], should_not_run),
-            },
-        ), mock.patch.object(stt, "time", clock):
-            with self.assertRaises(stt.STTError) as ctx:
-                await stt.transcribe(audio_file(), settings, session=object())
-        # The second provider is not started on a budget that is already spent.
-        self.assertEqual(calls, ["speechmatics"])
-        self.assertIn("مهلت", str(ctx.exception))
-
-    async def test_a_transient_submit_failure_never_repeats_the_upload(self):
-        calls: list[str] = []
-
-        async def throttled_run(_session, _path, _settings):
-            calls.append("speechmatics")
-            raise stt.STTTransientError("hiccup")
-
-        async def working_run(_session, _path, _settings):
-            calls.append("deepgram")
-            return stt.RawTranscript.from_text("متن", engine="deepgram")
-
-        settings = make_settings(stt_providers=("speechmatics", "deepgram"))
-        with mock.patch.dict(
-            stt.PROVIDERS,
-            {
-                "speechmatics": replace_run(stt.PROVIDERS["speechmatics"], throttled_run),
-                "deepgram": replace_run(stt.PROVIDERS["deepgram"], working_run),
-            },
-        ), mock.patch.object(asyncio, "sleep", new=_noop_sleep):
-            raw = await stt.transcribe(audio_file(), settings, session=object())
-        self.assertEqual(raw.text, "متن")
-        # One submit each: never a second upload to the same provider.
-        self.assertEqual(calls, ["speechmatics", "deepgram"])
-
-    async def test_every_provider_request_carries_the_transfer_deadline(self):
-        settings = make_settings(
-            stt_providers=("speechmatics",),
-            stt_transfer_timeout=123.0,
-            stt_poll_interval=0.01,
-        )
-        session = RecordingSession(
-            posts=[_FakeResponse(202, {"id": "job-1"})],
-            gets=[
-                _FakeResponse(200, {"job": {"status": "done"}}),
-                _FakeResponse(200, {"results": [
-                    {"type": "word", "start_time": 0.0, "end_time": 0.4,
-                     "alternatives": [{"content": "سلام"}]},
-                ]}),
-            ],
-        )
-        await stt._speechmatics(session, audio_file(), settings)
-        timeouts = [kwargs["timeout"].total for kwargs in session.post_kwargs]
-        timeouts.extend(kwargs["timeout"].total for kwargs in session.get_kwargs)
-        self.assertEqual(len(timeouts), 3)
-        self.assertTrue(all(total == 123.0 for total in timeouts), timeouts)
-
-
-async def _noop_sleep(*_args, **_kwargs):
-    return None
-
-
-def replace_run(spec, run):
-    from dataclasses import replace
-
-    return replace(spec, run=run)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-class BoundedResponseTests(unittest.IsolatedAsyncioTestCase):
-    """F-7: an STT response body is bounded before it is parsed."""
-
-    async def test_a_streamed_body_over_the_ceiling_is_refused_while_reading(self):
-        response = StreamedResponse(b'{"results": "' + b"x" * 50_000 + b'"}')
-        with self.assertRaises(stt.STTError):
-            await stt._json_response("provider", response, max_bytes=1024)
-        # The read stopped at the ceiling instead of loading the whole body.
-        self.assertLessEqual(response.read_bytes, 1024 + 256)
-
-    async def test_a_declared_length_over_the_ceiling_is_refused_before_reading(self):
-        response = StreamedResponse(b"{}")
-        response.headers = {"Content-Length": "99999999"}
-        with self.assertRaises(stt.STTError):
-            await stt._json_response("provider", response, max_bytes=1024)
-        self.assertEqual(response.read_bytes, 0)
-
-    async def test_a_normal_body_still_parses(self):
-        response = StreamedResponse(b'{"job": {"status": "done"}}')
-        parsed = await stt._json_response("provider", response, max_bytes=1024)
-        self.assertEqual(parsed, {"job": {"status": "done"}})
-
-    async def test_the_configured_ceiling_is_used_by_the_provider_call(self):
-        settings = make_settings(
-            stt_providers=("speechmatics",),
-            max_stt_response_bytes=200,
-            stt_poll_interval=0.01,
-        )
-        session = RecordingSession(
-            posts=[_FakeResponse(202, {"id": "job-1"})],
-            gets=[
-                _FakeResponse(200, {"job": {"status": "done"}}),
-                _FakeResponse(200, {"results": [
-                    {"type": "word", "start_time": 0.0, "end_time": 0.4,
-                     "alternatives": [{"content": "کلمهٔ بسیار طولانی" * 20}]},
-                ]}),
-            ],
-        )
-        with self.assertRaises(stt.STTError):
-            await stt._speechmatics(session, audio_file(), settings)
-
-
-class StreamedResponse:
-    """An aiohttp-like streaming response (``content.read(n)``), chunked."""
-
-    def __init__(self, body: bytes, *, chunk: int = 256):
-        self.headers: dict[str, str] = {}
-        self._body = body
-        self._chunk = chunk
-        self.read_bytes = 0
-        self.content = SimpleNamespace(read=self._read)
-
-    async def _read(self, size: int) -> bytes:
-        take = min(size, self._chunk)
-        chunk = self._body[:take]
-        self._body = self._body[take:]
-        self.read_bytes += len(chunk)
-        return chunk
-
-
 class MediaTimeoutAdvisoryTests(unittest.TestCase):
     """F-9: a media deadline too short for a multi-hour lecture is reported."""
 
     def test_a_short_media_timeout_is_reported(self):
         problems = config.check(
-            make_settings(media_timeout=300.0, stt_job_timeout=21_600.0)
+            make_settings(media_timeout=300.0, presentation_max_total_duration=21_600.0)
         )
         self.assertTrue(
             any("MEDIA_TIMEOUT" in problem for problem in problems), problems
@@ -394,7 +184,7 @@ class MediaTimeoutAdvisoryTests(unittest.TestCase):
 
     def test_the_shipped_default_media_timeout_is_accepted(self):
         problems = config.check(
-            make_settings(media_timeout=3_600.0, stt_job_timeout=21_600.0)
+            make_settings(media_timeout=3_600.0, presentation_max_total_duration=21_600.0)
         )
         self.assertFalse(
             any("MEDIA_TIMEOUT" in problem for problem in problems), problems

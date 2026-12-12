@@ -19,7 +19,7 @@ import av
 
 from gamas.media import build_extract_command
 from gamas.media_worker import (
-    STT_PREPROCESS_FILTERS,
+    AUDIO_PREPROCESS_FILTERS,
     _FILTER_ALLOWED,
     _add_filter,
     _drain_filters,
@@ -79,11 +79,11 @@ def _rms(samples: list[int], start: int, end: int) -> float:
 
 class ChainContractTests(unittest.TestCase):
     def test_the_chain_is_the_documented_one(self):
-        names = [stage.split("=", 1)[0] for stage in STT_PREPROCESS_FILTERS]
+        names = [stage.split("=", 1)[0] for stage in AUDIO_PREPROCESS_FILTERS]
         self.assertEqual(names, ["highpass", "afftdn", "dynaudnorm", "alimiter"])
         # Every stage must pass the worker's character whitelist, and every one
         # of them must be a filter this PyAV build actually provides.
-        for stage in STT_PREPROCESS_FILTERS:
+        for stage in AUDIO_PREPROCESS_FILTERS:
             self.assertTrue(set(stage) <= _FILTER_ALLOWED, stage)
             self.assertIn(stage, _playable_filters([stage]), stage)
 
@@ -93,11 +93,11 @@ class ChainContractTests(unittest.TestCase):
         source = graph.add_abuffer(
             format="s16", sample_rate=RATE, layout="mono", time_base=Fraction(1, RATE)
         )
-        chain = [_add_filter(graph, stage) for stage in STT_PREPROCESS_FILTERS]
+        chain = [_add_filter(graph, stage) for stage in AUDIO_PREPROCESS_FILTERS]
         sink = graph.add("abuffersink")
         graph.link_nodes(source, *chain, sink)
         graph.configure()
-        self.assertEqual(len(chain), len(STT_PREPROCESS_FILTERS))
+        self.assertEqual(len(chain), len(AUDIO_PREPROCESS_FILTERS))
 
     def test_an_unknown_stage_is_skipped_not_fatal(self):
         played = _playable_filters(["highpass=f=70", "nosuchfilter=1"])
@@ -123,7 +123,7 @@ class SampleExactnessTests(unittest.TestCase):
         source = graph.add_abuffer(
             format="s16", sample_rate=RATE, layout="mono", time_base=Fraction(1, RATE)
         )
-        chain = [_add_filter(graph, stage) for stage in STT_PREPROCESS_FILTERS]
+        chain = [_add_filter(graph, stage) for stage in AUDIO_PREPROCESS_FILTERS]
         sink = graph.add("abuffersink")
         graph.link_nodes(source, *chain, sink)
         graph.configure()
@@ -152,10 +152,10 @@ class SampleExactnessTests(unittest.TestCase):
                 output,
                 rate=RATE,
                 codec="pcm_s16le",
-                filters=STT_PREPROCESS_FILTERS,
+                filters=AUDIO_PREPROCESS_FILTERS,
             )
             self.assertEqual(summary["source_samples"], summary["output_samples"])
-            self.assertEqual(summary["filters"], list(STT_PREPROCESS_FILTERS))
+            self.assertEqual(summary["filters"], list(AUDIO_PREPROCESS_FILTERS))
             self.assertEqual(len(_read_wav(output)), summary["output_samples"])
 
     def test_without_the_flag_nothing_is_filtered(self):
@@ -179,10 +179,10 @@ class SampleExactnessTests(unittest.TestCase):
                 output,
                 rate=RATE,
                 codec="pcm_s16le",
-                filters=["nosuchfilter=1", *STT_PREPROCESS_FILTERS],
+                filters=["nosuchfilter=1", *AUDIO_PREPROCESS_FILTERS],
             )
             # The unknown stage is dropped; the rest still runs and the job lives.
-            self.assertEqual(summary["filters"], list(STT_PREPROCESS_FILTERS))
+            self.assertEqual(summary["filters"], list(AUDIO_PREPROCESS_FILTERS))
             self.assertEqual(summary["source_samples"], summary["output_samples"])
 
 
@@ -198,7 +198,7 @@ class EffectTests(unittest.TestCase):
                 output,
                 rate=RATE,
                 codec="pcm_s16le",
-                filters=STT_PREPROCESS_FILTERS,
+                filters=AUDIO_PREPROCESS_FILTERS,
             )
             cleaned = _read_wav(output)
             original = _read_wav(source)

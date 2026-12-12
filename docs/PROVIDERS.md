@@ -7,7 +7,8 @@ For the results-screen and billing behavior after transcription, see
 
 Only **Gemini**, **AvalAI** and **OpenRouter** are routable. Shared
 OpenAI-compatible HTTP/schema code serves AvalAI and OpenRouter; it does not
-register a fourth provider. Speech-to-text is a separate pipeline below.
+register a fourth provider. Speech recognition is a separate, browser-local
+pipeline documented below.
 
 The routable providers are Gemini, AvalAI and OpenRouter. Their environment
 variable names, defaults and API-base overrides are listed once in
@@ -265,10 +266,10 @@ for recognition. Transcript text reaches booklet generation only after the
 user reviews and explicitly submits it. The Persian/English recognizer, model
 storage and offline behavior are documented in [TinyASR](TINYASR.md).
 
-**Repository cleanup remains incomplete:** legacy server-side STT adapters and
-configuration are still present in `gamas/stt.py` and `gamas/config.py`. They
-are not part of the supported product contract and must not be enabled or used
-as a fallback. The current deployment preflight still checks for a server STT
-credential, so a clean TinyASR-only production configuration does not yet pass
-preflight. Treat deployment as blocked until that stale dependency is removed
-and regression-tested; do not add provider credentials to work around it.
+The server-side adapters and configuration that once routed media to an ASR
+provider have been removed. The web and worker queues accept text-only
+`text_booklet` jobs; a raw-media submission is refused at intake. The media
+pipeline (probe/merge/extract in `gamas/media.py` and `gamas/media_worker.py`)
+remains as the presentation-audio path and accepts only `AUDIO_PREPROCESS` /
+`AUDIO_STEREO` switches, documented in
+[`.env.example`](../.env.example) and [Configuration](CONFIGURATION.md).

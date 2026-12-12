@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from gamas import config, maintenance, stt
+from gamas import config, maintenance
 from gamas.db import Database, TooManyActiveJobsError
 from gamas.docx_export import DocumentMeta, build_notes_docx
 from gamas.notes import (
@@ -123,40 +123,6 @@ class ReceiptBookkeepingTests(_DbHarness):
         await maintenance.cleanup_receipts(self.db, self.settings)
         self.assertFalse(path.exists())
         self.assertIsNone((await self.db.payment(payment_id))["receipt_path"])
-
-
-# ---------------------------------------------------------------------------
-# Speech-to-text
-# ---------------------------------------------------------------------------
-
-
-class SttSkipTests(unittest.IsolatedAsyncioTestCase):
-    def setUp(self) -> None:
-        stt.reset_cooldowns()
-
-    def tearDown(self) -> None:
-        stt.reset_cooldowns()
-
-    def test_largest_upload_is_the_biggest_configured_ceiling(self):
-        settings = make_settings(
-            stt_providers=("openai_compatible",),
-            stt_openai_api_key="key",
-            stt_openai_base_url="https://example.test/v1",
-        )
-        self.assertEqual(
-            stt.largest_configured_upload(settings), settings.stt_openai_max_upload
-        )
-        both = make_settings(stt_providers=("openai_compatible", "deepgram"))
-        self.assertEqual(stt.largest_configured_upload(both), config.DEEPGRAM_MAX_UPLOAD)
-
-    async def test_a_cooldown_only_chain_is_reported_as_temporary(self):
-        settings = make_settings(stt_providers=("speechmatics",))
-        stt._set_cooldown("speechmatics", 60)
-        audio = Path(tempfile.gettempdir()) / "gamas-hardening-audio.wav"
-        audio.write_bytes(b"x")
-        with self.assertRaises(stt.STTTransientError) as ctx:
-            await stt.transcribe(audio, settings, session=object())
-        self.assertIn("Speechmatics", str(ctx.exception))
 
 
 # ---------------------------------------------------------------------------

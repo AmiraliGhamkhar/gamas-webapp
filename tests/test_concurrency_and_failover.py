@@ -1,28 +1,25 @@
 """Comprehensive offline tests for multi-user concurrency, non-blocking capacity
-overflow, automatic STT/LLM failover, per-job state isolation, SQLite WAL
-concurrency, duplicate-update protection, and leak-free cancellation cleanup.
+overflow and LLM fallback, per-job state isolation, SQLite WAL concurrency,
+duplicate-update protection, and leak-free cancellation cleanup.
 """
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 from pathlib import Path
 import sys
 import sqlite3
 import tempfile
 import time
-from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from gamas import config, llm, media, stt
+from gamas import config, llm, media
 from gamas.config import check as check_config
 from gamas.config import is_advisory
 from gamas.db import Database
 from gamas.logging_config import JsonFormatter, log_job_id
 from gamas.metrics import METRICS
-from gamas.transcript import RawTranscript
 from tests.support import (
     make_settings,
 )
@@ -143,13 +140,10 @@ class CapacityAndLifecycleUnitTests(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self) -> None:
         METRICS.reset()
-        stt.reset_cooldowns()
         llm.reset_cooldowns()
 
     def tearDown(self) -> None:
-        stt.reset_cooldowns()
         llm.reset_cooldowns()
-
 
     async def test_log_job_id_isolation_across_concurrent_tasks(self):
         observed: dict[str, list[str]] = {"a": [], "b": []}
@@ -184,205 +178,6 @@ class CapacityAndLifecycleUnitTests(unittest.IsolatedAsyncioTestCase):
         record.job_id = "job-101-aaaa"
         rendered = formatter.format(record)
         self.assertIn('"job_id": "job-101-aaaa"', rendered)
-
-
-class STTCapacityAndFailoverTests(unittest.IsolatedAsyncioTestCase):
-    """Scenarios 3–9: Speechmatics primary + immediate non-blocking Deepgram overflow."""
-
-    def setUp(self) -> None:
-        METRICS.reset()
-        stt.reset_cooldowns()
-        self._tmp = tempfile.TemporaryDirectory()
-        self.audio = Path(self._tmp.name) / "sample.ogg"
-        self.audio.write_bytes(b"OggS" + b"\x00" * 128)
-
-    def tearDown(self) -> None:
-        stt.reset_cooldowns()
-        self._tmp.cleanup()
-
-    def _patch_providers(self, sm_fn, dg_fn):
-        return mock.patch.dict(
-            stt.PROVIDERS,
-            {
-                "speechmatics": replace(stt.PROVIDERS["speechmatics"], run=sm_fn),
-                "deepgram": replace(stt.PROVIDERS["deepgram"], run=dg_fn),
-            },
-        )
-
-    async def test_speechmatics_healthy_serves_primary_without_touching_deepgram(self):
-        dg_called = 0
-
-        async def sm_ok(_session, _path, _settings):
-            return RawTranscript.from_text("متن دقیق سخنرانی", engine="speechmatics")
-
-        async def dg_unused(_session, _path, _settings):
-            nonlocal dg_called
-            dg_called += 1
-            return RawTranscript.from_text("پشتیبان", engine="deepgram")
-
-        settings = make_settings(stt_providers=("speechmatics", "deepgram"))
-        with self._patch_providers(sm_ok, dg_unused):
-            res = await stt.transcribe(self.audio, settings, session=object())
-        self.assertEqual(res.engine, "speechmatics")
-        self.assertEqual(dg_called, 0)
-
-    async def test_speechmatics_saturated_immediately_overflows_to_deepgram_zero_wait(self):
-        sm_started = asyncio.Event()
-        release_sm = asyncio.Event()
-
-        async def slow_sm(_session, _path, _settings):
-            sm_started.set()
-            await release_sm.wait()
-            return RawTranscript.from_text("اولیه", engine="speechmatics")
-
-        async def fast_dg(_session, _path, _settings):
-            return RawTranscript.from_text("پشتیبان فوری", engine="deepgram")
-
-        settings = make_settings(
-            stt_providers=("speechmatics", "deepgram"),
-            speechmatics_max_in_flight=1,
-            deepgram_max_in_flight=3,
-        )
-        with self._patch_providers(slow_sm, fast_dg):
-            t1 = asyncio.create_task(
-                stt.transcribe(self.audio, settings, session=object())
-            )
-            await sm_started.wait()
-
-            # Primary slot (1/1) is occupied; jobs 2 & 3 MUST finish via Deepgram
-            # immediately while job 1 is STILL running on Speechmatics!
-            t0 = time.monotonic()
-            r2, r3 = await asyncio.gather(
-                stt.transcribe(self.audio, settings, session=object()),
-                stt.transcribe(self.audio, settings, session=object()),
-            )
-            overflow_elapsed = time.monotonic() - t0
-            self.assertEqual(r2.engine, "deepgram")
-            self.assertEqual(r3.engine, "deepgram")
-            self.assertLess(overflow_elapsed, 0.25)
-
-            release_sm.set()
-            r1 = await t1
-            self.assertEqual(r1.engine, "speechmatics")
-
-        snap = METRICS.snapshot()["providers"]["stt"]
-        self.assertGreaterEqual(snap["speechmatics"]["overflow_skips"], 2)
-        self.assertGreaterEqual(snap["deepgram"]["failovers_in"], 2)
-        self.assertEqual(snap["speechmatics"]["in_flight"], 0)
-        self.assertEqual(snap["deepgram"]["in_flight"], 0)
-
-    async def test_speechmatics_rate_limit_quota_and_timeout_fail_over_to_deepgram(self):
-        # 1) HTTP 429 rate limit
-        stt.reset_cooldowns()
-        sm_429_session = SimpleNamespace(
-            post=lambda *_a, **_kw: _FakeHTTPResponse(
-                429, {"error": "rate limit"}, headers={"Retry-After": "30"}
-            ),
-            get=lambda *_a, **_kw: _FakeHTTPResponse(500, {}),
-        )
-
-        async def dg_ok(_session, _path, _settings):
-            return RawTranscript.from_text("از دیپ‌گرام", engine="deepgram")
-
-        settings = make_settings(
-            stt_providers=("speechmatics", "deepgram"),
-            speechmatics_api_key="sm-key",
-            deepgram_api_key="dg-key",
-        )
-        with mock.patch.dict(
-            stt.PROVIDERS,
-            {"deepgram": replace(stt.PROVIDERS["deepgram"], run=dg_ok)},
-        ):
-            out_429 = await stt.transcribe(self.audio, settings, session=sm_429_session)
-        self.assertEqual(out_429.engine, "deepgram")
-
-        # 2) HTTP 402 quota exhaustion
-        stt.reset_cooldowns()
-        sm_402_session = SimpleNamespace(
-            post=lambda *_a, **_kw: _FakeHTTPResponse(
-                402, {"detail": "Insufficient credit / quota exceeded"}
-            ),
-            get=lambda *_a, **_kw: _FakeHTTPResponse(500, {}),
-        )
-        with mock.patch.dict(
-            stt.PROVIDERS,
-            {"deepgram": replace(stt.PROVIDERS["deepgram"], run=dg_ok)},
-        ):
-            out_402 = await stt.transcribe(self.audio, settings, session=sm_402_session)
-        self.assertEqual(out_402.engine, "deepgram")
-        self.assertGreaterEqual(
-            METRICS.snapshot()["providers"]["stt"]["speechmatics"]["quota_exhaustions"],
-            1,
-        )
-
-        # 3) Per-provider timeout (STT_PROVIDER_TIMEOUT_SECONDS)
-        stt.reset_cooldowns()
-
-        async def hung_sm(_session, _path, _settings):
-            await asyncio.sleep(10.0)
-            return RawTranscript.from_text("never", engine="speechmatics")
-
-        fast_timeout_settings = make_settings(
-            stt_providers=("speechmatics", "deepgram"),
-            stt_provider_timeout=0.08,
-        )
-        with self._patch_providers(hung_sm, dg_ok):
-            t0 = time.monotonic()
-            out_timeout = await stt.transcribe(
-                self.audio, fast_timeout_settings, session=object()
-            )
-            self.assertLess(time.monotonic() - t0, 1.0)
-        self.assertEqual(out_timeout.engine, "deepgram")
-
-    async def test_corrupt_invalid_audio_fails_fast_without_wasting_deepgram(self):
-        dg_calls = 0
-
-        async def dg_should_not_run(_session, _path, _settings):
-            nonlocal dg_calls
-            dg_calls += 1
-            return RawTranscript.from_text("never", engine="deepgram")
-
-        corrupt_session = SimpleNamespace(
-            post=lambda *_a, **_kw: _FakeHTTPResponse(
-                400, {"error": "Unsupported or corrupt audio format"}
-            ),
-            get=lambda *_a, **_kw: _FakeHTTPResponse(400, {}),
-        )
-        settings = make_settings(stt_providers=("speechmatics", "deepgram"))
-        with mock.patch.dict(
-            stt.PROVIDERS,
-            {"deepgram": replace(stt.PROVIDERS["deepgram"], run=dg_should_not_run)},
-        ):
-            with self.assertRaises(stt.STTInvalidInputError):
-                await stt.transcribe(self.audio, settings, session=corrupt_session)
-        self.assertEqual(dg_calls, 0)
-
-    async def test_both_stt_providers_saturated_waits_bounded_or_fails_gracefully(self):
-        gate = asyncio.Event()
-
-        async def hold_slot(_session, _path, _settings):
-            await gate.wait()
-            return RawTranscript.from_text("آزاد شد", engine="deepgram")
-
-        settings = make_settings(
-            stt_providers=("speechmatics", "deepgram"),
-            speechmatics_max_in_flight=1,
-            deepgram_max_in_flight=1,
-            stt_slot_wait_timeout=0.12,
-        )
-        with self._patch_providers(hold_slot, hold_slot):
-            j1 = asyncio.create_task(
-                stt.transcribe(self.audio, settings, session=object())
-            )
-            j2 = asyncio.create_task(
-                stt.transcribe(self.audio, settings, session=object())
-            )
-            await asyncio.sleep(0.03)
-            # Both slots occupied; a 3rd job waits at most stt_slot_wait_timeout.
-            with self.assertRaises(stt.STTTransientError):
-                await stt.transcribe(self.audio, settings, session=object())
-            gate.set()
-            await asyncio.gather(j1, j2)
 
 
 class LLMCapacityAndFailoverTests(unittest.IsolatedAsyncioTestCase):
@@ -480,7 +275,6 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
 
     async def asyncSetUp(self) -> None:
         METRICS.reset()
-        stt.reset_cooldowns()
         llm.reset_cooldowns()
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -503,7 +297,6 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
 
     async def asyncTearDown(self) -> None:
         await self.db.close()
-        stt.reset_cooldowns()
         llm.reset_cooldowns()
         self._tmp.cleanup()
 
@@ -546,7 +339,7 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
             for idx in range(4):
                 sid = await self.db.create_submission(uid, "audio", f"f-{idx}.ogg")
                 await self.db.reserve(uid, sid, 60)
-                await self.db.save_transcription(sid, "speechmatics", "متن", "{}")
+                await self.db.save_transcription(sid, "", "متن", "{}")
                 await self.db.settle_hold(sid, 45)
                 await self.db.set_submission_status(sid, "done", duration_seconds=45.0)
 
@@ -582,62 +375,25 @@ class MultiUserPipelineIsolationAndCleanupTests(unittest.IsolatedAsyncioTestCase
 class SlotWaitCooldownRegressionTests(unittest.IsolatedAsyncioTestCase):
     """Regressions for capacity waits that used to fail otherwise-healthy jobs.
 
-    Covered defects (all reproduced against the previous behaviour):
-
-    * a Speechmatics-only deployment (2 in-flight slots) with the default
-      ``MAX_ACTIVE_JOBS=3`` failed the third concurrent job after a 15 s slot
-      wait even though running transcriptions hold slots for minutes;
-    * a job arriving while its only provider sat in a short post-429 cooldown
-      failed instantly instead of waiting out the remaining seconds.
+    Covered defect: an isolated LLM-only upgrade with ``MAX_ACTIVE_JOBS=3``
+    failed the third concurrent job after a 15 s slot wait even though
+    running completions hold slots for minutes.
     """
 
     def setUp(self) -> None:
         METRICS.reset()
-        stt.reset_cooldowns()
         llm.reset_cooldowns()
-        self._tmp = tempfile.TemporaryDirectory()
-        self.audio = Path(self._tmp.name) / "sample.ogg"
-        self.audio.write_bytes(b"OggS" + b"\x00" * 128)
 
     def tearDown(self) -> None:
-        stt.reset_cooldowns()
         llm.reset_cooldowns()
-        self._tmp.cleanup()
 
     def test_slot_wait_defaults_are_coherent_with_attempt_durations(self):
         # The all-providers-full wait must be long enough for a legitimately
         # running attempt to plausibly finish and free its slot, yet stay a
         # bounded fraction of one attempt's own ceiling (fail-fast remains
         # available by lowering the env vars).
-        self.assertGreaterEqual(config.DEFAULT_STT_SLOT_WAIT_TIMEOUT_SECONDS, 600.0)
-        self.assertLessEqual(
-            config.DEFAULT_STT_SLOT_WAIT_TIMEOUT_SECONDS,
-            config.DEFAULT_STT_PROVIDER_TIMEOUT_SECONDS,
-        )
         self.assertGreaterEqual(config.DEFAULT_LLM_SLOT_WAIT_TIMEOUT_SECONDS, 300.0)
         self.assertLessEqual(config.DEFAULT_LLM_SLOT_WAIT_TIMEOUT_SECONDS, 900.0)
-
-    def test_config_check_flags_stt_capacity_below_active_jobs(self):
-        marker = "will wait for a transcription slot"
-        speechmatics_only = make_settings(
-            max_active_jobs=3,
-            stt_providers=("speechmatics", "deepgram"),
-            deepgram_api_key="",
-        )
-        flagged = [p for p in check_config(speechmatics_only) if marker in p]
-        self.assertEqual(len(flagged), 1)
-        # The bot still runs in this configuration — it is a warning, never a
-        # startup failure.
-        self.assertTrue(is_advisory(flagged[0]))
-
-        # Both providers configured: 2 + 4 slots cover 3 active jobs.
-        both = make_settings(max_active_jobs=3)
-        self.assertFalse([p for p in check_config(both) if marker in p])
-
-        # Fallback disabled mirrors ``transcribe``: only the first configured
-        # provider's slots count, so the same keys become incoherent.
-        no_fallback = make_settings(max_active_jobs=3, stt_fallback_enabled=False)
-        self.assertTrue([p for p in check_config(no_fallback) if marker in p])
 
     def test_config_check_flags_llm_capacity_below_note_concurrency(self):
         """The advisory fires only when a note route is actually configured."""
@@ -659,92 +415,6 @@ class SlotWaitCooldownRegressionTests(unittest.IsolatedAsyncioTestCase):
 
         roomy = make_settings()
         self.assertFalse([p for p in check_config(roomy) if marker in p])
-
-    async def test_single_stt_provider_extra_job_waits_for_freed_slot(self):
-        release = asyncio.Event()
-        first_entered = asyncio.Event()
-        calls = 0
-
-        async def blocking_first(_session, _path, _settings):
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                first_entered.set()
-                await release.wait()
-            return RawTranscript.from_text("متن دقیق", engine="speechmatics")
-
-        settings = make_settings(
-            stt_providers=("speechmatics",),
-            speechmatics_max_in_flight=1,
-            stt_slot_wait_timeout=2.0,
-        )
-        patched = {
-            "speechmatics": replace(stt.PROVIDERS["speechmatics"], run=blocking_first)
-        }
-        with mock.patch.dict(stt.PROVIDERS, patched):
-            first = asyncio.create_task(
-                stt.transcribe(self.audio, settings, session=object())
-            )
-            await first_entered.wait()
-            second = asyncio.create_task(
-                stt.transcribe(self.audio, settings, session=object())
-            )
-            # The second job must be *waiting* for the slot — not failed, not
-            # submitted twice to the provider.
-            await asyncio.sleep(0.15)
-            self.assertFalse(second.done())
-            self.assertEqual(calls, 1)
-
-            release.set()
-            r1, r2 = await asyncio.gather(first, second)
-        self.assertEqual((r1.engine, r2.engine), ("speechmatics", "speechmatics"))
-        self.assertEqual(calls, 2)
-        snap = METRICS.snapshot()["providers"]["stt"]["speechmatics"]
-        self.assertEqual(snap["in_flight"], 0)
-
-    async def test_stt_waits_out_short_cooldown_when_no_alternative_exists(self):
-        calls = 0
-
-        async def ok_sm(_session, _path, _settings):
-            nonlocal calls
-            calls += 1
-            return RawTranscript.from_text("بعد از استراحت", engine="speechmatics")
-
-        settings = make_settings(
-            stt_providers=("speechmatics",), stt_slot_wait_timeout=2.0
-        )
-        stt._set_cooldown("speechmatics", 0.3)
-        patched = {"speechmatics": replace(stt.PROVIDERS["speechmatics"], run=ok_sm)}
-        with mock.patch.dict(stt.PROVIDERS, patched):
-            t0 = time.monotonic()
-            result = await stt.transcribe(self.audio, settings, session=object())
-            elapsed = time.monotonic() - t0
-        self.assertEqual(result.engine, "speechmatics")
-        self.assertGreaterEqual(elapsed, 0.25)
-        self.assertEqual(calls, 1, "provider must be attempted once, after the wait")
-        snap = METRICS.snapshot()["providers"]["stt"]["speechmatics"]
-        self.assertGreaterEqual(snap["cooldown_waits"], 1)
-
-    async def test_stt_cooldown_beyond_wait_budget_still_fails_fast(self):
-        calls = 0
-
-        async def ok_sm(_session, _path, _settings):
-            nonlocal calls
-            calls += 1
-            return RawTranscript.from_text("نباید برسد", engine="speechmatics")
-
-        settings = make_settings(
-            stt_providers=("speechmatics",), stt_slot_wait_timeout=0.2
-        )
-        stt._set_cooldown("speechmatics", 30.0)
-        patched = {"speechmatics": replace(stt.PROVIDERS["speechmatics"], run=ok_sm)}
-        with mock.patch.dict(stt.PROVIDERS, patched):
-            t0 = time.monotonic()
-            with self.assertRaises(stt.STTTransientError):
-                await stt.transcribe(self.audio, settings, session=object())
-            self.assertLess(time.monotonic() - t0, 2.0)
-        self.assertEqual(calls, 0)
-
 
 
 if __name__ == "__main__":  # pragma: no cover

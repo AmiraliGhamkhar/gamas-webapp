@@ -8,8 +8,8 @@ Design rules:
 
 * **One settings dataclass.** Anything that existed only to support the deleted
   provider platforms (routes, registries, quotas, credentials) is gone.
-* Provider order *is* failover policy: ``STT_PROVIDERS=speechmatics,deepgram``
-  means "try Speechmatics, then Deepgram".
+* Provider order *is* failover policy: ``NOTE_PROVIDERS=gemini,avalai``
+  means "try Gemini, then AvalAI".
 * Relative paths are anchored to the project directory, so a cron job or a
   ``su -c`` start cannot accidentally create a second database or session.
 * Accounting is always in integer seconds; hours exist only in the tariff
@@ -43,8 +43,6 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 #: normalises the stored ``note_mode`` field through it for backward
 #: compatibility with previously archived booklets.
 RAW_TEXT_PROFILES = ("plain", "timestamped")
-
-STT_PROVIDER_ORDER = ("speechmatics", "deepgram", "openai_compatible")
 
 #: The three approved LLM providers, with the request style each one speaks.
 #: ``openrouter``/``avalai`` are OpenAI-compatible chat-completions APIs;
@@ -136,7 +134,7 @@ DEFAULT_NOTE_MAX_OUTPUT_TOKENS = 65536
 DEFAULT_NOTE_REPAIR_BUDGET = 4
 MAX_NOTE_REPAIR_BUDGET = 8
 #: Wall-clock deadline of one note request, in seconds. A hung provider must
-#: not inherit the STT job's multi-hour read timeout — but the deadline must
+#: not inherit the media pipeline's multi-hour read timeout — but the deadline must
 #: still be long enough for a packed request's output to be produced by a slow
 #: (free-tier, shared-pool) gateway.
 DEFAULT_NOTE_REQUEST_TIMEOUT_SECONDS = 1200.0
@@ -184,15 +182,6 @@ PLAN_ENV_FIELDS: tuple[tuple[str, str, int], ...] = (
     )
 )
 
-#: Default failover order for speech-to-text. Only configured providers are
-#: ever attempted, so this default is safe with zero STT keys set.
-#:
-#: The order is a *latency* policy, not a preference: the first configured
-#: Speechmatics leads the default chain (Persian accuracy primary), with
-#: Deepgram as immediate non-blocking overflow and failover when Speechmatics
-#: reaches ``SPEECHMATICS_MAX_IN_FLIGHT`` or returns a recoverable error.
-DEFAULT_STT_PROVIDERS = "speechmatics,deepgram,openai_compatible"
-
 #: Upload ceilings default to 1 GiB. Operators must provision adequate disk and
 #: processing capacity before enabling these limits on constrained hosts.
 DEFAULT_MAX_FILE_SIZE_BYTES = 1024**3
@@ -207,30 +196,15 @@ DEFAULT_PRESENTATION_MAX_TEMP_BYTES = 2 * 1024**3
 #: shared cPanel hosting (1 GB RAM, limited CPU, disk I/O and process slots).
 DEFAULT_MAX_CONCURRENT_DOWNLOADS = 2
 DEFAULT_MAX_CONCURRENT_UPLOADS = 2
-DEFAULT_SPEECHMATICS_MAX_IN_FLIGHT = 2
-DEFAULT_DEEPGRAM_MAX_IN_FLIGHT = 4
-DEFAULT_STT_OPENAI_MAX_IN_FLIGHT = 2
-DEFAULT_STT_PROVIDER_TIMEOUT_SECONDS = 1800.0
-#: How long a job may wait for *any* STT provider slot when every configured
-#: provider is simultaneously at its local in-flight cap. The non-blocking
-#: overflow pass runs first, so this bound is only reached when there is no
-#: provider left to overflow to. It must be comparable to how long an attempt
-#: legitimately holds a slot (up to ``STT_PROVIDER_TIMEOUT_SECONDS``): the old
-#: 15 s default guaranteed that a job arriving while the default two
-#: Speechmatics slots were busy transcribing (minutes, not seconds) failed
-#: outright instead of taking the first freed slot. 600 s stays bounded —
-#: waiter count and active-job count are separately capped — while covering
-#: the ordinary "one of the running transcriptions finishes soon" case.
-#: Lower it for deliberate fail-fast behaviour.
-DEFAULT_STT_SLOT_WAIT_TIMEOUT_SECONDS = 600.0
 DEFAULT_LLM_PRIMARY_MAX_IN_FLIGHT = 3
 DEFAULT_LLM_FALLBACK_MAX_IN_FLIGHT = 1
-#: Same reasoning as the STT slot wait, against note requests that may
-#: legitimately run for minutes (``NOTE_REQUEST_TIMEOUT_SECONDS`` allows
-#: 900 s): a 30 s bound made excess chunk requests fail whenever a single
-#: configured route's slots were busy with slow completions. 300 s is the
-#: bounded wait; primary saturation still overflows to a secondary route in
-#: 0 ms whenever one has a free slot.
+#: How long a request may wait for any note-provider slot when every configured
+#: route is at its in-flight cap. It must be comparable to how long an attempt
+#: legitimately holds a slot (up to ``NOTE_REQUEST_TIMEOUT_SECONDS``): a 30 s
+#: bound made excess chunk requests fail whenever a single configured route's
+#: slots were busy with slow completions. 300 s is the bounded wait; primary
+#: saturation still overflows to a secondary route in 0 ms whenever one has a
+#: free slot.
 DEFAULT_LLM_SLOT_WAIT_TIMEOUT_SECONDS = 300.0
 DEFAULT_DEDUP_WINDOW_SECONDS = 120.0
 #: Bounded concurrency for user-facing Free Office build, note and delivery
@@ -247,31 +221,6 @@ DEFAULT_OFFICE_JOB_CONCURRENCY = 2
 #:   starting a duplicate completion on another route.
 DEFAULT_NOTE_CONCURRENCY = 3
 DEFAULT_NOTE_TTFB_TIMEOUT_SECONDS = 60.0
-
-#: Per-provider direct-upload ceilings (bytes). A file larger than a
-#: provider's ceiling is routed to the next configured provider instead of
-#: being split — chunked audio loses word context at every boundary. Both
-#: values are the conservative (decimal) reading of the documented limit, so a
-#: file is never uploaded only to be rejected.
-#:
-#: * Speechmatics Batch rejects a ``/jobs`` POST body of 1 GB or more
-#:   (https://docs.speechmatics.com/speech-to-text/batch/limits); larger files
-#:   would need their ``fetch_data`` URL form, which this integration does not use.
-#: * Deepgram pre-recorded audio accepts a maximum of 2 GB
-#:   (https://developers.deepgram.com/docs/pre-recorded-audio).
-SPEECHMATICS_MAX_UPLOAD = 1_000_000_000
-DEEPGRAM_MAX_UPLOAD = 2_000_000_000
-# OpenAI's hosted audio transcription endpoint has a 25 MB per-file limit.
-# Compatible gateways can set STT_OPENAI_MAX_UPLOAD_BYTES to their own ceiling.
-OPENAI_STT_MAX_UPLOAD = 25_000_000
-
-#: Default Deepgram model. Persian (``fa``) is transcribed by Nova-3; Nova-2
-#: has no Persian language pack, so ``nova-2`` + ``STT_LANGUAGE=fa`` is
-#: rejected by the API (see https://developers.deepgram.com/docs/models-languages-overview).
-DEFAULT_DEEPGRAM_MODEL = "nova-3"
-
-#: Deepgram models whose documented language list contains Persian (``fa``).
-DEEPGRAM_PERSIAN_MODELS = frozenset({"nova-3", "nova-3-general"})
 
 
 def _project_path(value: str | None, default: str) -> Path:
@@ -392,7 +341,7 @@ def resolve_note_quality_gate(value: str | None) -> str:
     return resolved if resolved in NOTE_QUALITY_GATES else "repair"
 
 
-#: Container policies for the prepared STT audio. ``auto`` weighs encoder CPU
+#: Container policies for the prepared audio. ``auto`` weighs encoder CPU
 #: against transfer time; the others force one container.
 AUDIO_FORMAT_POLICIES = ("auto", "wav", "opus")
 
@@ -481,8 +430,6 @@ class Settings:
     media_worker_concurrency: int
     media_timeout: float
     convert_timeout: float
-    stt_job_timeout: float
-    stt_poll_interval: float
     #: Free space that must remain on ``temp_dir`` before a download starts.
     #: A long lecture plus its extracted audio is several gigabytes; a full
     #: disk mid-download used to fail the job with a provider-level error.
@@ -504,45 +451,10 @@ class Settings:
     presentation_include_unreferenced_media: bool
 
     # --- Media preparation ---------------------------------------------------
-    #: Which container the prepared STT audio may use: ``auto`` lets the media
-    #: layer pick the cheapest of PCM WAV and Opus from the measured transfer
-    #: rate, ``wav``/``opus`` force one.
+    #: Which container the prepared audio may use: ``auto`` lets the media layer
+    #: pick the cheapest of PCM WAV and Opus from the measured transfer rate,
+    #: ``wav``/``opus`` force one.
     audio_format_policy: str
-
-    # --- Speech-to-text -----------------------------------------------------
-    stt_providers: tuple[str, ...]
-    stt_language: str
-    speechmatics_api_key: str
-    speechmatics_base_url: str
-    speechmatics_model: str
-    #: Ask the engine to label who spoke. Engines that cannot diarize ignore
-    #: it, and a run that resolves to one voice is delivered without labels.
-    #: ``DIARIZATION_ENABLED`` is an alias that wins when set.
-    stt_diarize: bool
-    #: Clean the extracted audio before it is uploaded to the STT engine.
-    stt_preprocess: bool
-    #: Longest pause that still counts as one continuous turn of speech when
-    #: paragraphs are built from speaker changes.
-    stt_speaker_sensitivity: float
-    deepgram_api_key: str
-    deepgram_base_url: str
-    deepgram_model: str
-    stt_openai_base_url: str
-    stt_openai_api_key: str
-    stt_openai_model: str
-    stt_openai_max_upload: int
-    #: Deadline for one upload/download transfer of an STT request, in seconds.
-    #: It bounds the transfer, never the provider's processing time (that is
-    #: ``stt_job_timeout``), so a stalled socket cannot hold a worker for hours.
-    stt_transfer_timeout: float
-    #: Hard ceiling on an STT response body read into memory. A corrupted or
-    #: hostile answer cannot exhaust the worker's memory.
-    max_stt_response_bytes: int
-    #: Long-poll window, in seconds, requested from Speechmatics on the submit
-    #: and on each status read. The API holds the request open until the job
-    #: changes state, so a finished job costs one request instead of a poll
-    #: every ``stt_poll_interval``; ``0`` disables the parameter.
-    stt_status_long_poll: float
 
     # --- Note generation ----------------------------------------------------
     note_providers: tuple[str, ...]
@@ -626,12 +538,6 @@ class Settings:
     max_concurrent_uploads: int = DEFAULT_MAX_CONCURRENT_UPLOADS
     download_timeout: float = 900.0
     upload_timeout: float = 600.0
-    stt_fallback_enabled: bool = True
-    speechmatics_max_in_flight: int = DEFAULT_SPEECHMATICS_MAX_IN_FLIGHT
-    deepgram_max_in_flight: int = DEFAULT_DEEPGRAM_MAX_IN_FLIGHT
-    stt_openai_max_in_flight: int = DEFAULT_STT_OPENAI_MAX_IN_FLIGHT
-    stt_provider_timeout: float = DEFAULT_STT_PROVIDER_TIMEOUT_SECONDS
-    stt_slot_wait_timeout: float = DEFAULT_STT_SLOT_WAIT_TIMEOUT_SECONDS
     llm_primary_max_in_flight: int = DEFAULT_LLM_PRIMARY_MAX_IN_FLIGHT
     llm_fallback_max_in_flight: int = DEFAULT_LLM_FALLBACK_MAX_IN_FLIGHT
     llm_slot_wait_timeout: float = DEFAULT_LLM_SLOT_WAIT_TIMEOUT_SECONDS
@@ -662,6 +568,14 @@ class Settings:
     #: Per-user support ticket admission limits.
     support_max_open_tickets: int = 3
     support_ticket_cooldown_seconds: int = 600
+
+    # --- Audio extraction -----------------------------------------------------
+    #: Clean the extracted audio with the highpass/denoise/level/limit chain
+    #: before it is merged or delivered.
+    audio_preprocess: bool = True
+    #: Keep stereo when the source has useful channel separation.
+    #: Default ``False`` preserves the mono output.
+    audio_stereo: bool = False
 
     # --- Learning loop (quiz) ----------------------------------------------
     #: Credit (seconds) charged per generated quiz question, before generation.
@@ -711,12 +625,6 @@ class Settings:
     note_enable_deterministic_fallback: bool = True
     #: Primary booklet PDF rendering engine (``typst`` or ``reportlab``).
     note_pdf_engine: str = "typst"
-    #: Keep stereo when the source has useful channel separation (diarization).
-    #: Default ``False`` preserves the mono 16 kHz STT upload.
-    stt_preserve_stereo: bool = False
-    #: Deepgram diarizer version (``latest``/``v1``/``v2``). Empty keeps the
-    #: legacy ``diarize=true`` (v1). See docs/PROVIDERS.md.
-    deepgram_diarize_model: str = ""
     #: Durable SQLite job queue lease, heartbeat, retry, and payload ceilings.
     job_lease_seconds: float = 120.0
     job_heartbeat_interval_seconds: float = 30.0
@@ -729,28 +637,6 @@ class Settings:
     job_max_payload_bytes: int = 65_536
     job_shutdown_grace_seconds: float = 30.0
     # ------------------------------------------------------------------ views
-    @property
-    def speechmatics_configured(self) -> bool:
-        return bool(self.speechmatics_api_key)
-
-    @property
-    def deepgram_configured(self) -> bool:
-        return bool(self.deepgram_api_key)
-
-    @property
-    def stt_openai_configured(self) -> bool:
-        return bool(self.stt_openai_base_url and self.stt_openai_api_key)
-
-    @property
-    def stt_configured(self) -> bool:
-        """Whether at least one provider in the active order has credentials."""
-        configured = {
-            "speechmatics": self.speechmatics_configured,
-            "deepgram": self.deepgram_configured,
-            "openai_compatible": self.stt_openai_configured,
-        }
-        return any(configured.get(provider, False) for provider in self.stt_providers)
-
     @property
     def openrouter_configured(self) -> bool:
         return bool(self.openrouter_api_key)
@@ -1021,20 +907,6 @@ def _parse_admin_ids(raw: str) -> frozenset[int]:
     return frozenset(ids)
 
 
-def _parse_provider_order(raw: str) -> tuple[str, ...]:
-    order: list[str] = []
-    for part in re.split(r"[,\s]+", raw):
-        slug = part.strip().lower()
-        if not slug:
-            continue
-        if slug not in STT_PROVIDER_ORDER:
-            logger.warning("Ignoring unknown STT provider %r (known: %s)", slug, ", ".join(STT_PROVIDER_ORDER))
-            continue
-        if slug not in order:
-            order.append(slug)
-    return tuple(order)
-
-
 # Deprecation diagnostics only: none of these names is read into Settings.
 _LEGACY_LLM_ENV_VARS = (
     "NARA_API_KEY", "NARA_BASE_URL", "NARA_MODEL",
@@ -1069,16 +941,7 @@ def from_env(env_file: str | None = None) -> Settings:
             ", ".join(ignored),
         )
 
-    raw_providers = _env("STT_PROVIDERS", DEFAULT_STT_PROVIDERS)
     raw_note_providers = _env("NOTE_PROVIDERS", DEFAULT_NOTE_PROVIDERS)
-    # ``DIARIZATION_ENABLED`` is the Gamas 2.0 alias for ``STT_DIARIZE``; when
-    # set it wins, so either spelling turns diarization on or off.
-    _diarization_alias = _env("DIARIZATION_ENABLED", "")
-    _stt_diarize = (
-        _diarization_alias.strip().lower() in TRUTHY
-        if _diarization_alias
-        else _env_bool("STT_DIARIZE", True)
-    )
     plan_values = {
         attribute: _plan_value(name, default)
         for name, attribute, default in PLAN_ENV_FIELDS
@@ -1157,11 +1020,6 @@ def from_env(env_file: str | None = None) -> Settings:
         ),
         media_timeout=_env_float("MEDIA_TIMEOUT", 3600.0, minimum=1.0),
         convert_timeout=_env_float("CONVERT_TIMEOUT", 600.0, minimum=1.0),
-        stt_job_timeout=_env_float("STT_JOB_TIMEOUT", 21600.0, minimum=60.0),
-        stt_poll_interval=_env_float("STT_POLL_INTERVAL", 10.0, minimum=1.0),
-        stt_status_long_poll=_env_float(
-            "STT_STATUS_LONG_POLL", 25.0, minimum=0.0, maximum=120.0
-        ),
         temp_min_free_bytes=_env_int(
             "TEMP_MIN_FREE_BYTES", DEFAULT_TEMP_MIN_FREE_BYTES, minimum=0
         ),
@@ -1201,35 +1059,8 @@ def from_env(env_file: str | None = None) -> Settings:
         presentation_include_unreferenced_media=_env_bool(
             "PRESENTATION_INCLUDE_UNREFERENCED_MEDIA", False
         ),
-        stt_providers=_parse_provider_order(raw_providers),
-        stt_language=_env("STT_LANGUAGE", "fa"),
-        speechmatics_api_key=_env("SPEECHMATICS_API_KEY"),
-        speechmatics_base_url=_env(
-            "SPEECHMATICS_BASE_URL", "https://asr.api.speechmatics.com/v2"
-        ).rstrip("/"),
-        speechmatics_model=_env("SPEECHMATICS_MODEL", "enhanced"),
-        stt_diarize=_stt_diarize,
-        stt_preprocess=_env_bool("STT_PREPROCESS", True),
-        stt_preserve_stereo=_env_bool("STT_PRESERVE_STEREO", False),
-        deepgram_diarize_model=_env("DEEPGRAM_DIARIZE_MODEL", ""),
-        stt_speaker_sensitivity=_env_float(
-            "STT_SPEAKER_SENSITIVITY", 0.5, minimum=0.0, maximum=1.0
-        ),
-        deepgram_api_key=_env("DEEPGRAM_API_KEY"),
-        deepgram_base_url=_env("DEEPGRAM_BASE_URL", "https://api.deepgram.com/v1").rstrip("/"),
-        deepgram_model=_env("DEEPGRAM_MODEL", DEFAULT_DEEPGRAM_MODEL),
-        stt_openai_base_url=_env("STT_OPENAI_BASE_URL").rstrip("/"),
-        stt_openai_api_key=_env("STT_OPENAI_API_KEY"),
-        stt_openai_model=_env("STT_OPENAI_MODEL", "whisper-1"),
-        stt_openai_max_upload=_env_int(
-            "STT_OPENAI_MAX_UPLOAD_BYTES", OPENAI_STT_MAX_UPLOAD, minimum=1024
-        ),
-        stt_transfer_timeout=_env_float(
-            "STT_TRANSFER_TIMEOUT_SECONDS", 600.0, minimum=30.0
-        ),
-        max_stt_response_bytes=_env_int(
-            "MAX_STT_RESPONSE_BYTES", 64 * 1024 * 1024, minimum=1024 * 1024
-        ),
+        audio_preprocess=_env_bool("AUDIO_PREPROCESS", True),
+        audio_stereo=_env_bool("AUDIO_STEREO", False),
         note_providers=_parse_note_providers(raw_note_providers),
         openrouter_api_key=_normalize_api_key(_env("OPENROUTER_API_KEY")),
         openrouter_base_url=normalize_note_base_url(
@@ -1380,37 +1211,6 @@ def from_env(env_file: str | None = None) -> Settings:
             minimum=10.0,
             maximum=14400.0,
         ),
-        stt_fallback_enabled=_env_bool("STT_FALLBACK_ENABLED", True),
-        speechmatics_max_in_flight=_env_int(
-            "SPEECHMATICS_MAX_IN_FLIGHT",
-            DEFAULT_SPEECHMATICS_MAX_IN_FLIGHT,
-            minimum=1,
-            maximum=32,
-        ),
-        deepgram_max_in_flight=_env_int(
-            "DEEPGRAM_MAX_IN_FLIGHT",
-            DEFAULT_DEEPGRAM_MAX_IN_FLIGHT,
-            minimum=1,
-            maximum=32,
-        ),
-        stt_openai_max_in_flight=_env_int(
-            "STT_OPENAI_MAX_IN_FLIGHT",
-            DEFAULT_STT_OPENAI_MAX_IN_FLIGHT,
-            minimum=1,
-            maximum=32,
-        ),
-        stt_provider_timeout=_env_float(
-            "STT_PROVIDER_TIMEOUT_SECONDS",
-            DEFAULT_STT_PROVIDER_TIMEOUT_SECONDS,
-            minimum=5.0,
-            maximum=86400.0,
-        ),
-        stt_slot_wait_timeout=_env_float(
-            "STT_SLOT_WAIT_TIMEOUT_SECONDS",
-            DEFAULT_STT_SLOT_WAIT_TIMEOUT_SECONDS,
-            minimum=0.0,
-            maximum=3600.0,
-        ),
         llm_primary_max_in_flight=_env_int(
             "LLM_PRIMARY_MAX_IN_FLIGHT",
             DEFAULT_LLM_PRIMARY_MAX_IN_FLIGHT,
@@ -1518,25 +1318,6 @@ def is_advisory(problem: str) -> bool:
     return any(marker in problem for marker in ADVISORY_PROBLEMS)
 
 
-def first_configured_stt_provider(settings: Settings) -> str | None:
-    """The provider that will actually serve the next job, or ``None``.
-
-    Mirrors ``stt.transcribe``: walk ``STT_PROVIDERS`` in order and take the
-    first slug that has credentials, because an unconfigured slug is skipped
-    rather than attempted. Kept here so ``check`` can reason about the order
-    without importing the transcription layer.
-    """
-    configured = {
-        "speechmatics": settings.speechmatics_configured,
-        "deepgram": settings.deepgram_configured,
-        "openai_compatible": settings.stt_openai_configured,
-    }
-    for slug in settings.stt_providers:
-        if configured.get(slug, False):
-            return slug
-    return None
-
-
 def _check_logging_settings(settings: Settings) -> list[ConfigDiagnostic]:
     from .logging_config import VALID_LOG_FORMATS, is_valid_log_level
 
@@ -1555,80 +1336,6 @@ def _check_logging_settings(settings: Settings) -> list[ConfigDiagnostic]:
                 f"{', '.join(VALID_LOG_FORMATS)}."
             )
         )
-    return items
-
-
-def _check_stt_settings(settings: Settings) -> list[ConfigDiagnostic]:
-    items: list[ConfigDiagnostic] = []
-    if not settings.stt_providers:
-        # ``_parse_provider_order`` drops unknown slugs, so a typo can empty the
-        # list while every key is still set. ``stt.transcribe`` then refuses
-        # every upload; report the real mistake instead of claiming no key is
-        # configured.
-        items.append(
-            ConfigDiagnostic(
-                "STT_PROVIDERS contains no known provider (known: "
-                f"{', '.join(STT_PROVIDER_ORDER)}); every upload would fail."
-            )
-        )
-    elif not settings.stt_configured:
-        items.append(
-            ConfigDiagnostic(
-                "No speech-to-text provider is configured: set SPEECHMATICS_API_KEY, "
-                "DEEPGRAM_API_KEY, or STT_OPENAI_BASE_URL + STT_OPENAI_API_KEY."
-            )
-        )
-    # A language/model pairing that the provider documents as unsupported would
-    # only surface as a per-job HTTP 400; report it before any upload happens.
-    if (
-        "deepgram" in settings.stt_providers
-        and settings.deepgram_configured
-        and (settings.stt_language or "").strip().lower().split("-")[0] == "fa"
-        and settings.deepgram_model.strip().lower() not in DEEPGRAM_PERSIAN_MODELS
-    ):
-        items.append(
-            ConfigDiagnostic(
-                f"DEEPGRAM_MODEL={settings.deepgram_model} does not support Persian "
-                f"(STT_LANGUAGE={settings.stt_language}); set DEEPGRAM_MODEL to one of: "
-                f"{', '.join(sorted(DEEPGRAM_PERSIAN_MODELS))}.",
-                advisory=True,
-            )
-        )
-    # Capacity coherence: active jobs beyond the configured providers' total
-    # in-flight slots cannot overflow anywhere — they wait for a slot (bounded
-    # by STT_SLOT_WAIT_TIMEOUT_SECONDS) and then fail.
-    stt_in_flight = {
-        "speechmatics": settings.speechmatics_max_in_flight,
-        "deepgram": settings.deepgram_max_in_flight,
-        "openai_compatible": settings.stt_openai_max_in_flight,
-    }
-    stt_configured_flags = {
-        "speechmatics": settings.speechmatics_configured,
-        "deepgram": settings.deepgram_configured,
-        "openai_compatible": settings.stt_openai_configured,
-    }
-    eligible_stt = [
-        slug for slug in settings.stt_providers if stt_configured_flags.get(slug, False)
-    ]
-    if eligible_stt:
-        stt_capacity = (
-            sum(stt_in_flight[slug] for slug in eligible_stt)
-            if settings.stt_fallback_enabled
-            else stt_in_flight[eligible_stt[0]]
-        )
-        if stt_capacity < settings.max_active_jobs:
-            items.append(
-                ConfigDiagnostic(
-                    f"MAX_ACTIVE_JOBS={settings.max_active_jobs} exceeds the configured "
-                    f"transcription capacity ({stt_capacity} in-flight slot(s) across "
-                    f"{', '.join(eligible_stt)}); additional jobs will wait for a "
-                    "transcription slot and fail if none frees within "
-                    f"STT_SLOT_WAIT_TIMEOUT_SECONDS={settings.stt_slot_wait_timeout:.0f}. "
-                    "Raise the provider *_MAX_IN_FLIGHT limit, configure a Deepgram "
-                    "overflow key (DEEPGRAM_API_KEY), or lower MAX_ACTIVE_JOBS.",
-                    advisory=True,
-                )
-            )
     return items
 
 
@@ -1705,14 +1412,15 @@ def _check_note_settings(settings: Settings) -> list[ConfigDiagnostic]:
 
 
 def _check_media_deadlines(settings: Settings) -> list[ConfigDiagnostic]:
-    media_floor = max(600.0, settings.stt_job_timeout / 12)
+    media_floor = max(600.0, settings.presentation_max_total_duration / 12)
     if settings.media_timeout < media_floor:
         return [
             ConfigDiagnostic(
                 f"MEDIA_TIMEOUT={settings.media_timeout:.0f}s is short for a multi-hour "
-                f"lecture (STT_JOB_TIMEOUT={settings.stt_job_timeout:.0f}s allows one); "
+                f"lecture (PRESENTATION_MAX_TOTAL_DURATION="
+                f"{settings.presentation_max_total_duration:.0f}s allows one); "
                 f"media extraction would be killed at {settings.media_timeout:.0f}s. "
-                "Raise MEDIA_TIMEOUT or lower STT_JOB_TIMEOUT.",
+                "Raise MEDIA_TIMEOUT or lower PRESENTATION_MAX_TOTAL_DURATION.",
                 advisory=True,
             )
         ]
@@ -1788,7 +1496,6 @@ def _check_durable_job_settings(settings: Settings) -> list[ConfigDiagnostic]:
 #: Ordered validation pipeline (OCP: add a new rule without editing ``check``).
 CONFIG_CHECK_RULES: tuple[ConfigCheckRule, ...] = (
     _check_logging_settings,
-    _check_stt_settings,
     _check_note_settings,
     _check_media_deadlines,
     _check_tariff_overrides,

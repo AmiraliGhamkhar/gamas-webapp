@@ -509,9 +509,9 @@ async def merge_audio_tracks(
         output,
         output_format=output_format,
         silence_seconds=settings.presentation_silence_seconds,
-        preprocess=settings.stt_preprocess,
-        adaptive=settings.stt_preprocess,
-        stereo=bool(getattr(settings, "stt_preserve_stereo", False)),
+        preprocess=settings.audio_preprocess,
+        adaptive=settings.audio_preprocess,
+        stereo=bool(settings.audio_stereo),
     )
     code, stdout, stderr = await run_command(
         command,
@@ -531,7 +531,8 @@ async def merge_audio_tracks(
     )
 
 
-# Codecs both STT providers accept directly, so the upload can skip transcoding.
+# Codecs the browser audio workflow accepts directly, so the source can be kept
+# as-is instead of transcoding.
 PASSTHROUGH_CODECS = {
     "aac", "alac", "flac", "mp3", "opus", "pcm_s16le", "pcm_s16be", "vorbis",
 }
@@ -541,7 +542,7 @@ PASSTHROUGH_EXTENSIONS = {
 
 
 def needs_transcode(filename: str | None, info: MediaInfo | None) -> bool:
-    """Decide whether a plain audio upload must be normalised before STT.
+    """Decide whether a plain audio upload must be normalised before delivery.
 
     Without a probe report nothing is known about the file, so the original is
     kept and sent as-is.
@@ -567,11 +568,10 @@ def build_extract_command(
 ) -> list[str]:
     """Build the worker call that takes the first audio track to mono PCM/Opus.
 
-    ``preprocess`` adds the worker's speech-cleanup chain (rumble, hiss, near/far
-    level swings). It is part of the *extraction* call on purpose: the STT
-    provider must receive the cleaned file, so cleaning after extraction would
-    mean transcribing an intermediate file, and the delivered duration — which
-    billing is derived from — would no longer be the one that was uploaded.
+    ``preprocess`` adds the worker's speech-cleanup chain (rumble, hiss,
+    near/far level swings). It is part of the *extraction* call on purpose:
+    the caller receives the cleaned file, so cleaning after extraction would
+    mean processing an intermediate file.
     """
     command = worker_command(
         "extract",
@@ -602,21 +602,17 @@ async def extract_audio_track(
     """Pull a cleaned audio track out of any media file PyAV can read.
 
     ``max_output_bytes`` is the size the result must not exceed: the caller
-    passes the smallest of the temp budget, ``MAX_FILE_SIZE`` and the largest
-    ceiling of the *configured* STT providers, so the format is chosen once,
-    up front, instead of producing a WAV no provider will accept. The original
+    passes the smallest of the temp budget and ``MAX_FILE_SIZE``, so the
+    format is chosen once, up front, instead of producing a WAV the
+    destination cannot accept. The original
     file is never modified: the worker writes a separate output. When
-    ``STT_PRESERVE_STEREO`` is on and the source has more than one channel,
-    the output stays stereo (see :func:`_probe_channels`); the WAV budget is
-    doubled accordingly.
+    ``AUDIO_STEREO`` is on and the source has more than one channel,
+    the output stays stereo; the WAV budget is doubled accordingly.
     """
     # A budget is always passed: with an unknown duration the selector must not
     # default to an unbounded PCM WAV that fills the temp partition before the
     # post-hoc size check can reject it (audit F-22).
-    stereo = bool(
-        getattr(settings, "stt_preserve_stereo", False)
-        and (channels or 0) >= 2
-    )
+    stereo = bool(settings.audio_stereo and (channels or 0) >= 2)
     output_format = choose_merge_format(
         total_duration,
         settings,
@@ -632,8 +628,8 @@ async def extract_audio_track(
         source,
         output,
         output_format=output_format,
-        preprocess=settings.stt_preprocess,
-        adaptive=settings.stt_preprocess,
+        preprocess=settings.audio_preprocess,
+        adaptive=settings.audio_preprocess,
         stereo=stereo,
     )
     code, _, stderr = await run_command(

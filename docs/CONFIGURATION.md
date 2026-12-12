@@ -13,9 +13,10 @@ location, and include that path in backups.
 
 - **Text-generation provider credentials, model overrides, route order, quotas
   and fallback behavior:** [Providers](PROVIDERS.md). These LLM routes generate
-  booklet content; they are not speech recognizers. Legacy server-STT settings
-  remain in the parser but are unsupported and currently block clean offline
-  preflight; see the deployment blocker and audit report.
+  booklet content; they are not speech recognizers.
+- **Audio preparation for presentation audio:** [`.env.example`](../.env.example)
+  (`AUDIO_PREPROCESS`, `AUDIO_STEREO`). TinyASR in the browser is the only
+  supported speech recognizer; source media is not submitted to the backend.
 - **Plan prices, durations and billing behavior:** [Billing](BILLING.md#the-unit-and-standard-catalog).
   `PLAN_*` overrides are described by the plan catalog in code and reflected in
   `.env.example`.

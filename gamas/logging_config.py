@@ -91,9 +91,6 @@ def collect_configured_secrets(settings: Settings | None) -> tuple[str, ...]:
     if settings is not None:
         candidates.extend(
             [
-                settings.speechmatics_api_key,
-                settings.deepgram_api_key,
-                settings.stt_openai_api_key,
                 settings.openrouter_api_key,
                 settings.gemini_api_key,
                 settings.avalai_api_key,
@@ -101,9 +98,6 @@ def collect_configured_secrets(settings: Settings | None) -> tuple[str, ...]:
         )
     else:
         for env_key in (
-            "SPEECHMATICS_API_KEY",
-            "DEEPGRAM_API_KEY",
-            "STT_OPENAI_API_KEY",
             "OPENROUTER_API_KEY",
             "GEMINI_API_KEY",
             "AVALAI_API_KEY",

@@ -101,6 +101,4 @@ def test_removed_slugs_have_no_active_settings_or_registrations():
     names = {field.name for field in fields(config.Settings)}
     for prefix in ("nara", "deepseek", "groq", "cerebras", "anthropic"):
         assert not any(name.startswith(prefix + "_") for name in names)
-    # The shared OpenAI-compatible transport remains necessary for approved LLM
-    # gateways and for STT. It is not a fourth text-generation provider.
-    assert "stt_openai_api_key" in names
+    # The shared OpenAI-compatible transport serves AvalAI and OpenRouter.

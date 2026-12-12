@@ -203,8 +203,8 @@ class CooldownRegistry:
     """In-memory monotonic deadline tracker for provider/route cooldowns (S2).
 
     Accepts an injectable monotonic clock (DIP) so callers or tests can drive
-    time deterministically without duplicating deadline arithmetic across STT
-    and LLM layers.
+    time deterministically without duplicating deadline arithmetic across
+    browser-local recognition and LLM layers.
     """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
