@@ -1,0 +1,177 @@
+# Refactor log — baseline (STEP 0, before any change)
+
+- **Date (UTC):** 2026-12-12
+- **Branch:** `arena/f3cee3cd-gamas-webapp` (based on `21da36e8cbe2337a7ff551ba3ad5a0aff9ad81a4` on `main`)
+- **Environment:** Linux, Python 3.11.2 (`/usr/bin/python` + `.venv`), Node v22.22.3 / npm 10.9.8
+- **Worktree:** `/home/user/gamas-webapp` (fresh virtualenv `.venv`; `.venv` is gitignored)
+
+## Installs
+
+- `pip install -e '.[dev]'` — OK (editable install of gamas-webapp 3.0.0 + deps: aiohttp 3.14.5, orjson 3.13.0, aiosqlite 0.22.1, av 18.1.1, typst 0.15.2, reportlab 4.5.1, PyMuPDF 1.28.2, pytest 9.2.0, mypy 2.4.1, ruff 0.17.7, …). NOTE: system Python is externally managed (PEP 668), so a repo-local `.venv` was created and all commands below run from it.
+- `pip install radon` — OK (6.0.1).
+- `cd web && npm ci` — OK (13.2k packages audited). **Security note:** `npm ci` reported **6 vulnerabilities (3 moderate, 1 high, 2 critical)**; recorded here, not actioned (no dependency changes without justification; not part of this refactor).
+
+## Baseline command results
+
+| Command | Result |
+| --- | --- |
+| `python -m pytest -q` | **2199 passed, 634 subtests passed in 263.85s — 0 failed, 0 errors, 0 skipped** |
+| `python -m ruff check gamas scripts` | **All checks passed!** |
+| `python -m mypy` | **Success: no issues found in 118 source files** (plus untyped-body notes: `gamas/llm.py:3020`, `gamas/docx_export.py:2040,2041`) |
+| `python -m radon cc gamas -s -n D` | Completed; complexity report recorded below (no "failure" concept in this tool; E/F-grade hits are listed for the refactor plan) |
+| `cd web && npx tsc -b` | **Clean** (no output, exit 0) |
+| `cd web && npm test` | **23 test files, 215 tests — all passed** (29.49s) |
+| `python -m scripts.sync_requirements --check` (CI gate, informational) | **requirements.txt is up to date** |
+
+## Failing tests at baseline
+
+**None.** The full offline regression suite passes as recorded above.
+
+Known environment-sensitive areas explicitly re-verified green at baseline in this environment:
+
+- PDF/Typst rendering tests (`tests/test_notes_pdf.py`, `tests/test_pdf_export.py`, `tests/test_pdf_visual_qa.py`, booklet rendering tests) — all passed.
+- `tests/test_otp_delivery.py` — all passed.
+- Payment gateway adapter tests (`tests/test_web_payments.py`) — all passed.
+
+So every test currently passing at baseline must keep passing after every phase.
+
+## Radon complexity report (full, `gamas`, D-grade and above, sorted by file)
+
+```
+gamas/artifact_validation.py
+    F 265:0 inspect_review_html - F (43)
+    F 387:0 validate_learning_html_artifact - E (39)
+    F 137:0 _attribute_errors - D (24)
+gamas/config.py
+    F 797:0 normalize_note_base_url - D (26)
+gamas/db_billing.py
+    M 296:4 BillingRepositoryMixin._reserve_locked - D (26)
+gamas/db_jobs.py
+    M 726:4 JobRepository.enqueue_with_submission - E (37)
+    M 594:4 JobRepository.enqueue - D (29)
+gamas/db_payments.py
+    M 414:4 PaymentsRepositoryMixin.settle_gateway_payment_verified - D (25)
+    M 824:4 PaymentsRepositoryMixin.review_payment - D (21)
+gamas/db_reporting.py
+    M 305:4 ReportingRepositoryMixin.admin_report - F (48)
+gamas/doc_extract.py
+    F 658:0 chunks_from_json - D (22)
+gamas/document_model.py
+    M 818:4 ContentPlan.issues - F (57)
+    M 734:4 PlanTopic.from_payload - D (24)
+    M 914:4 ContentPlan.from_payload - D (24)
+gamas/docx_export.py
+    F 2931:0 build_notes_docx - D (23)
+gamas/explore_seed.py
+    F 147:0 validate_seed_bank - D (23)
+gamas/job_service.py
+    F 187:0 validate_text_booklet_payload - D (26)
+    M 743:4 JobSubmissionService.submit_job - D (24)
+gamas/learning.py
+    F 675:0 parse_quiz_payload - D (27)
+gamas/llm.py
+    F 1800:0 _adjust_rejected_request_param - F (98)
+    F 618:0 _error_from_payload - F (58)
+    F 2487:0 _complete_on_route - F (57)
+    F 2155:0 _complete_streaming_on_route - F (53)
+    F 2870:0 _dispatch_across_routes - E (40)
+    M 1243:4 GeminiDialect.parse_response - D (29)
+    M 1068:4 OpenAIDialect.parse_response - D (26)
+    F 3229:0 extract_json_object - D (21)
+gamas/llm_quota.py
+    F 77:0 reserve - D (21)
+gamas/logging_config.py
+    F 308:0 configure_logging - D (25)
+gamas/media_worker.py
+    F 317:0 _transcode - E (35)
+    F 616:0 main - E (32)
+gamas/notes.py
+    F 2381:0 _structure_piece - F (61)
+    M 1917:4 SectionCheckpoint.from_payload - F (51)
+    F 2075:0 _section_prompt_metadata - F (46)
+    F 1472:0 _scrub_text - E (38)
+    F 1569:0 scrub_unsupported_content - E (38)
+    F 1762:0 ensure_structured_booklet - D (27)
+    F 2685:0 _structure_booklet - D (26)
+    F 3161:0 _presentation_pieces - D (23)
+gamas/notes_pdf.py
+    F 463:0 _column_widths - D (25)
+gamas/notes_typst.py
+    F 1072:0 render_typst_source - D (22)
+gamas/office.py
+    F 254:0 fallback_slides - D (24)
+    F 1001:0 _render_table_body - D (22)
+gamas/office_notes.py
+    F 713:0 generate_compact_notes - D (21)
+gamas/payment_gateway.py
+    M 420:4 ZarinpalPaymentGateway.verify_payment - D (24)
+    M 623:4 ZibalPaymentGateway.verify_payment - D (24)
+gamas/presentations.py
+    F 1081:0 read_presentation - F (41)
+    F 1252:0 prepare_audio - E (32)
+    F 674:0 _chart_lines - E (31)
+    F 439:0 _extract_slide_text_with_pptx - D (26)
+    F 1448:0 align_narration_to_slides - D (26)
+gamas/review_sheet.py
+    F 474:0 parse_review_plan - F (51)
+gamas/semantic_segments.py
+    M 242:4 SemanticSource._cut - D (25)
+gamas/stt.py
+    F 1294:0 transcribe - F (45)
+    F 466:0 _speechmatics_words - D (30)
+    F 211:0 _error_from_response - D (23)
+gamas/transcript.py
+    F 1074:0 split_transcript - D (24)
+gamas/booklet/gate.py
+    F 88:0 gate_notes - D (22)
+gamas/booklet/merge.py
+    F 364:0 merge_structured_notes - E (40)
+    F 190:0 _merge_sections - D (24)
+gamas/booklet/models.py
+    M 830:4 StructuredNotes.to_markdown - F (41)
+gamas/booklet/outline.py
+    F 162:0 validate_outline - E (32)
+gamas/booklet/pipeline.py
+    F 150:0 generate - F (97)
+gamas/booklet/planning.py
+    F 404:0 _content_plan_from_outline - F (50)
+    F 150:0 _signals - E (40)
+    F 222:0 _assemble - E (37)
+    F 107:0 _boundaries - D (29)
+    F 289:0 _parse_window - D (21)
+gamas/booklet/synthesis.py
+    F 129:0 _apply - F (57)
+    F 441:0 synthesize_booklet - D (24)
+gamas/booklet/verification.py
+    F 790:0 _inspect - F (97)
+    M 1188:4 _VerificationRun.repair - F (83)
+    F 690:0 _section_evidence - F (58)
+    F 1523:0 _localize_unsafe - F (45)
+    M 1110:4 _VerificationRun.check - E (34)
+    F 1413:0 _preserves_node - E (33)
+    F 200:0 diagnose - E (32)
+    F 1599:0 verify_and_repair - E (31)
+    F 1452:0 _improves_node - D (25)
+    C 1030:0 _VerificationRun - D (21)
+gamas/booklet/evidence/quality.py
+    F 55:0 validate_table - E (31)
+gamas/booklet/evidence/semantic.py
+    F 134:0 _claim_sentences - E (33)
+gamas/booklet/evidence/terminology.py
+    F 55:0 _equivalent_additions - D (24)
+gamas/document/qa.py
+    F 115:0 _frame_issues - D (22)
+    F 168:0 inspect_pdf - D (22)
+    F 232:0 inspect_docx - D (21)
+```
+
+## Phase tracking
+
+- Phase 0 (baseline): **complete** — see results above.
+- All subsequent phases must record: exact-failing-test list after the phase, and which baseline-passing tests stayed green.
+
+## Baseline notes / caveats
+
+- `.venv/` and `web/node_modules/` are gitignored and were created by this environment; they are not part of the repo.
+- CI gates **not** run in this step (out of scope for STEP 0): `python -m compileall`, wheel build/imports, `.github/workflows/tests.yml` full job. They remain required before final delivery per AGENTS.md.
+- The 6 npm audit vulnerabilities (3 moderate, 1 high, 2 critical) are a pre-existing state of the baseline, not produced by this work; do not churn dependencies to "fix" them as part of this refactor.
