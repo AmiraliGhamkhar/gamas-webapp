@@ -374,7 +374,7 @@ def bench_cpu(chars: int) -> None:
 
 def bench_json(minutes: float = 120) -> None:
     """Provider-response reading/parsing cost at a realistic size."""
-    from gamas.http_util import read_error_body
+    from gamas.http.provider_errors import read_error_body
 
     words = int(minutes * 60 * 2.5)
     payload = {

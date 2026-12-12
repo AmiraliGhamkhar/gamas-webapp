@@ -44,7 +44,7 @@ from .capacity import (
     reset_pools,
 )
 from .config import APPROVED_LLM_PROVIDERS, NoteRoute, Settings, note_routes
-from .http_util import (
+from .http.provider_errors import (
     read_error_body,
     retry_after_seconds as _retry_after_seconds,
     sanitize_error_text as _sanitize_error_text,

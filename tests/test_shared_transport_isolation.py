@@ -26,7 +26,7 @@ SHARED_MODULES = (
     "protocols.py",
     "textnorm.py",
     "bidi.py",
-    "http_utils.py",
+    "http/wsgi.py",
 )
 
 

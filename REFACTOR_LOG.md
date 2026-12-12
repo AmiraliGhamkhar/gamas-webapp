@@ -215,3 +215,12 @@ Phase-1 commits: one per item (1a STT production code, 1b STT tests/scripts/docs
 Verification (this phase): `pytest -q` **2082 passed, 636 subtests passed** (baseline had 2199; the removed tests were the STT subsystem's own coverage) · `ruff check .` clean · `mypy` 116 files clean · `compileall` clean · wheel build clean · clean-venv wheel install imports web/worker/booklet modules + `gamas.job_worker --once` runs · migration integrity (54 migrations, 53 tables) clean · `media_worker check` clean · `web && npx tsc -b` clean · `npm test` 215/215 · `sync_requirements --check` up to date · `.venv/bin/python -m pip check` clean.
 
 Notes: `docs/FINAL_ARCHITECTURE_AUDIT.md` is a historical snapshot and still says the deployment is BLOCKED by the legacy-STT requirement; it is not edited here (a reports/archive item in Phase 1 plans docs moves, and this audit is left as a historical record).
+
+## PHASE 1 — item 2 (http merge) — COMPLETE
+
+- Created `gamas/http/` package: `provider_errors.py` (`MAX_ERROR_BODY_BYTES`, `read_error_body`, `sanitize_error_text`, `retry_after_seconds`; `_parse_retry_value` stays private) and `wsgi.py` (`SECURITY_HEADERS`, `json_response`, `query_params`, `paging`, `read_json_body` — public names, no more underscore prefixes).
+- Updated importers: `gamas/llm.py`, `gamas/web_admin.py`, `gamas/webapp_api.py` (underscore-dead names renamed to the public ones), `scripts/perf_bench.py`, `tests/test_import_smoke.py` (module path), `tests/test_shared_transport_isolation.py` (shared-module list), `.github/workflows/tests.yml` (wheel-import gate).
+- Deleted `gamas/http_util.py` and `gamas/http_utils.py`.
+- API behaviour: none. `json_response` emits identical bytes/headers; `paging`/`query_params`/`read_json_body` semantics unchanged; `retry_after_seconds`/`read_error_body` unchanged.
+
+Verification: `pytest -q` **2082 passed, 636 subtests** (identical count) · `ruff check .` clean · `mypy` 117 files clean · `compileall` clean · `sync_requirements --check` up to date · wheel build clean · clean-venv wheel import gate passes (web/worker/booklet modules, `import web_wsgi`) · `gamas.job_worker --once` runs clean (migrations apply, 0 jobs, exit 0) · frontends unchanged (not part of this phase).

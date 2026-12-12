@@ -30,7 +30,7 @@ from .db_jobs import (
 )
 from .job_service import JobSubmissionService, booklet_price_seconds
 from .metrics import METRICS
-from .http_utils import _SECURITY_HEADERS, _json_response, _paging, _query_params, _read_json_body
+from .http.wsgi import SECURITY_HEADERS, json_response, paging, query_params, read_json_body
 from .explore_recommender import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -254,7 +254,7 @@ def _redirect_response(start_response: Callable, location: str) -> list[bytes]:
         ("Content-Type", "text/plain; charset=utf-8"),
         ("Content-Length", "0"),
         ("Cache-Control", "no-store"),
-        *_SECURITY_HEADERS,
+        *SECURITY_HEADERS,
     ]
     start_response("303 See Other", headers)
     return [b""]
@@ -593,7 +593,7 @@ def make_wsgi_app(
         start_response: Callable, resolved: tuple[bytes, str, str] | None
     ) -> list[bytes]:
         if resolved is None:
-            return _json_response(
+            return json_response(
                 start_response, "404 Not Found", {"error": "not found"}
             )
         data, mime, filename = resolved
@@ -609,7 +609,7 @@ def make_wsgi_app(
                     f"filename*=UTF-8''{quote(filename or _safe_filename(filename), safe='')}",
                 ),
                 ("Cache-Control", "private, no-store"),
-                *_SECURITY_HEADERS,
+                *SECURITY_HEADERS,
             ],
         )
         return [data]
@@ -892,7 +892,7 @@ def make_wsgi_app(
                         environ, web_auth.SESSION_COOKIE, "", http_only=True, max_age=0
                     )
                 )
-            return _json_response(
+            return json_response(
                 start_response,
                 "200 OK",
                 {
@@ -906,7 +906,7 @@ def make_wsgi_app(
             )
 
         if method != "POST":
-            return _json_response(
+            return json_response(
                 start_response, "404 Not Found", {"error": "not found"}, method=method
             )
 
@@ -922,7 +922,7 @@ def make_wsgi_app(
         }
         _limiter = _otp_limiter if sub in _otp_routes else _credential_limiter
         if not _limiter.allow(str(environ.get("REMOTE_ADDR") or "")):
-            return _json_response(
+            return json_response(
                 start_response,
                 "429 Too Many Requests",
                 {"error": "rate_limited"},
@@ -933,14 +933,14 @@ def make_wsgi_app(
         # of a visiting browser.
         csrf_err = _csrf_error(environ, None)
         if csrf_err:
-            return _json_response(
+            return json_response(
                 start_response, "403 Forbidden", {"error": csrf_err}
             )
-        body = _read_json_body(environ)
+        body = read_json_body(environ)
 
         def _auth_error(exc: web_auth.AuthError) -> list[bytes]:
             status = _AUTH_STATUS.get(exc.status, "400 Bad Request")
-            return _json_response(start_response, status, {"error": exc.code})
+            return json_response(start_response, status, {"error": exc.code})
 
         def _issue_session(
             user: dict[str, Any],
@@ -974,7 +974,7 @@ def make_wsgi_app(
             payload: dict[str, Any] = {"user": user, "csrf_token": csrf_token}
             if extra:
                 payload.update(extra)
-            return _json_response(
+            return json_response(
                 start_response,
                 status,
                 payload,
@@ -1063,7 +1063,7 @@ def make_wsgi_app(
             # so a user who logs out can immediately log back in or register
             # without hitting a client-side csrf_required error.
             anon_csrf = web_auth.new_token()
-            return _json_response(
+            return json_response(
                 start_response,
                 "200 OK",
                 {"ok": True},
@@ -1095,7 +1095,7 @@ def make_wsgi_app(
                     ),
                 )
             ):
-                return _json_response(
+                return json_response(
                     start_response, "400 Bad Request", {"error": "invalid_code"}
                 )
             user_id = asyncio.run(
@@ -1105,11 +1105,11 @@ def make_wsgi_app(
                 asyncio.run(
                     _with_db(cfg, lambda db: web_auth.mark_email_verified(db, user_id))
                 )
-            return _json_response(start_response, "200 OK", {"ok": True})
+            return json_response(start_response, "200 OK", {"ok": True})
 
         if sub == "verify/email/resend":
             if otp_delivery is None:
-                return _json_response(
+                return json_response(
                     start_response,
                     "503 Service Unavailable",
                     {"error": "delivery_unavailable"},
@@ -1147,14 +1147,14 @@ def make_wsgi_app(
                                 lambda db: web_auth.cancel_undelivered_otp(db, otp_id),
                             )
                         )
-            return _json_response(start_response, "202 Accepted", {"status": "accepted"})
+            return json_response(start_response, "202 Accepted", {"status": "accepted"})
 
         # --- password recovery ------------------------------------------
         if sub == "password/recovery":
             if otp_delivery is None:
                 # Honest refusal: nothing was or will be sent. This answer is
                 # independent of whether the email has an account.
-                return _json_response(
+                return json_response(
                     start_response,
                     "503 Service Unavailable",
                     {"error": "delivery_unavailable"},
@@ -1193,7 +1193,7 @@ def make_wsgi_app(
                             )
                         )
             # Enumeration-resistant: identical answer for unknown emails.
-            return _json_response(
+            return json_response(
                 start_response, "202 Accepted", {"status": "accepted"}
             )
 
@@ -1211,13 +1211,13 @@ def make_wsgi_app(
                 )
             )
             if not ok:
-                return _json_response(
+                return json_response(
                     start_response, "400 Bad Request", {"error": "invalid_code"}
                 )
             grant = asyncio.run(
                 _with_db(cfg, lambda db: web_auth.issue_reset_grant(db, email=email))
             )
-            return _json_response(start_response, "200 OK", {"reset_token": grant})
+            return json_response(start_response, "200 OK", {"reset_token": grant})
 
         if sub == "password/reset":
             # Validate the new password BEFORE consuming the one-use reset token
@@ -1232,14 +1232,14 @@ def make_wsgi_app(
                 )
             )
             if email is None:
-                return _json_response(
+                return json_response(
                     start_response, "400 Bad Request", {"error": "invalid_token"}
                 )
             user_id = asyncio.run(
                 _with_db(cfg, lambda db: web_auth.user_id_for_email(db, email))
             )
             if user_id is None:
-                return _json_response(
+                return json_response(
                     start_response, "400 Bad Request", {"error": "invalid_token"}
                 )
             asyncio.run(
@@ -1252,7 +1252,7 @@ def make_wsgi_app(
             asyncio.run(
                 _with_db(cfg, lambda db: web_auth.revoke_user_sessions(db, user_id))
             )
-            return _json_response(start_response, "200 OK", {"ok": True})
+            return json_response(start_response, "200 OK", {"ok": True})
 
         # --- password change (authenticated) -----------------------------
         if sub == "password/change":
@@ -1263,14 +1263,14 @@ def make_wsgi_app(
                 else None
             )
             if session is None:
-                return _json_response(
+                return json_response(
                     start_response,
                     "401 Unauthorized",
                     {"error": "session_expired" if raw else "authentication_required"},
                 )
             bound_err = _csrf_error(environ, session)
             if bound_err:
-                return _json_response(
+                return json_response(
                     start_response, "403 Forbidden", {"error": bound_err}
                 )
             user = asyncio.run(
@@ -1282,7 +1282,7 @@ def make_wsgi_app(
                 )
             )
             if user is None:
-                return _json_response(
+                return json_response(
                     start_response, "401 Unauthorized", {"error": "authentication_required"}
                 )
             ok = asyncio.run(
@@ -1294,7 +1294,7 @@ def make_wsgi_app(
                 )
             )
             if not ok:
-                return _json_response(
+                return json_response(
                     start_response, "400 Bad Request", {"error": "invalid_credentials"}
                 )
             try:
@@ -1316,9 +1316,9 @@ def make_wsgi_app(
                     ),
                 )
             )
-            return _json_response(start_response, "200 OK", {"ok": True})
+            return json_response(start_response, "200 OK", {"ok": True})
 
-        return _json_response(
+        return json_response(
             start_response, "404 Not Found", {"error": "not found"}, method=method
         )
 
@@ -1327,7 +1327,7 @@ def make_wsgi_app(
         method = (environ.get("REQUEST_METHOD") or "GET").upper()
 
         if path in {"/api/health", "/api/v1/health"} and method in {"GET", "HEAD"}:
-            return _json_response(
+            return json_response(
                 start_response, "200 OK", {"status": "ok"}, method=method
             )
 
@@ -1344,12 +1344,12 @@ def make_wsgi_app(
 
             try:
                 payload = asyncio.run(_with_db(_get_settings(), _healthz))
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", payload, method=method
                 )
             except Exception:
                 logger.warning("healthz database check failed", exc_info=True)
-                return _json_response(
+                return json_response(
                     start_response,
                     "503 Service Unavailable",
                     {"status": "error", "db": "down"},
@@ -1365,8 +1365,8 @@ def make_wsgi_app(
         ):
             cfg = _get_settings()
             if path == "/api/v1/blog":
-                params = _query_params(environ)
-                limit, offset = _paging(params, default=20, maximum=50)
+                params = query_params(environ)
+                limit, offset = paging(params, default=20, maximum=50)
                 category = str(params.get("category") or "").strip() or None
                 tag = str(params.get("tag") or "").strip() or None
                 payload = asyncio.run(
@@ -1377,7 +1377,7 @@ def make_wsgi_app(
                         ),
                     )
                 )
-                return _json_response(
+                return json_response(
                     start_response,
                     "200 OK",
                     payload,
@@ -1386,7 +1386,7 @@ def make_wsgi_app(
                 )
             if path == "/api/v1/blog/taxonomy":
                 payload = asyncio.run(_with_db(cfg, lambda db: db.blog.taxonomy()))
-                return _json_response(
+                return json_response(
                     start_response,
                     "200 OK",
                     payload,
@@ -1401,15 +1401,15 @@ def make_wsgi_app(
                 or re.fullmatch(r"[0-9a-z\u0600-\u06ff]+(?:-[0-9a-z\u0600-\u06ff]+)*", slug)
                 is None
             ):
-                return _json_response(
+                return json_response(
                     start_response, "404 Not Found", {"error": "not found"}, method=method
                 )
             article = asyncio.run(_with_db(cfg, lambda db: db.blog.published_by_slug(slug)))
             if article is None:
-                return _json_response(
+                return json_response(
                     start_response, "404 Not Found", {"error": "not found"}, method=method
                 )
-            return _json_response(
+            return json_response(
                 start_response,
                 "200 OK",
                 {"article": article},
@@ -1442,7 +1442,7 @@ def make_wsgi_app(
                     ]
                 }
 
-            return _json_response(
+            return json_response(
                 start_response,
                 "200 OK",
                 asyncio.run(_with_db(cfg, _plans)),
@@ -1457,19 +1457,19 @@ def make_wsgi_app(
             if not _payment_limiter.allow(
                 f"cb:{str(environ.get('REMOTE_ADDR') or '')}"
             ):
-                return _json_response(
+                return json_response(
                     start_response,
                     "429 Too Many Requests",
                     {"error": "rate_limited"},
                 )
             cfg = _get_settings()
-            params = _query_params(environ)
+            params = query_params(environ)
             token = str(params.get("token") or "").strip()
             wants_json = str(params.get("format") or "").strip().lower() == "json"
 
             def _cb_finish(payment_id: int | None, result_code: str, http_status: str = "200 OK") -> list[bytes]:
                 if wants_json:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         http_status,
                         {"ok": result_code in {"paid", "already_paid"}, "result": result_code},
@@ -1507,7 +1507,7 @@ def make_wsgi_app(
 
         if path.startswith("/api/"):
             if not _known_api_path(path):
-                return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
+                return json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
             cfg = _get_settings()
 
             auth_result = _auth_routes(environ, start_response, cfg, method, path)
@@ -1519,7 +1519,7 @@ def make_wsgi_app(
             # transport-specific header.
             raw_session = _cookie_value(environ, web_auth.SESSION_COOKIE)
             if not raw_session:
-                return _json_response(
+                return json_response(
                     start_response,
                     "401 Unauthorized",
                     {"error": "authentication_required"},
@@ -1529,7 +1529,7 @@ def make_wsgi_app(
                 _with_db(cfg, lambda db: web_auth.load_session(db, raw_session))
             )
             if session is None:
-                return _json_response(
+                return json_response(
                     start_response,
                     "401 Unauthorized",
                     {"error": "session_expired"},
@@ -1548,7 +1548,7 @@ def make_wsgi_app(
             if method in _MUTATING_METHODS:
                 csrf_err = _csrf_error(environ, session)
                 if csrf_err:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "403 Forbidden",
                         {"error": csrf_err},
@@ -1587,7 +1587,7 @@ def make_wsgi_app(
                         "banned": bool(ident.get("banned", False)),
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _me))
                 )
 
@@ -1674,7 +1674,7 @@ def make_wsgi_app(
                         "plan": plan,
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _plan))
                 )
 
@@ -1686,15 +1686,15 @@ def make_wsgi_app(
                         "free_uses": ident.get("free_uses", {"quiz": True}),
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _credits))
                 )
 
             if path == "/api/v1/me/credits/events" and method == "GET":
                 # Every credit movement for the signed-in user, straight from
                 # the append-only ledger (never from a client-supplied id).
-                params = _query_params(environ)
-                limit, offset = _paging(params, default=50, maximum=200)
+                params = query_params(environ)
+                limit, offset = paging(params, default=50, maximum=200)
 
                 async def _events(db: Database) -> dict[str, Any]:
                     return {
@@ -1705,15 +1705,15 @@ def make_wsgi_app(
                         "offset": offset,
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _events))
                 )
 
             # ------------------------------------------------- Durable jobs
             if path == "/api/v1/jobs":
                 if method == "GET":
-                    params = _query_params(environ)
-                    limit, offset = _paging(params, default=25, maximum=100)
+                    params = query_params(environ)
+                    limit, offset = paging(params, default=25, maximum=100)
                     raw_statuses = str(params.get("status") or "").strip()
                     requested = {
                         s.strip().lower()
@@ -1723,7 +1723,7 @@ def make_wsgi_app(
                     if requested - ACTIVE_DURABLE_STATUSES - {
                         "completed", "failed", "cancelled"
                     }:
-                        return _json_response(
+                        return json_response(
                             start_response,
                             "400 Bad Request",
                             {"error": "unknown status filter"},
@@ -1743,12 +1743,12 @@ def make_wsgi_app(
                             "offset": offset,
                         }
 
-                    return _json_response(
+                    return json_response(
                         start_response, "200 OK", asyncio.run(_with_db(cfg, _jobs))
                     )
 
                 if method != "POST":
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "405 Method Not Allowed",
                         {"error": "method not allowed"},
@@ -1761,11 +1761,11 @@ def make_wsgi_app(
                 except (TypeError, ValueError):
                     body_size = 0
                 if body_size > 1_048_576:
-                    return _json_response(start_response, "413 Payload Too Large", {"error": "payload_too_large"})
-                body = _read_json_body(environ)
+                    return json_response(start_response, "413 Payload Too Large", {"error": "payload_too_large"})
+                body = read_json_body(environ)
                 raw_text = body.get("raw_text")
                 if not isinstance(raw_text, str) or not raw_text.strip():
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "raw_text is required"},
@@ -1775,7 +1775,7 @@ def make_wsgi_app(
                 # ``billed_seconds``/``user_id`` in the body are ignored.
                 idem_raw = body.get("idempotency_key")
                 if idem_raw is not None and not isinstance(idem_raw, str):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "idempotency_key must be a string"},
@@ -1783,15 +1783,15 @@ def make_wsgi_app(
                     )
                 for field in ("title", "file_name", "language", "note_mode"):
                     if field in body and not isinstance(body[field], str):
-                        return _json_response(start_response, "400 Bad Request",
+                        return json_response(start_response, "400 Bad Request",
                                               {"error": f"{field} must be a string"})
                 if isinstance(idem_raw, str) and idem_raw.strip().startswith("retry:"):
-                    return _json_response(start_response, "400 Bad Request", {"error": "reserved_idempotency_key"})
+                    return json_response(start_response, "400 Bad Request", {"error": "reserved_idempotency_key"})
                 output_formats = body.get("output_formats", ["pdf"])
                 if not isinstance(output_formats, list) or not all(
                     isinstance(item, str) for item in output_formats
                 ):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "output_formats must be a list of strings"},
@@ -1819,7 +1819,7 @@ def make_wsgi_app(
                     result = asyncio.run(_with_db(cfg, _admit))
                 except InsufficientBalanceError as exc:
                     METRICS.record_job_rejected()
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "402 Payment Required",
                         {
@@ -1832,19 +1832,19 @@ def make_wsgi_app(
                     )
                 except UserBannedError:
                     METRICS.record_job_rejected()
-                    return _json_response(
+                    return json_response(
                         start_response, "403 Forbidden", {"error": "user_banned"}, method=method
                     )
                 except QueueCapacityError as exc:
                     METRICS.record_job_rejected()
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "429 Too Many Requests",
                         {"error": "queue_capacity", "detail": str(exc)},
                         method=method,
                     )
                 except ValueError as exc:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": str(exc)},
@@ -1858,7 +1858,7 @@ def make_wsgi_app(
                     "deduplicated": bool(result.deduplicated),
                     "price_seconds": booklet_price_seconds(),
                 }
-                return _json_response(
+                return json_response(
                     start_response,
                     "200 OK" if result.deduplicated else "201 Created",
                     payload,
@@ -1876,25 +1876,25 @@ def make_wsgi_app(
                 try:
                     result = asyncio.run(_with_db(cfg, _retry))
                 except JobNotFoundError:
-                    return _json_response(start_response, "404 Not Found", {"error": "job_not_found"})
+                    return json_response(start_response, "404 Not Found", {"error": "job_not_found"})
                 except InsufficientBalanceError:
-                    return _json_response(start_response, "402 Payment Required", {"error": "insufficient_balance"})
+                    return json_response(start_response, "402 Payment Required", {"error": "insufficient_balance"})
                 except UserBannedError:
-                    return _json_response(start_response, "403 Forbidden", {"error": "user_banned"})
+                    return json_response(start_response, "403 Forbidden", {"error": "user_banned"})
                 except ValueError:
-                    return _json_response(start_response, "409 Conflict", {"error": "job_not_retryable"})
+                    return json_response(start_response, "409 Conflict", {"error": "job_not_retryable"})
                 except (QueueCapacityError, JobQueueError):
-                    return _json_response(start_response, "429 Too Many Requests", {"error": "queue_capacity"})
-                return _json_response(start_response, "200 OK" if result.deduplicated else "201 Created",
+                    return json_response(start_response, "429 Too Many Requests", {"error": "queue_capacity"})
+                return json_response(start_response, "200 OK" if result.deduplicated else "201 Created",
                                       {"job": _job_payload(result.job), "deduplicated": result.deduplicated,
                                        "price_seconds": booklet_price_seconds()})
 
             if (path == "/api/v1/jobs/cancel" or
                 (action_match and action_match.group(2) == "cancel")) and method == "POST":
-                body = _read_json_body(environ)
+                body = read_json_body(environ)
                 job_id = action_match.group(1) if action_match else str(body.get("job_id") or "").strip()
                 if not job_id:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "job_id is required"},
@@ -1914,17 +1914,17 @@ def make_wsgi_app(
                 try:
                     record = asyncio.run(_with_db(cfg, _cancel))
                 except JobNotFoundError:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "job_not_found"}, method=method
                     )
                 except JobQueueError as exc:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "409 Conflict",
                         {"error": "job_not_cancellable", "detail": str(exc)},
                         method=method,
                     )
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", {"job": _job_payload(record)}, method=method
                 )
 
@@ -1937,10 +1937,10 @@ def make_wsgi_app(
 
                 record = asyncio.run(_with_db(cfg, _one))
                 if record is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "job_not_found"}
                     )
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", {"job": _job_payload(record)}
                 )
 
@@ -1957,7 +1957,7 @@ def make_wsgi_app(
                         "referral_code": await db.ensure_referral_code(user_id),
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _refs))
                 )
 
@@ -1974,43 +1974,43 @@ def make_wsgi_app(
                         "gateway_sandbox": bool(pay_gateway.is_sandbox) if pay_gateway is not None else False,
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _pays))
                 )
 
             if path == "/api/v1/me/payments" and method == "POST":
-                body = _read_json_body(environ)
+                body = read_json_body(environ)
                 # Strict anti-tampering guard: browser must NEVER send amount,
                 # price, credits, or hours; only plan_code (+ idempotency_key).
                 forbidden = {"price", "amount", "amount_toman", "amount_rial", "seconds", "hours", "credits"}
                 if any(field in body for field in forbidden):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "client_price_forbidden"},
                     )
                 plan_code = str(body.get("plan_code") or "").strip()
                 if not plan_code or len(plan_code) > 64 or not re.fullmatch(r"[A-Za-z0-9_.-]+", plan_code):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "invalid_plan"},
                     )
                 idem_key = body.get("idempotency_key")
                 if idem_key is not None and (not isinstance(idem_key, str) or len(idem_key.strip()) > 128):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "invalid_idempotency_key"},
                     )
                 if pay_gateway is None:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "503 Service Unavailable",
                         {"error": "payment_gateway_unavailable"},
                     )
                 if not _payment_limiter.allow(f"pay:{user_id}"):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "429 Too Many Requests",
                         {"error": "rate_limited"},
@@ -2038,11 +2038,11 @@ def make_wsgi_app(
                         _with_db(cfg, _open_gateway_order)
                     )
                 except UserBannedError:
-                    return _json_response(
+                    return json_response(
                         start_response, "403 Forbidden", {"error": "forbidden"}
                     )
                 except OpenPaymentError as exc:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "409 Conflict",
                         {"error": "open_payment_exists", "open_plan_code": str(exc)},
@@ -2051,7 +2051,7 @@ def make_wsgi_app(
                     msg = str(exc)
                     code = "idempotency_conflict" if msg == "idempotency_key_plan_mismatch" else "invalid_plan"
                     status_str = "409 Conflict" if code == "idempotency_conflict" else "400 Bad Request"
-                    return _json_response(start_response, status_str, {"error": code})
+                    return json_response(start_response, status_str, {"error": code})
 
                 def _session_redirect_url(row: dict[str, Any]) -> str | None:
                     auth = str(row.get("gateway_authority") or "").strip()
@@ -2067,7 +2067,7 @@ def make_wsgi_app(
 
                 existing_redirect = _session_redirect_url(order_row)
                 if reused and (existing_redirect is not None or order_row["status"] != "pending"):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "200 OK",
                         {
@@ -2110,7 +2110,7 @@ def make_wsgi_app(
                         )
                     )
                     http_status = "502 Bad Gateway" if is_transient else "400 Bad Request"
-                    return _json_response(
+                    return json_response(
                         start_response,
                         http_status,
                         {"error": "gateway_request_failed"},
@@ -2127,7 +2127,7 @@ def make_wsgi_app(
                         ),
                     )
                 )
-                return _json_response(
+                return json_response(
                     start_response,
                     "201 Created" if not reused else "200 OK",
                     {
@@ -2141,7 +2141,7 @@ def make_wsgi_app(
             if m_pay_item and method == "GET":
                 parsed_pid = _safe_int64(m_pay_item.group(1))
                 if parsed_pid is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
                 requested_pid = parsed_pid
@@ -2154,10 +2154,10 @@ def make_wsgi_app(
 
                 pay_row, credit_bal = asyncio.run(_with_db(cfg, _get_pay))
                 if pay_row is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
-                return _json_response(
+                return json_response(
                     start_response,
                     "200 OK",
                     {
@@ -2170,7 +2170,7 @@ def make_wsgi_app(
             if m_pay_action and method == "POST":
                 parsed_action_pid = _safe_int64(m_pay_action.group(1))
                 if parsed_action_pid is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
                 requested_pid = parsed_action_pid
@@ -2178,7 +2178,7 @@ def make_wsgi_app(
                 if action == "verify" and not _payment_limiter.allow(
                     f"pay_verify:{user_id}"
                 ):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "429 Too Many Requests",
                         {"error": "rate_limited"},
@@ -2188,7 +2188,7 @@ def make_wsgi_app(
                     _with_db(cfg, lambda db: db.user_payment(int(user_id), requested_pid))
                 )
                 if pay_row is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
 
@@ -2202,7 +2202,7 @@ def make_wsgi_app(
                         )
                     )
                     if not cancelled:
-                        return _json_response(
+                        return json_response(
                             start_response,
                             "409 Conflict",
                             {"error": "payment_not_cancellable"},
@@ -2212,7 +2212,7 @@ def make_wsgi_app(
                             cfg, lambda db: db.user_payment(int(user_id), requested_pid)
                         )
                     )
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "200 OK",
                         {"payment": _sanitize_payment(refreshed or pay_row)},
@@ -2220,13 +2220,13 @@ def make_wsgi_app(
 
                 # action == "verify" (delayed callback / manual inquiry recovery)
                 if str(pay_row.get("payment_channel") or "manual") != "gateway":
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "not_gateway_payment"},
                     )
                 if pay_gateway is None:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "503 Service Unavailable",
                         {"error": "payment_gateway_unavailable"},
@@ -2236,7 +2236,7 @@ def make_wsgi_app(
                         cfg, pay_row, callback_params=None
                     )
                 except (payment_gateway.PaymentGatewayError, ValueError):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "502 Bad Gateway",
                         {"error": "verification_failed"},
@@ -2244,7 +2244,7 @@ def make_wsgi_app(
                 credit_bal = asyncio.run(
                     _with_db(cfg, lambda db: db.available_seconds(int(user_id)))
                 )
-                return _json_response(
+                return json_response(
                     start_response,
                     "200 OK",
                     {
@@ -2257,8 +2257,8 @@ def make_wsgi_app(
 
             # ------------------------------------------------ Library APIs
             if path == "/api/v1/library" and method == "GET":
-                params = _query_params(environ)
-                limit, offset = _paging(params, default=50, maximum=200)
+                params = query_params(environ)
+                limit, offset = paging(params, default=50, maximum=200)
 
                 async def _list(db: Database) -> dict[str, Any]:
                     packs = await db.study_packs.study_pack_list(
@@ -2271,15 +2271,15 @@ def make_wsgi_app(
                         "total": await db.study_packs.study_pack_count(user_id),
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _list))
                 )
 
             if path == "/api/v1/library" and method == "POST":
-                body = _read_json_body(environ)
+                body = read_json_body(environ)
                 title = str(body.get("title") or "").strip()
                 if not title:
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "title is required"},
@@ -2299,16 +2299,16 @@ def make_wsgi_app(
                 try:
                     created_pack = asyncio.run(_with_db(cfg, _create))
                 except UserBannedError:
-                    return _json_response(
+                    return json_response(
                         start_response, "403 Forbidden", {"error": "user_banned"}
                     )
-                return _json_response(start_response, "201 Created", created_pack)
+                return json_response(start_response, "201 Created", created_pack)
 
             m_pack = _V1_LIB_PACK_RE.match(path)
             if m_pack:
                 parsed_pack_id = _safe_int64(m_pack.group(1))
                 if parsed_pack_id is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
                 pack_id = parsed_pack_id
@@ -2330,20 +2330,20 @@ def make_wsgi_app(
 
                     res = asyncio.run(_with_db(cfg, _get))
                     if res is None:
-                        return _json_response(
+                        return json_response(
                             start_response, "404 Not Found", {"error": "not found"}
                         )
-                    return _json_response(start_response, "200 OK", res)
+                    return json_response(start_response, "200 OK", res)
 
                 if method == "DELETE":
                     async def _del(db: Database) -> bool:
                         return await db.study_packs.study_pack_delete(user_id, pack_id)
 
                     if not asyncio.run(_with_db(cfg, _del)):
-                        return _json_response(
+                        return json_response(
                             start_response, "404 Not Found", {"error": "not found"}
                         )
-                    return _json_response(
+                    return json_response(
                         start_response, "200 OK", {"deleted": True, "pack_id": pack_id}
                     )
 
@@ -2351,7 +2351,7 @@ def make_wsgi_app(
             if m_assets and method == "GET":
                 parsed_assets_pack_id = _safe_int64(m_assets.group(1))
                 if parsed_assets_pack_id is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
                 pack_id = parsed_assets_pack_id
@@ -2364,17 +2364,17 @@ def make_wsgi_app(
 
                 res = asyncio.run(_with_db(cfg, _list_assets))
                 if res is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
-                return _json_response(start_response, "200 OK", {"assets": res})
+                return json_response(start_response, "200 OK", {"assets": res})
 
             m_v1_dl = _V1_LIB_DL_RE.match(path)
             if m_v1_dl and method == "GET":
                 parsed_dl_pack_id = _safe_int64(m_v1_dl.group(1))
                 parsed_dl_asset_id = _safe_int64(m_v1_dl.group(2))
                 if parsed_dl_pack_id is None or parsed_dl_asset_id is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
                 pack_id = parsed_dl_pack_id
@@ -2416,8 +2416,8 @@ def make_wsgi_app(
             # explicit legacy groups instead of being attached to a pack they
             # never belonged to.
             if path == "/api/v1/review/groups" and method == "GET":
-                params = _query_params(environ)
-                limit, offset = _paging(params)
+                params = query_params(environ)
+                limit, offset = paging(params)
 
                 async def _groups(db: Database) -> dict[str, Any]:
                     groups, total = await db.review.review_groups(
@@ -2430,13 +2430,13 @@ def make_wsgi_app(
                         "total": total,
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _groups))
                 )
 
             if path == "/api/v1/review/questions" and method == "GET":
-                params = _query_params(environ)
-                limit, offset = _paging(params)
+                params = query_params(environ)
+                limit, offset = paging(params)
                 review_pack_id: int | None = None
                 review_legacy_item_id: int | None = None
                 try:
@@ -2450,7 +2450,7 @@ def make_wsgi_app(
                     elif group_key:
                         raise ValueError("unknown group")
                 except ValueError:
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid group"}
                     )
 
@@ -2469,7 +2469,7 @@ def make_wsgi_app(
                         "total": total,
                     }
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _r_qs))
                 )
 
@@ -2477,7 +2477,7 @@ def make_wsgi_app(
             if m_rq and method == "GET":
                 parsed_qid = _safe_int64(m_rq.group(1))
                 if parsed_qid is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
                 qid = parsed_qid
@@ -2487,17 +2487,17 @@ def make_wsgi_app(
 
                 res = asyncio.run(_with_db(cfg, _r_q))
                 if res is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
-                return _json_response(start_response, "200 OK", {"question": res})
+                return json_response(start_response, "200 OK", {"question": res})
 
             if path == "/api/v1/review/answers" and method == "POST":
-                body = _read_json_body(environ)
+                body = read_json_body(environ)
                 raw_qid = body.get("question_id")
                 raw_chosen = body.get("chosen_index")
                 if not isinstance(raw_qid, int) or not isinstance(raw_chosen, int):
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
                 answer_qid: int = raw_qid
@@ -2507,7 +2507,7 @@ def make_wsgi_app(
                     or isinstance(raw_chosen, bool)
                     or not 0 <= answer_choice <= 3
                 ):
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
 
@@ -2518,16 +2518,16 @@ def make_wsgi_app(
 
                 res = asyncio.run(_with_db(cfg, _r_ans))
                 if res is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
-                return _json_response(start_response, "200 OK", res)
+                return json_response(start_response, "200 OK", res)
 
             if path == "/api/v1/review/share" and method == "POST":
-                body = _read_json_body(environ)
+                body = read_json_body(environ)
                 raw_share_qid = body.get("question_id")
                 if not isinstance(raw_share_qid, int) or isinstance(raw_share_qid, bool):
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
                 share_qid: int = raw_share_qid
@@ -2537,10 +2537,10 @@ def make_wsgi_app(
 
                 res = asyncio.run(_with_db(cfg, _share))
                 if res is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
-                return _json_response(
+                return json_response(
                     start_response,
                     "200 OK" if res.get("already_shared") else "201 Created",
                     res,
@@ -2556,7 +2556,7 @@ def make_wsgi_app(
                 # Cursor-paginated continuous feed. ``limit`` is clamped by the
                 # recommender (1..MAX_PAGE_SIZE); ``cursor`` is the opaque token
                 # from the previous page. A missing cursor starts a session.
-                params = _query_params(environ)
+                params = query_params(environ)
                 try:
                     want = int(params.get("limit") or DEFAULT_PAGE_SIZE)
                 except (TypeError, ValueError):
@@ -2570,12 +2570,12 @@ def make_wsgi_app(
                     )
                     return page.as_payload()
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _feed))
                 )
 
             if path in {"/api/v1/explore/impressions", "/api/v1/explore/engagement"} and method == "POST":
-                body = _read_json_body(environ)
+                body = read_json_body(environ)
                 impression_qid = body.get("question_id")
                 raw_dwell = body.get("dwell_ms")
                 # "source_opened" is a real interest signal from the scroll
@@ -2584,17 +2584,17 @@ def make_wsgi_app(
                 # without ever awarding points. Everything else is unchanged.
                 source_opened = bool(body.get("source_opened"))
                 if isinstance(raw_dwell, (bool, float)):
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
                 try:
                     dwell_ms = int(raw_dwell or 0)
                 except (TypeError, ValueError):
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
                 if isinstance(impression_qid, bool) or not isinstance(impression_qid, int) or dwell_ms < 0:
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
                 signal = 2 if dwell_ms > 8000 else (1 if dwell_ms < 3000 else 0)
@@ -2619,24 +2619,24 @@ def make_wsgi_app(
                     return True
 
                 if not asyncio.run(_with_db(cfg, _imp)):
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
-                return _json_response(start_response, "200 OK", {"recorded": True})
+                return json_response(start_response, "200 OK", {"recorded": True})
 
             if path == "/api/v1/explore/answers" and method == "POST":
-                body = _read_json_body(environ)
+                body = read_json_body(environ)
                 explore_answer_qid = body.get("question_id")
                 chosen = body.get("chosen_index")
                 raw_dwell = body.get("dwell_ms")
                 if isinstance(raw_dwell, (bool, float)):
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
                 try:
                     dwell_ms = int(raw_dwell or 0)
                 except (TypeError, ValueError):
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
                 if (
@@ -2647,7 +2647,7 @@ def make_wsgi_app(
                     or chosen < 0
                     or chosen > 3
                 ):
-                    return _json_response(
+                    return json_response(
                         start_response, "400 Bad Request", {"error": "invalid payload"}
                     )
 
@@ -2704,10 +2704,10 @@ def make_wsgi_app(
 
                 res = asyncio.run(_with_db(cfg, _e_ans))
                 if res is None:
-                    return _json_response(
+                    return json_response(
                         start_response, "404 Not Found", {"error": "not found"}
                     )
-                return _json_response(start_response, "200 OK", res)
+                return json_response(start_response, "200 OK", res)
 
             # ------------------------------------------------ Rewards APIs
             if path == "/api/v1/rewards/balance" and method == "GET":
@@ -2724,25 +2724,25 @@ def make_wsgi_app(
                     )
                     return {"balance": int(pts), "history": [dict(r) for r in hist_rows]}
 
-                return _json_response(
+                return json_response(
                     start_response, "200 OK", asyncio.run(_with_db(cfg, _r_bal))
                 )
 
             if path == "/api/v1/rewards/catalog" and method == "GET":
-                return _json_response(
+                return json_response(
                     start_response,
                     "200 OK",
                     {"catalog": [c for c in _REWARD_CATALOG if c.get("enabled", True)]},
                 )
 
             if path == "/api/v1/rewards/redeem" and method == "POST":
-                body = _read_json_body(environ)
+                body = read_json_body(environ)
                 code = str(body.get("reward_code") or "").strip()
                 client_key = body.get("idempotency_key")
                 if client_key is None:
                     client_key = environ.get("HTTP_IDEMPOTENCY_KEY")
                 if client_key is not None and not isinstance(client_key, str):
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {"error": "idempotency_key must be a string"},
@@ -2767,13 +2767,13 @@ def make_wsgi_app(
                 try:
                     result = asyncio.run(_with_db(cfg, _redeem))
                 except UserBannedError:
-                    return _json_response(
+                    return json_response(
                         start_response, "403 Forbidden", {"error": "user_banned"}
                     )
                 except Exception:  # noqa: BLE001 - the transaction rolled back
                     # Nothing was committed: no points were spent and no credit
                     # was granted, so this is the only honest answer.
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "500 Internal Server Error",
                         {
@@ -2784,19 +2784,19 @@ def make_wsgi_app(
                 if not result.get("ok"):
                     error = str(result.get("error") or "")
                     if error in {"unknown_reward", "reward_expired"}:
-                        return _json_response(
+                        return json_response(
                             start_response,
                             "400 Bad Request",
                             {"error": "invalid or disabled reward_code"},
                         )
                     if error == "usage_limit":
-                        return _json_response(
+                        return json_response(
                             start_response,
                             "400 Bad Request",
                             {"error": "usage limit reached"},
                         )
                     if error == "insufficient_points":
-                        return _json_response(
+                        return json_response(
                             start_response,
                             "400 Bad Request",
                             {
@@ -2805,7 +2805,7 @@ def make_wsgi_app(
                             },
                         )
                     logger.warning("reward redeem returned unexpected error=%s user=%s", error, user_id)
-                    return _json_response(
+                    return json_response(
                         start_response,
                         "400 Bad Request",
                         {
@@ -2824,9 +2824,9 @@ def make_wsgi_app(
                     "available_seconds": int(result.get("available_seconds") or 0),
                     "idempotent": bool(result.get("idempotent")),
                 }
-                return _json_response(start_response, "200 OK", payload)
+                return json_response(start_response, "200 OK", payload)
 
-            return _json_response(
+            return json_response(
                 start_response, "404 Not Found", {"error": "not found"}, method=method
             )
 
@@ -2834,12 +2834,12 @@ def make_wsgi_app(
         # built frontend at the domain root, outside the API namespace.
         if root_spa or path == "/app" or path.startswith("/app/"):
             if method not in {"GET", "HEAD"} or path == "/api" or path.startswith("/api/"):
-                return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
+                return json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
             rel = path.lstrip("/") if root_spa else path[len("/app"):].lstrip("/")
             parts = rel.split("/") if rel else []
             # Never serve dotfiles, path traversal or Windows-style separators.
             if any(part.startswith(".") for part in parts) or "\\" in rel or "\x00" in rel:
-                return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
+                return json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
             if dist_dir.is_dir():
                 candidate = (
                     (dist_dir / rel).resolve()
@@ -2848,13 +2848,13 @@ def make_wsgi_app(
                 )
                 spa_fallback = False
                 if not candidate.is_relative_to(dist_dir.resolve()):
-                    return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
+                    return json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
                 if not candidate.is_file():
                     # A missing *file* request must 404 — a <script> or <img>
                     # request must never receive the HTML shell. Only
                     # extension-less view paths fall back to the SPA entry.
                     if Path(rel).suffix:
-                        return _json_response(
+                        return json_response(
                             start_response,
                             "404 Not Found",
                             {"error": "not found"},
@@ -2872,7 +2872,7 @@ def make_wsgi_app(
                                # GPL binaries the browser fetches once into OPFS/IndexedDB.
                                ".wasm", ".tzf", ".gz"}
                     if candidate.suffix.lower() not in allowed or (candidate.suffix.lower() == ".txt" and rel != "robots.txt"):
-                        return _json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
+                        return json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)
                     ctype, _ = mimetypes.guess_type(str(candidate))
                     if candidate.suffix.lower() == ".webmanifest":
                         ctype = "application/manifest+json"
@@ -2921,7 +2921,7 @@ def make_wsgi_app(
                                     ("Content-Range", f"bytes */{total_size}"),
                                     ("Accept-Ranges", "bytes"),
                                     ("Content-Length", "0"),
-                                    *_SECURITY_HEADERS,
+                                    *SECURITY_HEADERS,
                                 ],
                             )
                             return [b""]
@@ -2935,7 +2935,7 @@ def make_wsgi_app(
                                 ("Accept-Ranges", "bytes"),
                                 ("Cache-Control", cache_control),
                                 ("Vary", "Accept-Encoding"),
-                                *_SECURITY_HEADERS,
+                                *SECURITY_HEADERS,
                             ]
                             start_response("206 Partial Content", headers)
                             if method == "HEAD":
@@ -2970,7 +2970,7 @@ def make_wsgi_app(
                         ("Accept-Ranges", "bytes"),
                         ("Cache-Control", cache_control),
                         ("Vary", "Accept-Encoding"),
-                        *_SECURITY_HEADERS,
+                        *SECURITY_HEADERS,
                     ]
                     if encoding is not None:
                         headers.append(("Content-Encoding", encoding))
@@ -2984,7 +2984,7 @@ def make_wsgi_app(
                     return [serve_path.read_bytes()]
             # A deployed Python app without a built frontend should fail clearly,
             # not with a misleading JSON 404 from the API router.
-            return _json_response(
+            return json_response(
                 start_response,
                 "503 Service Unavailable",
                 {
@@ -2994,7 +2994,7 @@ def make_wsgi_app(
                 method=method,
             )
 
-        return _json_response(
+        return json_response(
             start_response, "404 Not Found", {"error": "not found"}, method=method
         )
 
