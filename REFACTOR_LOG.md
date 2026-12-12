@@ -175,3 +175,24 @@ gamas/document/qa.py
 - `.venv/` and `web/node_modules/` are gitignored and were created by this environment; they are not part of the repo.
 - CI gates **not** run in this step (out of scope for STEP 0): `python -m compileall`, wheel build/imports, `.github/workflows/tests.yml` full job. They remain required before final delivery per AGENTS.md.
 - The 6 npm audit vulnerabilities (3 moderate, 1 high, 2 critical) are a pre-existing state of the baseline, not produced by this work; do not churn dependencies to "fix" them as part of this refactor.
+
+---
+
+# PHASE 1 — Cleanup and dead code (low risk)
+
+Order of work (each item: one commit, verify, record):
+
+1. **Dead server STT subsystem** (`gamas/stt.py` ~1900 lines, `gamas/diarization_eval.py`):
+   - Reachability verdict (grep + import analysis):
+     - NOT imported by web_wsgi.py, passenger_wsgi.py, gamas/job_worker.py, gamas/webapp_api.py, nor any other gamas/* production module.
+     - NOT used by scripts/cpanel_preflight.py, gamas_maintenance.py, job_report.py, import_v2.py, identity_reconciliation.py, sync_requirements.py, smoke_avalai.py, probe_note_providers.py, render_booklet_samples.py, audit_explore_sources.py, validate_explore_bank.py, build_booklet_assets.py, document_chunk_bench.py, booklet_regression_bench.py, lint_review_sheet.py, plan_catalog_preview.py, job_report.py.
+     - Referenced ONLY by: tests/* (test_stt.py, test_gamas2.py, test_concurrency_and_failover.py, test_hardening.py, test_hardening_large.py, test_solid_architecture.py, test_llm_perf.py, test_config.py, test_config_consistency.py, test_preprocess.py, test_provider_allowlist.py, test_logging_config.py, test_durable_job_queue.py, support.py, test_admin_reporting.py partial — stt_engine is a DB column, not a module import) and by dev tools: scripts/perf_bench.py (`_deepgram_transcript`, `_read_bounded` — bench helper for the JSON fast-path study) and scripts/evaluate_diarization.py (offline DER tool).
+     - gamas/media.py/media_worker.py consume `stt_preprocess`/`stt_preserve_stereo` (audio-extraction flags) but never import gamas.stt; presentations/prepare_audio is unreachable in production (only JobType TEXT_BOOKLET is enabled; `media_transcription` is prohibited, presentation/document job types are rejected by validate_job_payload).
+   - Plan: delete both modules; remove STT-only config fields + constants + preflight checks (`first_configured_stt_provider`, `_check_stt_settings`, `_parse_provider_order` (STT), `_check_media_deadlines` floor via STT_JOB_TIMEOUT, media extraction flags); keep media/presentation audio-extraction machinery itself (still used by doc_extract → presentations._extract_slide_text and tests) with locally-scoped flags decoupled from STT naming; update media.py/media_worker.py/logging_config.py (redaction list)/http_util.py docstring; delete scripts/evaluate_diarization.py & trim scripts/perf_bench.py; delete/adjust STT-only tests; update .env.example, docs (CONFIGURATION/PROVIDERS/etc.), DATABASE_DESIGN.md if needed.
+2. **http_util.py + http_utils.py merge** → `gamas/http/` package: `provider_errors.py` (bounded error-body reading; `read_error_body`, `sanitize_error_text`, `retry_after_seconds`, `MAX_ERROR_BODY_BYTES`) and `wsgi.py` (`json_response`, `read_json_body`, `paging`, `query_params`, `SECURITY_HEADERS` — now public). Update all importers; delete the two files.
+3. **booklet shims**: update every import + every `patch("gamas.booklet_xxx....")` in tests to canonical `gamas.booklet.xxx`; delete `gamas/booklet_{outline,synthesis,telemetry,verification}.py`. Logger names (`gamas.booklet_telemetry` etc.) unchanged (canonical modules already emit them); test_booklet_architecture.py shim test rewritten as an import test.
+4. **Remove deprecated `miniapp_dist` parameter** from `make_wsgi_app` (nothing passes it; `web_dist` is the public name). Grep to confirm; update docstring.
+5. **Migrations duplicate 016**: keep both files, no renames. Add `tests/test_migration_ordering.py` asserting deterministic ordering (alphabetical glob sorted → stable application sequence, unique-by-prefix semantics, no gaps in the *001* numbering, idempotent re-apply) and document the duplicate 016 in DATABASE_DESIGN.md.
+6. **Move root reports** E2E_VALIDATION_REPORT.md, PRODUCTION_READINESS_REPORT.md, VALIDATION_REPORT.md → docs/archive/; fix links (grep for the filenames); leave stitch-reference/ alone; propose moving it out in the final report.
+
+Phase-1 commits: one per item (1a STT production code, 1b STT tests/scripts/docs, 2, 3, 4, 5, 6), each verified and committed.
