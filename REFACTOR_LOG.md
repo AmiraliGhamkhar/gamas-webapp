@@ -239,3 +239,9 @@ Verification: `pytest -q` **2078 passed, 636 subtests** (the shim-alias/legacy-p
 - Removed the deprecated `miniapp_dist` keyword from `make_wsgi_app` (nothing passed it; `web_dist` is the public name and remains the only parameter). Docstring now documents `web_dist` explicitly. No behavioural change.
 
 Verification: targeted suites green (`test_root_webapp`/`test_pwa_static`/`test_production_readiness_regressions` 22/22) · `ruff check .` clean · `mypy` 112 files clean.
+
+## PHASE 1 — item 5 (migrations ordering) — COMPLETE
+
+- Added `tests/test_migration_ordering.py`: deterministic filename order (sorted glob, identical on repeated scans), prefix uniqueness with exactly one documented duplicate (016: `016_office_library_kind.sql` / `016_subscription_enforcement.sql`), gap-less numbering 001..latest (053), and idempotent re-apply (ledger unchanged across two fresh connections). The two 016 files are intentionally kept under their original names (no renames; ledger history must not be rewritten).
+- Documented the duplicate 016 in `DATABASE_DESIGN.md` ("Migration ordering and the duplicate 016").
+- Verified with the migration suite: `tests/test_migration_schema.py` + `tests/test_migration_ordering.py` green.
