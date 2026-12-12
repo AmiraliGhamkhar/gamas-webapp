@@ -251,3 +251,10 @@ Verification: targeted suites green (`test_root_webapp`/`test_pwa_static`/`test_
 - Moved `E2E_VALIDATION_REPORT.md`, `PRODUCTION_READINESS_REPORT.md`, `VALIDATION_REPORT.md` -> `docs/archive/` (git rename; no content changes).
 - Verified no live references outside the archived reports themselves (README/docs/.github/tests/scripts contain none; the three root reports are self-contained historical records and the archived TELEGRAM_REMOVAL_FINAL_REPORT.md mentions them as historical filenames — historical context, left unchanged).
 - `stitch-reference/` left alone — proposed for move-out in the final report.
+
+## PHASE 1 — closure notes
+
+- **CI-style gates, all green:** `pytest -q` **2082 passed, 636 subtests** (260s) · `ruff check .` clean · `mypy` 112 files clean · `compileall` clean · `sync_requirements --check` up to date · web `tsc -b` clean · `npm test` 215/215 · wheel builds and installs · clean-venv imports of web/worker/booklet modules OK (no Telethon, no threads) · `gamas.job_worker --once` runs (exit 0) from the repository environment · migration integrity gate: 54 applied, 53 application tables.
+- **Pre-existing gap, NOT introduced here:** the wheel does not ship `migrations/v3/`, so `gamas.job_worker --once` inside a standalone clean venv fails with `RuntimeError: Missing migrations directory`. This is inherent to the STEP 0 wheel build (top-level `migrations/` is not a Python package); nothing in this phase changed it. Recommended follow-up (separate chore, out of PHASE 1 scope): either ship the SQL files as package data or make the worker load migrations from an explicit `MIGRATIONS_DIR` override.
+- **stitch-reference/** left in place (per PHASE 1 scope). It is a design-reference artifact (1 file), not runtime code; I propose moving it under `docs/archive/` or a top-level `design-reference/` in a future cleanup, but it was not moved here.
+- Root reports moved to `docs/archive/`; their relative links were fixed in `31bc412`. Historical text inside those reports is unchanged (including references to the old root paths, which document the file placement at the time of writing).
