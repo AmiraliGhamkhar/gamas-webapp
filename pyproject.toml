@@ -100,6 +100,12 @@ max-complexity = 15
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    # Characterization tests pin existing behaviour (parsing, error messages,
+    # defaults) so a refactor cannot change it silently. They always run; the
+    # marker only lets a reviewer run or list them on their own.
+    "characterization: pins existing behaviour for a behaviour-preserving refactor",
+]
 
 [tool.mypy]
 python_version = "3.11"
