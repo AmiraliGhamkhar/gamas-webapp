@@ -29,6 +29,7 @@ import re
 import pytest
 
 from gamas import web_admin
+from gamas.api.routes import ROUTER
 from gamas.webapp_api import _API_PATH_PATTERNS, _API_PATHS
 from tests._route_contract_harness import ContractApp
 
@@ -372,3 +373,45 @@ def test_admin_rows_reach_their_handler():
             assert status == 404, path
         else:
             assert re.fullmatch(r"[2-4]\d\d", str(status)), path
+
+
+# The literal API paths the pre-router dispatcher declared (Phase 0/1). The
+# router table derives ``_API_PATHS`` from its routes; it may grow, but no path
+# the snapshot was taken against may silently disappear from it.
+_PRE_ROUTER_API_PATHS = frozenset({
+    "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/v1/me",
+    "/api/v1/me/plan", "/api/v1/plans",
+    "/api/v1/me/credits", "/api/v1/me/referrals", "/api/v1/me/payments",
+    "/api/v1/me/credits/events", "/api/v1/payments/callback",
+    "/api/v1/jobs", "/api/v1/jobs/cancel",
+    "/api/v1/library", "/api/v1/review/groups",
+    "/api/v1/review/questions", "/api/v1/review/answers", "/api/v1/review/share",
+    "/api/v1/explore/feed", "/api/v1/explore/impressions",
+    "/api/v1/explore/engagement", "/api/v1/explore/answers",
+    "/api/v1/rewards/balance", "/api/v1/rewards/catalog", "/api/v1/rewards/redeem",
+    "/api/v1/blog",
+    "/api/v1/auth/session", "/api/v1/auth/register", "/api/v1/auth/login",
+    "/api/v1/auth/logout", "/api/v1/auth/password/recovery",
+    "/api/v1/auth/password/recovery/verify", "/api/v1/auth/password/reset",
+    "/api/v1/auth/password/change", "/api/v1/auth/verify/email",
+    "/api/v1/auth/verify/email/resend",
+})
+
+
+def test_router_keeps_every_pre_router_api_path():
+    missing = sorted(_PRE_ROUTER_API_PATHS - _API_PATHS)
+    assert not missing, f"API paths dropped from the route table: {missing}"
+
+
+def test_every_router_route_has_a_row():
+    """Each (method, pattern) in the router table is exercised by some row."""
+    rows = _routable_rows()
+    missing = [
+        f"{'|'.join(sorted(r.methods)) or '*'} {r.pattern.pattern}"
+        for r in ROUTER.routes
+        if not any(
+            (not r.methods or method in r.methods) and r.pattern.fullmatch(path)
+            for _caller, method, path in rows
+        )
+    ]
+    assert not missing, f"router routes without a contract row: {missing}"

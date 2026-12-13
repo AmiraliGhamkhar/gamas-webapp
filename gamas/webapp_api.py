@@ -1,26 +1,53 @@
-"""Stdlib WSGI JSON API & static Gamas Web SPA handler for cPanel Passenger."""
+"""Stdlib WSGI JSON API & static Gamas Web SPA handler for cPanel Passenger.
+
+The routes themselves live in :mod:`gamas.api` (one module per domain, wired
+into :data:`gamas.api.routes.ROUTER`); this module composes them into the WSGI
+callable and keeps the process-wide settings cache.
+"""
 
 from __future__ import annotations
 
 import asyncio
-import gzip
 import hmac
 import logging
 import mimetypes
 import re
-import threading
-import time
-from collections import deque
-from datetime import datetime, timezone
-from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, urlencode
 
 from . import payment_gateway, web_rbac, web_auth
+from .api.context import AppServices, RequestContext, with_db
+from .api.http import (
+    AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE,
+    AUTH_OTP_POSTS_PER_IP_PER_MINUTE,
+    COMPRESSIBLE_SUFFIXES as _COMPRESSIBLE_SUFFIXES,
+    GZIP_MIN_BYTES as _GZIP_MIN_BYTES,
+    STREAM_THRESHOLD_BYTES as _STREAM_THRESHOLD_BYTES,
+    SlidingWindowLimiter as _SlidingWindowLimiter,
+    accepts_gzip as _accepts_gzip,
+    cookie_value as _cookie_value,
+    csrf_error as _csrf_error,
+    decode_path_info as _decode_path_info,
+    gzip_bytes as _gzip_bytes,
+    parse_byte_range as _parse_byte_range,
+    public_origin as _public_origin,
+    redirect_response as _redirect_response,
+    safe_int64 as _safe_int64,
+    safe_filename as _safe_filename_impl,
+    set_cookie as _set_cookie,
+    stream_file_range as _stream_file_range,
+    utc_now_iso as _utc_now_iso,
+)
+from .api.routes import ROUTER
+from .api.security import (
+    HSTS_VALUE,
+    SPA_CONTENT_SECURITY_POLICY,
+    apply_security_headers,
+    with_security_headers,
+)
 from .config import PROJECT_DIR, Settings, from_web_env
 from .db import Database
-from .db_broker import db_reuse_enabled, get_broker
 from .db_core import InsufficientBalanceError, OpenPaymentError, UserBannedError
 from .db_jobs import (
     ACTIVE_DURABLE_STATUSES,
@@ -39,6 +66,16 @@ from .explore_recommender import (
 from .explore_sources import row_source_payload
 from .rewards import REWARD_CATALOG as _REWARD_CATALOG
 from .study_storage import resolve_private_asset
+
+__all__ = [
+    "AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE",
+    "AUTH_OTP_POSTS_PER_IP_PER_MINUTE",
+    "HSTS_VALUE",
+    "SPA_CONTENT_SECURITY_POLICY",
+    "apply_security_headers",
+    "make_wsgi_app",
+    "with_security_headers",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +115,8 @@ _API_PATH_PATTERNS = (_V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
 
 def _known_api_path(path: str) -> bool:
     return (
-        path in _API_PATHS
+        ROUTER.is_known(path)
+        or path in _API_PATHS
         or any(pattern.fullmatch(path) for pattern in _API_PATH_PATTERNS)
         or path.startswith("/api/v1/blog/")
         # The administrative dispatcher answers every /api/v1/admin/* subpath
@@ -86,10 +124,6 @@ def _known_api_path(path: str) -> bool:
         # path and never falls through to the SPA.
         or path.startswith("/api/v1/admin/")
     )
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _job_payload(record: Any) -> dict[str, Any]:
@@ -171,240 +205,6 @@ def _sanitize_payment(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-_INT64_MIN = -(1 << 63)
-_INT64_MAX = (1 << 63) - 1
-_STREAM_CHUNK_BYTES = 65_536
-_STREAM_THRESHOLD_BYTES = 262_144
-_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
-
-
-def _safe_int64(raw: str) -> int | None:
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return None
-    if value < _INT64_MIN or value > _INT64_MAX:
-        return None
-    return value
-
-
-def _decode_path_info(raw: str) -> str:
-    """Decode PEP 3333 latin-1-wrapped UTF-8 PATH_INFO (keeps plain Unicode intact)."""
-    if not raw or raw.isascii():
-        return raw or "/"
-    try:
-        raw_bytes = raw.encode("latin-1")
-    except UnicodeEncodeError:
-        # Caller (e.g. direct WSGI test harness) already passed decoded Unicode.
-        return raw
-    try:
-        return raw_bytes.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw
-
-
-def _parse_byte_range(header: str, total: int) -> tuple[int, int] | str | None:
-    """Parse one HTTP ``Range: bytes=...`` header.
-
-    Returns ``(start, end)`` (inclusive), ``"invalid"`` when the range cannot
-    be satisfied (416), or ``None`` when no single byte range was requested.
-    """
-    spec = header.strip()
-    if not spec or "," in spec:
-        return None
-    match = _RANGE_RE.fullmatch(spec)
-    if match is None:
-        return None
-    if total <= 0:
-        return "invalid"
-    start_s, end_s = match.group(1), match.group(2)
-    if not start_s and not end_s:
-        return "invalid"
-    if not start_s:
-        suffix = int(end_s)
-        if suffix <= 0:
-            return "invalid"
-        return max(0, total - suffix), total - 1
-    start = int(start_s)
-    if start >= total:
-        return "invalid"
-    end = total - 1 if not end_s else min(int(end_s), total - 1)
-    if end < start:
-        return "invalid"
-    return start, end
-
-
-def _stream_file_range(path: Path, start: int, length: int) -> Any:
-    """Yield *length* bytes from *path* starting at *start* in bounded chunks."""
-    with path.open("rb") as handle:
-        if start:
-            handle.seek(start)
-        remaining = length
-        while remaining > 0:
-            chunk = handle.read(min(_STREAM_CHUNK_BYTES, remaining))
-            if not chunk:
-                break
-            remaining -= len(chunk)
-            yield chunk
-
-
-def _redirect_response(start_response: Callable, location: str) -> list[bytes]:
-    headers = [
-        ("Location", location),
-        ("Content-Type", "text/plain; charset=utf-8"),
-        ("Content-Length", "0"),
-        ("Cache-Control", "no-store"),
-        *_SECURITY_HEADERS,
-    ]
-    start_response("303 See Other", headers)
-    return [b""]
-
-
-def _public_origin(environ: dict[str, Any]) -> str:
-    configured = payment_gateway.payment_callback_base_url()
-    if configured:
-        return configured
-    forwarded_proto = str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0].strip().lower()
-    scheme = forwarded_proto if forwarded_proto in {"http", "https"} else str(environ.get("wsgi.url_scheme") or "http")
-    host = str(environ.get("HTTP_HOST") or "").strip()
-    if not host or any(ch in host for ch in "/\\ \r\n\t@"):
-        server_name = str(environ.get("SERVER_NAME") or "localhost")
-        server_port = str(environ.get("SERVER_PORT") or "")
-        host = f"{server_name}:{server_port}" if server_port and server_port not in {"80", "443"} else server_name
-    return f"{scheme}://{host}"
-
-
-def _request_cookies(environ: dict[str, Any]) -> SimpleCookie:
-    jar: SimpleCookie = SimpleCookie()
-    try:
-        jar.load(str(environ.get("HTTP_COOKIE") or ""))
-    except Exception:  # noqa: BLE001 - a malformed Cookie header is just empty
-        jar = SimpleCookie()
-    return jar
-
-
-def _cookie_value(environ: dict[str, Any], name: str) -> str:
-    morsel = _request_cookies(environ).get(name)
-    return morsel.value if morsel is not None else ""
-
-
-def _session_cookie_flags(environ: dict[str, Any]) -> tuple[bool, str]:
-    """``(secure, samesite)`` for cookies on this request's scheme."""
-    forwarded = str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0]
-    secure = (
-        forwarded.strip().lower() == "https"
-        or environ.get("wsgi.url_scheme") == "https"
-    )
-    return secure, "Lax"
-
-
-# ------------------------------------------------------------ security headers
-#: Content-Security-Policy for the SPA HTML shell, sent *report-only* for now so
-#: a directive the bundle still needs is reported instead of breaking the app.
-#: It covers what web/ actually loads: Vite-hashed same-origin scripts/styles,
-#: self-hosted @fontsource fonts (small subsets may be inlined as data: URIs),
-#: React ``style=`` attributes and offline.html's inline <style>
-#: ('unsafe-inline' styles only), TinyASR's WebAssembly.instantiate
-#: ('wasm-unsafe-eval'), its module worker (same origin) and the multithread
-#: helper worker built from a Blob URL (worker-src blob:), decoded-media
-#: object URLs (media-src blob:) and image previews (img-src data: blob:).
-#: Generated learning/review HTML artifacts carry their own stricter meta CSP and
-#: are served as attachments, which never receive this header.
-SPA_CONTENT_SECURITY_POLICY = "; ".join(
-    (
-        "default-src 'self'",
-        "script-src 'self' 'wasm-unsafe-eval'",
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
-        "font-src 'self' data:",
-        "connect-src 'self'",
-        "media-src 'self' blob:",
-        "worker-src 'self' blob:",
-        "manifest-src 'self'",
-        "object-src 'none'",
-        "base-uri 'self'",
-        "frame-ancestors 'none'",
-    )
-)
-HSTS_VALUE = "max-age=31536000; includeSubDomains"
-
-_BASELINE_RESPONSE_HEADERS: tuple[tuple[str, str], ...] = (
-    ("X-Content-Type-Options", "nosniff"),
-    ("Referrer-Policy", "strict-origin-when-cross-origin"),
-    ("X-Frame-Options", "DENY"),
-)
-
-
-def apply_security_headers(
-    environ: dict[str, Any], headers: list[tuple[str, str]]
-) -> list[tuple[str, str]]:
-    """Return ``headers`` plus the security headers every response carries.
-
-    A header the handler already set is never duplicated or overridden. HSTS
-    is only sent on HTTPS requests (same scheme detection as session cookies),
-    and the report-only CSP only on inline HTML documents: an attachment
-    download keeps whatever policy its own bytes declare.
-    """
-    present = {name.lower() for name, _value in headers}
-    out = list(headers)
-    for name, value in _BASELINE_RESPONSE_HEADERS:
-        if name.lower() not in present:
-            out.append((name, value))
-    secure, _samesite = _session_cookie_flags(environ)
-    if secure and "strict-transport-security" not in present:
-        out.append(("Strict-Transport-Security", HSTS_VALUE))
-    content_type = next(
-        (value for name, value in headers if name.lower() == "content-type"), ""
-    )
-    disposition = next(
-        (value for name, value in headers if name.lower() == "content-disposition"), ""
-    )
-    if (
-        content_type.split(";", 1)[0].strip().lower() == "text/html"
-        and not disposition.strip().lower().startswith("attachment")
-        and "content-security-policy" not in present
-        and "content-security-policy-report-only" not in present
-    ):
-        out.append(("Content-Security-Policy-Report-Only", SPA_CONTENT_SECURITY_POLICY))
-    return out
-
-
-def with_security_headers(inner: Callable) -> Callable:
-    """WSGI middleware applying :func:`apply_security_headers` to every response."""
-
-    def secured_app(environ: dict[str, Any], start_response: Callable) -> Any:
-        def secured_start_response(
-            status: str, headers: list[tuple[str, str]], exc_info: Any = None
-        ) -> Any:
-            secured = apply_security_headers(environ, headers)
-            if exc_info is not None:
-                return start_response(status, secured, exc_info)
-            return start_response(status, secured)
-
-        return inner(environ, secured_start_response)
-
-    return secured_app
-
-
-def _set_cookie(
-    environ: dict[str, Any],
-    name: str,
-    value: str,
-    *,
-    http_only: bool,
-    max_age: int | None,
-) -> tuple[str, str]:
-    secure, samesite = _session_cookie_flags(environ)
-    parts = [f"{name}={value}", "Path=/", f"SameSite={samesite}"]
-    if http_only:
-        parts.append("HttpOnly")
-    if secure:
-        parts.append("Secure")
-    if max_age is not None:
-        parts.append(f"Max-Age={max_age}")
-    return ("Set-Cookie", "; ".join(parts))
-
-
 # --------------------------------------------------------------- settings cache
 _env_settings_cache: tuple[tuple[Any, ...], Settings] | None = None
 
@@ -437,110 +237,6 @@ def _cached_env_settings() -> Settings:
     _env_settings_cache = (key, settings)
     return settings
 
-
-# --------------------------------------------------------------- gzip helpers
-_COMPRESSIBLE_SUFFIXES = {
-    ".js",
-    ".mjs",
-    ".css",
-    ".html",
-    ".json",
-    ".map",
-    ".svg",
-    ".txt",
-    ".xml",
-}
-_GZIP_MIN_BYTES = 1024
-_GZIP_CACHE_MAX = 32
-_gzip_cache: dict[tuple[str, int, int], bytes] = {}
-
-
-def _accepts_gzip(accept_encoding: str) -> bool:
-    """True when the client explicitly allows ``gzip`` (q>0)."""
-    for part in accept_encoding.lower().split(","):
-        token, _, params = part.strip().partition(";")
-        if token != "gzip":
-            continue
-        for param in params.split(";"):
-            key, _, value = param.partition("=")
-            if key.strip() == "q":
-                try:
-                    return float(value.strip() or "1") > 0
-                except ValueError:
-                    return True
-        return True
-    return False
-
-
-def _gzip_bytes(data: bytes, cache_key: tuple[str, int, int]) -> bytes:
-    """Compress once per (file, mtime, size); the dist is immutable per deploy."""
-    cached = _gzip_cache.get(cache_key)
-    if cached is not None:
-        return cached
-    compressed = gzip.compress(data, compresslevel=6)
-    if len(_gzip_cache) >= _GZIP_CACHE_MAX:
-        _gzip_cache.clear()
-    _gzip_cache[cache_key] = compressed
-    return compressed
-
-
-def _csrf_error(
-    environ: dict[str, Any], session: web_auth.Session | None
-) -> str | None:
-    """Double-submit CSRF check for state-changing browser requests.
-
-    The ``X-CSRF-Token`` header must equal the readable ``gamas_csrf`` cookie
-    and hash to the authenticated session's stored ``csrf_hash``.
-    """
-    token = str(environ.get("HTTP_X_CSRF_TOKEN") or "")
-    cookie = _cookie_value(environ, web_auth.CSRF_COOKIE)
-    if not token or not cookie or not hmac.compare_digest(token, cookie):
-        return "csrf"
-    if session is not None and not hmac.compare_digest(
-        web_auth.token_digest(token), session.csrf_hash
-    ):
-        return "csrf"
-    return None
-
-
-#: Per-IP sliding-window budgets for auth POSTs. The persistent per-account
-#: protections in :mod:`gamas.web_auth` are the durable defense; these
-#: bound credential probing and OTP email floods from one client.
-AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE = 30
-AUTH_OTP_POSTS_PER_IP_PER_MINUTE = 20
-
-
-class _SlidingWindowLimiter:
-    """Best-effort, in-memory per-key request budget (monotonic clock).
-
-    One instance lives inside each WSGI app, so it is scoped to a worker
-    process: a multi-process deployment gets the budget per process. Keys are
-    pruned once they go idle, so an open proxy range cannot grow it forever.
-    """
-
-    def __init__(self, limit: int, window_seconds: float) -> None:
-        self._limit = int(limit)
-        self._window = float(window_seconds)
-        self._hits: dict[str, deque[float]] = {}
-        self._lock = threading.Lock()
-
-    def allow(self, key: str) -> bool:
-        now = time.monotonic()
-        with self._lock:
-            hits = self._hits.setdefault(key, deque())
-            while hits and now - hits[0] >= self._window:
-                hits.popleft()
-            if len(self._hits) > 1024:
-                for stale in [
-                    k
-                    for k, v in self._hits.items()
-                    if k != key and (not v or now - v[-1] >= self._window)
-                ]:
-                    del self._hits[stale]
-            if len(hits) >= self._limit:
-                return False
-            hits.append(now)
-            return True
 
 
 def make_wsgi_app(
@@ -591,24 +287,20 @@ def make_wsgi_app(
             return Path(private_assets_dir)
         return Path(cfg.temp_dir).parent / "private_assets"
 
-    async def _with_db(cfg: Settings, fn: Callable[[Database], Any]) -> Any:
-        # One shared connection per data file per process (~5-8x request
-        # capacity); GAMAS_DB_REUSE=0 restores the connect/close-per-request
-        # path, and :memory: databases can never be shared.
-        db_path = str(cfg.db_path)
-        if db_reuse_enabled() and db_path not in {":memory:", ""}:
-            return await get_broker().run(Path(db_path), fn)
-        db = Database(cfg.db_path)
-        await db.connect()
-        try:
-            return await fn(db)
-        finally:
-            await db.close()
-
-    def _safe_filename(name: str) -> str:
-        """A download name that can never break the header or the path."""
-        cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", name or "").strip("._")
-        return cleaned or "file"
+    _with_db = with_db
+    _safe_filename = _safe_filename_impl
+    services = AppServices(
+        settings=settings,
+        settings_loader=_cached_env_settings,
+        dist_dir=dist_dir,
+        root_spa=root_spa,
+        private_assets_dir=private_assets_dir,
+        otp_sender=otp_delivery,
+        gateway=pay_gateway,
+        credential_limiter=_credential_limiter,
+        otp_limiter=_otp_limiter,
+        payment_limiter=_payment_limiter,
+    )
 
     async def _read_asset(
         db: Database, user_id: int, cfg: Settings, asset: dict[str, Any]
@@ -1414,35 +1106,10 @@ def make_wsgi_app(
         path = _decode_path_info(str(environ.get("PATH_INFO", "/") or "/"))
         method = (environ.get("REQUEST_METHOD") or "GET").upper()
 
-        if path in {"/api/health", "/api/v1/health"} and method in {"GET", "HEAD"}:
-            return _json_response(
-                start_response, "200 OK", {"status": "ok"}, method=method
-            )
-
-        if path == "/api/v1/healthz" and method in {"GET", "HEAD"}:
-            # Deep health for uptime monitors: the shallow /api/health above
-            # must stay cheap and stable, so database reachability lives here.
-            async def _healthz(db: Database) -> dict[str, Any]:
-                await db.db.execute_fetchall("SELECT 1")
-                return {
-                    "status": "ok",
-                    "db": "ok",
-                    "time": _utc_now_iso(),
-                }
-
-            try:
-                payload = asyncio.run(_with_db(_get_settings(), _healthz))
-                return _json_response(
-                    start_response, "200 OK", payload, method=method
-                )
-            except Exception:
-                logger.warning("healthz database check failed", exc_info=True)
-                return _json_response(
-                    start_response,
-                    "503 Service Unavailable",
-                    {"status": "error", "db": "down"},
-                    method=method,
-                )
+        ctx = RequestContext(environ, start_response, services, method, path)
+        routed = ROUTER.dispatch_public(ctx)
+        if routed is not None:
+            return routed
 
         # Public blog reads are the only unauthenticated content routes. Drafts
         # and scheduled articles are filtered in the repository on both paths.
@@ -1656,6 +1323,11 @@ def make_wsgi_app(
             )
             if admin_response is not None:
                 return admin_response
+
+            ctx.session = session
+            routed = ROUTER.dispatch_session(ctx)
+            if routed is not None:
+                return routed
 
             # ------------------------------------------------ Account APIs
             if path == "/api/v1/me" and method == "GET":
