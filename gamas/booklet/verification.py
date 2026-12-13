@@ -687,87 +687,197 @@ def _scope_facts(text: str) -> _ScopeFacts:
     )
 
 
+@dataclass(slots=True)
+class _EvidenceScan:
+    """Shared facts and running tally for one section's evidence scan."""
+
+    section: n.NoteSection
+    index: int
+    scope: _Evidence
+    facts: _ScopeFacts
+    exact_table_fields: set[str]
+    strict: bool
+    result: list[_Finding]
+    checked: int = 0
+    passed: int = 0
+
+
+def _claim_is_direct(claim: str, field: str, scan: _EvidenceScan) -> bool:
+    """True when the claim is a verbatim quote of its own source evidence."""
+    return field in scan.exact_table_fields or _literal(claim) in scan.facts.literal_sentences
+
+
+def _signal_candidates(signal, claim: str, scan: _EvidenceScan) -> list:
+    """Source signals comparable to ``signal``: same template slot, else all."""
+    template, in_order = _number_template(claim)
+    in_order = tuple(in_order)
+    matches = scan.facts.templates.get(template, [])
+    parallel = [
+        sequence[position]
+        for sequence in matches
+        if len(sequence) == len(in_order)
+        for position, ordered in enumerate(in_order)
+        if ordered == signal and position < len(sequence)
+    ]
+    return parallel or sorted(scan.facts.source_signals, key=lambda sig: sig.label)
+
+
+def _has_contextual_support(claim: str, scan: _EvidenceScan) -> bool:
+    """True when some source sequence repeats the claim's value order exactly."""
+    template, in_order = _number_template(claim)
+    in_order = tuple(in_order)
+    return any(
+        len(sequence) == len(in_order)
+        and all(_matches(left, right) for left, right in zip(in_order, sequence, strict=True))
+        for sequence in scan.facts.templates.get(template, [])
+    )
+
+
+def _signal_supported(signal, relevant: list, scan: _EvidenceScan, *, high_risk: bool) -> bool:
+    """True when the evidence backs ``signal`` under strict or direct rules."""
+    if any(_matches(signal, source_signal) for source_signal in relevant):
+        return True
+    # Direct mode tolerates a bare word value that the source spells out.
+    return (
+        not scan.strict
+        and not signal.unit
+        and not _DATE.fullmatch(signal.value)
+        and not high_risk
+        and signal.value in scan.facts.source_word_values
+    )
+
+
+def _mismatch_code(signal, relevant: list) -> str:
+    """Classify an unsupported signal as unit, date or number mismatch."""
+    same_value = [sig for sig in relevant if sig.value == signal.value]
+    if same_value and any(sig.unit != signal.unit for sig in same_value):
+        return "unit_mismatch"
+    if _DATE.fullmatch(signal.value):
+        return "date_mismatch"
+    return "number_mismatch"
+
+
+def _signal_mismatch_finding(
+    signal, claim: str, field: str, scan: _EvidenceScan, relevant: list, *, high_risk: bool
+) -> _Finding:
+    """Build the finding for a stated value that the evidence does not back."""
+    code = _mismatch_code(signal, relevant)
+    is_hard = scan.strict or code == "unit_mismatch" or _is_measurement(signal) or high_risk
+    return _issue(
+        code, "critical" if is_hard else "medium",
+        "A stated measurement or date does not match the local source evidence.",
+        section=scan.section, index=scan.index, evidence=scan.scope, field=field,
+        assertion=claim, excerpt=scan.facts.sentence_index.closest(claim),
+    )
+
+
+def _semantic_finding(
+    claim: str, field: str, scan: _EvidenceScan, *, clinical: bool, numbers: bool
+) -> _Finding | None:
+    """Build the finding for an ambiguous claim that needs interpretation."""
+    closest = scan.facts.sentence_index.closest(claim)
+    if not closest or len(content_words(claim)) < 2:
+        return None
+    return _issue(
+        "semantic_unverified", "high" if clinical or numbers else "medium",
+        "A claim-to-source relationship requires interpretation (not verified by matching words).",
+        section=scan.section, index=scan.index, evidence=scan.scope, field=field,
+        assertion=claim, excerpt=closest,
+    )
+
+
+def _table_findings(scan: _EvidenceScan, text: str) -> list[_Finding]:
+    """Flag tables whose cells the section evidence cannot support."""
+    findings: list[_Finding] = []
+    for position, table in enumerate(scan.section.all_tables):
+        field = f"tables[{position}]"
+        verdict = validate_table(table, text)
+        if verdict.accepted or any(item.field.startswith(field) for item in scan.result):
+            continue
+        findings.append(_issue(
+            "unsupported_table", "critical" if verdict.numeric_failed else "medium",
+            "A table contains values or cells without sufficient source evidence.",
+            section=scan.section, index=scan.index, evidence=scan.scope, field=field,
+        ))
+    return findings
+
+
+def _scan_signals(claim: str, field: str, scan: _EvidenceScan) -> None:
+    """Check every stated number/date in a claim against the evidence."""
+    for signal in sorted(_signals(claim), key=lambda sig: sig.label):
+        high_risk = classify_claim_risk(claim) == "high"
+        scan.checked += 1
+        relevant = _signal_candidates(signal, claim, scan)
+        if _signal_supported(signal, relevant, scan, high_risk=high_risk):
+            scan.passed += 1
+            continue
+        scan.result.append(_signal_mismatch_finding(
+            signal, claim, field, scan, relevant, high_risk=high_risk
+        ))
+
+
+def _needs_semantic(claim: str, field: str) -> tuple[bool, bool]:
+    """Return (clinical, technical) risk flags that route a claim to the model."""
+    numbers = bool(_signals(claim))
+    clinical = classify_claim_risk(claim) == "high" and bool(numbers or _CLINICAL_ACTION.search(claim))
+    technical = (
+        bool(numbers or _SEMANTIC_RELATION.search(claim))
+        or field.startswith(("definitions[", "steps["))
+    )
+    return clinical, technical
+
+
+def _already_flagged(claim: str, field: str, scan: _EvidenceScan) -> bool:
+    """True when this exact claim already produced a finding in this field."""
+    return any(issue.field == field and issue.assertion == claim for issue in scan.result)
+
+
+def _scan_claim(claim: str, field: str, scan: _EvidenceScan, *, semantic: bool) -> None:
+    """Check one claim against the evidence, recording findings and tallies."""
+    numbers = _signals(claim)
+    direct = _claim_is_direct(claim, field, scan)
+    if numbers and not direct:
+        _scan_signals(claim, field, scan)
+    elif direct:
+        scan.checked += 1
+        scan.passed += 1
+        return
+    contextual_support = _has_contextual_support(claim, scan) if numbers else False
+    # Exact text and deterministic failures do not need a provider.
+    clinical, technical = _needs_semantic(claim, field)
+    if not (semantic and not contextual_support and (clinical or technical)):
+        return
+    if _already_flagged(claim, field, scan):
+        return
+    finding = _semantic_finding(claim, field, scan, clinical=clinical, numbers=bool(numbers))
+    if finding is not None:
+        scan.checked += 1
+        scan.result.append(finding)
+
+
 def _section_evidence(section: n.NoteSection, index: int, scope: _Evidence, *, semantic: bool, deep_tables: bool,
                       strict: bool = True, memo: dict[str, _ScopeFacts] | None = None) -> tuple[list[_Finding], int, int]:
     """Hard signal checks are local; only ambiguous claims need reasoning."""
-    result: list[_Finding] = []
     text = n.instructional_source_text(scope.text)
     facts = memo.get(scope.text) if memo is not None else None
     if facts is None:
         facts = _scope_facts(text)
         if memo is not None:
             memo[scope.text] = facts
-    source_signals = facts.source_signals
-    source_word_values = facts.source_word_values
-    sentence_index = facts.sentence_index
-    literal_sentences = facts.literal_sentences
-    exact_table_fields = _verbatim_table_fields(section.all_tables, text)
-    templates = facts.templates
-    checked = passed = 0
+    scan = _EvidenceScan(
+        section=section, index=index, scope=scope, facts=facts,
+        exact_table_fields=_verbatim_table_fields(section.all_tables, text),
+        strict=strict, result=[],
+    )
     for field, item in _text_items(section):
         for claim in _sentences(item):
-            numbers = _signals(claim)
-            direct = field in exact_table_fields or _literal(claim) in literal_sentences
-            contextual_support = False
-            if numbers and not direct:
-                claim_high_risk = classify_claim_risk(claim) == "high"
-                template, in_order = _number_template(claim)
-                matches = templates.get(template, [])
-                contextual_support = any(len(seq) == len(in_order) and all(_matches(left, right)
-                                         for left, right in zip(in_order, seq, strict=True)) for seq in matches)
-                for signal in sorted(numbers, key=lambda sig: sig.label):
-                    checked += 1
-                    parallel = [seq[pos] for seq in matches for pos, sig in enumerate(in_order)
-                                if sig == signal and pos < len(seq)]
-                    relevant = parallel or sorted(source_signals, key=lambda sig: sig.label)
-                    if any(_matches(signal, source_signal) for source_signal in relevant):
-                        passed += 1
-                        continue
-                    if (
-                        not strict
-                        and not signal.unit
-                        and not _DATE.fullmatch(signal.value)
-                        and not claim_high_risk
-                        and signal.value in source_word_values
-                    ):
-                        passed += 1
-                        continue
-                    same_value = [sig for sig in relevant if sig.value == signal.value]
-                    if same_value and any(sig.unit != signal.unit for sig in same_value):
-                        code = "unit_mismatch"
-                    elif _DATE.fullmatch(signal.value):
-                        code = "date_mismatch"
-                    else:
-                        code = "number_mismatch"
-                    is_hard = strict or code == "unit_mismatch" or _is_measurement(signal) or claim_high_risk
-                    severity = "critical" if is_hard else "medium"
-                    result.append(_issue(code, severity, "A stated measurement or date does not match the local source evidence.",
-                                         section=section, index=index, evidence=scope, field=field, assertion=claim,
-                                         excerpt=sentence_index.closest(claim)))
-            elif direct:
-                checked += 1
-                passed += 1
-            # Exact text and deterministic failures do not need a provider.
-            clinical = classify_claim_risk(claim) == "high" and bool(numbers or _CLINICAL_ACTION.search(claim))
-            technical = bool(numbers or _SEMANTIC_RELATION.search(claim)) or field.startswith(("definitions[", "steps["))
-            if (semantic and not direct and not contextual_support and (clinical or technical)
-                    and not any(issue.field == field and issue.assertion == claim for issue in result)):
-                closest = sentence_index.closest(claim)
-                if closest and len(content_words(claim)) >= 2:
-                    checked += 1
-                    result.append(_issue("semantic_unverified", "high" if clinical or numbers else "medium",
-                                         "A claim-to-source relationship requires interpretation (not verified by matching words).",
-                                         section=section, index=index, evidence=scope, field=field, assertion=claim,
-                                         excerpt=closest))
+            _scan_claim(claim, field, scan, semantic=semantic)
     if deep_tables:
-        for i, table in enumerate(section.all_tables):
-            verdict = validate_table(table, text)
-            if not verdict.accepted and not any(f.field.startswith(f"tables[{i}]") for f in result):
-                checked += 1
-                result.append(_issue("unsupported_table", "critical" if verdict.numeric_failed else "medium",
-                                     "A table contains values or cells without sufficient source evidence.", section=section,
-                                     index=index, evidence=scope, field=f"tables[{i}]"))
-    return result, checked, passed
+        table_findings = _table_findings(scan, text)
+        scan.checked += len(table_findings)
+        scan.result.extend(table_findings)
+    return scan.result, scan.checked, scan.passed
+
 
 
 def _present_dimensions(sections: Sequence[n.NoteSection]) -> tuple[set[str], str]:
