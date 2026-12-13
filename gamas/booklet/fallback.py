@@ -17,6 +17,8 @@ section.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import logging
 import re
 
@@ -110,6 +112,83 @@ def _fallback_piece_boundaries(text: str, *, maximum: int = MAX_TEXT_CHARS) -> l
             cursor += 1
     return pieces
 
+def _fallback_paragraphs(source: str) -> list[str]:
+    """Every non-empty source paragraph, split only at whitespace boundaries."""
+    paragraphs: list[str] = []
+    for block in re.split(r"\n\s*\n+", source):
+        paragraphs.extend(_fallback_piece_boundaries(block))
+    return paragraphs
+
+
+class _FallbackSections:
+    """Accumulate source paragraphs into locator-carrying fallback sections."""
+
+    def __init__(self, section_offset: int) -> None:
+        self.section_offset = section_offset
+        self.sections: list[NoteSection] = []
+        self.pending: list[str] = []
+        self.pending_chars = 0
+        self.current_heading = ""
+        self.deferred_heading = ""
+
+    def flush(self) -> None:
+        if not self.pending and self.deferred_heading:
+            self.pending.append(self.deferred_heading)
+            self.deferred_heading = ""
+        if not self.pending:
+            self.current_heading = ""
+            self.deferred_heading = ""
+            return
+        number = self.section_offset + len(self.sections) + 1
+        heading = self.current_heading or f"بخش {to_persian_digits(number)}"
+        locators = tuple(
+            dict.fromkeys(
+                " ".join(match.group(1).split())
+                for paragraph in self.pending
+                for match in _FALLBACK_LOCATOR.finditer(paragraph)
+            )
+        )
+        self.sections.append(
+            NoteSection(heading=heading, paragraphs=tuple(self.pending), source_locators=locators)
+        )
+        self.reset()
+
+    def reset(self) -> None:
+        self.pending = []
+        self.pending_chars = 0
+        self.current_heading = ""
+        self.deferred_heading = ""
+
+    def add(self, paragraph: str) -> None:
+        """Consume one paragraph, honouring headings and the size cap."""
+        match = _FALLBACK_HEADING.match(paragraph)
+        paragraph_heading = match.group(1).strip() if match else ""
+        # Use a real Markdown heading as the section title without duplicating
+        # raw ``##`` markup inside body paragraphs when body content follows.
+        if paragraph_heading and (self.pending or self.deferred_heading):
+            self.flush()
+        if paragraph_heading:
+            self.current_heading = paragraph_heading
+            remainder = paragraph[match.end():].strip() if match else ""
+            if not remainder:
+                self.deferred_heading = paragraph_heading
+                return
+            paragraph = remainder
+        self.deferred_heading = ""
+        if self.pending and self.pending_chars + len(paragraph) + 2 > MAX_TEXT_CHARS:
+            self.flush()
+        self.pending.append(paragraph)
+        self.pending_chars += len(paragraph) + 2
+
+
+def _fallback_review(sections: Sequence[NoteSection]) -> str:
+    """The closing review: the last non-empty source paragraph, verbatim."""
+    return next(
+        (paragraph for section in reversed(sections) for paragraph in reversed(section.paragraphs) if paragraph),
+        "",
+    )
+
+
 def deterministic_fallback_notes(
     source: str,
     *,
@@ -127,76 +206,23 @@ def deterministic_fallback_notes(
     raw = instructional_source_text(source)
     if not is_usable_transcript(raw):
         raise StructuringError("متن پیاده‌سازی‌شده برای ساخت جزوه محتوای قابل‌استفاده‌ای نداشت.")
-    paragraphs: list[str] = []
-    for block in re.split(r"\n\s*\n+", raw):
-        paragraphs.extend(_fallback_piece_boundaries(block))
+    paragraphs = _fallback_paragraphs(raw)
     if not paragraphs:
         raise StructuringError("متن ورودی قابل‌استفاده نبود.")
-    sections: list[NoteSection] = []
-    pending: list[str] = []
-    pending_chars = 0
-    current_heading = ""
-    deferred_heading = ""
-
-    def flush() -> None:
-        nonlocal pending, pending_chars, current_heading, deferred_heading
-        if not pending and deferred_heading:
-            pending.append(deferred_heading)
-            deferred_heading = ""
-        if not pending:
-            current_heading = ""
-            deferred_heading = ""
-            return
-        number = section_offset + len(sections) + 1
-        heading = current_heading or f"بخش {to_persian_digits(number)}"
-        locators = tuple(
-            dict.fromkeys(
-                " ".join(match.group(1).split())
-                for paragraph in pending
-                for match in _FALLBACK_LOCATOR.finditer(paragraph)
-            )
-        )
-        sections.append(
-            NoteSection(heading=heading, paragraphs=tuple(pending), source_locators=locators)
-        )
-        pending = []
-        pending_chars = 0
-        current_heading = ""
-        deferred_heading = ""
-
+    builder = _FallbackSections(section_offset)
     for paragraph in paragraphs:
-        match = _FALLBACK_HEADING.match(paragraph)
-        paragraph_heading = match.group(1).strip() if match else ""
-        # Use a real Markdown heading as the section title without duplicating
-        # raw ``##`` markup inside body paragraphs when body content follows.
-        if paragraph_heading and (pending or deferred_heading):
-            flush()
-        if paragraph_heading:
-            current_heading = paragraph_heading
-            remainder = paragraph[match.end():].strip() if match else ""
-            if not remainder:
-                deferred_heading = paragraph_heading
-                continue
-            paragraph = remainder
-        deferred_heading = ""
-        if pending and pending_chars + len(paragraph) + 2 > MAX_TEXT_CHARS:
-            flush()
-        pending.append(paragraph)
-        pending_chars += len(paragraph) + 2
-    flush()
-    if not sections:
+        builder.add(paragraph)
+    builder.flush()
+    if not builder.sections:
         raise StructuringError("متن ورودی قابل‌استفاده نبود.")
     # The fallback is intentionally source-preserving rather than pretending to
     # be a synthesized study guide. Its closing review is a verbatim source
     # passage so the canonical rendering contract remains complete without an
     # invented recap.
-    review_source = next(
-        (paragraph for section in reversed(sections) for paragraph in reversed(section.paragraphs) if paragraph),
-        "",
-    )
+    review_source = _fallback_review(builder.sections)
     return StructuredNotes(
         title=title.strip() or _fallback_title(raw),
-        sections=tuple(sections),
+        sections=tuple(builder.sections),
         final_review=(review_source,) if review_source else (),
         quality_state=QUALITY_RECOVERED,
     )

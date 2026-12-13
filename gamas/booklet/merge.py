@@ -163,20 +163,24 @@ def _combine_sections(first: NoteSection, second: NoteSection) -> NoteSection:
 def _literal_continuation_title(text: str) -> str:
     return _LITERAL_CONT_SUFFIX.sub("", _LITERAL_CONT_PREFIX.sub("", _literal_key(text)))
 
+def _split_ids_contiguous(first: NoteSection, second: NoteSection) -> bool:
+    """True when both IDs are contiguous split parts of the same topic."""
+    m1 = _SPLIT_SECTION_ID.fullmatch(first.section_id)
+    m2 = _SPLIT_SECTION_ID.fullmatch(second.section_id)
+    return bool(
+        first.topic_id
+        and m1 is not None
+        and m2 is not None
+        and m1[1] == m2[1] == first.topic_id
+        and int(m1[3]) <= int(m2[2])
+    )
+
+
 def _same_logical_section(first: NoteSection, second: NoteSection) -> bool:
     if first.topic_id != second.topic_id or first.parent_topic_id != second.parent_topic_id:
         return False
-    if first.section_id != second.section_id:
-        m1 = _SPLIT_SECTION_ID.fullmatch(first.section_id)
-        m2 = _SPLIT_SECTION_ID.fullmatch(second.section_id)
-        if not (
-            first.topic_id
-            and m1 is not None
-            and m2 is not None
-            and m1[1] == m2[1] == first.topic_id
-            and int(m1[3]) <= int(m2[2])
-        ):
-            return False
+    if first.section_id != second.section_id and not _split_ids_contiguous(first, second):
+        return False
     if first.steps and second.steps and first.steps != second.steps:
         return False  # do not turn separate procedures into one sequence
     if len(set(first.source_locators + second.source_locators)) > MAX_SOURCE_LOCATORS_PER_SECTION:
@@ -187,6 +191,7 @@ def _same_logical_section(first: NoteSection, second: NoteSection) -> bool:
     # not establish that two sections or subjects are interchangeable.
     a, b = map(_literal_continuation_title, (first.heading, second.heading))
     return bool(a and a == b) or (not second.topic_id and not b and bool(a))
+
 
 _IDENTITY_CONFLICT = ("section_id",)
 
