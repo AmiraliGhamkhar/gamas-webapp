@@ -7,7 +7,8 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, NoReturn
 
 from ..booklet.telemetry import record_wire
 from ..capacity import (
@@ -109,6 +110,261 @@ def _provider_budget(settings: Settings, route: NoteRoute, route_index: int = 0)
     )
 
 
+@dataclass
+class _Dispatch:
+    """State of one failover walk across the eligible routes."""
+
+    session: object
+    settings: Settings
+    pool: Any
+    budgets: tuple[ProviderBudget, ...]
+    indexed_routes: list[tuple[int, NoteRoute]]
+    wait_for_capacity: bool
+    wait_timeout: float
+    reservation_tokens: int
+    task: str
+    failures: list[LLMError] = field(default_factory=list)
+    descriptions: list[str] = field(default_factory=list)
+    previous_failed_slug: str | None = None
+    rpm_waited_slugs: set[str] = field(default_factory=set)
+
+    def ordered_routes(self) -> list[tuple[int, NoteRoute]]:
+        # Uncooled routes lead; cooled routes stay as last-resort fallbacks so
+        # single-provider deployments still get their bounded attempt.
+        return sorted(
+            self.indexed_routes,
+            key=lambda item: (
+                1 if _route_cooldown_remaining(self.session, item[1].slug) > 0 else 0,
+                item[0],
+            ),
+        )
+
+    def record_failure(self, route: NoteRoute, error: LLMError, description: str) -> None:
+        self.failures.append(error)
+        self.descriptions.append(f"{route.label}: {description}")
+        self.previous_failed_slug = route.slug
+
+
+async def _acquire_route(
+    state: _Dispatch, ordered: list[tuple[int, NoteRoute]]
+) -> tuple[int, NoteRoute, Any]:
+    """Lease the first route with free capacity (non-blocking overflow to later ones)."""
+    candidates = [
+        (route.slug, state.budgets[orig_idx].max_in_flight)
+        for orig_idx, route in ordered
+    ]
+    try:
+        acquired = await state.pool.acquire_any(
+            candidates,
+            timeout=state.wait_timeout,
+            max_waiters=max(16, sum(lim for _, lim in candidates) * 8),
+        )
+    except CapacityOverloadError as exc:
+        raise LLMTransientError(str(exc)) from exc
+
+    if acquired is None:
+        if not state.wait_for_capacity:
+            METRICS.record_learning_capacity_denial()
+        raise LLMTransientError(
+            "ظرفیت هم‌زمان سرویس تولید جزوه تکمیل است؛ لطفاً چند لحظه بعد دوباره تلاش کنید."
+        )
+
+    chosen_slug, lease, _waited = acquired
+    picked_pos = next(
+        pos for pos, (_idx, r) in enumerate(ordered) if r.slug == chosen_slug
+    )
+    orig_idx, route = ordered[picked_pos]
+    state.indexed_routes = [
+        item for item in state.indexed_routes if item[1].slug != chosen_slug
+    ]
+    _record_route_choice(state, ordered, picked_pos, chosen_slug)
+    return orig_idx, route, lease
+
+
+def _record_route_choice(
+    state: _Dispatch, ordered: list[tuple[int, NoteRoute]], picked_pos: int, chosen_slug: str
+) -> None:
+    if picked_pos > 0:
+        for _b_idx, bypassed_route in ordered[:picked_pos]:
+            METRICS.record_provider_event("llm", bypassed_route.slug, "overflow_skip")
+            METRICS.record_failover("llm", bypassed_route.slug, chosen_slug)
+            logger.info(
+                "LLM route %s saturated (%d/%d in flight); overflowing "
+                "immediately without wait to %s",
+                bypassed_route.slug,
+                state.pool.in_flight(bypassed_route.slug),
+                state.budgets[_b_idx].max_in_flight,
+                chosen_slug,
+            )
+    elif state.previous_failed_slug is not None:
+        METRICS.record_failover("llm", state.previous_failed_slug, chosen_slug)
+
+
+def _release_failed_reservation(route: NoteRoute, lease: Any) -> None:
+    # A ledger denial is a real provider attempt: record it like any other
+    # failed dispatch so the provider's success rate and error counters reflect
+    # that the route is exhausted, instead of the provider looking idle.
+    METRICS.record_provider_acquire("llm", route.slug)
+    held = lease.release()
+    METRICS.record_provider_release("llm", route.slug, elapsed_seconds=held, ok=False)
+
+
+async def _wait_for_minute_window(
+    state: _Dispatch,
+    orig_idx: int,
+    route: NoteRoute,
+    lease: Any,
+    exc: QuotaUnavailable,
+    *,
+    is_last_route: bool,
+) -> bool:
+    """On the last route, wait once for a short RPM/TPM window; True if re-queued."""
+    if not (
+        is_last_route
+        and state.wait_for_capacity
+        and state.wait_timeout > 0
+        and route.slug not in state.rpm_waited_slugs
+        and ("RPM" in str(exc) or "TPM" in str(exc))
+    ):
+        return False
+    delay = await asyncio.to_thread(
+        quota_retry_after,
+        str(state.settings.db_path),
+        route.slug,
+        state.budgets[orig_idx],
+        tokens=max(1, int(state.reservation_tokens)),
+        attempts=2,
+    )
+    max_rpm_wait = min(state.wait_timeout, 15.0)
+    if delay is None or not 0 < delay <= max_rpm_wait:
+        return False
+    state.rpm_waited_slugs.add(route.slug)
+    lease.release()
+    logger.info(
+        "LLM quota minute window full on last route provider=%s; waiting %.2fs",
+        route.slug,
+        delay,
+    )
+    await asyncio.sleep(delay)
+    state.indexed_routes.append((orig_idx, route))
+    return True
+
+
+async def _reserve_quota(
+    state: _Dispatch, orig_idx: int, route: NoteRoute, lease: Any, *, is_last_route: bool
+) -> Any | None:
+    """Reserve the shared quota ledger for this route; ``None`` moves on."""
+    try:
+        return await asyncio.to_thread(
+            reserve_quota,
+            str(state.settings.db_path),
+            route.slug,
+            state.budgets[orig_idx],
+            max(1, int(state.reservation_tokens)),
+            2,  # reserve one bounded retry as well as the initial dispatch
+        )
+    except QuotaUnavailable as exc:
+        # When this is the last eligible route and the denial is a short
+        # minute-window RPM/TPM burst, wait boundedly once instead of
+        # immediately dropping to deterministic fallback.
+        if await _wait_for_minute_window(
+            state, orig_idx, route, lease, exc, is_last_route=is_last_route
+        ):
+            return None
+        _release_failed_reservation(route, lease)
+        state.record_failure(
+            route,
+            LLMTransientError("پیکربندی سهمیهٔ سرویس تکمیل است؛ مسیر پشتیبان بررسی می‌شود."),
+            "quota unavailable",
+        )
+        METRICS.record_provider_event("llm", route.slug, "quota_exhausted")
+        words = str(exc).split()
+        logger.info(
+            "LLM quota denied provider=%s category=%s",
+            route.slug, words[1] if len(words) > 1 else "budget",
+        )
+        return None
+    except Exception as exc:
+        _release_failed_reservation(route, lease)
+        raise LLMTransientError("امکان رزرو امن سهمیهٔ LLM وجود نداشت.") from exc
+
+
+def _reserved_call(
+    call_route: Callable[[NoteRoute, bool], Awaitable[_T]],
+    route: NoteRoute,
+    is_last_route: bool,
+    hold: Any,
+    *,
+    task: str,
+    estimated_input_tokens: int,
+    reserved_output_tokens: int,
+) -> Callable[[], Awaitable[_T]]:
+    """Run one route call inside its quota hold, settling usage and telemetry."""
+
+    async def run() -> _T:
+        succeeded = False
+        failure_category = ""
+        circuit_failure: bool | None = None
+        started = time.perf_counter()
+        usage_token = _ACTUAL_USAGE_TOKENS.set(None)
+        wire_token = _WIRE_ATTEMPTS.set(0)
+        stage_scope = _REQUEST_STAGE.set(_sanitize_error_text(task or "UNSPECIFIED", limit=48).upper())
+        try:
+            result = await call_route(route, is_last_route)
+            succeeded = True
+            return result
+        except BaseException as exc:
+            failure_category = type(exc).__name__
+            circuit_failure = isinstance(exc, (LLMTransientError, LLMAuthError))
+            raise
+        finally:
+            actual_tokens = _ACTUAL_USAGE_TOKENS.get()
+            wire_attempts = max(1, _WIRE_ATTEMPTS.get())
+            _ACTUAL_USAGE_TOKENS.reset(usage_token)
+            _WIRE_ATTEMPTS.reset(wire_token)
+            record_wire(_REQUEST_STAGE.get(), wire_attempts)
+            _REQUEST_STAGE.reset(stage_scope)
+            await asyncio.to_thread(
+                finish_quota, hold, actual_tokens=actual_tokens, succeeded=succeeded,
+                circuit_failure=circuit_failure, attempts_used=wire_attempts,
+            )
+            METRICS.record_llm_operation(
+                task=task,
+                provider=route.slug,
+                model=route.model,
+                success=succeeded,
+                failure_category=failure_category,
+                estimated_input_tokens=estimated_input_tokens,
+                reserved_output_tokens=reserved_output_tokens,
+                actual_total_tokens=actual_tokens,
+                duration_seconds=time.perf_counter() - started,
+            )
+
+    return run
+
+
+def _raise_all_routes_failed(state: _Dispatch, *, preserve_budget_failure: bool) -> NoReturn:
+    failures, descriptions = state.failures, state.descriptions
+    if len(descriptions) > 1:
+        logger.error(
+            "every configured note provider failed task=%s categories=%s: %s | detail=%s",
+            (state.task or "UNSPECIFIED").strip().upper(),
+            ",".join(type(failure).__name__ for failure in failures),
+            " | ".join(descriptions),
+            " | ".join(_failure_detail(failure) for failure in failures),
+        )
+    failure = failures[0]
+    if preserve_budget_failure:
+        failure = next(
+            (
+                issue for issue in failures
+                if isinstance(issue, (LLMContextOverflowError, LLMOutputBudgetError))
+            ),
+            failure,
+        )
+    raise type(failure)("؛ ".join(descriptions))
+
+
 async def _dispatch_across_routes(
     routes: tuple[NoteRoute, ...],
     session: object,
@@ -124,179 +380,39 @@ async def _dispatch_across_routes(
     preserve_budget_failure: bool = False,
 ) -> _T:
     """Execute *call_route* across *routes* with non-blocking capacity reservation."""
-    pool = pool_for("llm", pool_owner if pool_owner is not None else settings)
-    failures: list[LLMError] = []
-    descriptions: list[str] = []
     indexed_routes: list[tuple[int, NoteRoute]] = list(enumerate(routes))
-    # Wait for the same effective capacity that the shared ledger enforces.
-    # A wider local pool turns ordinary same-process contention into quota
-    # denial and unnecessary fallback instead of waiting for an existing lease.
-    budgets = tuple(_provider_budget(settings, route, index) for index, route in indexed_routes)
-    previous_failed_slug: str | None = None
-    wait_timeout = float(getattr(settings, "llm_slot_wait_timeout", 30.0)) if wait_for_capacity else 0.0
-    rpm_waited_slugs: set[str] = set()
+    state = _Dispatch(
+        session=session,
+        settings=settings,
+        pool=pool_for("llm", pool_owner if pool_owner is not None else settings),
+        # Wait for the same effective capacity that the shared ledger enforces.
+        # A wider local pool turns ordinary same-process contention into quota
+        # denial and unnecessary fallback instead of waiting for an existing lease.
+        budgets=tuple(_provider_budget(settings, route, index) for index, route in indexed_routes),
+        indexed_routes=indexed_routes,
+        wait_for_capacity=wait_for_capacity,
+        wait_timeout=(
+            float(getattr(settings, "llm_slot_wait_timeout", 30.0)) if wait_for_capacity else 0.0
+        ),
+        reservation_tokens=reservation_tokens,
+        task=task,
+    )
 
-    while indexed_routes:
-        # Uncooled routes lead; cooled routes stay as last-resort fallbacks so
-        # single-provider deployments still get their bounded attempt.
-        ordered = sorted(
-            indexed_routes,
-            key=lambda item: (
-                1 if _route_cooldown_remaining(session, item[1].slug) > 0 else 0,
-                item[0],
-            ),
+    while state.indexed_routes:
+        orig_idx, route, lease = await _acquire_route(state, state.ordered_routes())
+        is_last_route = len(state.indexed_routes) == 0
+        reservation = await _reserve_quota(
+            state, orig_idx, route, lease, is_last_route=is_last_route
         )
-        candidates = [
-            (route.slug, budgets[orig_idx].max_in_flight)
-            for orig_idx, route in ordered
-        ]
-        try:
-            acquired = await pool.acquire_any(
-                candidates,
-                timeout=wait_timeout,
-                max_waiters=max(16, sum(lim for _, lim in candidates) * 8),
-            )
-        except CapacityOverloadError as exc:
-            raise LLMTransientError(str(exc)) from exc
-
-        if acquired is None:
-            if not wait_for_capacity:
-                METRICS.record_learning_capacity_denial()
-            raise LLMTransientError(
-                "ظرفیت هم‌زمان سرویس تولید جزوه تکمیل است؛ لطفاً چند لحظه بعد دوباره تلاش کنید."
-            )
-
-        chosen_slug, lease, _waited = acquired
-        picked_pos = next(
-            pos for pos, (_idx, r) in enumerate(ordered) if r.slug == chosen_slug
-        )
-        orig_idx, route = ordered[picked_pos]
-        indexed_routes = [
-            item for item in indexed_routes if item[1].slug != chosen_slug
-        ]
-        if picked_pos > 0:
-            for _b_idx, bypassed_route in ordered[:picked_pos]:
-                METRICS.record_provider_event("llm", bypassed_route.slug, "overflow_skip")
-                METRICS.record_failover("llm", bypassed_route.slug, chosen_slug)
-                logger.info(
-                    "LLM route %s saturated (%d/%d in flight); overflowing "
-                    "immediately without wait to %s",
-                    bypassed_route.slug,
-                    pool.in_flight(bypassed_route.slug),
-                    budgets[_b_idx].max_in_flight,
-                    chosen_slug,
-                )
-        elif previous_failed_slug is not None:
-            METRICS.record_failover("llm", previous_failed_slug, chosen_slug)
-
-        is_last_route = len(indexed_routes) == 0
-        try:
-            reservation = await asyncio.to_thread(
-                reserve_quota,
-                str(settings.db_path),
-                route.slug,
-                budgets[orig_idx],
-                max(1, int(reservation_tokens)),
-                2,  # reserve one bounded retry as well as the initial dispatch
-            )
-        except QuotaUnavailable as exc:
-            # When this is the last eligible route and the denial is a short
-            # minute-window RPM/TPM burst, wait boundedly once instead of
-            # immediately dropping to deterministic fallback.
-            if (
-                is_last_route
-                and wait_for_capacity
-                and wait_timeout > 0
-                and route.slug not in rpm_waited_slugs
-                and ("RPM" in str(exc) or "TPM" in str(exc))
-            ):
-                delay = await asyncio.to_thread(
-                    quota_retry_after,
-                    str(settings.db_path),
-                    route.slug,
-                    budgets[orig_idx],
-                    tokens=max(1, int(reservation_tokens)),
-                    attempts=2,
-                )
-                max_rpm_wait = min(wait_timeout, 15.0)
-                if delay is not None and 0 < delay <= max_rpm_wait:
-                    rpm_waited_slugs.add(route.slug)
-                    lease.release()
-                    logger.info(
-                        "LLM quota minute window full on last route provider=%s; waiting %.2fs",
-                        route.slug,
-                        delay,
-                    )
-                    await asyncio.sleep(delay)
-                    indexed_routes.append((orig_idx, route))
-                    continue
-            # A ledger denial is a real provider attempt: record it like any
-            # other failed dispatch so the provider's success rate and error
-            # counters reflect that the route is exhausted, instead of the
-            # provider looking idle-but-healthy.
-            METRICS.record_provider_acquire("llm", route.slug)
-            held = lease.release()
-            METRICS.record_provider_release(
-                "llm", route.slug, elapsed_seconds=held, ok=False
-            )
-            quota_error = LLMTransientError(
-                "پیکربندی سهمیهٔ سرویس تکمیل است؛ مسیر پشتیبان بررسی می‌شود."
-            )
-            failures.append(quota_error)
-            descriptions.append(f"{route.label}: quota unavailable")
-            METRICS.record_provider_event("llm", route.slug, "quota_exhausted")
-            logger.info("LLM quota denied provider=%s category=%s", route.slug, str(exc).split()[1] if len(str(exc).split()) > 1 else "budget")
-            previous_failed_slug = route.slug
+        if reservation is None:
             continue
-        except Exception as exc:
-            METRICS.record_provider_acquire("llm", route.slug)
-            held = lease.release()
-            METRICS.record_provider_release(
-                "llm", route.slug, elapsed_seconds=held, ok=False
-            )
-            raise LLMTransientError("امکان رزرو امن سهمیهٔ LLM وجود نداشت.") from exc
-
-        async def _reserved_call(r=route, last=is_last_route, hold=reservation):
-            succeeded = False
-            failure_category = ""
-            circuit_failure: bool | None = None
-            started = time.perf_counter()
-            usage_token = _ACTUAL_USAGE_TOKENS.set(None)
-            wire_token = _WIRE_ATTEMPTS.set(0)
-            stage_scope = _REQUEST_STAGE.set(_sanitize_error_text(task or "UNSPECIFIED", limit=48).upper())
-            try:
-                result = await call_route(r, last)
-                succeeded = True
-                return result
-            except BaseException as exc:
-                failure_category = type(exc).__name__
-                circuit_failure = isinstance(exc, (LLMTransientError, LLMAuthError))
-                raise
-            finally:
-                actual_tokens = _ACTUAL_USAGE_TOKENS.get()
-                wire_attempts = max(1, _WIRE_ATTEMPTS.get())
-                _ACTUAL_USAGE_TOKENS.reset(usage_token)
-                _WIRE_ATTEMPTS.reset(wire_token)
-                record_wire(_REQUEST_STAGE.get(), wire_attempts)
-                _REQUEST_STAGE.reset(stage_scope)
-                await asyncio.to_thread(
-                    finish_quota, hold, actual_tokens=actual_tokens, succeeded=succeeded,
-                    circuit_failure=circuit_failure, attempts_used=wire_attempts,
-                )
-                METRICS.record_llm_operation(
-                    task=task,
-                    provider=r.slug,
-                    model=r.model,
-                    success=succeeded,
-                    failure_category=failure_category,
-                    estimated_input_tokens=estimated_input_tokens,
-                    reserved_output_tokens=reserved_output_tokens,
-                    actual_total_tokens=actual_tokens,
-                    duration_seconds=time.perf_counter() - started,
-                )
-
+        call = _reserved_call(
+            call_route, route, is_last_route, reservation, task=task,
+            estimated_input_tokens=estimated_input_tokens,
+            reserved_output_tokens=reserved_output_tokens,
+        )
         try:
-            result = await _run_with_lease(route, lease, _reserved_call)
+            result = await _run_with_lease(route, lease, call)
         except LLMError as exc:
             if isinstance(exc, LLMTransientError) and exc.may_have_completed:
                 logger.error(
@@ -305,34 +421,21 @@ async def _dispatch_across_routes(
                     route.slug, task,
                 )
                 raise
-            previous_failed_slug = route.slug
-            failures.append(exc)
-            descriptions.append(f"{route.label}: {type(exc).__name__}")
+            state.record_failure(route, exc, type(exc).__name__)
             logger.warning(
                 "note provider failed; trying the next one provider=%s error=%s "
                 "detail=%s",
                 route.slug, type(exc).__name__, _failure_detail(exc),
             )
             continue
-        if failures:
+        if state.failures:
             logger.info(
                 "note generation succeeded after %d provider failure(s) provider=%s",
-                len(failures), route.slug,
+                len(state.failures), route.slug,
             )
         return result
 
-    if len(descriptions) > 1:
-        logger.error(
-            "every configured note provider failed task=%s categories=%s: %s | detail=%s",
-            (task or "UNSPECIFIED").strip().upper(),
-            ",".join(type(failure).__name__ for failure in failures),
-            " | ".join(descriptions),
-            " | ".join(_failure_detail(failure) for failure in failures),
-        )
-    failure = failures[0]
-    if preserve_budget_failure:
-        failure = next((issue for issue in failures if isinstance(issue, (LLMContextOverflowError, LLMOutputBudgetError))), failure)
-    raise type(failure)("؛ ".join(descriptions))
+    _raise_all_routes_failed(state, preserve_budget_failure=preserve_budget_failure)
 
 
 TASK_PROVIDER_ORDER = {
