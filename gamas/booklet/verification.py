@@ -25,7 +25,7 @@ import logging
 import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -1849,7 +1849,8 @@ def _subsequence(before: Sequence, after: Sequence) -> bool:
     return all(any(item == candidate for candidate in remaining) for item in before)
 
 
-def _preserves_node(before: n.NoteSection, after: n.NoteSection, findings: Sequence[_Finding]) -> bool:
+def _excisable_items(findings: Sequence[_Finding]) -> dict[tuple[str, int], set[str]]:
+    """Map (field, index) to the literals a finding allows repairing there."""
     bad: dict[tuple[str, int], set[str]] = defaultdict(set)
     for finding in findings:
         field = re.sub(r"^sections\[\d+\]\.", "", finding.field)
@@ -1859,7 +1860,39 @@ def _preserves_node(before: n.NoteSection, after: n.NoteSection, findings: Seque
             match = _ROOT_FIELD.match(field)
             if match:
                 bad[(match[1], int(match[2]))].add(_literal(finding.assertion))
-    if before.heading != after.heading and not any(f.field.endswith("heading") and f.issue.severity == "critical" for f in findings):
+    return bad
+
+
+def _preserved_heading(before: n.NoteSection, after: n.NoteSection, findings: Sequence[_Finding]) -> bool:
+    """A heading may change only for a critical heading finding."""
+    return before.heading == after.heading or any(
+        finding.field.endswith("heading") and finding.issue.severity == "critical" for finding in findings
+    )
+
+
+def _preserved_table(item: n.NoteTable, retained: Iterator[Any], findings: Sequence[_Finding], index: int) -> bool:
+    """A flagged table must keep every row that was not itself flagged."""
+    rows = _affected_table_rows(findings, index)
+    required_rows = [row for i, row in enumerate(item.rows) if i not in rows] if rows is not None else []
+    if not required_rows:
+        return True
+    return any(
+        isinstance(value, n.NoteTable) and value.headers == item.headers and value.caption == item.caption
+        and _subsequence(required_rows, value.rows)
+        for value in retained
+    )
+
+
+def _preserved_prose(item: str, current: Sequence[Any], bad: set[str]) -> bool:
+    """A flagged prose entry keeps every unflagged sentence somewhere in the field."""
+    required = [_literal(sentence) for sentence in _sentences(item) if _literal(sentence) not in bad]
+    haystack = {_literal(sentence) for value in current if isinstance(value, str) for sentence in _sentences(value)}
+    return set(required) <= haystack
+
+
+def _preserves_node(before: n.NoteSection, after: n.NoteSection, findings: Sequence[_Finding]) -> bool:
+    bad = _excisable_items(findings)
+    if not _preserved_heading(before, after, findings):
         return False
     # Preserve exact independent entries and unflagged sentences in the
     # affected prose entry. Existing ordered steps cannot be permuted.
@@ -1870,50 +1903,54 @@ def _preserves_node(before: n.NoteSection, after: n.NoteSection, findings: Seque
         for index, item in enumerate(original):
             key = (field, index)
             if key in bad:
-                if isinstance(item, n.NoteTable):
-                    rows = _affected_table_rows(findings, index)
-                    required_rows = [row for i, row in enumerate(item.rows) if i not in rows] if rows is not None else []
-                    if required_rows and not any(isinstance(value, n.NoteTable) and value.headers == item.headers
-                                                 and value.caption == item.caption and _subsequence(required_rows, value.rows)
-                                                 for value in retained):
-                        return False
-                if isinstance(item, str):
-                    required = [_literal(sentence) for sentence in _sentences(item) if _literal(sentence) not in bad[key]]
-                    haystack = {_literal(sentence) for value in current if isinstance(value, str) for sentence in _sentences(value)}
-                    if not set(required) <= haystack:
-                        return False
+                if isinstance(item, n.NoteTable) and not _preserved_table(item, retained, findings, index):
+                    return False
+                if isinstance(item, str) and not _preserved_prose(item, current, bad[key]):
+                    return False
                 continue
             if not any(value == item for value in retained):
                 return False
     return True
 
 
+def _improved_numbers(targets: Sequence[_Finding], before: n.NoteSection, after: n.NoteSection) -> bool:
+    """True when a missing number/date target is now present but was not before."""
+    after_text, before_text = n.section_plain_text(after), n.section_plain_text(before)
+    now, prior = _signals(after_text), _signals(before_text)
+    for target in targets:
+        if target.issue.code not in ("missing_number", "missing_date"):
+            continue
+        expected = _signals(target.evidence)
+        if expected and all(any(_matches(s, other) for other in now) for s in expected) and not all(
+                any(_matches(s, other) for other in prior) for s in expected):
+            return True
+    return False
+
+
+def _improved_signals(targets: Sequence[_Finding], before: n.NoteSection, after: n.NoteSection) -> bool:
+    """True when a target term, dimension or contradiction is now addressed."""
+    after_text = n.section_plain_text(after)
+    for target in targets:
+        code = target.issue.code
+        if code == "missing_term" and _has_literal(_literal(after_text), _literal(target.evidence)):
+            return True
+        if code == "missing_dimension":
+            if target.field in _present_dimensions([after])[0] and target.field not in _present_dimensions([before])[0]:
+                return True
+        if code == "semantic_contradiction" and _literal(target.assertion) not in _literal(after_text):
+            return True
+    return False
+
+
 def _improves_node(before: n.NoteSection, after: n.NoteSection, targets: Sequence[_Finding],
                    old: Sequence[_Finding], new: Sequence[_Finding]) -> bool:
     if len([f for f in new if f.issue.severity == "critical"]) < len([f for f in old if f.issue.severity == "critical"]):
         return True
-    after_text = n.section_plain_text(after)
-    before_text = n.section_plain_text(before)
-    for target in targets:
-        code = target.issue.code
-        if code == "invalid_table_shape" and not any(
-            finding.issue.code == code for finding in new
-        ):
-            return True
-        if code in ("missing_number", "missing_date"):
-            expected = _signals(target.evidence)
-            now, prior = _signals(after_text), _signals(before_text)
-            if expected and all(any(_matches(s, other) for other in now) for s in expected) and not all(
-                    any(_matches(s, other) for other in prior) for s in expected):
-                return True
-        elif code == "missing_term" and _has_literal(_literal(after_text), _literal(target.evidence)):
-            return True
-        elif code == "missing_dimension":
-            if target.field in _present_dimensions([after])[0] and target.field not in _present_dimensions([before])[0]:
-                return True
-        elif code == "semantic_contradiction" and _literal(target.assertion) not in _literal(after_text):
-            return True
-    return False
+    if any(target.issue.code == "invalid_table_shape" for target in targets) and not any(
+        finding.issue.code == "invalid_table_shape" for finding in new
+    ):
+        return True
+    return _improved_numbers(targets, before, after) or _improved_signals(targets, before, after)
 
 
 def _remove_bad_items(section: n.NoteSection, findings: Sequence[_Finding]) -> n.NoteSection:
