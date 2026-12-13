@@ -1,8 +1,9 @@
 """Phase 7 characterization: module-level mutable state and reset hooks.
 
-Written before any Phase 7 production change. Pins the *current* sharing
-contract so the explicit application context (Phase 7 Part C) cannot silently
-change it:
+The sharing-contract tests below were written before any Phase 7 production
+change; the Part C pins (``AppContext`` alias/ownership, the settings-shim
+delegation) were added together with the change they verify. Together they
+pin:
 
 * per-app state (rate limiters, gzip cache, explicit settings) is NOT shared
   between two ``make_wsgi_app`` instances;
@@ -127,3 +128,52 @@ def test_env_settings_cache_reset_allows_reparse() -> None:
     webapp_api._env_settings_cache = None
     assert webapp_api._env_settings_cache is None
     webapp_api._env_settings_cache = None
+
+
+def test_app_context_is_explicit_and_per_app() -> None:
+    """Part C: ``make_wsgi_app`` builds an ``AppContext`` per app.
+
+    ``AppDependencies`` must remain an alias of the same class so the fifteen
+    route/middleware modules importing the old name keep working.
+    """
+    from gamas.web.deps import AppDependencies, AppContext
+    from gamas.webapp_api import AppContext as ExportedContext
+    from gamas.webapp_api import AppDependencies as ExportedDeps
+
+    assert AppDependencies is AppContext
+    assert ExportedDeps is ExportedContext is AppContext
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        app_a, _ = _make_app(root, "ctx_a")
+        app_b, _ = _make_app(root, "ctx_b")
+        ctx_a = _deps_of(app_a)
+        ctx_b = _deps_of(app_b)
+        assert isinstance(ctx_a, AppContext)
+        assert isinstance(ctx_b, AppContext)
+        assert ctx_a is not ctx_b
+        # The context owns the clients, pools and caches it was built with.
+        for ctx in (ctx_a, ctx_b):
+            assert hasattr(ctx, "otp_delivery")
+            assert hasattr(ctx, "pay_gateway")
+            assert ctx.credential_limiter is not None
+            assert isinstance(ctx.gzip_cache, dict)
+
+
+def test_get_settings_none_delegates_to_composition_root_cache() -> None:
+    """Part C: ``web.settings.get_settings`` is a shim over the single cache.
+
+    The test suite resets/patches ``webapp_api._env_settings_cache`` and
+    ``webapp_api._cached_env_settings``; the web-surface fallback must call
+    exactly those, not a second private copy.
+    """
+    from unittest import mock
+
+    import gamas.webapp_api as webapp_api
+    from gamas.web.settings import get_settings
+
+    sentinel = object()
+    with mock.patch.object(webapp_api, "_cached_env_settings", return_value=sentinel):
+        assert get_settings(None) is sentinel
+    explicit = object()
+    assert get_settings(explicit) is explicit  # type: ignore[arg-type]
