@@ -118,7 +118,6 @@ def _known_api_path(path: str) -> bool:
         ROUTER.is_known(path)
         or path in _API_PATHS
         or any(pattern.fullmatch(path) for pattern in _API_PATH_PATTERNS)
-        or path.startswith("/api/v1/blog/")
         # The administrative dispatcher answers every /api/v1/admin/* subpath
         # itself (404 for unknown ones), so the whole prefix is a known API
         # path and never falls through to the SPA.
@@ -1110,67 +1109,6 @@ def make_wsgi_app(
         routed = ROUTER.dispatch_public(ctx)
         if routed is not None:
             return routed
-
-        # Public blog reads are the only unauthenticated content routes. Drafts
-        # and scheduled articles are filtered in the repository on both paths.
-        # Short public Cache-Control lets the PWA service worker retain recently
-        # viewed journal pages for offline reading without ever caching private APIs.
-        if method in {"GET", "HEAD"} and (
-            path == "/api/v1/blog" or path.startswith("/api/v1/blog/")
-        ):
-            cfg = _get_settings()
-            if path == "/api/v1/blog":
-                params = _query_params(environ)
-                limit, offset = _paging(params, default=20, maximum=50)
-                category = str(params.get("category") or "").strip() or None
-                tag = str(params.get("tag") or "").strip() or None
-                payload = asyncio.run(
-                    _with_db(
-                        cfg,
-                        lambda db: db.blog.list_published(
-                            limit=limit, offset=offset, category=category, tag=tag
-                        ),
-                    )
-                )
-                return _json_response(
-                    start_response,
-                    "200 OK",
-                    payload,
-                    method=method,
-                    cache_control="public, max-age=60",
-                )
-            if path == "/api/v1/blog/taxonomy":
-                payload = asyncio.run(_with_db(cfg, lambda db: db.blog.taxonomy()))
-                return _json_response(
-                    start_response,
-                    "200 OK",
-                    payload,
-                    method=method,
-                    cache_control="public, max-age=60",
-                )
-            slug = path[len("/api/v1/blog/"):]
-            # Slugs are generated from titles, so Persian letters are legal;
-            # anything outside the slug grammar is an honest 404.
-            if (
-                len(slug) > 160
-                or re.fullmatch(r"[0-9a-z\u0600-\u06ff]+(?:-[0-9a-z\u0600-\u06ff]+)*", slug)
-                is None
-            ):
-                return _json_response(
-                    start_response, "404 Not Found", {"error": "not found"}, method=method
-                )
-            article = asyncio.run(_with_db(cfg, lambda db: db.blog.published_by_slug(slug)))
-            if article is None:
-                return _json_response(
-                    start_response, "404 Not Found", {"error": "not found"}, method=method
-                )
-            return _json_response(
-                start_response,
-                "200 OK",
-                {"article": article},
-                method=method,
-                cache_control="public, max-age=60",
-            )
 
         # ``GET /api/v1/plans`` is a public catalog (API_CONTRACT.md): the web
         # pricing page shows real server prices without any credential.
