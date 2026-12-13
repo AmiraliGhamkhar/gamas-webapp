@@ -19,6 +19,8 @@ delivering an unsupported number or term as a finished booklet.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import json
 import logging
 import re
@@ -27,6 +29,7 @@ from dataclasses import replace
 from ..config import resolve_note_mode
 from ..textnorm import normalize_for_compare
 from .evidence import (
+    SourceEvidenceIndex,
     audit_notes,
     content_words,
     NoteQualityReport,
@@ -85,6 +88,96 @@ def _supported_by_source(text: str, source_words: frozenset[str], *, minimum: fl
         return False
     return len(words & source_words) / len(words) >= minimum
 
+def _gated_tables(
+    section: NoteSection, source: str, source_index: SourceEvidenceIndex, *, strict: bool,
+    dropped_cells: list[str],
+) -> tuple[list[NoteTable], int, int]:
+    """Keep the tables whose every numeric and most text cells trace to source."""
+    accepted: list[NoteTable] = []
+    seen = accepted_count = 0
+    for table in section.all_tables:
+        seen += 1
+        verdict = validate_table(table, source, source_index=source_index)
+        if not verdict.accepted:
+            dropped_cells.extend(verdict.failed_cells)
+            logger.info(
+                "note table%s reason=%s cells=%d",
+                " dropped" if strict else " would be dropped",
+                verdict.reason,
+                len(verdict.failed_cells),
+            )
+            if strict:
+                continue
+        else:
+            accepted_count += 1
+        accepted.append(table)
+    return accepted, seen, accepted_count
+
+
+def _gated_sections(
+    sections: Sequence[NoteSection], source: str, source_index: SourceEvidenceIndex, *,
+    strict: bool, dropped_cells: list[str],
+) -> tuple[list[NoteSection], int, int, int]:
+    """Drop unsupported tables and locators; drop emptied sections in strict mode."""
+    tables_seen = tables_accepted = locators_rejected = 0
+    result: list[NoteSection] = []
+    for section in sections:
+        accepted_tables, seen, accepted_count = _gated_tables(
+            section, source, source_index, strict=strict, dropped_cells=dropped_cells
+        )
+        tables_seen += seen
+        tables_accepted += accepted_count
+        locators = tuple(
+            locator for locator in section.source_locators
+            if normalize_for_compare(locator) in source_index.compare_source
+        )
+        locators_rejected += len(section.source_locators) - len(locators)
+        cleaned_section = replace(
+            section,
+            table=accepted_tables[0] if accepted_tables else None,
+            tables=tuple(accepted_tables[1:]),
+            source_locators=locators if strict else section.source_locators,
+        )
+        if cleaned_section.has_content or not strict:
+            result.append(cleaned_section)
+    return result, tables_seen, tables_accepted, locators_rejected
+
+
+def _gated_tips(
+    tips: Sequence[PracticalTip], source: str, source_index: SourceEvidenceIndex, *, strict: bool,
+) -> tuple[list[PracticalTip], int, int]:
+    """Keep a tip only when its basis is verifiably in the source."""
+    accepted: list[PracticalTip] = []
+    seen = accepted_count = 0
+    for tip in tips:
+        seen += 1
+        if not validate_tip(tip, source, source_index=source_index):
+            logger.info(
+                "note tip%s: basis not found in the source",
+                " dropped" if strict else " would be dropped",
+            )
+            if strict:
+                continue
+        else:
+            accepted_count += 1
+        accepted.append(tip)
+    return accepted, seen, accepted_count
+
+
+def _supported_lists(
+    notes: StructuredNotes, source_words: frozenset[str], *, strict: bool,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Filter objectives and review questions that lack source vocabulary."""
+    objectives = notes.learning_objectives
+    review_questions = notes.review_questions
+    if not strict:
+        return objectives, review_questions
+    return (
+        tuple(item for item in objectives if _supported_by_source(item, source_words, minimum=0.7)),
+        tuple(item for item in review_questions if _supported_by_source(item, source_words, minimum=0.6)),
+    )
+
+
 def gate_notes(
     notes: StructuredNotes,
     source: str,
@@ -113,69 +206,14 @@ def gate_notes(
     source = instructional_source_text(source)
     source_index = build_source_index(source)
     source_words = source_index.masked_words
-    tables_seen = tables_accepted = tips_seen = tips_accepted = 0
-    locators_rejected = 0
     dropped_cells: list[str] = []
-    sections: list[NoteSection] = []
-    for section in notes.sections:
-        accepted_tables: list[NoteTable] = []
-        for table in section.all_tables:
-            tables_seen += 1
-            verdict = validate_table(table, source, source_index=source_index)
-            if not verdict.accepted:
-                dropped_cells.extend(verdict.failed_cells)
-                logger.info(
-                    "note table%s reason=%s cells=%d",
-                    " dropped" if strict else " would be dropped",
-                    verdict.reason,
-                    len(verdict.failed_cells),
-                )
-                if strict:
-                    continue
-            else:
-                tables_accepted += 1
-            accepted_tables.append(table)
-        locators = tuple(
-            locator for locator in section.source_locators
-            if normalize_for_compare(locator) in source_index.compare_source
-        )
-        locators_rejected += len(section.source_locators) - len(locators)
-        cleaned_section = replace(
-            section,
-            table=accepted_tables[0] if accepted_tables else None,
-            tables=tuple(accepted_tables[1:]),
-            source_locators=locators if strict else section.source_locators,
-        )
-        if cleaned_section.has_content or not strict:
-            sections.append(cleaned_section)
-
-    tips: list[PracticalTip] = []
-    for tip in notes.practical_tips:
-        tips_seen += 1
-        if not validate_tip(tip, source, source_index=source_index):
-            logger.info(
-                "note tip%s: basis not found in the source",
-                " dropped" if strict else " would be dropped",
-            )
-            if strict:
-                continue
-        else:
-            tips_accepted += 1
-        tips.append(tip)
-
-    objectives = notes.learning_objectives
-    review_questions = notes.review_questions
-    if strict:
-        objectives = tuple(
-            item
-            for item in objectives
-            if _supported_by_source(item, source_words, minimum=0.7)
-        )
-        review_questions = tuple(
-            item
-            for item in review_questions
-            if _supported_by_source(item, source_words, minimum=0.6)
-        )
+    sections, tables_seen, tables_accepted, locators_rejected = _gated_sections(
+        notes.sections, source, source_index, strict=strict, dropped_cells=dropped_cells
+    )
+    tips, tips_seen, tips_accepted = _gated_tips(
+        notes.practical_tips, source, source_index, strict=strict
+    )
+    objectives, review_questions = _supported_lists(notes, source_words, strict=strict)
 
     gated = replace(
         notes,
