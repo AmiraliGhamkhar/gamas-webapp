@@ -49,6 +49,17 @@ class MigrationOrderingTests(unittest.TestCase):
             "every migration must carry a zero-padded 001..099 prefix",
         )
 
+    def test_filenames_follow_the_numbered_snake_case_pattern(self) -> None:
+        # Ported from PR #21 (test_migration_numbering.py): the only check that
+        # suite added beyond this one. Deployed databases record migrations by
+        # full filename, so the name shape is part of the contract.
+        bad = [
+            path.name
+            for path in MIGRATIONS_DIR.glob("*.sql")
+            if not re.fullmatch(r"\d{3}_[a-z0-9_]+\.sql", path.name)
+        ]
+        self.assertEqual(bad, [])
+
     def test_numbering_has_no_gaps_from_001_to_the_latest_migration(self) -> None:
         prefixes = {int(path.name.split("_", 1)[0]) for path in MIGRATIONS_DIR.glob("*.sql")}
         latest = max(prefixes)
