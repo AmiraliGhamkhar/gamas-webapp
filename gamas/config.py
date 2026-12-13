@@ -600,19 +600,19 @@ def from_env(env_file: str | None = None) -> Settings:
 
     primitives = Primitives(EnvMode())
     return settings_from_domains(
-        notes=NoteSettings.from_env(primitives, primitives.mode),
+        auth=AuthSettings.from_env(primitives, primitives.mode),
         storage=StorageSettings.from_env(primitives, primitives.mode),
-        payments=PaymentSettings.from_env(primitives, primitives.mode),
         limits=LimitSettings.from_env(primitives, primitives.mode),
         presentation=PresentationSettings.from_env(primitives, primitives.mode),
+        notes=NoteSettings.from_env(primitives, primitives.mode),
         raw_text=RawTextSettings.from_env(primitives, primitives.mode),
         office=OfficeSettings.from_env(primitives, primitives.mode),
+        payments=PaymentSettings.from_env(primitives, primitives.mode),
         learning=LearningSettings.from_env(primitives, primitives.mode),
         retention=RetentionSettings.from_env(primitives, primitives.mode),
         support=SupportSettings.from_env(primitives, primitives.mode),
         llm=LLMSettings.from_env(primitives, primitives.mode),
         workers=WorkerSettings.from_env(primitives, primitives.mode),
-        auth=AuthSettings.from_env(primitives, primitives.mode),
     )
 
 

@@ -964,6 +964,37 @@ def test_legacy_provider_variables_are_warned_about_by_name_only() -> None:
         assert all(secret not in line for line in warnings)
 
 
+def test_warning_order_follows_the_documented_domain_order() -> None:
+    """Parsing order is part of the observable behaviour, not an accident.
+
+    The historical ``from_env`` evaluated ``admin_ids`` first and the note
+    provider list second. Composing the domains must reproduce that order:
+    ``ADMIN_IDS`` is parsed by the ``auth`` domain and ``NOTE_PROVIDERS`` by the
+    ``notes`` domain, so ``auth`` must stay ahead of ``notes`` in
+    ``DOMAIN_ORDER``.
+    """
+    order = list(config.DOMAIN_ORDER)
+    assert order.index("auth") < order.index("notes")
+    environment = {"ADMIN_IDS": "nope", "NOTE_PROVIDERS": "bogus"}
+    _settings, warnings = load_with_warnings(environment)
+    assert warnings == [
+        "Ignoring non-numeric ADMIN_IDS entry: 'nope'",
+        "Unsupported LLM provider in NOTE_PROVIDERS ignored; approved providers: "
+        "gemini,avalai,openrouter",
+    ]
+
+
+def test_domain_order_covers_every_domain_exactly_once() -> None:
+    """A domain missing from ``DOMAIN_ORDER`` would never be parsed."""
+    from gamas.settings.domains import DOMAINS
+
+    assert sorted(config.DOMAIN_ORDER) == sorted(DOMAINS)
+    values: dict[str, object] = {}
+    for name in config.DOMAIN_ORDER:
+        assert name not in values
+        values[name] = None
+
+
 def test_unknown_note_provider_slugs_are_warned_about_once_per_slug() -> None:
     _settings, warnings = load_with_warnings(ENVIRONMENT_MATRIX["llm_all_providers"])
     assert warnings == [
