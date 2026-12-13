@@ -69,7 +69,7 @@ A tracked-text scan used `git grep -I -n -i -E 'telegram|telethon|cryptg|initdat
 | `scripts/` | 17 | Import/reconciliation scripts and historical names/compatibility logic. Review per command before retiring. |
 | `.github/workflows/` | 6 | Intentional negative dependency/import guards. |
 | Root reports/design reference | 60 | Historical snapshots and retained historical design references; not current runtime evidence. |
-| `stitch-reference/` | 1 | Design reference artifact, not runtime code. |
+| `docs/design/stitch-reference/` | 1 | Design reference artifact, not runtime code (moved from the repository root). |
 
 A focused scan of `web/src`, `web/public`, the web manifests and lockfile found **no Telegram-specific frontend SDK/runtime/navigation/payment/storage reference**. Generic browser PWA behavior remains. A complete semantic review of all 497 occurrences is not claimed; the grouped findings and unresolved runtime risks above describe what remains.
 

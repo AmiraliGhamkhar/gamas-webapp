@@ -32,5 +32,12 @@ Read current behavior here; archived material is not an instruction source.
 | Local development and code map | [Development](DEVELOPMENT.md) |
 | Symptom-based help | [Troubleshooting](TROUBLESHOOTING.md) |
 
+Point-in-time validation reports live in [`reports/`](reports/):
+[E2E validation](reports/E2E_VALIDATION_REPORT.md),
+[production readiness](reports/PRODUCTION_READINESS_REPORT.md) and
+[validation](reports/VALIDATION_REPORT.md). Design reference exports are in
+`design/stitch-reference/`; the code-complexity baseline is
+[`quality/complexity-baseline.txt`](quality/complexity-baseline.txt).
+
 [Changelog](CHANGELOG.md) records implementation history. Historical audits
 and superseded guides are catalogued in [the archive](archive/README.md).

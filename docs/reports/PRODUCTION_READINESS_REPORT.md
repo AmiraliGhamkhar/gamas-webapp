@@ -3,8 +3,8 @@
 > **Historical audit snapshot (2026-12-07, earlier checkout/branch).** Its
 > readiness decision and findings are not current deployment evidence; source
 > entry points, migration state and test coverage have since changed. Consult
-> [current architecture](ARCHITECTURE.md), [deployment](docs/DEPLOYMENT.md),
-> [web migration audit](docs/WEB_MIGRATION_AUDIT.md) and [testing](docs/TESTING.md).
+> [current architecture](../../ARCHITECTURE.md), [deployment](../DEPLOYMENT.md),
+> [web migration audit](../WEB_MIGRATION_AUDIT.md) and [testing](../TESTING.md).
 > Do not use this report as a current release gate.
 
 - **Repository:** `AmiraliGhamkhar/gamas-webapp`
@@ -456,6 +456,6 @@ Executed end-to-end against a clean SQLite DB with **`BOT_TOKEN=""`, `API_ID=0`,
 - **Frontend (11 modified):** `miniapp/src/auth/AuthContext.tsx`, `miniapp/src/features/library/LibraryTab.tsx`, `miniapp/src/features/tinyasr/BookletPanel.tsx`, `miniapp/src/lib/markdown.tsx`, `miniapp/src/lib/navigation.ts`, `miniapp/src/lib/share.ts`, `miniapp/src/lib/useAsync.ts`, `miniapp/src/pages/BlogPages.tsx`, `miniapp/src/pages/admin/AdminBlogEditorPage.tsx`, `miniapp/src/pages/app/ProfilePage.tsx`, `miniapp/src/pages/auth/AuthPages.tsx`
 - **Deployment (1 added):** `deploy/gamas-job-worker.service`
 - **Regression Tests (2 added):** `tests/test_production_readiness_regressions.py`, `miniapp/src/test/production_readiness.test.tsx`
-- **Report (1 added):** `PRODUCTION_READINESS_REPORT.md`
+- **Report (1 added):** `PRODUCTION_READINESS_REPORT.md` (now `docs/reports/PRODUCTION_READINESS_REPORT.md`)
 - **Migrations modified:** None (`migrations/v2/` and `migrations/v3/` preserved verbatim).
 - **Release Decision:** **`CONDITIONALLY READY`**
