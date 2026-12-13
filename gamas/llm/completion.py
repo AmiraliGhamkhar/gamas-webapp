@@ -18,6 +18,7 @@ import aiohttp
 from ..config import NoteRoute, Settings, note_routes
 from ..http.provider_errors import sanitize_error_text as _sanitize_error_text
 from ..llm_profiles import (
+    find_provider_profile,
     get_provider_profile,
     model_capacity,
     task_output_tokens,
@@ -108,8 +109,10 @@ async def _native_prompt_tokens(
     A failed count is advisory; the existing generation transport is unchanged.
     """
     host = urlsplit(route.base_url)
-    if (route.style != "gemini" or route.slug != "gemini" or host.scheme != "https"
-            or host.netloc != "generativelanguage.googleapis.com"):
+    profile = find_provider_profile(route.slug)
+    count_host = profile.native_token_count_host if profile is not None else None
+    if (route.style != "gemini" or count_host is None or host.scheme != "https"
+            or host.netloc != count_host):
         return None
     model = "models/" + _gemini_model_id(route.model)
     started = time.perf_counter()

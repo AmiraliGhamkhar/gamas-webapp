@@ -26,6 +26,7 @@ from ..llm_quota import (
 from ..llm_quota import finish as finish_quota
 from ..llm_quota import reserve as reserve_quota
 from ..llm_quota import retry_after_seconds as quota_retry_after
+from ..llm_profiles import find_provider_profile
 from ..metrics import METRICS
 from .errors import (
     LLMAuthError,
@@ -456,14 +457,20 @@ TASK_PROVIDER_ORDER = {
 }
 
 
+def _is_last_resort(slug: str) -> bool:
+    """Profile policy: OpenRouter (``last_resort_route``) is never a primary."""
+    profile = find_provider_profile(slug)
+    return profile is not None and profile.last_resort_route
+
+
 def _task_ordered_routes(routes: tuple[NoteRoute, ...], task: str) -> tuple[NoteRoute, ...]:
     """Enforce the allowlist and task priorities; OpenRouter is always last."""
     by_slug = {route.slug: route for route in routes if route.slug in APPROVED_LLM_PROVIDERS}
     order = TASK_PROVIDER_ORDER.get((task or "").strip().upper())
     if order:
         return tuple(by_slug[slug] for slug in order if slug in by_slug)
-    return tuple(route for slug, route in by_slug.items() if slug != "openrouter") + (
-        (by_slug["openrouter"],) if "openrouter" in by_slug else ()
+    return tuple(route for slug, route in by_slug.items() if not _is_last_resort(slug)) + tuple(
+        route for slug, route in by_slug.items() if _is_last_resort(slug)
     )
 
 
@@ -475,7 +482,7 @@ def _ordered_routes(
     if (task or "").strip().upper() in TASK_PROVIDER_ORDER:
         return routes
     slug = (prefer or "").strip().lower()
-    if slug not in APPROVED_LLM_PROVIDERS or slug == "openrouter":
+    if slug not in APPROVED_LLM_PROVIDERS or _is_last_resort(slug):
         return routes
     return tuple(route for route in routes if route.slug == slug) + tuple(
         route for route in routes if route.slug != slug

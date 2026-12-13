@@ -448,6 +448,15 @@ class ProviderCapabilityProfile:
     context_window_tokens: int | None = None
     #: Reference maximum input tokens for the shipped default model.
     max_input_tokens: int | None = None
+    #: A 400 ``INVALID_ARGUMENT`` on a structured request is answered by
+    #: dropping only the optional ``responseFormat.text.schema`` (Gemini).
+    invalid_argument_drops_schema: bool = False
+    #: Host of the provider's documented ``:countTokens`` endpoint, used for an
+    #: advisory exact prompt count before adaptive-capacity requests (Gemini).
+    native_token_count_host: str | None = None
+    #: The route is only ever a last-resort fallback: task policy keeps it last
+    #: and a caller preference cannot promote it (OpenRouter).
+    last_resort_route: bool = False
 
     def model_profile_for(self, route: NoteRoute) -> ModelCapabilityProfile:
         """Resolve the effective :class:`ModelCapabilityProfile` for *route*."""
@@ -549,6 +558,7 @@ PROVIDER_PROFILES: dict[str, ProviderCapabilityProfile] = {
         context_window_tokens=1_000_000,
         max_input_tokens=1_000_000,
         max_output_tokens_cap=131_072,
+        last_resort_route=True,
     ),
     "avalai": ProviderCapabilityProfile(
         slug="avalai",
@@ -579,6 +589,8 @@ PROVIDER_PROFILES: dict[str, ProviderCapabilityProfile] = {
         context_window_tokens=1_048_576,
         max_input_tokens=1_048_576,
         max_output_tokens_cap=65_536,
+        invalid_argument_drops_schema=True,
+        native_token_count_host="generativelanguage.googleapis.com",
     ),
 }
 
@@ -588,6 +600,13 @@ def register_provider_profile(profile: ProviderCapabilityProfile) -> None:
     if profile.slug not in APPROVED_LLM_PROVIDERS:
         raise ValueError(f"Unapproved LLM provider profile: {profile.slug}")
     PROVIDER_PROFILES[profile.slug] = profile
+
+
+def find_provider_profile(slug: str) -> ProviderCapabilityProfile | None:
+    """The approved provider profile for *slug*, or ``None`` (never raises)."""
+    if slug not in APPROVED_LLM_PROVIDERS:
+        return None
+    return PROVIDER_PROFILES.get(slug)
 
 
 def get_provider_profile(slug: str) -> ProviderCapabilityProfile:

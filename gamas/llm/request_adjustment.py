@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from ..llm_profiles import (
+    find_provider_profile,
     fold_system_into_user,
 )
 
@@ -246,6 +247,11 @@ class DropFieldRule:
         return self.key
 
 
+def _drops_schema_on_invalid_argument(provider_slug: str) -> bool:
+    profile = find_provider_profile(provider_slug)
+    return profile is not None and profile.invalid_argument_drops_schema
+
+
 class GeminiInvalidArgumentSchemaRule:
     """Gemini 400 ``INVALID_ARGUMENT`` on a structured request drops only the schema.
 
@@ -256,7 +262,7 @@ class GeminiInvalidArgumentSchemaRule:
         found = ctx.gemini_response_format()
         return (
             found is not None
-            and ctx.provider_slug == "gemini"
+            and _drops_schema_on_invalid_argument(ctx.provider_slug)
             and "schema" in found[1]
             and _is_gemini_invalid_argument(ctx.error_text)
         )
