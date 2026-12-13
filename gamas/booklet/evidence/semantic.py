@@ -131,6 +131,100 @@ class ClaimEvidence:
     field: str = ""
     risk: str = "medium"
 
+def _split_sentences_field(value: object, section_index: int, field: str) -> Iterator[tuple[str, int, str]]:
+    """Yield each sentence of one payload field with its origin path."""
+    for sentence in split_sentences(str(value or "")):
+        yield sentence, section_index, field
+
+
+def _section_list_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of a section's prose-list fields."""
+    for field_name in ("paragraphs", "bullets", "examples", "steps", "formulas", "key_points"):
+        for item_index, item in enumerate(section.get(field_name) or ()):
+            yield from _split_sentences_field(
+                item, section_index, f"sections[{section_index}].{field_name}[{item_index}]"
+            )
+
+
+def _section_definition_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of a section's definitions."""
+    for item_index, item in enumerate(section.get("definitions") or ()):
+        if not isinstance(item, dict):
+            continue
+        yield from _split_sentences_field(
+            item.get("term"), section_index,
+            f"sections[{section_index}].definitions[{item_index}].term",
+        )
+        yield from _split_sentences_field(
+            item.get("definition"), section_index,
+            f"sections[{section_index}].definitions[{item_index}].definition",
+        )
+
+
+def _section_callout_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of a section's callouts."""
+    for item_index, item in enumerate(section.get("callouts") or ()):
+        if isinstance(item, dict):
+            yield from _split_sentences_field(
+                item.get("text"), section_index,
+                f"sections[{section_index}].callouts[{item_index}].text",
+            )
+
+
+def _table_claims(table: dict, section_index: int, table_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of one table: caption, headers and every cell."""
+    prefix = f"sections[{section_index}].tables[{table_index}]"
+    yield from _split_sentences_field(table.get("caption"), section_index, f"{prefix}.caption")
+    for header_index, header in enumerate(table.get("headers") or ()):
+        yield from _split_sentences_field(
+            header, section_index, f"{prefix}.headers[{header_index}]"
+        )
+    for row_index, row in enumerate(table.get("rows") or ()):
+        if not isinstance(row, (list, tuple)):
+            continue
+        for cell_index, cell in enumerate(row):
+            yield from _split_sentences_field(
+                cell, section_index, f"{prefix}.rows[{row_index}][{cell_index}]"
+            )
+
+
+def _section_table_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of every table of one section."""
+    for table_index, table in enumerate(section.get("tables") or ()):
+        if isinstance(table, dict):
+            yield from _table_claims(table, section_index, table_index)
+
+
+def _section_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield every claim of one section payload."""
+    yield from _split_sentences_field(
+        section.get("heading"), section_index, f"sections[{section_index}].heading"
+    )
+    yield from _section_list_claims(section, section_index)
+    yield from _section_definition_claims(section, section_index)
+    yield from _section_callout_claims(section, section_index)
+    yield from _section_table_claims(section, section_index)
+
+
+def _global_claims(payload: dict) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of the booklet-level fields."""
+    for field_name in ("title", "summary"):
+        yield from _split_sentences_field(payload.get(field_name), -1, field_name)
+    for field_name in ("key_points", "learning_objectives", "review_questions"):
+        for item_index, item in enumerate(payload.get(field_name) or ()):
+            yield from _split_sentences_field(item, -1, f"{field_name}[{item_index}]")
+    for item_index, item in enumerate(payload.get("glossary") or ()):
+        if isinstance(item, dict):
+            yield from _split_sentences_field(
+                item.get("definition"), -1, f"glossary[{item_index}].definition"
+            )
+    for item_index, item in enumerate(payload.get("practical_tips") or ()):
+        if isinstance(item, dict):
+            yield from _split_sentences_field(
+                item.get("text"), -1, f"practical_tips[{item_index}].text"
+            )
+
+
 def _claim_sentences(notes: object) -> Iterator[tuple[str, int, str]]:
     """Assertive prose plus exact artifact paths for claim-level repair.
 
@@ -143,64 +237,11 @@ def _claim_sentences(notes: object) -> Iterator[tuple[str, int, str]]:
     payload = _payload_of(notes)
     if not isinstance(payload, dict):
         return
-
-    def sentences(value: object, section_index: int, field: str):
-        for sentence in split_sentences(str(value or "")):
-            yield sentence, section_index, field
-
-    for field_name in ("title", "summary"):
-        yield from sentences(payload.get(field_name), -1, field_name)
-    for field_name in ("key_points", "learning_objectives", "review_questions"):
-        for item_index, item in enumerate(payload.get(field_name) or ()):
-            yield from sentences(item, -1, f"{field_name}[{item_index}]")
-    for item_index, item in enumerate(payload.get("glossary") or ()):
-        if isinstance(item, dict):
-            yield from sentences(item.get("definition"), -1, f"glossary[{item_index}].definition")
-    for item_index, item in enumerate(payload.get("practical_tips") or ()):
-        if isinstance(item, dict):
-            yield from sentences(item.get("text"), -1, f"practical_tips[{item_index}].text")
+    yield from _global_claims(payload)
     for section_index, section in enumerate(payload.get("sections") or ()):
-        if not isinstance(section, dict):
-            continue
-        yield from sentences(section.get("heading"), section_index, f"sections[{section_index}].heading")
-        for field_name in ("paragraphs", "bullets", "examples", "steps", "formulas", "key_points"):
-            for item_index, item in enumerate(section.get(field_name) or ()):
-                yield from sentences(item, section_index, f"sections[{section_index}].{field_name}[{item_index}]")
-        for item_index, item in enumerate(section.get("definitions") or ()):
-            if isinstance(item, dict):
-                yield from sentences(
-                    item.get("term"), section_index,
-                    f"sections[{section_index}].definitions[{item_index}].term",
-                )
-                yield from sentences(
-                    item.get("definition"), section_index,
-                    f"sections[{section_index}].definitions[{item_index}].definition",
-                )
-        for item_index, item in enumerate(section.get("callouts") or ()):
-            if isinstance(item, dict):
-                yield from sentences(
-                    item.get("text"), section_index,
-                    f"sections[{section_index}].callouts[{item_index}].text",
-                )
-        for table_index, table in enumerate(section.get("tables") or ()):
-            if not isinstance(table, dict):
-                continue
-            yield from sentences(
-                table.get("caption"), section_index,
-                f"sections[{section_index}].tables[{table_index}].caption",
-            )
-            for header_index, header in enumerate(table.get("headers") or ()):
-                yield from sentences(
-                    header, section_index,
-                    f"sections[{section_index}].tables[{table_index}].headers[{header_index}]",
-                )
-            for row_index, row in enumerate(table.get("rows") or ()):
-                if isinstance(row, (list, tuple)):
-                    for cell_index, cell in enumerate(row):
-                        yield from sentences(
-                            cell, section_index,
-                            f"sections[{section_index}].tables[{table_index}].rows[{row_index}][{cell_index}]",
-                        )
+        if isinstance(section, dict):
+            yield from _section_claims(section, section_index)
+
 
 def _is_meta_sentence(sentence: str) -> bool:
     folded = normalize_for_compare(sentence)
