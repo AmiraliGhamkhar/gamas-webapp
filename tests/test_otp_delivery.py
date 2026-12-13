@@ -17,6 +17,7 @@ import smtplib
 import threading
 import unittest
 import urllib.error
+import urllib.request
 from email import message_from_bytes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import StreamRequestHandler, ThreadingTCPServer
@@ -519,6 +520,12 @@ class HttpJsonSenderTests(unittest.TestCase):
                 ),
                 from_addr="Gamas <no-reply@gamas.example>",
                 max_attempts=1,
+                # The default opener (urllib.request.urlopen) honours
+                # HTTP(S)_PROXY from the environment, which would route this
+                # loopback request through a developer's or CI runner's proxy.
+                # An explicit no-proxy opener keeps the test hermetic without
+                # touching production behaviour.
+                opener=urllib.request.build_opener(urllib.request.ProxyHandler({})).open,
             )
             self.assertTrue(
                 sender.send(
