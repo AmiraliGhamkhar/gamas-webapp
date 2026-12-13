@@ -401,6 +401,167 @@ async def build_content_plan(
         )
     return plan
 
+def _outline_topic_blocks(
+    item: dict[str, Any],
+    *,
+    unit_by_id: dict[str, SemanticUnit],
+    block_by_id: dict[str, SourceBlock],
+) -> list[SourceBlock]:
+    """Resolve the canonical source blocks an outline topic references."""
+    source_group: list[SourceBlock] = []
+    for ref in item["source_unit_ids"]:
+        unit = unit_by_id.get(ref)
+        if unit is None:
+            raise ValueError(f"outline topic {item['id']} references unknown source unit {ref}")
+        for block_id in unit.source_range.block_ids:
+            block = block_by_id.get(block_id)
+            if block is None:
+                raise ValueError(f"outline source unit {ref} references unknown block {block_id}")
+            if not source_group or source_group[-1] is not block:
+                source_group.append(block)
+    if not source_group:
+        raise ValueError(f"outline topic {item['id']} has no canonical source blocks")
+    return source_group
+
+
+def _group_outline_topics(
+    outline: dict[str, Any],
+    *,
+    unit_by_id: dict[str, SemanticUnit],
+    block_by_id: dict[str, SourceBlock],
+) -> list[dict[str, Any]]:
+    """Coalesce outline topics that share source blocks into canonical topics."""
+    # Provider overflow may bisect one indivisible source block into several
+    # temporary outline units. Those transport fragments cannot become
+    # overlapping canonical topics; coalesce adjacent outline topics that map
+    # to the same source block while retaining all their declared expectations.
+    groups: list[dict[str, Any]] = []
+    for chapter in outline["chapters"]:
+        for item in chapter["topics"]:
+            source_group = _outline_topic_blocks(
+                item, unit_by_id=unit_by_id, block_by_id=block_by_id
+            )
+            ids = {block.id for block in source_group}
+            if groups and ids.intersection(block.id for block in groups[-1]["blocks"]):
+                groups[-1]["items"].append((chapter, item))
+                for block in source_group:
+                    if not groups[-1]["blocks"] or groups[-1]["blocks"][-1] is not block:
+                        groups[-1]["blocks"].append(block)
+            else:
+                groups.append({"items": [(chapter, item)], "blocks": source_group})
+    return groups
+
+
+def _merged_dimensions(
+    items: Sequence[dict[str, Any]],
+    facts: tuple[str, ...],
+    critical_terms: tuple[str, ...],
+    important_numbers: tuple[str, ...],
+    description: str,
+    detected: Sequence[str],
+) -> tuple[str, ...]:
+    """Keep only dimensions whose mapped plan field carries content."""
+    satisfied = set(detected)
+    field_values = {
+        "important_numbers": important_numbers,
+        "critical_terms": critical_terms,
+        "important_facts": facts,
+        "description": description,
+    }
+    for item in items:
+        for dimension in item["required_dimensions"]:
+            field = _PLAN_DIMENSIONS.get(dimension)
+            if field and field_values.get(field):
+                satisfied.add(dimension)
+    return tuple(sorted(satisfied))
+
+
+def _group_provenance(
+    group: tuple[SourceBlock, ...], document_units: dict[str, Any]
+) -> tuple[tuple[SourceRange, ...], tuple[str, ...], tuple[str, ...], bytes]:
+    """Derive ranges, unit IDs, locators and the content digest of one topic group."""
+    source_ranges = tuple(
+        SourceRange(block.start_offset, block.end_offset, (block.id,)) for block in group
+    )
+    unit_ids = tuple(block.id for block in group)
+    locators = tuple(dict.fromkeys(
+        document_units[block_id].locator for block_id in unit_ids
+        if document_units[block_id].locator
+    ))
+    digest = hashlib.sha256(
+        "".join(block.text for block in group).strip().encode("utf-8", errors="surrogatepass")
+    ).digest()
+    return source_ranges, unit_ids, locators, digest
+
+
+def _plan_topic_for_group(merged: dict[str, Any], context: dict[str, Any]) -> PlanTopic:
+    """Materialize one canonical ``PlanTopic`` from a merged outline group."""
+    chapter, first = merged["items"][0]
+    items = [item for _source_chapter, item in merged["items"]]
+    group = tuple(merged["blocks"])
+    document_units = context["document_units"]
+    chapter_roots = context["chapter_roots"]
+    seen_content = context["seen_content"]
+    seen_titles = context["seen_titles"]
+    id_owner = context["id_owner"]
+    facts, terms, numbers, dimensions = _signals(group)
+    critical_terms = tuple(dict.fromkeys(
+        tuple(term for item in items for term in item["key_terms"]) + terms
+    ))
+    important_numbers = tuple(dict.fromkeys(
+        tuple(number for item in items for number in item["important_numbers"]) + numbers
+    ))
+    description = " / ".join(dict.fromkeys(item["description"] for item in items))
+    required_dimensions = _merged_dimensions(
+        items, facts, critical_terms, important_numbers, description, dimensions
+    )
+    topic_id = first["id"]
+    chapter_id = chapter["id"]
+    chapter_root = chapter_roots.setdefault(chapter_id, topic_id)
+    # The first topic is the chapter root; following topics retain the
+    # established parent-chain grouping without creating empty sections.
+    parent_id = None if chapter_root == topic_id else chapter_root
+    dependencies = tuple(dict.fromkeys(
+        id_owner[dependency]
+        for item in items for dependency in item["dependencies"]
+        if id_owner[dependency] != topic_id
+    ))
+    source_ranges, unit_ids, locators, digest = _group_provenance(group, document_units)
+    title = " / ".join(dict.fromkeys(item["title"] for item in items))
+    comparable = normalize_for_compare(_SLIDE_LABEL.sub("", title))
+    topic = PlanTopic(
+        topic_id=topic_id, title=title, description=description,
+        parent_id=parent_id, chapter_id=chapter_id, chapter_title=chapter["title"],
+        purpose="source coverage", unit_ids=unit_ids,
+        locators=locators, concepts=critical_terms, depth=context["depth"],
+        depends_on=dependencies, source_ranges=source_ranges,
+        important_facts=facts, critical_terms=critical_terms,
+        important_numbers=important_numbers, required_dimensions=required_dimensions,
+        duplicate_of=seen_content.get(digest), repeated_title_of=seen_titles.get(comparable),
+    )
+    seen_content.setdefault(digest, topic_id)
+    if comparable:
+        seen_titles.setdefault(comparable, topic_id)
+    return topic
+
+
+def _record_outline_mapping(
+    lineage_events: list[dict[str, Any]] | None,
+    merged: dict[str, Any],
+    topic: PlanTopic,
+) -> None:
+    """Record which outline topics produced one canonical plan topic."""
+    if lineage_events is None:
+        return
+    group = tuple(merged["blocks"])
+    record_lineage_event(
+        lineage_events, stage="content_plan", event="outline_topic_mapping", status="mapped",
+        unit_id=topic.id, topic_ids=tuple(item["id"] for _chapter, item in merged["items"]),
+        source_range=(group[0].start_offset, group[-1].end_offset),
+        source_block_ids=topic.unit_ids,
+    )
+
+
 def _content_plan_from_outline(
     outline: dict[str, Any],
     units: Sequence[SemanticUnit],
@@ -436,114 +597,23 @@ def _content_plan_from_outline(
     unit_by_id: dict[str, SemanticUnit] = {
         f"u{unit.source_range.start_offset}-{unit.source_range.end_offset}": unit for unit in units
     }
-    depth = DEFAULT_PLAN_DEPTH
-
-    # Provider overflow may bisect one indivisible source block into several
-    # temporary outline units. Those transport fragments cannot become
-    # overlapping canonical topics; coalesce adjacent outline topics that map
-    # to the same source block while retaining all their declared expectations.
-    groups: list[dict[str, Any]] = []
-    for chapter in outline["chapters"]:
-        for item in chapter["topics"]:
-            source_group: list[SourceBlock] = []
-            for ref in item["source_unit_ids"]:
-                unit = unit_by_id.get(ref)
-                if unit is None:
-                    raise ValueError(f"outline topic {item['id']} references unknown source unit {ref}")
-                for block_id in unit.source_range.block_ids:
-                    block = block_by_id.get(block_id)
-                    if block is None:
-                        raise ValueError(f"outline source unit {ref} references unknown block {block_id}")
-                    if not source_group or source_group[-1] is not block:
-                        source_group.append(block)
-            if not source_group:
-                raise ValueError(f"outline topic {item['id']} has no canonical source blocks")
-            ids = {block.id for block in source_group}
-            if groups and ids.intersection(block.id for block in groups[-1]["blocks"]):
-                groups[-1]["items"].append((chapter, item))
-                for block in source_group:
-                    if not groups[-1]["blocks"] or groups[-1]["blocks"][-1] is not block:
-                        groups[-1]["blocks"].append(block)
-            else:
-                groups.append({"items": [(chapter, item)], "blocks": source_group})
-
-    id_owner = {
-        item["id"]: group["items"][0][1]["id"]
-        for group in groups for _chapter, item in group["items"]
+    groups = _group_outline_topics(outline, unit_by_id=unit_by_id, block_by_id=block_by_id)
+    context: dict[str, Any] = {
+        "document_units": document_units,
+        "chapter_roots": {},
+        "seen_content": {},
+        "seen_titles": {},
+        "depth": DEFAULT_PLAN_DEPTH,
+        "id_owner": {
+            item["id"]: group["items"][0][1]["id"]
+            for group in groups for _chapter, item in group["items"]
+        },
     }
     topics: list[PlanTopic] = []
-    chapter_roots: dict[str, str] = {}
-    seen_content: dict[bytes, str] = {}
-    seen_titles: dict[str, str] = {}
     for merged in groups:
-        chapter, first = merged["items"][0]
-        items = [item for _source_chapter, item in merged["items"]]
-        group = tuple(merged["blocks"])
-        facts, terms, numbers, dimensions = _signals(group)
-        critical_terms = tuple(dict.fromkeys(
-            tuple(term for item in items for term in item["key_terms"]) + terms
-        ))
-        important_numbers = tuple(dict.fromkeys(
-            tuple(number for item in items for number in item["important_numbers"]) + numbers
-        ))
-        description = " / ".join(dict.fromkeys(item["description"] for item in items))
-        satisfied = set(dimensions)
-        field_values = {
-            "important_numbers": important_numbers,
-            "critical_terms": critical_terms,
-            "important_facts": facts,
-            "description": description,
-        }
-        for item in items:
-            for dimension in item["required_dimensions"]:
-                field = _PLAN_DIMENSIONS.get(dimension)
-                if field and field_values.get(field):
-                    satisfied.add(dimension)
-        required_dimensions = tuple(sorted(satisfied))
-        topic_id = first["id"]
-        chapter_id = chapter["id"]
-        chapter_root = chapter_roots.setdefault(chapter_id, topic_id)
-        # The first topic is the chapter root; following topics retain the
-        # established parent-chain grouping without creating empty sections.
-        parent_id = None if chapter_root == topic_id else chapter_root
-        dependencies = tuple(dict.fromkeys(
-            id_owner[dependency]
-            for item in items for dependency in item["dependencies"]
-            if id_owner[dependency] != topic_id
-        ))
-        source_ranges = tuple(
-            SourceRange(block.start_offset, block.end_offset, (block.id,)) for block in group
-        )
-        unit_ids = tuple(block.id for block in group)
-        locators = tuple(dict.fromkeys(
-            document_units[block_id].locator for block_id in unit_ids
-            if document_units[block_id].locator
-        ))
-        digest = hashlib.sha256(
-            "".join(block.text for block in group).strip().encode("utf-8", errors="surrogatepass")
-        ).digest()
-        title = " / ".join(dict.fromkeys(item["title"] for item in items))
-        comparable = normalize_for_compare(_SLIDE_LABEL.sub("", title))
-        topics.append(PlanTopic(
-            topic_id=topic_id, title=title, description=description,
-            parent_id=parent_id, chapter_id=chapter_id, chapter_title=chapter["title"],
-            purpose="source coverage", unit_ids=unit_ids,
-            locators=locators, concepts=critical_terms, depth=depth,
-            depends_on=dependencies, source_ranges=source_ranges,
-            important_facts=facts, critical_terms=critical_terms,
-            important_numbers=important_numbers, required_dimensions=required_dimensions,
-            duplicate_of=seen_content.get(digest), repeated_title_of=seen_titles.get(comparable),
-        ))
-        if lineage_events is not None:
-            record_lineage_event(
-                lineage_events, stage="content_plan", event="outline_topic_mapping", status="mapped",
-                unit_id=topic_id, topic_ids=tuple(item["id"] for item in items),
-                source_range=(group[0].start_offset, group[-1].end_offset),
-                source_block_ids=unit_ids,
-            )
-        seen_content.setdefault(digest, topic_id)
-        if comparable:
-            seen_titles.setdefault(comparable, topic_id)
+        topic = _plan_topic_for_group(merged, context)
+        _record_outline_mapping(lineage_events, merged, topic)
+        topics.append(topic)
     return ContentPlan(
         document_id=document.stable_id, language=document.language, topics=tuple(topics),
         title=outline["title"], document_summary=" / ".join(dict.fromkeys(topic.description for topic in topics[:3])),
