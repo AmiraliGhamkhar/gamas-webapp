@@ -10,6 +10,7 @@ independent process. Suitable for running:
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -66,7 +67,7 @@ DEFAULT_TERMINAL_ERROR_FA = (
 )
 
 
-class JobExecutionError(RuntimeError):
+class JobExecutionError(GamasError, RuntimeError):
     """Structured domain failure raised by a job handler."""
 
     def __init__(

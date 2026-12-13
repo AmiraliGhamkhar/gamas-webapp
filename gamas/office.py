@@ -35,6 +35,7 @@ Two rules run through the whole module:
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import csv
 import io
@@ -108,7 +109,7 @@ BODY_HEX = "333333"
 OFFICE_FONT = "Tahoma"
 
 
-class OfficeError(RuntimeError):
+class OfficeError(GamasError, RuntimeError):
     """A document could not be produced; the message is safe to show."""
 
 

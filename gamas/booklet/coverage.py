@@ -29,6 +29,7 @@ merged. The union of the processed source ranges must therefore always equal
 """
 
 from __future__ import annotations
+from ..errors import GamasError
 
 from dataclasses import dataclass
 from typing import Iterable, Sequence
@@ -46,7 +47,7 @@ class SourceRange:
         return self.end - self.start
 
 
-class SourceCoverageError(RuntimeError):
+class SourceCoverageError(GamasError, RuntimeError):
     """Raised when the canonical source is not fully covered by processing.
 
     This is the explicit failure the pipeline emits instead of silently

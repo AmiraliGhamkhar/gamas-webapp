@@ -5,6 +5,7 @@ classifies retryable failures by that module name.
 """
 
 from __future__ import annotations
+from ..errors import GamasError
 
 import json
 import re
@@ -22,7 +23,7 @@ from ._json import (
 )
 
 
-class LLMError(RuntimeError):
+class LLMError(GamasError, RuntimeError):
     """Base class; the message is safe to show the user."""
 
 

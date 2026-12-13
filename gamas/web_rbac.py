@@ -24,6 +24,7 @@ Hiding a control in React is convenience, never enforcement.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 from typing import Any
 
@@ -60,7 +61,7 @@ PERMISSIONS: dict[str, str] = {
 }
 
 
-class RbacError(Exception):
+class RbacError(GamasError):
     """A stable machine code plus the HTTP status the route should answer."""
 
     def __init__(self, code: str, status: int = 403) -> None:

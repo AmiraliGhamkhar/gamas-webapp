@@ -26,6 +26,7 @@ or an admin created (``created_by IS NOT NULL``).
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import argparse
 import asyncio
@@ -62,7 +63,7 @@ _LEGACY_GENERATED_TEXTS: tuple[str, ...] = (
 
 _LEGACY_SUFFIX_RE = re.compile(r"\s*\(پرسش\s*[0-9۰-۹]+\s*\)\s*$")
 
-class _DryRunRollback(Exception):
+class _DryRunRollback(GamasError):
     """Signals ``dry_run`` to undo the trial transaction."""
 
 

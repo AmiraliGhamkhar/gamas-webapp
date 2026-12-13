@@ -26,6 +26,7 @@ was sent.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import json
 import logging
@@ -55,11 +56,11 @@ TEMPORARY_FAILURE = "temporary_failure"
 PERMANENT_FAILURE = "permanent_failure"
 
 
-class OtpConfigError(ValueError):
+class OtpConfigError(GamasError, ValueError):
     """Invalid delivery configuration; message names variables, never values."""
 
 
-class OtpDeliveryError(RuntimeError):
+class OtpDeliveryError(GamasError, RuntimeError):
     """Internal delivery failure; the message is safe to log (no code/keys)."""
 
 

@@ -53,6 +53,7 @@ from gamas.doc_extract import (
     ScannedPdfError,
 )
 from gamas.document.assets import MissingAsset
+from gamas.errors import GamasError
 from gamas.explore_seed import _DryRunRollback
 from gamas.instance_lock import AlreadyRunningError
 from gamas.job_worker import (
@@ -157,6 +158,20 @@ def test_domain_exception_module_and_stdlib_roots(
     actual = frozenset(b for b in _STDLIB_ROOTS if issubclass(exc_class, b))
     assert actual == stdlib_roots
     assert issubclass(exc_class, Exception)
+
+
+def test_domain_exceptions_derive_from_gamas_error() -> None:
+    """Phase 7 Part B1: every inventory class inherits the unified base.
+
+    ``GamasError`` itself must not add any stdlib root: a class that was a
+    ``ValueError`` before Part B has to stay catchable as ``ValueError`` and
+    also be catchable as ``GamasError`` — nothing else may change.
+    """
+    assert issubclass(GamasError, Exception)
+    assert not issubclass(GamasError, _STDLIB_ROOTS)
+    assert GamasError.__mro__ == (GamasError, Exception, BaseException, object)
+    for exc_class, _module, _roots in HIERARCHY_ROWS:
+        assert issubclass(exc_class, GamasError), exc_class.__name__
 
 
 @pytest.mark.parametrize(

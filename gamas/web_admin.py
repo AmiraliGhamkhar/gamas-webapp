@@ -15,6 +15,7 @@ module owns HTTP shape, validation and authorization only.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import asyncio
 import json
@@ -35,7 +36,7 @@ _PREFIX = "/api/v1/admin/"
 Handler = Callable[["_Context", Database], Awaitable[tuple[str, dict[str, Any]]]]
 
 
-class _RouteError(Exception):
+class _RouteError(GamasError):
     """Stable machine code plus HTTP status for handler-level failures."""
 
     def __init__(self, code: str, status: int = 400) -> None:

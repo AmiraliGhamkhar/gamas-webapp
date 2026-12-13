@@ -21,6 +21,7 @@ playlist cannot make the process fetch HTTP (or any other network) URLs.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import argparse
 import json
@@ -158,7 +159,7 @@ LEGACY_EXTENSIONS = {".ppt", ".pps", ".pot"}
 UNSUPPORTED_ODF_EXTENSIONS = {".odp", ".otp"}
 
 
-class WorkerError(RuntimeError):
+class WorkerError(GamasError, RuntimeError):
     """Raised for inputs the worker cannot process; reported on stderr."""
 
 

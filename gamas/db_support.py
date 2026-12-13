@@ -1,6 +1,7 @@
 """Support ticket state machine and message repository (SRP)."""
 
 from __future__ import annotations
+from .errors import GamasError
 
 from datetime import timedelta
 import logging
@@ -12,7 +13,7 @@ from .metrics import METRICS
 logger = logging.getLogger("gamas.db.support")
 
 
-class TicketLimitError(RuntimeError):
+class TicketLimitError(GamasError, RuntimeError):
     """A support admission limit was reached."""
 
     def __init__(self, reason: str, limit: int):

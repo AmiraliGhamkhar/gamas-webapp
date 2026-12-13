@@ -11,6 +11,7 @@ behind, unlike a PID-file-only scheme.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ except ImportError:  # pragma: no cover - Windows
 _WINDOWS_LOCK_OFFSET = 0x10000
 
 
-class AlreadyRunningError(RuntimeError):
+class AlreadyRunningError(GamasError, RuntimeError):
     """Another worker process already holds the instance lock."""
 
 

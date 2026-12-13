@@ -18,6 +18,7 @@ backup LLM route could start immediately.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import asyncio
 from collections.abc import Callable, Hashable, Sequence
@@ -27,7 +28,7 @@ from types import TracebackType
 import weakref
 
 
-class CapacityOverloadError(RuntimeError):
+class CapacityOverloadError(GamasError, RuntimeError):
     """Raised when local waiter capacity is full and another waiter would pile up."""
 
 

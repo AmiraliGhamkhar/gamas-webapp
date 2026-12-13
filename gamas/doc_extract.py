@@ -25,6 +25,7 @@ Design rules:
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import hashlib
 import logging
@@ -93,7 +94,7 @@ OFFICE_UNPACKED_MAX_BYTES = 100 * 1024 * 1024
 MAX_EXTRACTED_DOCUMENT_CHARS = 5_000_000
 
 
-class DocExtractError(RuntimeError):
+class DocExtractError(GamasError, RuntimeError):
     """Raised for a document the bot cannot turn into usable text."""
 
 

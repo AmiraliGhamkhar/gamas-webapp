@@ -27,6 +27,7 @@ negative ids (real Telegram ids are positive).
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import base64
 import hashlib
@@ -84,7 +85,7 @@ _SCRYPT_P = 1
 _SCRYPT_DKLEN = 32
 
 
-class AuthError(ValueError):
+class AuthError(GamasError, ValueError):
     """A typed authentication failure safe to translate to an API error.
 
     ``code`` is a stable machine string for the client; ``status`` is the HTTP
