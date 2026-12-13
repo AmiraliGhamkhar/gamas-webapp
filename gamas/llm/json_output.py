@@ -107,21 +107,15 @@ def _first_duplicate_key(text: str) -> str:
     return ""
 
 
-def extract_json_object(text: str) -> str:
-    """Extract the outermost payload-shaped JSON object from a model answer.
-
-    Strips inline ``<think>...</think>`` reasoning blocks, prioritizes fenced
-    JSON blocks, and skips non-JSON ``{...}`` prose fragments (e.g. set notation
-    before the real payload). Among several balanced objects, the one carrying
-    a task-level key (see :data:`_PAYLOAD_KEYS`) wins; two *different* such
-    objects make the answer ambiguous and are rejected instead of silently
-    picking one — a placeholder contract example next to the real answer must
-    never be delivered as the answer.
-    """
+def _strip_think_blocks(text: str) -> str:
     cleaned = _THINK_TAG_RE.sub("", text or "").strip()
     if "</think" in cleaned.lower():
         cleaned = _ORPHAN_THINK_END_RE.sub("", cleaned).strip()
+    return cleaned
 
+
+def _candidate_regions(cleaned: str) -> list[str]:
+    """Fenced JSON blocks first, then an unfenced whole answer, then the raw text."""
     regions: list[str] = [
         m.group(1).strip() for m in _JSON_FENCE_RE.finditer(cleaned) if m.group(1).strip()
     ]
@@ -130,44 +124,36 @@ def extract_json_object(text: str) -> str:
         unfenced = re.sub(r"\s*```$", "", unfenced).strip()
         regions.append(unfenced)
     regions.append(cleaned)
+    return regions
 
-    payload_candidates: list[str] = []
+
+def _scan_region_for_payloads(region: str, payload_candidates: list[str]) -> bool:
+    """Collect top-level payload-shaped objects of *region*; True if it has a ``{``."""
     saw_opening_brace = False
-    for region in regions:
-        search_from = 0
-        while True:
-            brace_idx = region.find("{", search_from)
-            if brace_idx < 0:
-                break
-            saw_opening_brace = True
-            end_idx = _balanced_object_end(region, brace_idx)
-            if end_idx is None:
-                search_from = brace_idx + 1
-                continue
-            candidate = region[brace_idx:end_idx]
-            try:
-                parsed = json.loads(candidate)
-            except ValueError:
-                search_from = brace_idx + 1
-                continue
-            # Only *top-level* objects compete: a nested section object carries
-            # payload keys too, but it is part of the document, not a second
-            # answer. Past a balanced object, scanning resumes after it.
-            if _is_payload_object(parsed) and candidate not in payload_candidates:
-                payload_candidates.append(candidate)
-            search_from = end_idx
+    search_from = 0
+    while (brace_idx := region.find("{", search_from)) >= 0:
+        saw_opening_brace = True
+        end_idx = _balanced_object_end(region, brace_idx)
+        if end_idx is None:
+            search_from = brace_idx + 1
+            continue
+        candidate = region[brace_idx:end_idx]
+        try:
+            parsed = json.loads(candidate)
+        except ValueError:
+            search_from = brace_idx + 1
+            continue
+        # Only *top-level* objects compete: a nested section object carries
+        # payload keys too, but it is part of the document, not a second
+        # answer. Past a balanced object, scanning resumes after it.
+        if _is_payload_object(parsed) and candidate not in payload_candidates:
+            payload_candidates.append(candidate)
+        search_from = end_idx
+    return saw_opening_brace
 
-    distinct_payloads = list(dict.fromkeys(payload_candidates))
-    if len(distinct_payloads) > 1:
-        # Two complete answers in one response: choosing one would silently drop
-        # the other, so the caller must retry/fail over instead.
-        raise LLMResponseError("پاسخ مدل چند شیء JSON متفاوت داشت و قابل انتخاب نبود.")
 
-    if distinct_payloads:
-        return distinct_payloads[0]
-
-    # No payload-shaped object: keep the historical behaviour of returning the
-    # first balanced object (a shape the domain validator then rejects).
+def _first_balanced_object(regions: list[str]) -> str | None:
+    """The first balanced ``{...}`` in *regions* that parses as a JSON object."""
     for region in regions:
         brace_idx = region.find("{")
         while brace_idx >= 0:
@@ -180,6 +166,42 @@ def extract_json_object(text: str) -> str:
                 except ValueError:
                     pass
             brace_idx = region.find("{", brace_idx + 1)
+    return None
+
+
+def extract_json_object(text: str) -> str:
+    """Extract the outermost payload-shaped JSON object from a model answer.
+
+    Strips inline ``<think>...</think>`` reasoning blocks, prioritizes fenced
+    JSON blocks, and skips non-JSON ``{...}`` prose fragments (e.g. set notation
+    before the real payload). Among several balanced objects, the one carrying
+    a task-level key (see :data:`_PAYLOAD_KEYS`) wins; two *different* such
+    objects make the answer ambiguous and are rejected instead of silently
+    picking one — a placeholder contract example next to the real answer must
+    never be delivered as the answer.
+    """
+    regions = _candidate_regions(_strip_think_blocks(text))
+
+    payload_candidates: list[str] = []
+    saw_opening_brace = False
+    for region in regions:
+        if _scan_region_for_payloads(region, payload_candidates):
+            saw_opening_brace = True
+
+    distinct_payloads = list(dict.fromkeys(payload_candidates))
+    if len(distinct_payloads) > 1:
+        # Two complete answers in one response: choosing one would silently drop
+        # the other, so the caller must retry/fail over instead.
+        raise LLMResponseError("پاسخ مدل چند شیء JSON متفاوت داشت و قابل انتخاب نبود.")
+
+    if distinct_payloads:
+        return distinct_payloads[0]
+
+    # No payload-shaped object: keep the historical behaviour of returning the
+    # first balanced object (a shape the domain validator then rejects).
+    first = _first_balanced_object(regions)
+    if first is not None:
+        return first
 
     if saw_opening_brace:
         raise LLMResponseError("شیء JSON در پاسخ مدل کامل نبود.")

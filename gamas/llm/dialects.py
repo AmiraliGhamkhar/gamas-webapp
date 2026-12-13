@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from ..config import NoteRoute, Settings, note_routes
@@ -132,6 +132,89 @@ def _usage_count(value: object) -> int | None:
     return None
 
 
+def _output_budget_error() -> LLMOutputBudgetError:
+    return LLMOutputBudgetError(
+        "پاسخ سرویس تولید جزوه پیش از پایان به سقف توکن خروجی رسید "
+        "(NOTE_MAX_OUTPUT_TOKENS را افزایش دهید)."
+    )
+
+
+def _blocked_response_error(reason: str) -> LLMResponseError:
+    return LLMResponseError(
+        f"پاسخ سرویس تولید جزوه مسدود شد ({_sanitize_error_text(reason)})."
+    )
+
+
+def _openai_blocked_reason(finish_reason: str, native_reason: str) -> str:
+    """The content-filter reason a choice reports (finish first, then native)."""
+    if finish_reason in OPENAI_BLOCKED_FINISH_REASONS:
+        return finish_reason
+    if native_reason in OPENAI_BLOCKED_FINISH_REASONS:
+        return native_reason
+    return ""
+
+
+def _openai_content_text(content: object) -> str:
+    """Answer text of an OpenAI ``message.content`` (string or list of parts)."""
+    if isinstance(content, list):
+        return "".join(
+            str(part.get("text", ""))
+            for part in content
+            if isinstance(part, dict)
+            and part.get("type") not in ("thinking", "reasoning")
+            and part.get("thought") is not True
+        )
+    return "" if content is None else str(content)
+
+
+def _raise_for_unknown_openai_finish(finish_reason: str, native_reason: str) -> None:
+    unknown_reason = (
+        finish_reason
+        if finish_reason and finish_reason not in OPENAI_COMPLETE_FINISH_REASONS
+        and finish_reason not in OPENAI_BLOCKED_FINISH_REASONS
+        and native_reason not in OPENAI_COMPLETE_FINISH_REASONS
+        else ""
+    )
+    if unknown_reason:
+        # "error"/"incomplete"/a future value: the provider did not report a
+        # normal end of the answer, so it must not be treated as complete.
+        raise LLMResponseError(
+            "پاسخ سرویس تولید جزوه با وضعیت پایان ناشناخته برگشت "
+            f"({_sanitize_error_text(unknown_reason)})."
+        )
+
+
+def _raise_for_prompt_block(payload: dict[str, Any]) -> None:
+    feedback = payload.get("promptFeedback")
+    if isinstance(feedback, dict) and isinstance(feedback.get("blockReason"), str):
+        reason = _sanitize_error_text(feedback["blockReason"])
+        raise LLMResponseError(f"پاسخ سرویس تولید جزوه مسدود شد ({reason}).")
+
+
+def _raise_for_gemini_stop_reason(finish_reason: str) -> None:
+    if finish_reason in GEMINI_BLOCKED_FINISH_REASONS:
+        raise _blocked_response_error(finish_reason)
+    if finish_reason in GEMINI_MALFORMED_FINISH_REASONS:
+        raise LLMResponseError(
+            f"پاسخ سرویس تولید جزوه ناقص یا نامعتبر بود ({_sanitize_error_text(finish_reason)})."
+        )
+
+
+def _gemini_answer_text(parts: list) -> tuple[str, bool]:
+    """``(answer text, saw a thought part)`` of a Gemini candidate's parts."""
+    answer_chunks: list[str] = []
+    saw_thought = False
+    for part in parts:
+        if not isinstance(part, dict):
+            continue
+        if part.get("thought") is True:
+            saw_thought = True
+            continue
+        if "text" in part and part.get("text") is not None:
+            answer_chunks.append(str(part.get("text", "")))
+    return "".join(answer_chunks), saw_thought
+
+
 class OpenAIDialect:
     """OpenAI-compatible wire-format dialect (AvalAI, OpenRouter, generic)."""
 
@@ -249,65 +332,33 @@ class OpenAIDialect:
             raise TypeError("choice is not a dict")
         finish_reason_lower = str(choice.get("finish_reason") or "").strip().lower()
         native_reason_lower = str(choice.get("native_finish_reason") or "").strip().lower()
-        blocked_reason = (
-            finish_reason_lower
-            if finish_reason_lower in OPENAI_BLOCKED_FINISH_REASONS
-            else (
-                native_reason_lower
-                if native_reason_lower in OPENAI_BLOCKED_FINISH_REASONS
-                else ""
-            )
-        )
+        blocked_reason = _openai_blocked_reason(finish_reason_lower, native_reason_lower)
         message = choice.get("message")
         if not isinstance(message, dict):
             if blocked_reason:
-                raise LLMResponseError(
-                    f"پاسخ سرویس تولید جزوه مسدود شد ({_sanitize_error_text(blocked_reason)})."
-                )
+                raise _blocked_response_error(blocked_reason)
             message = choice["message"]
         content = (
             message.get("content")
             if isinstance(message, dict)
             else choice["message"]["content"]
         )
-        if isinstance(content, list):
-            text = "".join(
-                str(part.get("text", ""))
-                for part in content
-                if isinstance(part, dict)
-                and part.get("type") not in ("thinking", "reasoning")
-                and part.get("thought") is not True
-            )
-        else:
-            text = "" if content is None else str(content)
+        text = _openai_content_text(content)
         if not text.strip():
-            if blocked_reason:
-                raise LLMResponseError(
-                    f"پاسخ سرویس تولید جزوه مسدود شد ({_sanitize_error_text(blocked_reason)})."
-                )
-            refusal = message.get("refusal") if isinstance(message, dict) else None
-            if isinstance(refusal, str) and refusal.strip():
-                raise LLMResponseError("پاسخ سرویس تولید جزوه مسدود شد (refusal).")
-            if self.is_reasoning_exhausted(payload):
-                raise LLMOutputBudgetError(
-                    "پاسخ سرویس تولید جزوه پیش از پایان به سقف توکن خروجی رسید "
-                    "(NOTE_MAX_OUTPUT_TOKENS را افزایش دهید)."
-                )
-        unknown_reason = (
-            finish_reason_lower
-            if finish_reason_lower and finish_reason_lower not in OPENAI_COMPLETE_FINISH_REASONS
-            and finish_reason_lower not in OPENAI_BLOCKED_FINISH_REASONS
-            and native_reason_lower not in OPENAI_COMPLETE_FINISH_REASONS
-            else ""
-        )
-        if unknown_reason:
-            # "error"/"incomplete"/a future value: the provider did not report a
-            # normal end of the answer, so it must not be treated as complete.
-            raise LLMResponseError(
-                "پاسخ سرویس تولید جزوه با وضعیت پایان ناشناخته برگشت "
-                f"({_sanitize_error_text(unknown_reason)})."
-            )
+            self._raise_for_empty_answer(payload, message, blocked_reason)
+        _raise_for_unknown_openai_finish(finish_reason_lower, native_reason_lower)
         return text
+
+    def _raise_for_empty_answer(
+        self, payload: dict[str, Any], message: object, blocked_reason: str
+    ) -> None:
+        if blocked_reason:
+            raise _blocked_response_error(blocked_reason)
+        refusal = message.get("refusal") if isinstance(message, dict) else None
+        if isinstance(refusal, str) and refusal.strip():
+            raise LLMResponseError("پاسخ سرویس تولید جزوه مسدود شد (refusal).")
+        if self.is_reasoning_exhausted(payload):
+            raise _output_budget_error()
 
     def extract_usage(
         self, payload: dict[str, Any]
@@ -421,58 +472,21 @@ class GeminiDialect:
     def parse_response(self, payload: dict[str, Any]) -> str:
         candidates = payload.get("candidates")
         if not candidates:
-            feedback = payload.get("promptFeedback")
-            if isinstance(feedback, dict) and isinstance(feedback.get("blockReason"), str):
-                reason = _sanitize_error_text(feedback["blockReason"])
-                raise LLMResponseError(f"پاسخ سرویس تولید جزوه مسدود شد ({reason}).")
+            _raise_for_prompt_block(payload)
             raise LLMResponseError("پاسخ سرویس تولید جزوه خالی یا نامعتبر است.")
         first_candidate = candidates[0]
         if not isinstance(first_candidate, dict):
             raise TypeError("candidate is not a dict")
         finish_reason = str(first_candidate.get("finishReason") or "").strip().upper()
-        if finish_reason in GEMINI_BLOCKED_FINISH_REASONS:
-            raise LLMResponseError(
-                f"پاسخ سرویس تولید جزوه مسدود شد ({_sanitize_error_text(finish_reason)})."
-            )
-        if finish_reason in GEMINI_MALFORMED_FINISH_REASONS:
-            raise LLMResponseError(
-                f"پاسخ سرویس تولید جزوه ناقص یا نامعتبر بود ({_sanitize_error_text(finish_reason)})."
-            )
+        _raise_for_gemini_stop_reason(finish_reason)
         content_obj = first_candidate.get("content")
         if not isinstance(content_obj, dict) or not isinstance(
             content_obj.get("parts"), list
         ):
-            feedback = payload.get("promptFeedback")
-            if isinstance(feedback, dict) and isinstance(feedback.get("blockReason"), str):
-                reason = _sanitize_error_text(feedback["blockReason"])
-                raise LLMResponseError(f"پاسخ سرویس تولید جزوه مسدود شد ({reason}).")
-            if self.is_reasoning_exhausted(payload):
-                raise LLMOutputBudgetError(
-                    "پاسخ سرویس تولید جزوه پیش از پایان به سقف توکن خروجی رسید "
-                    "(NOTE_MAX_OUTPUT_TOKENS را افزایش دهید)."
-                )
-            if content_obj is None or (
-                isinstance(content_obj, dict) and "parts" not in content_obj
-            ):
-                raise LLMResponseError("پاسخ سرویس تولید جزوه خالی بود.")
-            raise KeyError("parts")
-        parts = content_obj["parts"]
-        answer_chunks: list[str] = []
-        saw_thought = False
-        for part in parts:
-            if not isinstance(part, dict):
-                continue
-            if part.get("thought") is True:
-                saw_thought = True
-                continue
-            if "text" in part and part.get("text") is not None:
-                answer_chunks.append(str(part.get("text", "")))
-        text = "".join(answer_chunks)
+            self._raise_for_missing_parts(payload, content_obj)
+        text, saw_thought = _gemini_answer_text(content_obj["parts"])
         if not text.strip() and (saw_thought or self.is_reasoning_exhausted(payload)):
-            raise LLMOutputBudgetError(
-                "پاسخ سرویس تولید جزوه پیش از پایان به سقف توکن خروجی رسید "
-                "(NOTE_MAX_OUTPUT_TOKENS را افزایش دهید)."
-            )
+            raise _output_budget_error()
         if (finish_reason and finish_reason not in GEMINI_COMPLETE_FINISH_REASONS
                 and finish_reason not in GEMINI_BLOCKED_FINISH_REASONS
                 and finish_reason not in GEMINI_MALFORMED_FINISH_REASONS
@@ -484,6 +498,16 @@ class GeminiDialect:
                 f"({_sanitize_error_text(finish_reason)})."
             )
         return text
+
+    def _raise_for_missing_parts(self, payload: dict[str, Any], content_obj: object) -> NoReturn:
+        _raise_for_prompt_block(payload)
+        if self.is_reasoning_exhausted(payload):
+            raise _output_budget_error()
+        if content_obj is None or (
+            isinstance(content_obj, dict) and "parts" not in content_obj
+        ):
+            raise LLMResponseError("پاسخ سرویس تولید جزوه خالی بود.")
+        raise KeyError("parts")
 
     def extract_usage(
         self, payload: dict[str, Any]
