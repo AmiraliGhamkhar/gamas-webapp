@@ -28,21 +28,24 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 
 @dataclass(frozen=True, slots=True)
 class EnvMode:
-    """Which environment is being read.
+    """Which entry point is reading the environment.
 
-    ``worker`` is the historical ``from_env`` behaviour; ``web`` is the same
-    parse followed by the web-only fatal validation (``from_web_env``). No
-    field is parsed differently between the two today; the flag exists so a
-    future web-only or worker-only default has a home that is not a search
-    through one 366-line function.
+    ``worker`` is the historical ``from_env`` behaviour. ``web`` is the same
+    parse followed by the web-only *fatal* validation (``from_web_env`` turns
+    every non-advisory diagnostic into a ``ValueError``).
+
+    No setting is parsed differently between the two today — both entry points
+    share ``from_env`` — so this is deliberately a single explicit flag rather
+    than a second parse path. It exists so that a future web-only or
+    worker-only default has one documented home.
     """
 
-    default_quiet: bool = False
+    web: bool = False
 
 
-#: The mode both entry points parse with. Constructed once, immutable.
-WORKER_ENV = EnvMode()
-WEB_ENV = EnvMode()
+#: The mode each entry point parses with. Constructed once, immutable.
+WORKER_ENV = EnvMode(web=False)
+WEB_ENV = EnvMode(web=True)
 
 
 class Primitives:

@@ -1,8 +1,12 @@
 # Cyclomatic complexity baseline (radon)
 #
-# Branch: refactor/phase-3-llm (Phase 1+2 + PR #21 extras + Phase 3 gamas/llm/ split).
+# Branch: refactor/phase-4-settings (Phase 1+2 + PR #21 + Phase 3 gamas/llm/
+# + Phase 4 gamas/settings/ split).
 # Phase 3 removed every gamas/llm entry (old gamas/llm.py: 8 D-or-worse,
 # max 98); no function in gamas/llm/ exceeds cyclomatic complexity 15.
+# Phase 4 removed the last gamas/config.py entry (normalize_note_base_url,
+# radon 26 -> 8 after decomposition); nothing in gamas/settings/ or
+# gamas/config.py exceeds cyclomatic complexity 15 either (max 13).
 # Generated with:   python -m radon cc gamas -s -n D        (radon 6.0.1)
 # Lists every function/method/class graded D or worse (complexity >= 21).
 #
@@ -22,8 +26,6 @@ gamas/artifact_validation.py
     F 265:0 inspect_review_html - F (43)
     F 387:0 validate_learning_html_artifact - E (39)
     F 137:0 _attribute_errors - D (24)
-gamas/config.py
-    F 683:0 normalize_note_base_url - D (26)
 gamas/db_billing.py
     M 322:4 BillingRepositoryMixin._reserve_locked - D (26)
 gamas/db_jobs.py
@@ -135,7 +137,11 @@ gamas/web/gateway.py
 gamas/web/routes/library.py
     F 57:0 _read_asset - D (30)
 
-# ruff C901 (max-complexity 15) findings at baseline:
+
+# Ruff C901 view (mccabe, max-complexity = 15; counts nested closures,
+# so it scores some functions higher than radon does).
+#   python -m ruff check . --select C901 --config 'lint.mccabe.max-complexity = 15'
+#
 # gamas/artifact_validation.py:265:5: C901 `inspect_review_html` is too complex (21 > 15)
 # gamas/artifact_validation.py:387:5: C901 `validate_learning_html_artifact` is too complex (24 > 15)
 # gamas/booklet/evidence/quality.py:55:5: C901 `validate_table` is too complex (16 > 15)

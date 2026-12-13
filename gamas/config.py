@@ -92,7 +92,7 @@ from .settings.constants import (
 )
 from .settings.domains import ALIASES, DomainViews
 from .settings.views import DomainFieldsMixin as DomainFields
-from .settings.primitives import PROJECT_DIR, EnvMode, Primitives
+from .settings.primitives import PROJECT_DIR, WORKER_ENV, EnvMode, Primitives
 from .settings.primitives import (
     _env,
     _env_bool,
@@ -598,7 +598,7 @@ def from_env(env_file: str | None = None) -> Settings:
             ", ".join(ignored),
         )
 
-    primitives = Primitives(EnvMode())
+    primitives = Primitives(WORKER_ENV)
     return settings_from_domains(
         auth=AuthSettings.from_env(primitives, primitives.mode),
         storage=StorageSettings.from_env(primitives, primitives.mode),
