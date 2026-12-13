@@ -504,3 +504,22 @@ def _adjust_rejected_request_param(
             if adjustment is not None:
                 return adjustment
     return None
+
+
+_STREAM_OPTIONS_MARKERS: tuple[str, ...] = ("stream_options", "include_usage")
+_STREAMING_UNSUPPORTED_MARKERS: tuple[str, ...] = (
+    "streaming is not supported",
+    "stream is not supported",
+    "streaming not supported",
+    "cannot stream",
+)
+
+
+def stream_options_rejected(err_lower: str) -> bool:
+    """The provider rejected ``stream_options`` (usage-in-stream) on a streamed request."""
+    return any(marker in err_lower for marker in _STREAM_OPTIONS_MARKERS)
+
+
+def streaming_rejected(err_lower: str) -> bool:
+    """The provider does not support streaming for this request."""
+    return any(marker in err_lower for marker in _STREAMING_UNSUPPORTED_MARKERS)
