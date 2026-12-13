@@ -8,6 +8,7 @@ the (paid) semantic verification route first.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Collection
 from typing import Iterator, Sequence
 
 from ...textnorm import normalize_for_compare
@@ -262,6 +263,53 @@ def _source_sentence_spans(source: str) -> tuple[tuple[str, tuple[int, int]], ..
         cursor = position + len(sentence)
     return tuple(spans)
 
+class _SourceSentences:
+    """Source sentences prepared for lexical overlap scoring."""
+
+    def __init__(self, source: str) -> None:
+        prepared = [(content_words(sentence), span) for sentence, span in _source_sentence_spans(source)]
+        self.prepared = [(words, span) for words, span in prepared if words]
+        self.postings: dict[str, list[int]] = {}
+        for index, (words, _span) in enumerate(self.prepared):
+            for word in words:
+                self.postings.setdefault(word, []).append(index)
+
+    def best_match(self, words: Collection[str]) -> tuple[float, tuple[int, int]]:
+        """Return the best shared-word ratio and the span that produced it."""
+        counts: dict[int, int] = {}
+        for word in words:
+            for index in self.postings.get(word, ()):
+                counts[index] = counts.get(index, 0) + 1
+        if not counts:
+            return 0.0, (0, 0)
+        best_index, count = min(counts.items(), key=lambda item: (-item[1], item[0]))
+        return count / len(words), self.prepared[best_index][1]
+
+
+def _unsupported_claim(
+    claim: str,
+    section_index: int,
+    field_path: str,
+    prepared: _SourceSentences,
+    minimum_ratio: float,
+) -> ClaimEvidence | None:
+    """Return the claim record when its vocabulary is absent from the source."""
+    words = content_words(claim)
+    if len(words) < MIN_CLAIM_WORDS or _is_meta_sentence(claim):
+        return None
+    best_ratio, best_span = prepared.best_match(words)
+    if best_ratio >= minimum_ratio:
+        return None
+    return ClaimEvidence(
+        span=best_span,
+        shared_ratio=best_ratio,
+        claim=claim,
+        section_index=section_index,
+        field=field_path,
+        risk=classify_claim_risk(claim),
+    )
+
+
 def prose_claim_evidence(
     source: str,
     notes: object,
@@ -288,43 +336,12 @@ def prose_claim_evidence(
     claims = tuple(_claim_sentences(notes))
     if not claims:
         return ()
-    spans = _source_sentence_spans(source)
-    if not spans:
+    prepared = _SourceSentences(source)
+    if not prepared.prepared:
         return ()
-    prepared = [
-        (content_words(sentence), span) for sentence, span in spans
-    ]
-    prepared = [(words, span) for words, span in prepared if words]
-    if not prepared:
-        return ()
-    postings: dict[str, list[int]] = {}
-    for index, (words, _span) in enumerate(prepared):
-        for word in words:
-            postings.setdefault(word, []).append(index)
     unsupported: list[ClaimEvidence] = []
     for claim, section_index, field_path in claims:
-        words = content_words(claim)
-        if len(words) < MIN_CLAIM_WORDS or _is_meta_sentence(claim):
-            continue
-        counts: dict[int, int] = {}
-        for word in words:
-            for index in postings.get(word, ()):
-                counts[index] = counts.get(index, 0) + 1
-        best_ratio = 0.0
-        best_span = (0, 0)
-        if counts:
-            best_index, count = min(counts.items(), key=lambda item: (-item[1], item[0]))
-            best_ratio = count / len(words)
-            best_span = prepared[best_index][1]
-        if best_ratio < minimum_ratio:
-            unsupported.append(
-                ClaimEvidence(
-                    span=best_span,
-                    shared_ratio=best_ratio,
-                    claim=claim,
-                    section_index=section_index,
-                    field=field_path,
-                    risk=classify_claim_risk(claim),
-                )
-            )
+        finding = _unsupported_claim(claim, section_index, field_path, prepared, minimum_ratio)
+        if finding is not None:
+            unsupported.append(finding)
     return tuple(unsupported)
