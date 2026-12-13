@@ -162,48 +162,70 @@ def _strings(value: object, name: str) -> list[str]:
     return value
 
 
-def validate_outline(payload: object, expected_ids: tuple[str, ...]) -> dict[str, Any]:
-    """Reject missing, duplicated, reordered or invented source-unit references."""
+_TOPIC_KEYS = frozenset({
+    "id", "title", "description", "source_unit_ids", "required_dimensions",
+    "key_terms", "important_numbers", "dependencies",
+})
+
+
+def _outline_header(payload: object) -> list[Any]:
+    """Validate the outline envelope and return its chapters."""
     if (not isinstance(payload, dict) or set(payload) != {"title", "chapters"}
             or not isinstance(payload.get("title"), str) or not payload["title"].strip()):
         raise ValueError("invalid outline title")
     chapters = payload.get("chapters")
     if not isinstance(chapters, list) or not chapters:
         raise ValueError("outline has no chapters")
+    return chapters
+
+
+def _chapter_topics(chapter: object, seen_chapters: set[str]) -> tuple[str, list[Any]]:
+    """Validate one chapter envelope and return its id and topics."""
+    if not isinstance(chapter, dict) or set(chapter) != {"id", "title", "topics"}:
+        raise ValueError("invalid outline chapter")
+    chapter_id, title, topics = chapter.get("id"), chapter.get("title"), chapter.get("topics")
+    if (not isinstance(chapter_id, str) or not chapter_id.strip() or chapter_id in seen_chapters
+            or not isinstance(title, str) or not title.strip() or not isinstance(topics, list) or not topics):
+        raise ValueError("invalid outline chapter fields")
+    seen_chapters.add(chapter_id)
+    return chapter_id, topics
+
+
+def _validated_topic(topic: object, seen_topics: set[str]) -> tuple[str, list[str]]:
+    """Validate one topic (including its dependencies) and return its source refs."""
+    if not isinstance(topic, dict) or set(topic) != _TOPIC_KEYS:
+        raise ValueError("invalid outline topic")
+    topic_id = topic.get("id")
+    if (not isinstance(topic_id, str) or not topic_id.strip() or topic_id in seen_topics
+            or not isinstance(topic.get("title"), str) or not topic["title"].strip()
+            or not isinstance(topic.get("description"), str) or not topic["description"].strip()):
+        raise ValueError("invalid outline topic fields")
+    refs = _strings(topic.get("source_unit_ids"), "source_unit_ids")
+    if not refs:
+        raise ValueError("outline topic has no source")
+    for name in ("required_dimensions", "key_terms", "important_numbers"):
+        _strings(topic.get(name), name)
+    dependencies = _strings(topic.get("dependencies"), "dependencies")
+    if any(dep not in seen_topics for dep in dependencies):
+        raise ValueError("outline dependency is not an earlier topic")
+    seen_topics.add(topic_id)
+    return topic_id, refs
+
+
+def validate_outline(payload: object, expected_ids: tuple[str, ...]) -> dict[str, Any]:
+    """Reject missing, duplicated, reordered or invented source-unit references."""
+    chapters = _outline_header(payload)
     seen_chapters: set[str] = set()
     seen_topics: set[str] = set()
     covered: list[str] = []
     for chapter in chapters:
-        if not isinstance(chapter, dict) or set(chapter) != {"id", "title", "topics"}:
-            raise ValueError("invalid outline chapter")
-        chapter_id, title, topics = chapter.get("id"), chapter.get("title"), chapter.get("topics")
-        if (not isinstance(chapter_id, str) or not chapter_id.strip() or chapter_id in seen_chapters
-                or not isinstance(title, str) or not title.strip() or not isinstance(topics, list) or not topics):
-            raise ValueError("invalid outline chapter fields")
-        seen_chapters.add(chapter_id)
+        _, topics = _chapter_topics(chapter, seen_chapters)
         for topic in topics:
-            if (not isinstance(topic, dict) or set(topic) != {
-                "id", "title", "description", "source_unit_ids", "required_dimensions",
-                "key_terms", "important_numbers", "dependencies",
-            }):
-                raise ValueError("invalid outline topic")
-            topic_id = topic.get("id")
-            if (not isinstance(topic_id, str) or not topic_id.strip() or topic_id in seen_topics
-                    or not isinstance(topic.get("title"), str) or not topic["title"].strip()
-                    or not isinstance(topic.get("description"), str) or not topic["description"].strip()):
-                raise ValueError("invalid outline topic fields")
-            refs = _strings(topic.get("source_unit_ids"), "source_unit_ids")
-            if not refs:
-                raise ValueError("outline topic has no source")
-            for name in ("required_dimensions", "key_terms", "important_numbers"):
-                _strings(topic.get(name), name)
-            dependencies = _strings(topic.get("dependencies"), "dependencies")
-            if any(dep not in seen_topics for dep in dependencies):
-                raise ValueError("outline dependency is not an earlier topic")
-            seen_topics.add(topic_id)
+            _, refs = _validated_topic(topic, seen_topics)
             covered.extend(refs)
     if tuple(covered) != expected_ids:
         raise ValueError("outline does not cover source units exactly once in order")
+    assert isinstance(payload, dict)  # narrowed by _outline_header
     return payload
 
 
