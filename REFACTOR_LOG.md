@@ -369,15 +369,15 @@ dialect, not a provider.
 
 | Function | Before | After |
 | --- | ---: | ---: |
-| `_adjust_rejected_request_param` | 98 | 3 (largest rule: 11) |
+| `_adjust_rejected_request_param` | 98 | 4 (largest rule: 11) |
 | `_error_from_payload` | 58 | 3 (largest helper: `_is_auth_failure` 9) |
-| `_complete_on_route` | 57 | 7 |
-| `_complete_streaming_on_route` | 53 | 2 |
-| `_dispatch_across_routes` | 40 | 7 |
+| `_complete_on_route` | 57 | 8 |
+| `_complete_streaming_on_route` | 53 | 7 |
+| `_dispatch_across_routes` | 40 | 10 |
 | `GeminiDialect.parse_response` | 29 | 14 |
-| `OpenAIDialect.parse_response` | 26 | 7 |
+| `OpenAIDialect.parse_response` | 26 | 8 |
 | `extract_json_object` | 21 | 7 |
-| `_parse_sse_line` | 16 | 4 |
+| `_parse_sse_line` | 16 | 5 |
 
 Repository-wide: ruff C901 findings 56 → 48; radon D-or-worse entries 85 → 77
 (`docs/quality/complexity-baseline.txt` regenerated).
