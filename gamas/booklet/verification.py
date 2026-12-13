@@ -1959,67 +1959,166 @@ def _keep_table(table: n.NoteTable, position: int, findings: Sequence[_Finding],
     return replace(table, rows=remaining) if remaining else None
 
 
-def _localize_unsafe(notes: n.StructuredNotes, check: _Check, source: _Source, *, strict: bool, fallback: bool
-                     ) -> tuple[n.StructuredNotes, list[VerificationIssue]]:
+def _removed_issue(issue: VerificationIssue, code: str, severity: str, description: str) -> VerificationIssue:
+    """Describe content withheld by localization, reusing the finding identity."""
+    return replace(issue, code=code, severity=severity, description=description)
+
+
+def _critical_by_index(check: _Check) -> dict[int, list[_Finding]]:
+    """Findings that block delivery, grouped by section index."""
     by_index: dict[int, list[_Finding]] = defaultdict(list)
     for finding in check.findings:
-        if finding.index is not None and (finding.issue.severity == "critical" or finding.issue.code == "semantic_contradiction"):
+        if finding.index is not None and (
+            finding.issue.severity == "critical" or finding.issue.code == "semantic_contradiction"
+        ):
             by_index[finding.index].append(finding)
-    broken_refs = {f.index: f.issue for f in check.findings if f.index is not None and f.issue.code == "broken_reference"}
-    sections = []
+    return by_index
+
+
+def _repair_references(section: n.NoteSection, source: _Source) -> tuple[n.NoteSection, bool]:
+    """Drop source references the verifier cannot resolve."""
+    scope = source.scope(section)
+    refs = tuple(ref for ref in section.source_block_ids if ref in source.blocks)
+    locators = tuple(
+        label for label in section.source_locators if source.valid_locator(label, scope)
+    )
+    if refs == section.source_block_ids and locators == section.source_locators:
+        return section, False
+    return replace(section, source_block_ids=refs, source_locators=locators), True
+
+
+def _local_source_recovery(section: n.NoteSection, source: _Source) -> n.NoteSection | None:
+    """Rebuild an emptied section from its own source, without touching siblings."""
+    scope = source.scope(section)
+    if not scope.refs or not n.instructional_source_text(scope.text).strip():
+        return None
+    try:
+        extract = n.deterministic_fallback_notes(scope.text)
+    except n.StructuringError:
+        return None
+    return replace(
+        section,
+        heading=section.heading or extract.sections[0].heading,
+        paragraphs=tuple(p for item in extract.sections for p in item.paragraphs),
+    )
+
+
+def _localize_section(
+    index: int,
+    section: n.NoteSection,
+    *,
+    by_index: dict[int, list[_Finding]],
+    broken_refs: dict[int, VerificationIssue],
+    source: _Source,
+    fallback: bool,
+) -> tuple[n.NoteSection | None, list[VerificationIssue]]:
+    """Withhold one section's unsafe content and record what was withheld."""
+    removed: list[VerificationIssue] = []
+    candidate = _remove_bad_items(section, by_index[index]) if index in by_index else section
+    if candidate != section:
+        removed.append(_removed_issue(
+            by_index[index][0].issue, "removed_unverified_content", "high",
+            "Uncorrected content was withheld from this section; surrounding sections were retained.",
+        ))
+    if index in broken_refs:
+        candidate, changed = _repair_references(candidate, source)
+        if changed:
+            removed.append(_removed_issue(
+                broken_refs[index], "removed_broken_reference",
+                broken_refs[index].severity,
+                "An invalid source reference was withheld; the section was retained.",
+            ))
+    if not candidate.has_content and index in by_index and fallback:
+        recovered = _local_source_recovery(candidate, source)
+        if recovered is not None:
+            candidate = recovered
+            removed.append(_removed_issue(
+                by_index[index][0].issue, "source_node_fallback", "high",
+                "The affected section was recovered from its local source, without changing siblings.",
+            ))
+    return (candidate if candidate.has_content else None), removed
+
+
+def _strict_localization(
+    result: n.StructuredNotes, source: _Source
+) -> tuple[n.StructuredNotes, list[VerificationIssue]]:
+    """Apply the strict source gate and the established scrubber."""
+    removed: list[VerificationIssue] = []
+    gated, audit = n.gate_notes(result, source.text, strict=True)
+    if gated != result:
+        removed.append(_issue(
+            "removed_unverified_content", "medium",
+            "The source gate removed unsupported optional content.",
+        ).issue)
+    # Residual global metadata and signals use the established scrubber.
+    if n.safety_failure(audit):
+        gated, count = n.scrub_unsupported_content(
+            gated, audit, source=n.instructional_source_text(source.text)
+        )
+        if count:
+            removed.append(_issue(
+                "removed_unverified_content", "high",
+                "Uncorrected unsupported statements were withheld.",
+            ).issue)
+    return gated, removed
+
+
+def _direct_localization(
+    result: n.StructuredNotes, check: _Check, source: _Source
+) -> tuple[n.StructuredNotes, list[VerificationIssue]]:
+    """Scrub the hard global findings direct mode refuses to deliver."""
+    # Direct mode still forbids unsupported measurements/dates and clear
+    # unsafe instructions in global metadata, not just in node bodies.
+    audit = check.audit
+    hard_numbers = tuple(signal for signal in audit.audit.fabricated if _is_measurement(signal))
+    clinical_claims = tuple(
+        claim for claim in audit.unsupported_claims
+        if claim.section_index < 0 and claim.risk == "high" and _CLINICAL_ACTION.search(claim.claim)
+    )
+    result, count = n.scrub_unsupported_content(
+        result,
+        replace(
+            audit, audit=replace(audit.audit, fabricated=hard_numbers),
+            unsupported_claims=clinical_claims,
+        ),
+        source=n.instructional_source_text(source.text),
+    )
+    removed: list[VerificationIssue] = []
+    if count:
+        removed.append(_issue(
+            "removed_unverified_content", "high", "Unverified booklet metadata was withheld.",
+        ).issue)
+    return result, removed
+
+
+def _localize_unsafe(notes: n.StructuredNotes, check: _Check, source: _Source, *, strict: bool, fallback: bool
+                     ) -> tuple[n.StructuredNotes, list[VerificationIssue]]:
+    by_index = _critical_by_index(check)
+    broken_refs = {
+        f.index: f.issue for f in check.findings
+        if f.index is not None and f.issue.code == "broken_reference"
+    }
+    sections: list[n.NoteSection] = []
     removed: list[VerificationIssue] = []
     for index, section in enumerate(notes.sections):
-        candidate = _remove_bad_items(section, by_index[index]) if index in by_index else section
-        if candidate != section:
-            issue = by_index[index][0].issue
-            removed.append(replace(issue, code="removed_unverified_content", severity="high",
-                                   description="Uncorrected content was withheld from this section; surrounding sections were retained."))
-        if index in broken_refs:
-            scope = source.scope(candidate)
-            refs = tuple(ref for ref in candidate.source_block_ids if ref in source.blocks)
-            locators = tuple(label for label in candidate.source_locators if source.valid_locator(label, scope))
-            if refs != candidate.source_block_ids or locators != candidate.source_locators:
-                candidate = replace(candidate, source_block_ids=refs, source_locators=locators)
-                removed.append(replace(broken_refs[index], code="removed_broken_reference",
-                                       description="An invalid source reference was withheld; the section was retained."))
-        if not candidate.has_content and index in by_index and fallback:
-            scope = source.scope(candidate)
-            if scope.refs and n.instructional_source_text(scope.text).strip():
-                try:
-                    extract = n.deterministic_fallback_notes(scope.text)
-                except n.StructuringError:
-                    pass
-                else:
-                    candidate = replace(candidate, heading=candidate.heading or extract.sections[0].heading,
-                                        paragraphs=tuple(p for item in extract.sections for p in item.paragraphs))
-                    removed.append(replace(by_index[index][0].issue, code="source_node_fallback", severity="high",
-                                           description="The affected section was recovered from its local source, without changing siblings."))
-        if candidate.has_content:
+        candidate, section_removed = _localize_section(
+            index, section, by_index=by_index, broken_refs=broken_refs,
+            source=source, fallback=fallback,
+        )
+        removed.extend(section_removed)
+        if candidate is not None:
             sections.append(candidate)
-    result = replace(notes, sections=tuple(sections), quality_state=(n.QUALITY_RECOVERED
-                     if any(issue.code == "source_node_fallback" for issue in removed) else notes.quality_state))
+    result = replace(notes, sections=tuple(sections), quality_state=(
+        n.QUALITY_RECOVERED
+        if any(issue.code == "source_node_fallback" for issue in removed)
+        else notes.quality_state
+    ))
     if strict:
-        gated, audit = n.gate_notes(result, source.text, strict=True)
-        if gated != result:
-            removed.append(_issue("removed_unverified_content", "medium", "The source gate removed unsupported optional content.").issue)
-        # Residual global metadata and signals use the established scrubber.
-        if n.safety_failure(audit):
-            gated, count = n.scrub_unsupported_content(gated, audit, source=n.instructional_source_text(source.text))
-            if count:
-                removed.append(_issue("removed_unverified_content", "high", "Uncorrected unsupported statements were withheld.").issue)
-        result = gated
+        result, strict_removed = _strict_localization(result, source)
+        removed.extend(strict_removed)
     elif any(f.index is None and f.issue.severity == "critical" for f in check.findings):
-        # Direct mode still forbids unsupported measurements/dates and clear
-        # unsafe instructions in global metadata, not just in node bodies.
-        audit = check.audit
-        hard_numbers = tuple(signal for signal in audit.audit.fabricated if _is_measurement(signal))
-        clinical_claims = tuple(claim for claim in audit.unsupported_claims if claim.section_index < 0
-                                and claim.risk == "high" and _CLINICAL_ACTION.search(claim.claim))
-        result, count = n.scrub_unsupported_content(result, replace(
-            audit, audit=replace(audit.audit, fabricated=hard_numbers), unsupported_claims=clinical_claims,
-        ), source=n.instructional_source_text(source.text))
-        if count:
-            removed.append(_issue("removed_unverified_content", "high", "Unverified booklet metadata was withheld.").issue)
+        result, direct_removed = _direct_localization(result, check, source)
+        removed.extend(direct_removed)
     return result, removed
 
 
