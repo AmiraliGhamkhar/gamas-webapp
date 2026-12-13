@@ -6,7 +6,7 @@ from datetime import timedelta
 import logging
 from typing import Any
 
-from .db_core import DatabaseCore, TicketStateError, _rows, iso
+from .db_core import TicketStateError, _rows, iso
 from .metrics import METRICS
 
 logger = logging.getLogger("gamas.db.support")
@@ -21,8 +21,18 @@ class TicketLimitError(RuntimeError):
         super().__init__(reason)
 
 
-class SupportRepositoryMixin(DatabaseCore):
+class SupportRepository:
     """Single-responsibility persistence slice for user/admin support tickets."""
+
+    def __init__(self, core: Any) -> None:
+        """Bind this slice to the shared core and its siblings.
+
+        The core supplies the connection, the ``BEGIN IMMEDIATE``
+        transaction, the write lock and the clock; sibling repositories
+        are injected so this module never reaches for the composed
+        facade.
+        """
+        self._core = core
 
     SUPPORT_CATEGORIES = ("payment", "technical", "subscription", "other")
     SUPPORT_SUBJECT_MAX = 400
@@ -88,11 +98,11 @@ class SupportRepositoryMixin(DatabaseCore):
             if not 1 <= len(initial_message) <= self.SUPPORT_MESSAGE_MAX:
                 raise ValueError("message length out of range")
         status = self._transition("create", None)
-        async with self._transaction():
-            now_dt = self._now()
+        async with self._core._transaction():
+            now_dt = self._core._now()
             now = iso(now_dt)
             rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT COUNT(*) FROM support_tickets WHERE user_id = ? "
                 "AND status IN ('open', 'awaiting_admin', 'awaiting_user')",
                 (user_id,),
@@ -103,18 +113,18 @@ class SupportRepositoryMixin(DatabaseCore):
             if cooldown_seconds > 0:
                 cutoff = iso(now_dt - timedelta(seconds=cooldown_seconds))
                 recent = await _rows(
-                    self.db,
+                    self._core.db,
                     "SELECT 1 FROM support_tickets WHERE user_id = ? AND created_at > ? LIMIT 1",
                     (user_id, cutoff),
                 )
                 if recent:
                     METRICS.record_support_ticket_denial()
                     raise TicketLimitError("cooldown", int(cooldown_seconds))
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT INTO support_ticket_seq DEFAULT VALUES"
             )
             public_id = self._ticket_public_id(int(cursor.lastrowid or 0))
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT INTO support_tickets(public_ticket_id, user_id, category, subject, "
                 "status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (public_id, user_id, category, subject, status, now, now),
@@ -122,13 +132,13 @@ class SupportRepositoryMixin(DatabaseCore):
             ticket_id = int(cursor.lastrowid or 0)
             if initial_message is not None:
                 target = self._transition("user_message", status)
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO support_messages(ticket_id, sender_id, sender_role, "
                     "message_text, telegram_message_id, created_at) "
                     "VALUES (?, ?, 'user', ?, NULL, ?)",
                     (ticket_id, user_id, initial_message, now),
                 )
-                await self.db.execute(
+                await self._core.db.execute(
                     "UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?",
                     (target, now, ticket_id),
                 )
@@ -154,7 +164,7 @@ class SupportRepositoryMixin(DatabaseCore):
 
     async def get_ticket(self, ticket_id: int) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT * FROM support_tickets WHERE id = ?",
             (ticket_id,),
         )
@@ -164,7 +174,7 @@ class SupportRepositoryMixin(DatabaseCore):
         self, user_id: int, limit: int = 10, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT * FROM support_tickets WHERE user_id = ? "
             "ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
             (user_id, limit, offset),
@@ -189,7 +199,7 @@ class SupportRepositoryMixin(DatabaseCore):
             clause += " AND category = ?"
             params.append(category)
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT * FROM support_tickets WHERE {clause} "
             "ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
             (*params, limit, offset),
@@ -198,7 +208,7 @@ class SupportRepositoryMixin(DatabaseCore):
 
     async def count_tickets_by_status(self) -> dict[str, int]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT status, COUNT(*) FROM support_tickets GROUP BY status",
         )
         return {row[0]: int(row[1]) for row in rows}
@@ -215,10 +225,10 @@ class SupportRepositoryMixin(DatabaseCore):
         message_text = message_text.strip()
         if not 1 <= len(message_text) <= self.SUPPORT_MESSAGE_MAX:
             raise ValueError("message length out of range")
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT user_id, status FROM support_tickets WHERE id = ?",
                 (ticket_id,),
             )
@@ -229,13 +239,13 @@ class SupportRepositoryMixin(DatabaseCore):
                 raise PermissionError("user cannot write to another user's ticket")
             event = "user_message" if sender_role == "user" else "admin_message"
             target = self._transition(event, current)
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT INTO support_messages(ticket_id, sender_id, sender_role, message_text, "
                 "telegram_message_id, created_at) VALUES (?, ?, ?, ?, NULL, ?)",
                 (ticket_id, sender_id, sender_role, message_text, now),
             )
             message_id = int(cursor.lastrowid or 0)
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?",
                 (target, now, ticket_id),
             )
@@ -261,7 +271,7 @@ class SupportRepositoryMixin(DatabaseCore):
         self, ticket_id: int, *, limit: int = 6, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT * FROM (SELECT * FROM support_messages WHERE ticket_id = ? "
             "ORDER BY id DESC LIMIT ? OFFSET ?) ORDER BY id ASC",
             (ticket_id, limit, offset),
@@ -270,7 +280,7 @@ class SupportRepositoryMixin(DatabaseCore):
 
     async def count_ticket_messages(self, ticket_id: int) -> int:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM support_messages WHERE ticket_id = ?",
             (ticket_id,),
         )
@@ -279,10 +289,10 @@ class SupportRepositoryMixin(DatabaseCore):
     async def close_ticket(
         self, ticket_id: int, actor_id: int, *, admin: bool
     ) -> bool:
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT user_id, status FROM support_tickets WHERE id = ?",
                 (ticket_id,),
             )
@@ -294,12 +304,12 @@ class SupportRepositoryMixin(DatabaseCore):
             if current == "closed":
                 return False
             target = self._transition("close", current)
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE support_tickets SET status = ?, closed_at = ?, updated_at = ? WHERE id = ?",
                 (target, now, now, ticket_id),
             )
             if admin:
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
                     "VALUES (?, 'ticket_closed', ?, ?, ?)",
                     (actor_id, f"ticket:{ticket_id}", owner_id, now),
@@ -316,10 +326,10 @@ class SupportRepositoryMixin(DatabaseCore):
     async def reopen_ticket(
         self, ticket_id: int, actor_id: int, *, admin: bool
     ) -> bool:
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT user_id, status FROM support_tickets WHERE id = ?",
                 (ticket_id,),
             )
@@ -331,12 +341,12 @@ class SupportRepositoryMixin(DatabaseCore):
             if current != "closed":
                 return False
             target = self._transition("reopen", current)
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE support_tickets SET status = ?, closed_at = NULL, updated_at = ? WHERE id = ?",
                 (target, now, ticket_id),
             )
             if admin:
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
                     "VALUES (?, 'ticket_reopened', ?, ?, ?)",
                     (actor_id, f"ticket:{ticket_id}", owner_id, now),
@@ -349,3 +359,7 @@ class SupportRepositoryMixin(DatabaseCore):
             target,
         )
         return True
+
+
+#: Backwards-compatible alias for the pre-Phase-5 mixin name.
+SupportRepositoryMixin = SupportRepository

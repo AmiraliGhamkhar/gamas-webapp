@@ -603,3 +603,228 @@ under the ruff limit because ruff does not score it the way radon does.
 6. **`.env.example` inventory is grepped.** The consistency test reads source
    text, so renaming a reader method (e.g. `primitives.env_int`) must keep the
    `NAME` as the first string argument; the `\b` guard makes that explicit.
+
+# PHASE 5 — DB mixins replaced by repositories behind a compatibility facade
+
+Branch `refactor/phase-5-repositories` (from `a8f0b7e` = merged Phase 4 `main`).
+Behaviour-preserving: no change to HTTP routes, status codes, response bodies,
+env vars, DB schema, SQL semantics, ledger/wallet, identity, auth/OTP/session
+semantics, or transaction boundaries. `migrations/` was not touched.
+
+Characterization tests were committed **before** any production change
+(`1778cd3`). Then the eight non-ledger slices and the facade landed together
+(`ae64455`), then the ledger slice alone (`72e450a`) together with the three
+tests whose patch targets it moved (`9d23a42`), then this log (`a5db98a`).
+
+The slice moves could not be split into one commit per domain while keeping
+every commit green: the modules are a mutually-recursive composition, so the
+package cannot import until a facade delegates for the extracted slices *and*
+the not-yet-extracted ones. Rather than leave seven commits that fail at import,
+the split follows the property that matters for review — **billing, the only
+slice that mints or destroys credit, moves alone in its own passing commit** —
+and the log records the per-domain map instead.
+
+Every commit in the series was checked out and run on its own; each is green
+(2728 passed, 652 subtests, 0 failed).
+
+## Baseline vs. result
+
+| Gate | Baseline (`a8f0b7e`) | Phase 5 final |
+| --- | --- | --- |
+| `python -m pytest -q` | **2700 passed, 652 subtests** | **2728 passed, 652 subtests, 0 failed** |
+| failing tests | none | **none** (failure set ⊆ baseline; empty both times) |
+| `ruff check .` | clean | clean |
+| `mypy` | clean (173 files) | clean (173 files) |
+| `scripts.sync_requirements --check` | up to date | up to date |
+| radon D-or-worse | 76 | **76** (scores unchanged) |
+| ruff C901 (mccabe 15) | 48 | **48** |
+
++28 tests: 7 in `tests/test_phase5_facade_surface.py`, 21 in
+`tests/test_phase5_ledger_characterization.py`. The known sandbox-only failures
+(Typst/PDF rendering, zarinpal/zibal `PaymentGatewayAdapterTests`) did not
+reproduce here, so both runs are fully green and the final set is empty.
+
+## What the old composition actually was
+
+`gamas/db.py` declared:
+
+```python
+class Database(ReferralsRepositoryMixin, LibraryRepositoryMixin,
+               DocumentsRepositoryMixin, LearningRepositoryMixin,
+               PaymentsRepositoryMixin, SupportRepositoryMixin,
+               ReportingRepositoryMixin, UsersRepositoryMixin,
+               BillingRepositoryMixin, DatabaseCore): ...
+```
+
+187 methods across the nine mixins (200 including `DatabaseCore`'s own), all
+descending from `DatabaseCore`.
+A static pass over the AST (not grep) found the composition was thinner than it
+looked — only four cross-slice calls and one name collision, but the collision
+and three of the seams were load-bearing:
+
+| Cross-slice reference | Old resolution | Phase 5 |
+| --- | --- | --- |
+| `Users.list_users` → `_refresh_balance_locked` | annotation-only declaration, satisfied by Billing via the MRO | injected `BillingRepository` |
+| `Learning.quiz_create_session` → `_finalize_free_use_locked` / `_finalize_learning_charge_locked` | MRO (Users / Billing) | injected users + billing |
+| `Reporting.recover_interrupted` → `reconcile_orphaned_reservations` | MRO (Billing) | injected billing |
+| `Reporting.stats` → `count_users` | MRO (Users) | injected users |
+| `_credit_referral_for_payment` | **defined twice**: Payments raised `NotImplementedError`, Referrals overrode it by MRO order | Payments declares the explicit referrals dependency; the stub is gone |
+
+`LearningRepositoryMixin` also inherited `UsersRepositoryMixin` and
+`BillingRepositoryMixin`, and `ReportingRepositoryMixin` inherited
+`UsersRepositoryMixin`, purely to obtain those bodies.
+
+## Mixin → repository map
+
+| Module | Old class | New class | Methods | Injected siblings |
+| --- | --- | ---: | --- |
+| `gamas/db_users.py` | `UsersRepositoryMixin` | `UsersRepository` | 24 | billing |
+| `gamas/db_library.py` | `LibraryRepositoryMixin` | `LibraryRepository` | 44 | — |
+| `gamas/db_documents.py` | `DocumentsRepositoryMixin` | `DocumentsRepository` | 9 | — |
+| `gamas/db_learning.py` | `LearningRepositoryMixin` | `LearningRepository` | 7 | users, billing |
+| `gamas/db_billing.py` | `BillingRepositoryMixin` | `BillingRepository` | 35 | — |
+| `gamas/db_payments.py` | `PaymentsRepositoryMixin` | `PaymentsRepository` | 34 | referrals |
+| `gamas/db_support.py` | `SupportRepositoryMixin` | `SupportRepository` | 12 | — |
+| `gamas/db_reporting.py` | `ReportingRepositoryMixin` | `ReportingRepository` | 15 | users, billing, documents, library |
+| `gamas/db_referrals.py` | `ReferralsRepositoryMixin` | `ReferralsRepository` | 7 | — |
+
+Every old name is still importable
+(`UsersRepositoryMixin = UsersRepository`, …), so external imports and the
+repository's own documentation references keep working.
+
+## Facade strategy
+
+`Database` now owns one instance of each repository, constructed eagerly in
+dependency order and wired by `__init__`, and delegates to it.
+
+* **Signatures.** Every delegator is generated from the live signature of the
+  method it forwards to, including `*` keyword-only markers and defaults. A
+  frozen table of all **197** pre-refactor callables is compared
+  method-by-method in `test_every_signature_matches_the_pre_refactor_facade`,
+  and the full attribute surface (226 names) in
+  `test_facade_exposes_every_pre_refactor_attribute` /
+  `test_facade_adds_no_accidental_attributes`.
+* **`__getattr__` fallback is not used.** Every method is spelled out. That is
+  deliberately verbose, because `dir()`, `inspect` and mypy all see real
+  methods — a `__getattr__` facade would have made the surface untestable.
+* **Domain class constants** (`_PAYMENT_COLUMNS`, `USER_REFERENCE_COLUMNS`,
+  `REFERENCE_LINKS`, `DELIVERED_STATUSES`, `UNDELIVERED_STATUSES`,
+  `REPORT_SERIES_MAX_DAYS`, `SUPPORT_*`, `FREE_USE_COLUMNS`,
+  `FREE_CLAIM_COLUMNS`) stay on the facade, aliased to the repository values,
+  because they were reachable class attributes before.
+
+### The three seams that needed real work
+
+These are the places where the refactor could have changed behaviour, and none
+of them is visible from a simple "move the method" pass:
+
+1. **`_transaction()` calls back into the object.** `DatabaseCore._transaction`
+   flushes the dirty balance cache before commit via
+   `self._flush_balance_dirty_locked(500)`. Under the old MRO that resolved to
+   the *billing mixin on the same object*; the body is still billing's (it must
+   run inside the transaction `_transaction` owns). The facade therefore
+   overrides `_flush_balance_dirty_locked` and forwards to the billing slice.
+   Had I instead let `BillingRepository` override it, `Database` (whose base is
+   `DatabaseCore`) would have called the core's no-op stub and balances would
+   have silently stopped refreshing.
+2. **`connect()` calls five overridable hooks.** `DatabaseCore.connect` invokes
+   `user_reference_integrity()`, `_backfill_allocations()`,
+   `_backfill_user_balances()`, `_check_user_balances()` and
+   `_backfill_failed_transcript_status_locked()`. Reporting and billing
+   implemented them; the facade now overrides all five to delegate. Missing one
+   would have disabled a startup integrity check or backfill without any error.
+3. **`_balances_ready` / `_read_db` are core state, not slice state.** The
+   billing slice reads `self._balances_ready` and `self._read_db`; the codemod
+   rewrote those reads to `self._core.*` so `connect()`/`close()` toggling the
+   core flag stays visible to billing. Caching a copy on the slice would have
+   been a stale read.
+
+Two smaller items: `JobRepository(self)` inside reporting had to become
+`JobRepository(self._core)` (it wants the core, not the facade), and
+`ReportingRepository` now receives documents/library so its data-retention path
+keeps the same lookups.
+
+## Ledger safety evidence
+
+`tests/test_phase5_ledger_characterization.py` (21 tests) was written and
+committed against the **unmodified** code (`1778cd3`) and passes unchanged
+after the move. It pins:
+
+* balance after credit, after debit, and after expiry; balance cache equals a
+  from-scratch lot recomputation;
+* debit consumes the soonest-expiring lot first;
+* insufficient balance raises and leaves no ledger row;
+* **double spend**: five concurrent 400s against 1000 credits yield exactly two
+  successes and 200 seconds left;
+* a second reservation for the same submission is a no-op (one hold row);
+* settlement clamps measured > reserved and runs exactly once;
+* releasing a hold returns the balance;
+* **idempotent replay**: two refunds for one learning `operation_id` credit
+  once (`True` then `False`); unknown operation ids are no-ops;
+  `recover_pending_learning_charges` refunds each pending charge once;
+* **refund paths**: replaying a refund returns the *same* ledger id; a refund
+  inherits the earliest contributing expiry; >100 % refunds, refunds without
+  the original debit id, and refunds of a credit row are all rejected; the
+  `ledger_refunds` audit link is written;
+* **rollback**: an exception mid-`_transaction` leaves no partial ledger,
+  hold-or-allocation rows, and the balance cache still equals lot
+  recomputation; a failed reservation rolls back both the hold and its
+  allocations.
+
+Byte-identity of SQL is enforced structurally rather than by review: a
+generated table holds the SHA-256 of the SQL literals of all 252 SQL-bearing
+functions, and `test_sql_text_is_byte_identical` /
+`test_sql_digest_covers_every_sql_bearing_function` fail on any edit, including
+whitespace, and also fail if a function gains or loses SQL without the table
+being updated in the same commit.
+
+I also verified the move by diffing the extracted SQL literals of all nine
+modules against `a8f0b7e`: **359 literals, identical in every module**.
+
+Transaction boundaries, isolation and locking are untouched because the
+repositories never open their own transaction — they still call
+`self._core._transaction()`, so `BEGIN IMMEDIATE`, the single `_write_lock`, the
+7 transaction retries, the 6 lock backoffs, the balance flush before commit and
+the `BaseException` rollback are the same code path as before. Reads still go
+through `_rows()` (with its transient-lock retry and `METRICS.record_db_error`
+accounting) on `read_db`, the `query_only` connection.
+
+## Risks
+
+1. **The facade is wide by design.** 226 attributes, ~180 of them generated
+   delegators. It is boring but mechanical, and the frozen-surface and
+   frozen-signature tests make any drift loud. The real win is that each
+   repository is now independently constructible and testable.
+2. **Delegation instead of inheritance means no implicit override.** The old
+   `_credit_referral_for_payment` collision was resolved by MRO order; it is now
+   an explicit constructor argument. This is safer, but a future slice that
+   calls back into the facade rather than into an injected sibling would
+   reintroduce the coupling silently — the composition is deliberately
+   constructor-only so that shows up in review.
+3. **`_flush_balance_dirty_locked` is the one place the facade is on the write
+   path.** If a future slice gains its own pre-commit hook, the same
+   forward-and-place-in-transaction reasoning applies; it is documented in the
+   method and pinned by the balance-cache tests.
+4. **Tests patched the composed object.** Three tests patched `_credit_lots` /
+   `_refund_debit_locked` on the database object; those bodies now live on the
+   billing slice, so the patch target moved (`9d23a42`, inside the ledger commit). No assertion changed.
+5. **Line numbers in `docs/quality/complexity-baseline.txt` drift** because each
+   module gained a constructor. Complexity *scores* are identical; the file was
+   regenerated and diffed to prove it.
+6. **`gamas/db.py` grew** (facade + explicit delegators). Line count is the
+   price of keeping signatures visible to `dir()`, `inspect` and mypy instead of
+   a `__getattr__` shortcut.
+
+## Uncertain / worth a reviewer's eye
+
+* `ReportingRepository.recover_interrupted` relies on billing's
+  `reconcile_orphaned_reservations`, which opens its own `BEGIN IMMEDIATE`
+  *after* `recover_interrupted` has exited its own transaction. That nesting
+  order is unchanged, but it is the one place two slices participate in
+  consecutive transactions and a reviewer should confirm the intent.
+* The `sqlite3`/`aiosqlite` type imports in `gamas/db.py` exist only because
+  generated delegators reproduce the annotations of the methods they forward to.
+  They are type-only and have no runtime effect.
+* `UsersRepository` keeps the `FREE_USE_COLUMNS` / `FREE_CLAIM_COLUMNS` dicts as
+  *class* attributes (the facade aliases them). They are read-only maps, but a
+  future mutation would now be visible through two names.
