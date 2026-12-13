@@ -3,8 +3,8 @@
 ``make_wsgi_app`` is the single production entry point. The real work lives in
 the :mod:`gamas.web` package; this module only preserves the historic import
 surface (``make_wsgi_app``, ``from_web_env``, ``_env_file_stamp``,
-``_env_settings_cache``, the per-IP budget constants) that the deployment and
-the test suite patch.
+``_env_settings_cache``, the per-IP budget constants and the security-header
+helpers) that the deployment and the test suite import or patch.
 """
 
 from __future__ import annotations
@@ -20,6 +20,24 @@ from .config import PROJECT_DIR, Settings, from_web_env
 # must go through the functions below and never a private alias.
 from .web.deps import AppDependencies
 from .web.app import build_app
+from .web.security_headers import (
+    HSTS_VALUE,
+    SPA_CONTENT_SECURITY_POLICY,
+    apply_security_headers,
+    with_security_headers,
+)
+
+__all__ = [
+    "AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE",
+    "AUTH_OTP_POSTS_PER_IP_PER_MINUTE",
+    "HSTS_VALUE",
+    "SPA_CONTENT_SECURITY_POLICY",
+    "AppDependencies",
+    "apply_security_headers",
+    "from_web_env",
+    "make_wsgi_app",
+    "with_security_headers",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -101,4 +119,4 @@ def make_wsgi_app(
         pay_gateway=pay_gateway,
         settings_resolver=_cached_env_settings,
     )
-    return build_app(deps)
+    return with_security_headers(build_app(deps))
