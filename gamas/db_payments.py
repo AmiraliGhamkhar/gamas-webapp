@@ -8,13 +8,7 @@ import secrets
 import sqlite3
 from typing import Any
 
-from .db_core import (
-    DatabaseCore,
-    OpenPaymentError,
-    PaymentSnapshotError,
-    _rows,
-    iso,
-)
+from .db_core import OpenPaymentError, PaymentSnapshotError, _rows, iso
 
 logger = logging.getLogger("gamas.db.payments")
 
@@ -34,14 +28,19 @@ def _parse_iso_utc(raw: str | None) -> datetime | None:
     return dt
 
 
-class PaymentsRepositoryMixin(DatabaseCore):
-    async def _credit_referral_for_payment(
-        self, referred_user_id: int, payment_id: int
-    ) -> bool:
-        """Provided by the referrals slice; overridden by the composed database."""
-        raise NotImplementedError
+class PaymentsRepository:
+    """Plans, manual receipts, and server-verified web payments."""
 
-    """Single-responsibility persistence slice for plans, manual receipts, and web payments."""
+    def __init__(self, core: Any, _dep_referrals: Any = None) -> None:
+        """Bind this slice to the shared core and its siblings.
+
+        The core supplies the connection, the ``BEGIN IMMEDIATE``
+        transaction, the write lock and the clock; sibling repositories
+        are injected so this module never reaches for the composed
+        facade.
+        """
+        self._core = core
+        self._dep_referrals = _dep_referrals
 
     _PAYMENT_COLUMNS = (
         "payment_id, user_id, plan_code, status, receipt_path, created_at, "
@@ -65,7 +64,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
         references from payment history and all immutable purchase snapshots.
         """
         codes: list[str] = []
-        async with self._transaction():
+        async with self._core._transaction():
             for plan in catalog:
                 code = str(plan["code"])
                 sale_price = int(plan["price"])
@@ -76,7 +75,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                     sale_price if raw_original_price is None else int(raw_original_price)
                 )
                 codes.append(code)
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO plans(code, hours, price, validity_days, is_custom, active, original_price) "
                     "VALUES (?, ?, ?, ?, 0, 1, ?) "
                     "ON CONFLICT(code) DO UPDATE SET hours = excluded.hours, "
@@ -94,13 +93,13 @@ class PaymentsRepositoryMixin(DatabaseCore):
             if full_sync:
                 if codes:
                     placeholders = ",".join("?" for _ in codes)
-                    await self.db.execute(
+                    await self._core.db.execute(
                         f"UPDATE plans SET active = 0 WHERE is_custom = 0 "
                         f"AND code NOT IN ({placeholders})",
                         tuple(codes),
                     )
                 else:
-                    await self.db.execute(
+                    await self._core.db.execute(
                         "UPDATE plans SET active = 0 WHERE is_custom = 0"
                     )
 
@@ -112,7 +111,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
         ``None`` when the user has never approved a payment.
         """
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             """
             SELECT p.plan_code,
                    p.purchased_seconds, p.purchased_price, p.purchased_validity_days,
@@ -156,7 +155,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     async def plans(self) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT code, hours, price, original_price, validity_days, is_custom, active "
             "FROM plans WHERE active = 1 ORDER BY price",
         )
@@ -164,7 +163,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     async def plan(self, code: str) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT code, hours, price, original_price, validity_days, is_custom, active "
             "FROM plans WHERE code = ? AND active = 1",
             (code,),
@@ -180,7 +179,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
         params: tuple[Any, ...] = (now_iso, now_iso)
         if user_id is not None:
             params += (int(user_id),)
-        cursor = await self.db.execute(
+        cursor = await self._core.db.execute(
             "UPDATE payments SET status = 'expired', reviewed_at = ?, "
             "review_reason = COALESCE(review_reason, 'gateway session expired') "
             "WHERE payment_channel = 'gateway' "
@@ -193,15 +192,15 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     async def expire_stale_gateway_payments(self, *, user_id: int | None = None) -> int:
         """Expire unpaid gateway sessions whose ``expires_at`` has passed."""
-        async with self._transaction():
-            return await self._expire_stale_gateway_orders_tx(self._now(), user_id=user_id)
+        async with self._core._transaction():
+            return await self._expire_stale_gateway_orders_tx(self._core._now(), user_id=user_id)
 
     async def create_payment(self, user_id: int, plan_code: str) -> int:
-        async with self._transaction():
-            now_dt = self._now()
+        async with self._core._transaction():
+            now_dt = self._core._now()
             await self._expire_stale_gateway_orders_tx(now_dt, user_id=user_id)
             open_rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT payment_id, plan_code, payment_channel FROM payments "
                 "WHERE user_id = ? AND status IN ('pending','awaiting_payment','pending_review','processing') "
                 "ORDER BY payment_id LIMIT 1",
@@ -212,7 +211,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                     return int(open_rows[0][0])
                 raise OpenPaymentError(str(open_rows[0][1]))
             plan = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT hours, price, validity_days FROM plans "
                 "WHERE code = ? AND active = 1 AND price > 0",
                 (plan_code,),
@@ -221,7 +220,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 raise ValueError(f"plan {plan_code} is not on sale")
             hours, price, validity_days = plan[0]
             seconds = int(round(float(hours) * 3600))
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT INTO payments(user_id, plan_code, status, created_at, "
                 "purchased_seconds, purchased_price, purchased_validity_days, payment_channel) "
                 "VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, 'manual')",
@@ -261,16 +260,16 @@ class PaymentsRepositoryMixin(DatabaseCore):
         different plan or a manual receipt review in progress.
         """
         clean_key = (idempotency_key or "").strip()[:128] or None
-        now_dt = self._now()
+        now_dt = self._core._now()
         now_iso = iso(now_dt)
         expires_iso = iso(now_dt + timedelta(minutes=max(5, int(ttl_minutes))))
 
-        async with self._transaction():
+        async with self._core._transaction():
             await self._expire_stale_gateway_orders_tx(now_dt, user_id=user_id)
 
             if clean_key is not None:
                 idem_rows = await _rows(
-                    self.db,
+                    self._core.db,
                     f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
                     "WHERE user_id = ? AND idempotency_key = ?",
                     (int(user_id), clean_key),
@@ -282,7 +281,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                     return existing, True
 
             open_rows = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
                 "WHERE user_id = ? AND status IN ('pending','awaiting_payment','pending_review','processing') "
                 "ORDER BY payment_id DESC LIMIT 1",
@@ -300,7 +299,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 raise OpenPaymentError(str(open_order["plan_code"]))
 
             plan_rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT hours, price, validity_days FROM plans "
                 "WHERE code = ? AND active = 1 AND price > 0",
                 (plan_code,),
@@ -316,7 +315,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 raise ValueError(f"invalid plan pricing for {plan_code}")
 
             callback_token = secrets.token_urlsafe(24)
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT INTO payments("
                 "user_id, plan_code, status, created_at, "
                 "purchased_seconds, purchased_price, purchased_validity_days, "
@@ -339,7 +338,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
             )
             payment_id = int(cursor.lastrowid or 0)
             created_rows = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
                 (payment_id,),
             )
@@ -364,9 +363,9 @@ class PaymentsRepositoryMixin(DatabaseCore):
         fee_rial: int | None = None,
     ) -> dict[str, Any]:
         """Persist the gateway's session authority and move ``pending`` -> ``processing``."""
-        async with self._transaction():
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
                 (int(payment_id),),
             )
@@ -383,14 +382,14 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 return current
             if current["status"] != "pending":
                 raise ValueError(f"cannot attach gateway session in status {current['status']}")
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE payments SET status = 'processing', gateway_provider = ?, "
                 "gateway_authority = ?, gateway_fee_rial = ? "
                 "WHERE payment_id = ? AND payment_channel = 'gateway' AND status = 'pending'",
                 (str(provider), str(authority), fee_rial, int(payment_id)),
             )
             updated = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
                 (int(payment_id),),
             )
@@ -410,9 +409,9 @@ class PaymentsRepositoryMixin(DatabaseCore):
         status_code: str | None = None,
     ) -> None:
         """Close a ``pending`` gateway order as ``failed`` when session request fails."""
-        now_iso = iso(self._now())
-        async with self._transaction():
-            await self.db.execute(
+        now_iso = iso(self._core._now())
+        async with self._core._transaction():
+            await self._core.db.execute(
                 "UPDATE payments SET status = 'failed', reviewed_at = ?, "
                 "review_reason = ?, gateway_status_code = ? "
                 "WHERE payment_id = ? AND payment_channel = 'gateway' AND status = 'pending'",
@@ -422,9 +421,9 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     async def cancel_gateway_payment(self, payment_id: int, user_id: int) -> bool:
         """Allow the owner to cancel an unverified ``pending`` or ``processing`` web order."""
-        now_iso = iso(self._now())
-        async with self._transaction():
-            cursor = await self.db.execute(
+        now_iso = iso(self._core._now())
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
                 "UPDATE payments SET status = 'cancelled', reviewed_at = ?, "
                 "reviewed_by = ?, review_reason = 'cancelled by user' "
                 "WHERE payment_id = ? AND user_id = ? AND payment_channel = 'gateway' "
@@ -440,7 +439,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
         self, provider: str, authority: str
     ) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
             "WHERE payment_channel = 'gateway' AND gateway_provider = ? AND gateway_authority = ?",
             (str(provider), str(authority)),
@@ -454,7 +453,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
         if not clean:
             return None
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
             "WHERE payment_channel = 'gateway' AND callback_token = ?",
             (clean,),
@@ -487,9 +486,9 @@ class PaymentsRepositoryMixin(DatabaseCore):
           at the SQLite level; commits payment status, credit lot, referral bonus,
           and audit entry in one atomic transaction.
         """
-        async with self._transaction():
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
                 (int(payment_id),),
             )
@@ -529,10 +528,10 @@ class PaymentsRepositoryMixin(DatabaseCore):
             if current_status not in {"processing", "verification_failed"}:
                 raise ValueError(f"invalid_order_status:{current_status}")
 
-            now_dt = self._now()
+            now_dt = self._core._now()
             now_iso = iso(now_dt)
             try:
-                cursor = await self.db.execute(
+                cursor = await self._core.db.execute(
                     "UPDATE payments SET "
                     "status = 'approved', "
                     "verified_at = ?, "
@@ -561,7 +560,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
             if cursor.rowcount != 1:
                 refreshed = await _rows(
-                    self.db,
+                    self._core.db,
                     f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
                     (int(payment_id),),
                 )
@@ -574,7 +573,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 if validity_days
                 else None
             )
-            await self.db.execute(
+            await self._core.db.execute(
                 "INSERT INTO ledger(user_id, seconds, kind, note, expires_at, created_at, payment_id) "
                 "VALUES (?, ?, 'credit', ?, ?, ?, ?)",
                 (
@@ -586,8 +585,8 @@ class PaymentsRepositoryMixin(DatabaseCore):
                     int(payment_id),
                 ),
             )
-            await self._credit_referral_for_payment(user_id, int(payment_id))
-            await self.db.execute(
+            await self._dep_referrals._credit_referral_for_payment(user_id, int(payment_id))
+            await self._core.db.execute(
                 "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
                 "VALUES (0, 'gateway_payment_verified', ?, ?, ?)",
                 (
@@ -597,7 +596,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 ),
             )
             final_rows = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
                 (int(payment_id),),
             )
@@ -627,10 +626,10 @@ class PaymentsRepositoryMixin(DatabaseCore):
         """
         if new_status not in {"failed", "cancelled", "verification_failed", "expired"}:
             raise ValueError(f"unsupported non-paid gateway status: {new_status}")
-        now_iso = iso(self._now())
-        async with self._transaction():
+        now_iso = iso(self._core._now())
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
                 (int(payment_id),),
             )
@@ -645,7 +644,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 # Once verification reached an ambiguous gateway error, do not let
                 # an unverified browser NOK downgrade it to cancelled; only failed/expired/approved.
                 return current
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE payments SET status = ?, reviewed_at = ?, review_reason = ?, "
                 "gateway_status_code = COALESCE(?, gateway_status_code) "
                 "WHERE payment_id = ? AND payment_channel = 'gateway' "
@@ -659,7 +658,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
                 ),
             )
             updated = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
                 (int(payment_id),),
             )
@@ -674,14 +673,14 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     # ------------------------------------------------- Manual Card-to-Card Flow
     async def cancel_payment(self, payment_id: int, user_id: int) -> bool:
-        async with self._transaction():
-            cursor = await self.db.execute(
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
                 "UPDATE payments SET status = 'cancelled', reviewed_at = ?, reviewed_by = ?, "
                 "review_reason = 'cancelled by owner before receipt' "
                 "WHERE payment_id = ? AND user_id = ? AND payment_channel = 'manual' "
                 "AND status IN ('pending','awaiting_payment') "
                 "AND receipt_path IS NULL",
-                (iso(self._now()), user_id, payment_id, user_id),
+                (iso(self._core._now()), user_id, payment_id, user_id),
             )
             changed = bool(cursor.rowcount)
         if changed:
@@ -695,12 +694,12 @@ class PaymentsRepositoryMixin(DatabaseCore):
         self, payment_id: int, receipt_path: str, user_id: int | None = None,
         *, receipt_hash: str | None = None,
     ) -> bool:
-        async with self._transaction():
+        async with self._core._transaction():
             ownership = "AND user_id = ? " if user_id is not None else ""
             params: tuple[Any, ...] = (receipt_path, receipt_hash, payment_id)
             if user_id is not None:
                 params += (int(user_id),)
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "UPDATE payments SET receipt_path = ?, receipt_hash = ?, status = 'pending_review' "
                 f"WHERE payment_id = ? {ownership}"
                 "AND payment_channel = 'manual' "
@@ -717,7 +716,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     async def other_payment_with_receipt_hash(self, payment_id: int, receipt_hash: str) -> int | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT payment_id FROM payments WHERE receipt_hash = ? AND payment_id != ? "
             "AND status != 'cancelled' ORDER BY payment_id LIMIT 1",
             (receipt_hash, int(payment_id)),
@@ -728,16 +727,16 @@ class PaymentsRepositoryMixin(DatabaseCore):
         cleaned = tuple(dict.fromkeys(path for path in paths if path))
         if not cleaned:
             return 0
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             cleared = 0
             for path in cleaned:
-                cursor = await self.db.execute(
+                cursor = await self._core.db.execute(
                     "UPDATE payments SET receipt_path = NULL WHERE receipt_path = ?",
                     (path,),
                 )
                 cleared += max(0, int(cursor.rowcount or 0))
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
                     "VALUES (0, 'receipt_expired', ?, NULL, ?)",
                     (path, now),
@@ -746,7 +745,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     async def payment(self, payment_id: int) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
             (payment_id,),
         )
@@ -754,7 +753,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     async def user_payment(self, user_id: int, payment_id: int) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ? AND user_id = ?",
             (int(payment_id), int(user_id)),
         )
@@ -764,7 +763,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
         self, user_id: int
     ) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
             "WHERE user_id = ? AND payment_channel = 'manual' "
             "AND status IN ('awaiting_payment', 'pending') "
@@ -776,7 +775,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
     async def open_payment_for_user(self, user_id: int) -> dict[str, Any] | None:
         """Find an open manual order regardless of newer terminal history."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
             "WHERE user_id = ? AND payment_channel = 'manual' "
             "AND status IN ('awaiting_payment', 'pending', 'pending_review') "
@@ -788,7 +787,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
     async def open_any_payment_for_user(self, user_id: int) -> dict[str, Any] | None:
         """Find any open manual or gateway order for ``user_id``."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
             "WHERE user_id = ? AND status IN ('awaiting_payment', 'pending', 'pending_review', 'processing') "
             "ORDER BY payment_id DESC LIMIT 1",
@@ -797,12 +796,12 @@ class PaymentsRepositoryMixin(DatabaseCore):
         return dict(rows[0]) if rows else None
 
     async def count_user_payments(self, user_id: int) -> int:
-        rows = await _rows(self.read_db, "SELECT COUNT(*) FROM payments WHERE user_id = ?", (int(user_id),))
+        rows = await _rows(self._core.read_db, "SELECT COUNT(*) FROM payments WHERE user_id = ?", (int(user_id),))
         return int(rows[0][0])
 
     async def pending_payments(self) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
             "WHERE payment_channel = 'manual' "
             "AND status IN ('pending','awaiting_payment','pending_review') "
@@ -812,7 +811,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
 
     async def awaiting_payments(self) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
             "WHERE payment_channel = 'manual' AND status = 'awaiting_payment' "
             "ORDER BY payment_id",
@@ -832,12 +831,12 @@ class PaymentsRepositoryMixin(DatabaseCore):
         if limit is not None:
             query += " LIMIT ? OFFSET ?"
             params = (max(0, int(limit)), max(0, int(offset)))
-        rows = await _rows(self.read_db, query, params)
+        rows = await _rows(self._core.read_db, query, params)
         return [dict(row) for row in rows]
 
     async def count_pending_review_payments(self) -> int:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM payments "
             "WHERE payment_channel = 'manual' "
             "AND status IN ('pending_review','pending') AND receipt_path IS NOT NULL",
@@ -853,7 +852,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
             where = "WHERE status = ? "
             params = (str(status), int(limit), int(offset))
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments {where}"
             "ORDER BY payment_id DESC LIMIT ? OFFSET ?",
             params,
@@ -864,7 +863,7 @@ class PaymentsRepositoryMixin(DatabaseCore):
         self, user_id: int, limit: int = 10, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
             "WHERE user_id = ? ORDER BY payment_id DESC LIMIT ? OFFSET ?",
             (user_id, limit, offset),
@@ -881,9 +880,9 @@ class PaymentsRepositoryMixin(DatabaseCore):
     ) -> bool:
         if not approved and not reason.strip():
             raise ValueError("rejecting a payment requires a reason")
-        async with self._transaction():
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT status, user_id, plan_code, purchased_seconds, "
                 "purchased_validity_days, receipt_path, purchased_price, payment_channel "
                 "FROM payments WHERE payment_id = ?",
@@ -902,9 +901,9 @@ class PaymentsRepositoryMixin(DatabaseCore):
             validity_days = rows[0][4]
             if approved and (seconds <= 0 or price <= 0):
                 raise PaymentSnapshotError(payment_id)
-            now_dt = self._now()
+            now_dt = self._core._now()
             now = iso(now_dt)
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "UPDATE payments SET status = ?, reviewed_at = ?, reviewed_by = ?, "
                 "review_reason = ? WHERE payment_id = ? AND payment_channel = 'manual' "
                 "AND status IN ('pending_review','pending') AND receipt_path IS NOT NULL",
@@ -924,15 +923,15 @@ class PaymentsRepositoryMixin(DatabaseCore):
                     if validity_days
                     else None
                 )
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO ledger(user_id, seconds, kind, note, expires_at, created_at, "
                     "payment_id) VALUES (?, ?, 'credit', ?, ?, ?, ?)",
                     (user_id, seconds, f"plan:{plan_code}", expires, now, payment_id),
                 )
                 # The referrer's reward commits with the approval itself, so a
                 # rollback can never pay it without the buyer's credit.
-                await self._credit_referral_for_payment(user_id, payment_id)
-            await self.db.execute(
+                await self._dep_referrals._credit_referral_for_payment(user_id, payment_id)
+            await self._core.db.execute(
                 "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (
@@ -955,10 +954,14 @@ class PaymentsRepositoryMixin(DatabaseCore):
         self, user_id: int, limit: int = 10
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT payment_id, plan_code, status, receipt_path, created_at, "
             "reviewed_at FROM payments "
             "WHERE user_id = ? ORDER BY payment_id DESC LIMIT ?",
             (user_id, limit),
         )
         return [dict(row) for row in rows]
+
+
+#: Backwards-compatible alias for the pre-Phase-5 mixin name.
+PaymentsRepositoryMixin = PaymentsRepository

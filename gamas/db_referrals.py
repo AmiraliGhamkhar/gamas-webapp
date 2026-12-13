@@ -13,7 +13,7 @@ import secrets
 import sqlite3
 from typing import Any
 
-from .db_core import DatabaseCore, _rows, iso
+from .db_core import _rows, iso
 
 logger = logging.getLogger("gamas.db.referrals")
 
@@ -25,13 +25,23 @@ REFERRAL_CODE_LENGTH = 8
 _REFERRAL_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
-class ReferralsRepositoryMixin(DatabaseCore):
+class ReferralsRepository:
     """Attribution, idempotent rewards, and read-only referral reporting."""
+
+    def __init__(self, core: Any) -> None:
+        """Bind this slice to the shared core and its siblings.
+
+        The core supplies the connection, the ``BEGIN IMMEDIATE``
+        transaction, the write lock and the clock; sibling repositories
+        are injected so this module never reaches for the composed
+        facade.
+        """
+        self._core = core
 
     async def ensure_referral_code(self, user_id: int) -> str:
         """Return the user's stable invite code, creating it once."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT referral_code FROM users WHERE telegram_id = ?",
             (user_id,),
         )
@@ -43,7 +53,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
                 for _ in range(REFERRAL_CODE_LENGTH)
             )
             try:
-                await self._write(
+                await self._core._write(
                     "UPDATE users SET referral_code = ? "
                     "WHERE telegram_id = ? AND referral_code IS NULL",
                     (code, user_id),
@@ -51,7 +61,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
             except sqlite3.IntegrityError:
                 continue
             rows = await _rows(
-                self.read_db,
+                self._core.read_db,
                 "SELECT referral_code FROM users WHERE telegram_id = ?",
                 (user_id,),
             )
@@ -71,9 +81,9 @@ class ReferralsRepositoryMixin(DatabaseCore):
         normalized = (code or "").strip().upper()
         if not normalized:
             return "invalid", 0
-        async with self._transaction():
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT telegram_id, banned FROM users WHERE referral_code = ?",
                 (normalized,),
             )
@@ -83,11 +93,11 @@ class ReferralsRepositoryMixin(DatabaseCore):
             referrer_banned = bool(rows[0][1])
             if referrer_id == int(referred_user_id):
                 return "self", 0
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT OR IGNORE INTO referrals"
                 "(referred_user_id, referrer_id, code, created_at) "
                 "VALUES (?, ?, ?, ?)",
-                (referred_user_id, referrer_id, normalized, iso(self._now())),
+                (referred_user_id, referrer_id, normalized, iso(self._core._now())),
             )
             if cursor.rowcount != 1:
                 return "duplicate", 0
@@ -112,7 +122,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
         seconds: int,
     ) -> bool:
         """Insert one reward and its ledger credit; caller owns the transaction."""
-        cursor = await self.db.execute(
+        cursor = await self._core.db.execute(
             "INSERT OR IGNORE INTO referral_rewards"
             "(referrer_id, referred_user_id, kind, payment_id, seconds, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
@@ -122,7 +132,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
                 kind,
                 int(payment_id),
                 int(seconds),
-                iso(self._now()),
+                iso(self._core._now()),
             ),
         )
         if cursor.rowcount != 1:
@@ -132,10 +142,10 @@ class ReferralsRepositoryMixin(DatabaseCore):
             if kind == "join"
             else f"referral:payment:{payment_id}"
         )
-        await self.db.execute(
+        await self._core.db.execute(
             "INSERT INTO ledger(user_id, seconds, kind, note, created_at) "
             "VALUES (?, ?, 'credit', ?, ?)",
-            (referrer_id, int(seconds), note, iso(self._now())),
+            (referrer_id, int(seconds), note, iso(self._core._now())),
         )
         logger.info("referral reward granted kind=%s seconds=%s", kind, seconds)
         return True
@@ -152,7 +162,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
         reward rows (including any historical duplicates) suppress new credits.
         """
         rows = await _rows(
-            self.db,
+            self._core.db,
             "SELECT r.referrer_id, u.banned, r.first_approved_payment_id, "
             "r.payment_reward_status FROM referrals r "
             "JOIN users u ON u.telegram_id = r.referrer_id "
@@ -168,14 +178,14 @@ class ReferralsRepositoryMixin(DatabaseCore):
         # No retroactive reward: if any legacy payment reward exists, it is the
         # authoritative record that this invite has already been paid.
         existing = await _rows(
-            self.db,
+            self._core.db,
             "SELECT payment_id FROM referral_rewards "
             "WHERE referred_user_id = ? AND kind = 'payment' "
             "ORDER BY created_at, id LIMIT 1",
             (referred_user_id,),
         )
         if existing:
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE referrals SET first_approved_payment_id = ?, "
                 "payment_reward_status = 'rewarded' WHERE referred_user_id = ? "
                 "AND first_approved_payment_id IS NULL AND payment_reward_status IS NULL",
@@ -184,7 +194,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
             return False
 
         prior_approval = await _rows(
-            self.db,
+            self._core.db,
             "SELECT payment_id FROM payments "
             "WHERE user_id = ? AND status = 'approved' AND payment_id != ? "
             "ORDER BY COALESCE(reviewed_at, created_at), payment_id LIMIT 1",
@@ -212,7 +222,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
             if not paid:
                 return False
 
-        await self.db.execute(
+        await self._core.db.execute(
             "UPDATE referrals SET first_approved_payment_id = ?, "
             "payment_reward_status = ? WHERE referred_user_id = ? "
             "AND first_approved_payment_id IS NULL AND payment_reward_status IS NULL",
@@ -223,12 +233,12 @@ class ReferralsRepositoryMixin(DatabaseCore):
     async def referral_summary(self, user_id: int) -> dict[str, int]:
         """Invited users and reward seconds for one referrer."""
         invited = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM referrals WHERE referrer_id = ?",
             (user_id,),
         )
         rewarded = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COALESCE(SUM(seconds), 0) FROM referral_rewards "
             "WHERE referrer_id = ?",
             (user_id,),
@@ -241,7 +251,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
     async def referral_totals(self) -> dict[str, int]:
         """Total rewarded invites and seconds across the bot."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*), COALESCE(SUM(seconds), 0) FROM referral_rewards",
         )
         return {
@@ -252,7 +262,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
     async def top_referrers(self, limit: int = 10) -> list[dict[str, Any]]:
         """Read-only top-inviters summary for the administrator referral report."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "WITH invite_counts AS ("
             "  SELECT referrer_id, COUNT(*) AS invited FROM referrals GROUP BY referrer_id"
             "), reward_totals AS ("
@@ -273,3 +283,7 @@ class ReferralsRepositoryMixin(DatabaseCore):
             }
             for row in rows
         ]
+
+
+#: Backwards-compatible alias for the pre-Phase-5 mixin name.
+ReferralsRepositoryMixin = ReferralsRepository

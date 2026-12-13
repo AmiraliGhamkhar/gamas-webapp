@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from typing import Any
 
-from .db_core import DatabaseCore, _rows, iso
+from .db_core import _rows, iso
 
 
-class DocumentsRepositoryMixin(DatabaseCore):
+class DocumentsRepository:
     """Single-responsibility persistence slice for extracted study documents."""
+
+    def __init__(self, core: Any) -> None:
+        """Bind this slice to the shared core and its siblings.
+
+        The core supplies the connection, the ``BEGIN IMMEDIATE``
+        transaction, the write lock and the clock; sibling repositories
+        are injected so this module never reaches for the composed
+        facade.
+        """
+        self._core = core
 
     async def document_add(
         self,
@@ -27,8 +37,8 @@ class DocumentsRepositoryMixin(DatabaseCore):
         existing = await self.document_by_hash(user_id, sha256)
         if existing is not None:
             return int(existing["id"]), False
-        async with self._transaction():
-            cursor = await self.db.execute(
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
                 "INSERT INTO documents(user_id, file_msg_ref, title, source_type, "
                 "page_count, sha256, text, chunks_json, library_item_id, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -43,7 +53,7 @@ class DocumentsRepositoryMixin(DatabaseCore):
                     str(text),
                     str(chunks_json),
                     int(library_item_id) if library_item_id else None,
-                    iso(self._now()),
+                    iso(self._core._now()),
                 ),
             )
             created = cursor.rowcount == 1
@@ -59,7 +69,7 @@ class DocumentsRepositoryMixin(DatabaseCore):
         self, user_id: int, sha256: str
     ) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT id, user_id, file_msg_ref, title, source_type, page_count, "
             "sha256, text, chunks_json, library_item_id, created_at FROM documents "
             "WHERE user_id = ? AND sha256 = ?",
@@ -70,7 +80,7 @@ class DocumentsRepositoryMixin(DatabaseCore):
     async def document_meta(self, user_id: int, document_id: int) -> dict[str, Any] | None:
         """Return bounded screen metadata without materializing document bodies."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT id, user_id, file_msg_ref, title, source_type, page_count, "
             "sha256, library_item_id, created_at, length(text) AS text_chars, "
             "substr(text, 1, 1024) AS text_preview FROM documents "
@@ -83,7 +93,7 @@ class DocumentsRepositoryMixin(DatabaseCore):
         self, user_id: int, document_id: int
     ) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT id, user_id, file_msg_ref, title, source_type, page_count, "
             "sha256, text, chunks_json, library_item_id, created_at FROM documents "
             "WHERE id = ? AND user_id = ?",
@@ -95,7 +105,7 @@ class DocumentsRepositoryMixin(DatabaseCore):
         self, user_id: int, item_id: int
     ) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT id FROM documents WHERE user_id = ? AND library_item_id = ? LIMIT 1",
             (int(user_id), int(item_id)),
         )
@@ -105,7 +115,7 @@ class DocumentsRepositoryMixin(DatabaseCore):
         self, user_id: int, limit: int = 6, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT id, user_id, file_msg_ref, title, source_type, page_count, "
             "sha256, library_item_id, created_at FROM documents "
             "WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
@@ -122,12 +132,12 @@ class DocumentsRepositoryMixin(DatabaseCore):
             chat_id, message_id = (int(part) for part in ref.split(":", 1))
         except (ValueError, TypeError):
             return
-        async with self._transaction():
-            await self.db.execute(
+        async with self._core._transaction():
+            await self._core.db.execute(
                 "UPDATE documents SET file_msg_ref = ? WHERE id = ? AND user_id = ?",
                 (ref[:200], int(document_id), int(user_id)),
             )
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE library_items SET chat_id = ?, message_id = ?, unavailable = 0 "
                 "WHERE item_id = (SELECT library_item_id FROM documents "
                 "WHERE id = ? AND user_id = ?)",
@@ -142,9 +152,9 @@ class DocumentsRepositoryMixin(DatabaseCore):
         *,
         title: str | None = None,
     ) -> int:
-        async with self._transaction():
+        async with self._core._transaction():
             rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT library_item_id, file_msg_ref, title FROM documents "
                 "WHERE id = ? AND user_id = ?",
                 (int(document_id), int(user_id)),
@@ -162,7 +172,7 @@ class DocumentsRepositoryMixin(DatabaseCore):
                 chat_id, message_id = 0, 0
                 source_unavailable = True
             display_title = title if title else f"📄 {str(rows[0][2])[:120]}"
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT INTO library_items(user_id, kind, chat_id, message_id, title, "
                 "unavailable, created_at, content_text, delivered, artifact_kind) "
                 "VALUES (?, 'booklet', ?, ?, ?, ?, ?, ?, 0, 'document_source')",
@@ -172,12 +182,12 @@ class DocumentsRepositoryMixin(DatabaseCore):
                     message_id,
                     str(display_title)[:200],
                     int(source_unavailable),
-                    iso(self._now()),
+                    iso(self._core._now()),
                     content_text,
                 ),
             )
             item_id = int(cursor.lastrowid or 0)
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE documents SET library_item_id = ? WHERE id = ? AND user_id = ?",
                 (item_id, int(document_id), int(user_id)),
             )
@@ -185,8 +195,12 @@ class DocumentsRepositoryMixin(DatabaseCore):
 
     async def document_count(self, user_id: int) -> int:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM documents WHERE user_id = ?",
             (int(user_id),),
         )
         return int(rows[0][0]) if rows else 0
+
+
+#: Backwards-compatible alias for the pre-Phase-5 mixin name.
+DocumentsRepositoryMixin = DocumentsRepository

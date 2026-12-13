@@ -7,15 +7,22 @@ from typing import Any
 
 from datetime import datetime, timedelta, timezone
 
-from .db_core import DatabaseCore, UserRow, _rows, iso
+from .db_core import UserRow, _rows, iso
 
 
-class UsersRepositoryMixin(DatabaseCore):
-    """Single-responsibility persistence slice for user accounts and free tries."""
+class UsersRepository:
+    """User accounts, identity, moderation, and the free-first-try gift."""
 
-    # Provided by ``BillingRepositoryMixin``. Declared as an annotation only:
-    # assigning a body here would shadow the real method through the MRO.
-    _refresh_balance_locked: Any
+    def __init__(self, core: Any, _dep_billing: Any = None) -> None:
+        """Bind this slice to the shared core and its siblings.
+
+        The core supplies the connection, the ``BEGIN IMMEDIATE``
+        transaction, the write lock and the clock; sibling repositories
+        are injected so this module never reaches for the composed
+        facade.
+        """
+        self._core = core
+        self._dep_billing = _dep_billing
     #: The free-first-try gift exists for quizzes only. Flashcards (and the
     #: second "deck" gift they came with) were removed; migration 043 drops the
     #: retired columns, so no code path may name them again.
@@ -24,15 +31,15 @@ class UsersRepositoryMixin(DatabaseCore):
 
     async def cleanup_expired_web_state(self, *, batch: int = 1000) -> int:
         """Delete expired/revoked web sessions and consumed/expired OTP records."""
-        now = iso(self._now())
+        now = iso(self._core._now())
         limit = max(1, min(5000, int(batch)))
-        async with self._transaction():
-            sessions = await self.db.execute(
+        async with self._core._transaction():
+            sessions = await self._core.db.execute(
                 "DELETE FROM web_sessions WHERE token_hash IN ("
                 "SELECT token_hash FROM web_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL LIMIT ?) ",
                 (now, limit),
             )
-            otps = await self.db.execute(
+            otps = await self._core.db.execute(
                 "DELETE FROM web_otp_codes WHERE otp_id IN ("
                 "SELECT otp_id FROM web_otp_codes WHERE expires_at <= ? OR consumed_at IS NOT NULL LIMIT ?)",
                 (now, limit),
@@ -42,7 +49,7 @@ class UsersRepositoryMixin(DatabaseCore):
     async def user_exists(self, user_id: int) -> bool:
         """Whether this application account has a persisted ownership row."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT 1 FROM users WHERE telegram_id = ?",
             (user_id,),
         )
@@ -61,8 +68,8 @@ class UsersRepositoryMixin(DatabaseCore):
             raise TypeError("User IDs must be exact integers")
         if not -(1 << 63) <= user_id < (1 << 63):
             raise ValueError("User ID is outside SQLite's int64 range")
-        now = iso(self._now())
-        await self._write(
+        now = iso(self._core._now())
+        await self._core._write(
             "INSERT OR IGNORE INTO users(telegram_id, joined_at, last_seen_at) "
             "VALUES (?, ?, ?)",
             (user_id, now, now),
@@ -74,7 +81,7 @@ class UsersRepositoryMixin(DatabaseCore):
             last_name=last_name,
         )
         row = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT telegram_id, joined_at, banned, first_name, username "
             "FROM users WHERE telegram_id = ?",
             (user_id,),
@@ -99,7 +106,7 @@ class UsersRepositoryMixin(DatabaseCore):
     ) -> None:
         """Refresh the latest-known identity and stamp ``last_seen_at``."""
         sets = ["last_seen_at = ?"]
-        params: list[Any] = [iso(self._now())]
+        params: list[Any] = [iso(self._core._now())]
         if first_name is not None:
             sets.append("first_name = ?")
             params.append(" ".join(str(first_name).split())[:64])
@@ -111,7 +118,7 @@ class UsersRepositoryMixin(DatabaseCore):
             sets.append("username = ?")
             params.append(cleaned or None)
         params.append(int(user_id))
-        await self._write(
+        await self._core._write(
             f"UPDATE users SET {', '.join(sets)} WHERE telegram_id = ?",
             tuple(params),
         )
@@ -121,7 +128,7 @@ class UsersRepositoryMixin(DatabaseCore):
         bounded = " ".join(str(first_name).split())[:64]
         if not bounded:
             return
-        await self._write(
+        await self._core._write(
             "UPDATE users SET first_name = ? WHERE telegram_id = ?",
             (bounded, int(user_id)),
         )
@@ -129,20 +136,20 @@ class UsersRepositoryMixin(DatabaseCore):
     async def set_banned(
         self, user_id: int, banned: bool, *, admin_id: int | None = None
     ) -> None:
-        now = iso(self._now())
-        async with self._transaction():
-            await self.db.execute(
+        now = iso(self._core._now())
+        async with self._core._transaction():
+            await self._core.db.execute(
                 "UPDATE users SET banned = ? WHERE telegram_id = ?",
                 (int(banned), user_id),
             )
             if banned:
-                await self.db.execute(
+                await self._core.db.execute(
                     "UPDATE web_sessions SET revoked_at = ? "
                     "WHERE user_id = ? AND revoked_at IS NULL",
                     (now, user_id),
                 )
             if admin_id is not None:
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
                     "VALUES (?, ?, ?, ?, ?)",
                     (
@@ -156,17 +163,17 @@ class UsersRepositoryMixin(DatabaseCore):
 
     async def is_banned(self, user_id: int) -> bool:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT banned FROM users WHERE telegram_id = ?",
             (user_id,),
         )
         return bool(rows and rows[0][0])
 
     async def list_users(self, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]:
-        now = iso(self._now())
+        now = iso(self._core._now())
         # Repair only stale/missing rows on this page before the indexed join.
         stale = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT page.telegram_id FROM (SELECT telegram_id FROM users "
             "ORDER BY joined_at DESC LIMIT ? OFFSET ?) page "
             "LEFT JOIN user_balances b ON b.user_id=page.telegram_id "
@@ -177,11 +184,11 @@ class UsersRepositoryMixin(DatabaseCore):
             (limit, offset, now, now),
         )
         if stale:
-            async with self._transaction():
+            async with self._core._transaction():
                 for row in stale:
-                    await self._refresh_balance_locked(int(row[0]))
+                    await self._dep_billing._refresh_balance_locked(int(row[0]))
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT u.telegram_id, u.joined_at, u.banned, u.is_unlimited, "
             "COALESCE(u.username, '') AS username, "
             "COALESCE(u.first_name, '') AS first_name, "
@@ -224,13 +231,13 @@ class UsersRepositoryMixin(DatabaseCore):
             if not -(1 << 63) <= numeric_id < (1 << 63):
                 return []
             rows = await _rows(
-                self.read_db,
+                self._core.read_db,
                 f"SELECT {columns} FROM users u WHERE u.telegram_id = ?",
                 (numeric_id,),
             )
         else:
             rows = await _rows(
-                self.read_db,
+                self._core.read_db,
                 f"SELECT {columns} FROM users u "
                 "WHERE LOWER(COALESCE(u.username, '')) = LOWER(?) "
                 "ORDER BY u.last_seen_at DESC, u.telegram_id LIMIT ?",
@@ -254,7 +261,7 @@ class UsersRepositoryMixin(DatabaseCore):
         self, limit: int = 50, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT telegram_id, COALESCE(username, ''), COALESCE(first_name, ''), "
             "COALESCE(last_name, ''), banned, last_seen_at FROM users "
             "WHERE banned = 1 ORDER BY last_seen_at DESC, telegram_id DESC LIMIT ? OFFSET ?",
@@ -280,7 +287,7 @@ class UsersRepositoryMixin(DatabaseCore):
 
     async def free_use_state(self, user_id: int) -> dict[str, bool]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT free_quiz_used FROM free_uses WHERE user_id = ?",
             (int(user_id),),
         )
@@ -298,9 +305,9 @@ class UsersRepositoryMixin(DatabaseCore):
     ) -> bool:
         column = self._free_use_column(kind)
         claim_column = self.FREE_CLAIM_COLUMNS[kind]
-        now = iso(self._now())
-        async with self._transaction():
-            await self.db.execute(
+        now = iso(self._core._now())
+        async with self._core._transaction():
+            await self._core.db.execute(
                 "INSERT OR IGNORE INTO free_uses(user_id, free_quiz_used, "
                 "updated_at) VALUES (?, 0, ?)",
                 (int(user_id), now),
@@ -314,7 +321,7 @@ class UsersRepositoryMixin(DatabaseCore):
             params: tuple[Any, ...] = (claim_id, now, int(user_id))
             if require_limited:
                 params += (int(user_id),)
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 f"UPDATE free_uses SET {column} = 1, {claim_column} = ?, updated_at = ? "
                 f"WHERE user_id = ? AND {column} = 0{guard}",
                 params,
@@ -326,11 +333,11 @@ class UsersRepositoryMixin(DatabaseCore):
     ) -> bool:
         column = self._free_use_column(kind)
         claim_column = self.FREE_CLAIM_COLUMNS[kind]
-        async with self._transaction():
-            cursor = await self.db.execute(
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
                 f"UPDATE free_uses SET {column} = 0, {claim_column} = NULL, updated_at = ? "
                 f"WHERE user_id = ? AND {column} = 1 AND {claim_column} IS ?",
-                (iso(self._now()), int(user_id), claim_id),
+                (iso(self._core._now()), int(user_id), claim_id),
             )
             return cursor.rowcount == 1
 
@@ -341,21 +348,21 @@ class UsersRepositoryMixin(DatabaseCore):
             return
         column = self._free_use_column(kind)
         claim_column = self.FREE_CLAIM_COLUMNS[kind]
-        await self.db.execute(
+        await self._core.db.execute(
             f"UPDATE free_uses SET {claim_column} = NULL, updated_at = ? "
             f"WHERE user_id = ? AND {column} = 1 AND {claim_column} = ?",
-            (iso(self._now()), int(user_id), claim_id),
+            (iso(self._core._now()), int(user_id), claim_id),
         )
 
     async def recover_pending_free_uses(self) -> int:
         recovered = 0
-        async with self._transaction():
+        async with self._core._transaction():
             for kind, column in self.FREE_USE_COLUMNS.items():
                 claim_column = self.FREE_CLAIM_COLUMNS[kind]
-                cursor = await self.db.execute(
+                cursor = await self._core.db.execute(
                     f"UPDATE free_uses SET {column} = 0, {claim_column} = NULL, "
                     f"updated_at = ? WHERE {claim_column} IS NOT NULL",
-                    (iso(self._now()),),
+                    (iso(self._core._now()),),
                 )
                 recovered += max(0, cursor.rowcount)
         return recovered
@@ -363,19 +370,19 @@ class UsersRepositoryMixin(DatabaseCore):
     async def reset_free_uses(
         self, user_id: int, *, admin_id: int, detail: str = "free gift reset"
     ) -> None:
-        now = iso(self._now())
-        async with self._transaction():
-            await self.db.execute(
+        now = iso(self._core._now())
+        async with self._core._transaction():
+            await self._core.db.execute(
                 "INSERT OR IGNORE INTO free_uses(user_id, free_quiz_used, "
                 "updated_at) VALUES (?, 0, ?)",
                 (int(user_id), now),
             )
-            await self.db.execute(
+            await self._core.db.execute(
                 "UPDATE free_uses SET free_quiz_used = 0, "
                 "quiz_claim = NULL, updated_at = ? WHERE user_id = ?",
                 (now, int(user_id)),
             )
-            await self.db.execute(
+            await self._core.db.execute(
                 "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (admin_id, "free_use_reset", str(detail)[:200], int(user_id), now),
@@ -383,7 +390,7 @@ class UsersRepositoryMixin(DatabaseCore):
 
     async def is_unlimited(self, user_id: int) -> bool:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT is_unlimited FROM users WHERE telegram_id = ?",
             (user_id,),
         )
@@ -397,28 +404,28 @@ class UsersRepositoryMixin(DatabaseCore):
         admin_id: int,
         reason: str = "",
     ) -> None:
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             if enabled:
-                await self.db.execute(
+                await self._core.db.execute(
                     "UPDATE users SET is_unlimited = 1, unlimited_reason = ?, "
                     "unlimited_granted_by = ?, unlimited_granted_at = ? "
                     "WHERE telegram_id = ?",
                     (reason[:200], admin_id, now, user_id),
                 )
-                await self.db.execute(
+                await self._core.db.execute(
                     "UPDATE holds SET released_at = ?, settled = 0, "
                     "release_reason = 'unlimited user' WHERE user_id = ? AND released_at IS NULL",
                     (now, user_id),
                 )
             else:
-                await self.db.execute(
+                await self._core.db.execute(
                     "UPDATE users SET is_unlimited = 0, unlimited_reason = NULL, "
                     "unlimited_granted_by = NULL, unlimited_granted_at = NULL "
                     "WHERE telegram_id = ?",
                     (user_id,),
                 )
-            await self.db.execute(
+            await self._core.db.execute(
                 "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (
@@ -432,19 +439,19 @@ class UsersRepositoryMixin(DatabaseCore):
 
     async def unlimited_users(self) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT telegram_id, unlimited_reason, unlimited_granted_by, unlimited_granted_at "
             "FROM users WHERE is_unlimited = 1 ORDER BY unlimited_granted_at DESC, telegram_id",
         )
         return [dict(row) for row in rows]
 
     async def count_users(self) -> int:
-        row = await _rows(self.read_db, "SELECT COUNT(*) FROM users")
+        row = await _rows(self._core.read_db, "SELECT COUNT(*) FROM users")
         return int(row[0][0]) if row else 0
 
     async def user_identity(self, user_id: int) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT telegram_id, first_name, banned, is_unlimited, "
             "COALESCE(username, ''), COALESCE(last_name, ''), last_seen_at, joined_at, "
             "subscription_status, subscription_verified_at "
@@ -476,7 +483,7 @@ class UsersRepositoryMixin(DatabaseCore):
             return {}
         placeholders = ",".join("?" for _ in wanted)
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT telegram_id, COALESCE(username, ''), COALESCE(first_name, ''), "
             "COALESCE(last_name, ''), subscription_status, subscription_verified_at "
             "FROM users "
@@ -504,9 +511,9 @@ class UsersRepositoryMixin(DatabaseCore):
         records visits, so the same numbers can be recomputed at any time — and
         the only cost is one small query on the home screen.
         """
-        boundary = self._now() - timedelta(days=max(1, int(days)))
+        boundary = self._core._now() - timedelta(days=max(1, int(days)))
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT last_seen_at FROM users WHERE telegram_id = ?",
             (int(user_id),),
         )
@@ -523,3 +530,7 @@ class UsersRepositoryMixin(DatabaseCore):
             # screen needs to know.
             return min(int(days), 1)
         return 0
+
+
+#: Backwards-compatible alias for the pre-Phase-5 mixin name.
+UsersRepositoryMixin = UsersRepository

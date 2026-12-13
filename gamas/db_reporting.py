@@ -10,14 +10,31 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from .db_core import _rows, iso
-from .db_users import UsersRepositoryMixin
 from .metrics import METRICS
 
 logger = logging.getLogger("gamas.db.reporting")
 
 
-class ReportingRepositoryMixin(UsersRepositoryMixin):
+class ReportingRepository:
     """Single-responsibility persistence slice for reporting, integrity, audit, and recovery."""
+
+    def __init__(self, core: Any,
+        _dep_users: Any = None,
+        _dep_billing: Any = None,
+        _dep_documents: Any = None,
+        _dep_library: Any = None) -> None:
+        """Bind this slice to the shared core and its siblings.
+
+        The core supplies the connection, the ``BEGIN IMMEDIATE``
+        transaction, the write lock and the clock; sibling repositories
+        are injected so this module never reaches for the composed
+        facade.
+        """
+        self._core = core
+        self._dep_users = _dep_users
+        self._dep_billing = _dep_billing
+        self._dep_documents = _dep_documents
+        self._dep_library = _dep_library
 
     if TYPE_CHECKING:
         async def reconcile_orphaned_reservations(self, *, limit: int = 500) -> int: ...
@@ -74,37 +91,37 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         if kind not in predicates:
             raise ValueError("unknown retention kind")
         table, key, predicate = predicates[kind]
-        cutoff = iso(self._now() - timedelta(days=int(days)))
+        cutoff = iso(self._core._now() - timedelta(days=int(days)))
         limit = min(500, max(1, int(batch)))
-        async with self._transaction():
-            rows = await _rows(self.db, f"SELECT {key} FROM {table} WHERE {predicate} ORDER BY {key} LIMIT ?", (cutoff, limit))
+        async with self._core._transaction():
+            rows = await _rows(self._core.db, f"SELECT {key} FROM {table} WHERE {predicate} ORDER BY {key} LIMIT ?", (cutoff, limit))
             ids = [row[0] for row in rows]
             if not ids:
                 return 0
             placeholders = ",".join("?" for _ in ids)
             if kind == "holds":
                 # Preserve the idempotency marker and delivery semantics after details expire.
-                await self.db.execute(
+                await self._core.db.execute(
                     f"INSERT OR IGNORE INTO retired_holds(submission_id, release_reason, settled) "
                     f"SELECT submission_id, release_reason, settled FROM holds WHERE submission_id IN ({placeholders})",
                     ids,
                 )
-                await self.db.execute(f"DELETE FROM hold_allocations WHERE submission_id IN ({placeholders})", ids)
-            cursor = await self.db.execute(f"DELETE FROM {table} WHERE {key} IN ({placeholders})", ids)
+                await self._core.db.execute(f"DELETE FROM hold_allocations WHERE submission_id IN ({placeholders})", ids)
+            cursor = await self._core.db.execute(f"DELETE FROM {table} WHERE {key} IN ({placeholders})", ids)
             count = max(0, cursor.rowcount)
         METRICS.record_retention_deleted(kind, count)
         return count
 
     async def maintenance(self, *, optimize: bool = False) -> None:
         """Checkpoint/optimize under the writer lock (SQLite forbids checkpoint in a transaction)."""
-        if str(self.path) == ":memory:":
+        if str(self._core.path) == ":memory:":
             return
-        async with self._write_lock:
+        async with self._core._write_lock:
             try:
-                await self.db.execute_fetchall("PRAGMA wal_checkpoint(PASSIVE)")
+                await self._core.db.execute_fetchall("PRAGMA wal_checkpoint(PASSIVE)")
                 if optimize:
-                    await self.db.execute("PRAGMA analysis_limit=400")
-                    await self.db.execute("PRAGMA optimize")
+                    await self._core.db.execute("PRAGMA analysis_limit=400")
+                    await self._core.db.execute("PRAGMA optimize")
             except sqlite3.Error:
                 METRICS.record_retention_error()
                 raise
@@ -115,18 +132,18 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
 
     async def stats(self) -> dict[str, Any]:
         totals = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT status, COUNT(*) FROM submissions GROUP BY status",
         )
         by_status = {row[0]: int(row[1]) for row in totals}
-        users = await self.count_users()
+        users = await self._dep_users.count_users()
         seconds = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COALESCE(SUM(duration_seconds), 0) FROM submissions "
             "WHERE delivered_at IS NOT NULL OR status = 'done'",
         )
         revenue = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COALESCE(SUM(COALESCE(p.purchased_price, "
             "  (SELECT price FROM plans pl WHERE pl.code = p.plan_code), 0)), 0) "
             "FROM payments p WHERE p.status = 'approved'",
@@ -146,7 +163,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
     async def user_reference_integrity(self) -> list[str]:
         problems: list[str] = []
         try:
-            fk_rows = await _rows(self.read_db, "PRAGMA foreign_key_check")
+            fk_rows = await _rows(self._core.read_db, "PRAGMA foreign_key_check")
             for row in fk_rows:
                 problems.append(
                     f"foreign_key_check: table={row[0]} rowid={row[1]} parent={row[2]}"
@@ -158,12 +175,12 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
             for table, column in self.USER_REFERENCE_COLUMNS
         ] + list(self.REFERENCE_LINKS)
         for table, column, parent, parent_column in links:
-            info = await _rows(self.read_db, f"PRAGMA table_info({table})")
+            info = await _rows(self._core.read_db, f"PRAGMA table_info({table})")
             declared = {str(row[1]): str(row[2]).upper() for row in info}
             if declared.get(column) != "INTEGER":
                 problems.append(f"missing INTEGER column: {table}.{column}")
                 continue
-            fks = await _rows(self.read_db, f"PRAGMA foreign_key_list({table})")
+            fks = await _rows(self._core.read_db, f"PRAGMA foreign_key_list({table})")
             # Legacy library items have a logical submission link but no
             # declared FK; inspect orphans without rebuilding applied schema.
             logical_only = (table, column) == ("library_items", "submission_id")
@@ -175,14 +192,14 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
                     f"missing foreign key: {table}.{column} -> {parent}.{parent_column}"
                 )
             orphans = await _rows(
-                self.read_db,
+                self._core.read_db,
                 f"SELECT COUNT(*) FROM {table} WHERE {column} IS NOT NULL "
                 f"AND {column} NOT IN (SELECT {parent_column} FROM {parent})",
             )
             count = int(orphans[0][0]) if orphans else 0
             if count:
                 problems.append(f"orphan rows: {table}.{column} = {count}")
-        info = await _rows(self.read_db, "PRAGMA table_info(users)")
+        info = await _rows(self._core.read_db, "PRAGMA table_info(users)")
         if not any(
             row[1] == "telegram_id"
             and str(row[2]).upper() == "INTEGER"
@@ -191,7 +208,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         ):
             problems.append("users.telegram_id is not an INTEGER primary key")
         affinity = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM users WHERE typeof(telegram_id) != 'integer'",
         )
         if affinity and int(affinity[0][0]):
@@ -226,7 +243,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
             "(SELECT v FROM r WHERE rn = (st.n + 1) / 2), "
             "(SELECT v FROM r WHERE rn = (st.n * 95 + 99) / 100) FROM st"
         )
-        rows = await _rows(self.read_db, query, params)
+        rows = await _rows(self._core.read_db, query, params)
         count = int(rows[0][0] or 0) if rows else 0
         if not count:
             return {
@@ -255,15 +272,15 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         with_schema: bool = False,
     ) -> dict[str, Any]:
         last_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT MAX(finished_at) FROM submissions WHERE status IN ('done','partial')",
         )
         db_bytes = 0
         wal_bytes = 0
-        if str(self.path) != ":memory:":
+        if str(self._core.path) != ":memory:":
             try:
-                db_bytes = self.path.stat().st_size
-                wal_path = Path(f"{self.path}-wal")
+                db_bytes = self._core.path.stat().st_size
+                wal_path = Path(f"{self._core.path}-wal")
                 if wal_path.exists():
                     wal_bytes = wal_path.stat().st_size
             except OSError:
@@ -273,7 +290,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         if with_probe:
             started = time.perf_counter()
             try:
-                await _rows(self.read_db, "SELECT 1")
+                await _rows(self._core.read_db, "SELECT 1")
                 probe_ok = True
             except Exception:
                 logger.warning("admin health probe failed", exc_info=True)
@@ -283,7 +300,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         if with_schema:
             try:
                 schema_rows = await _rows(
-                    self.read_db,
+                    self._core.read_db,
                     "SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1",
                 )
                 if schema_rows and schema_rows[0][0]:
@@ -310,7 +327,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         expiring_within_days: int = 7,
         with_timings: bool = True,
     ) -> dict[str, Any]:
-        now = now or self._now()
+        now = now or self._core._now()
         now_iso = iso(now)
         series_floor = iso(now - timedelta(days=self.REPORT_SERIES_MAX_DAYS))
         series_since = (
@@ -323,7 +340,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
             period_start, "joined_at"
         )
         user_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT "
             "(SELECT COUNT(*) FROM users), "
             f"(SELECT COUNT(*) FROM users WHERE {new_users_where or '1 = 1'}), "
@@ -337,14 +354,14 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         users_row = user_rows[0] if user_rows else (0, 0, 0, 0, 0, 0)
 
         status_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT status, COUNT(*) FROM submissions WHERE {where} GROUP BY status",
             period_params,
         )
         by_status = {str(row[0]): int(row[1]) for row in status_rows}
 
         kind_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT kind, COUNT(*) FROM submissions WHERE {where} GROUP BY kind",
             period_params,
         )
@@ -363,7 +380,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         # rows carrying a recorded error kind (booklet/note quality notices
         # such as notes_quality or booklet_render).
         error_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "WITH e AS ("
             "SELECT 'failed' AS scope, COALESCE(error_kind, 'unclassified') AS error_kind "
             f"FROM submissions WHERE status IN ('failed','rejected') AND {where} "
@@ -381,7 +398,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         artifact_scope = "s.created_at >= ?" if period_start else "1 = 1"
         artifact_params: tuple[Any, ...] = (period_start,) if period_start else ()
         artifact_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT "
             "(SELECT COUNT(*) FROM submissions s "
             f" WHERE {artifact_scope} AND EXISTS (SELECT 1 FROM submission_binary_artifacts b "
@@ -406,7 +423,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         artifact_values = artifact_rows[0] if artifact_rows else (0, 0, 0, 0, 0)
 
         day_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT substr(created_at, 1, 10) AS day, COUNT(*), "
             "SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), "
             "SUM(CASE WHEN status = 'partial' THEN 1 ELSE 0 END), "
@@ -416,7 +433,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
             (series_since, *period_params, self.REPORT_SERIES_MAX_DAYS),
         )
         new_user_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT substr(joined_at, 1, 10) AS day, COUNT(*) FROM users "
             f"WHERE joined_at >= ? AND {new_users_where or '1 = 1'} "
             "GROUP BY day ORDER BY day DESC LIMIT ?",
@@ -461,7 +478,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
             )
 
         payment_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT status, COUNT(*), COALESCE(SUM(COALESCE(purchased_price, 0)), 0) "
             f"FROM payments WHERE {where} GROUP BY status",
             period_params,
@@ -471,13 +488,13 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
             for row in payment_rows
         }
         pending_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM payments "
             "WHERE status IN ('pending_review','pending') AND receipt_path IS NOT NULL",
         )
         future = iso(now + timedelta(days=max(1, expiring_within_days)))
         expiring_rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*), COALESCE(SUM(seconds), 0) FROM ledger "
             "WHERE kind = 'credit' AND expires_at IS NOT NULL "
             "AND julianday(expires_at) > julianday(?) AND julianday(expires_at) <= julianday(?)",
@@ -558,7 +575,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
     ) -> list[dict[str, Any]]:
         period_where, params = self._period_clause(period_start)
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COALESCE(stt_engine, 'unrecorded') AS engine, COUNT(*) "
             f"FROM submissions WHERE {period_where or '1 = 1'} "
             "GROUP BY COALESCE(stt_engine, 'unrecorded') "
@@ -575,7 +592,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         """
         try:
             rows = await _rows(
-                self.read_db,
+                self._core.read_db,
                 "SELECT metric_key, metric_value FROM runtime_metric_totals",
             )
         except Exception:
@@ -599,8 +616,8 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         """Persist absolute cumulative counters; never increments in place."""
         if not totals:
             return
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             for key, raw_value in sorted(totals.items()):
                 safe_key = str(key).strip()[:200]
                 if not safe_key:
@@ -611,7 +628,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
                     continue
                 if value < 0:
                     value = 0
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO runtime_metric_totals(metric_key, metric_value, updated_at) "
                     "VALUES (?, ?, ?) "
                     "ON CONFLICT(metric_key) DO UPDATE SET "
@@ -629,23 +646,23 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         expired_closed = 0
         has_jobs_table = bool(
             await _rows(
-                self.db,
+                self._core.db,
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'",
             )
         )
         if has_jobs_table:
-            recovered_jobs = await JobRepository(self).recover_expired_leases()
+            recovered_jobs = await JobRepository(self._core).recover_expired_leases()
             expired_closed = sum(
                 1
                 for item in recovered_jobs
                 if item.status == "failed" and item.submission_id is not None
             )
 
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             if has_jobs_table:
                 recovered = await _rows(
-                    self.db,
+                    self._core.db,
                     "SELECT s.submission_id, s.user_id FROM submissions s "
                     "WHERE s.status IN ('pending', 'processing') "
                     "AND NOT EXISTS ("
@@ -656,12 +673,12 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
                 )
             else:
                 recovered = await _rows(
-                    self.db,
+                    self._core.db,
                     "SELECT submission_id, user_id FROM submissions "
                     "WHERE status IN ('pending', 'processing')",
                 )
             for row in recovered:
-                await self.db.execute(
+                await self._core.db.execute(
                     "UPDATE submissions SET status = CASE WHEN EXISTS ("
                     "SELECT 1 FROM transcriptions t "
                     "WHERE t.submission_id = submissions.submission_id "
@@ -671,7 +688,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
                     "finished_at = ? WHERE submission_id = ?",
                     (now, row[0]),
                 )
-                cursor = await self.db.execute(
+                cursor = await self._core.db.execute(
                     "UPDATE holds SET released_at = ?, "
                     "release_reason = COALESCE(release_reason, 'interrupted by restart') "
                     "WHERE submission_id = ? AND released_at IS NULL",
@@ -681,7 +698,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
                     # Keep the durable job's billing state in step with the
                     # exactly-once release, so reconciliation can tell a lost
                     # reservation from a live one.
-                    await self.db.execute(
+                    await self._core.db.execute(
                         "UPDATE jobs SET billing_status = 'released', updated_at = ? "
                         "WHERE submission_id = ? AND billing_status = 'reserved'",
                         (now, row[0]),
@@ -689,7 +706,7 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         # Last resort for reservations that no failure path could close: a
         # terminal job still holding credits, or a hold whose submission has no
         # job at all (crash between reserve and enqueue).
-        await self.reconcile_orphaned_reservations()
+        await self._dep_billing.reconcile_orphaned_reservations()
         total = len(recovered) + expired_closed
         if total:
             logger.warning(
@@ -707,19 +724,23 @@ class ReportingRepositoryMixin(UsersRepositoryMixin):
         detail: str,
         subject_user: int | None = None,
     ) -> None:
-        await self._write(
+        await self._core._write(
             "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            (admin_id, action, detail[:400], subject_user, iso(self._now())),
+            (admin_id, action, detail[:400], subject_user, iso(self._core._now())),
         )
 
     async def recent_audit(
         self, limit: int = 30, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT admin_id, action, detail, subject_user, created_at FROM audit "
             "ORDER BY id DESC LIMIT ? OFFSET ?",
             (limit, offset),
         )
         return [dict(row) for row in rows]
+
+
+#: Backwards-compatible alias for the pre-Phase-5 mixin name.
+ReportingRepositoryMixin = ReportingRepository

@@ -7,19 +7,21 @@ from collections.abc import Collection
 from datetime import timedelta
 from typing import Any
 
-from .db_core import (
-    BINARY_ARTIFACT_KINDS,
-    TERMINAL_SUBMISSION_STATUSES,
-    DatabaseCore,
-    SubmissionRow,
-    TooManyActiveJobsError,
-    _rows,
-    iso,
-)
+from .db_core import BINARY_ARTIFACT_KINDS, TERMINAL_SUBMISSION_STATUSES, SubmissionRow, TooManyActiveJobsError, _rows, iso
 
 
-class LibraryRepositoryMixin(DatabaseCore):
+class LibraryRepository:
     """Single-responsibility persistence slice for submissions and library references."""
+
+    def __init__(self, core: Any) -> None:
+        """Bind this slice to the shared core and its siblings.
+
+        The core supplies the connection, the ``BEGIN IMMEDIATE``
+        transaction, the write lock and the clock; sibling repositories
+        are injected so this module never reaches for the composed
+        facade.
+        """
+        self._core = core
 
     async def create_submission(
         self,
@@ -29,20 +31,20 @@ class LibraryRepositoryMixin(DatabaseCore):
         *,
         active_limit: int | None = None,
     ) -> int:
-        async with self._transaction():
+        async with self._core._transaction():
             if active_limit is not None:
                 rows = await _rows(
-                    self.db,
+                    self._core.db,
                     "SELECT COUNT(*) FROM submissions WHERE user_id = ? "
                     "AND status IN ('pending', 'processing')",
                     (user_id,),
                 )
                 if rows and int(rows[0][0]) >= int(active_limit):
                     raise TooManyActiveJobsError(int(active_limit))
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT INTO submissions(user_id, kind, filename, status, created_at) "
                 "VALUES (?, ?, ?, 'pending', ?)",
-                (user_id, kind, filename, iso(self._now())),
+                (user_id, kind, filename, iso(self._core._now())),
             )
             return int(cursor.lastrowid or 0)
 
@@ -55,10 +57,10 @@ class LibraryRepositoryMixin(DatabaseCore):
         duration_seconds: float | None = None,
         error_kind: str | None = None,
     ) -> None:
-        now = iso(self._now())
+        now = iso(self._core._now())
         finished = now if status in TERMINAL_SUBMISSION_STATUSES else None
         started = now if status == "processing" else None
-        await self._write(
+        await self._core._write(
             "UPDATE submissions SET status = CASE WHEN ? = 'failed' AND EXISTS ("
             "SELECT 1 FROM transcriptions t WHERE t.submission_id = submissions.submission_id "
             "AND length(trim(COALESCE(t.text, ''))) > 0) THEN 'partial' ELSE ? END, error = ?, "
@@ -100,7 +102,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         applied yet. The column list is read once per call from SQLite; it is
         never interpolated from caller input.
         """
-        schema = await _rows(self.read_db, "PRAGMA table_info(transcriptions)")
+        schema = await _rows(self._core.read_db, "PRAGMA table_info(transcriptions)")
         existing = {str(row[1]) for row in schema}
         extra_values: dict[str, Any] = {
             "speaker_turns_json": speaker_turns_json,
@@ -115,7 +117,7 @@ class LibraryRepositoryMixin(DatabaseCore):
             text,
             notes_json,
             *(extra_values[name] for name in extra),
-            iso(self._now()),
+            iso(self._core._now()),
         )
         insert_sql = (
             f"INSERT INTO transcriptions({', '.join(columns)}) "
@@ -124,7 +126,7 @@ class LibraryRepositoryMixin(DatabaseCore):
             "text = excluded.text, notes_json = excluded.notes_json"
             + "".join(f", {name} = excluded.{name}" for name in extra)
         )
-        await self._write_many(
+        await self._core._write_many(
             [
                 (insert_sql, values),
                 (
@@ -140,9 +142,9 @@ class LibraryRepositoryMixin(DatabaseCore):
     ) -> int:
         if older_than_days <= 0:
             return 0
-        cutoff = iso(self._now() - timedelta(days=older_than_days))
+        cutoff = iso(self._core._now() - timedelta(days=older_than_days))
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT t.submission_id FROM transcriptions t "
             "JOIN submissions s ON s.submission_id = t.submission_id "
             "WHERE t.created_at < ? AND s.status IN "
@@ -153,9 +155,9 @@ class LibraryRepositoryMixin(DatabaseCore):
         ids = [row[0] for row in rows]
         if not ids:
             return 0
-        async with self._transaction():
+        async with self._core._transaction():
             placeholders = ",".join("?" for _ in ids)
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 f"DELETE FROM transcriptions WHERE submission_id IN ({placeholders}) "
                 "AND created_at < ? AND EXISTS (SELECT 1 FROM submissions s "
                 "WHERE s.submission_id = transcriptions.submission_id "
@@ -167,7 +169,7 @@ class LibraryRepositoryMixin(DatabaseCore):
     async def transcription(self, submission_id: int) -> dict[str, Any] | None:
         # Reads stay compatible with a schema before migration 026: the three
         # speaker columns are selected only when they actually exist.
-        schema = await _rows(self.read_db, "PRAGMA table_info(transcriptions)")
+        schema = await _rows(self._core.read_db, "PRAGMA table_info(transcriptions)")
         existing = {str(row[1]) for row in schema}
         optional = tuple(
             name
@@ -176,7 +178,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         )
         columns = ("engine", "text", "notes_json", *optional)
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {', '.join(columns)} FROM transcriptions "
             "WHERE submission_id = ?",
             (submission_id,),
@@ -195,7 +197,7 @@ class LibraryRepositoryMixin(DatabaseCore):
 
     async def submission(self, submission_id: int) -> SubmissionRow | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT submission_id, user_id, kind, filename, status, error, "
             "duration_seconds, created_at, finished_at FROM submissions "
             "WHERE submission_id = ?",
@@ -210,7 +212,7 @@ class LibraryRepositoryMixin(DatabaseCore):
 
     async def user_submission_count(self, user_id: int) -> int:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM submissions WHERE user_id = ?",
             (int(user_id),),
         )
@@ -220,7 +222,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         self, user_id: int, limit: int = 20, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT submission_id, kind, filename, status, duration_seconds, created_at, "
             "finished_at FROM submissions WHERE user_id = ? "
             "ORDER BY submission_id DESC LIMIT ? OFFSET ?",
@@ -229,7 +231,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         return [dict(row) for row in rows]
 
     async def _library_columns(self) -> set[str]:
-        rows = await _rows(self.read_db, "PRAGMA table_info(library_items)")
+        rows = await _rows(self._core.read_db, "PRAGMA table_info(library_items)")
         return {str(row[1]) for row in rows}
 
     async def library_add(
@@ -246,9 +248,9 @@ class LibraryRepositoryMixin(DatabaseCore):
         content_text: str | None = None,
     ) -> int:
         cols = await self._library_columns()
-        async with self._transaction():
+        async with self._core._transaction():
             if "delivered" in cols and "artifact_kind" in cols:
-                cursor = await self.db.execute(
+                cursor = await self._core.db.execute(
                     "INSERT INTO library_items(user_id, submission_id, kind, chat_id, "
                     "message_id, title, created_at, content_text, delivered, artifact_kind) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -259,14 +261,14 @@ class LibraryRepositoryMixin(DatabaseCore):
                         int(chat_id),
                         int(message_id),
                         str(title),
-                        iso(self._now()),
+                        iso(self._core._now()),
                         str(content_text) if content_text is not None else None,
                         int(bool(delivered)),
                         str(artifact_kind),
                     ),
                 )
             else:
-                cursor = await self.db.execute(
+                cursor = await self._core.db.execute(
                     "INSERT INTO library_items(user_id, submission_id, kind, chat_id, "
                     "message_id, title, created_at, content_text) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -277,7 +279,7 @@ class LibraryRepositoryMixin(DatabaseCore):
                         int(chat_id),
                         int(message_id),
                         str(title),
-                        iso(self._now()),
+                        iso(self._core._now()),
                         str(content_text) if content_text is not None else None,
                     ),
                 )
@@ -300,10 +302,10 @@ class LibraryRepositoryMixin(DatabaseCore):
     ) -> int:
         """Persist one bot-delivered file into the user's library (and optional blob)."""
         uid = int(user_id)
-        now = iso(self._now())
+        now = iso(self._core._now())
         payload = bytes(content) if content is not None else None
         digest = hashlib.sha256(payload).hexdigest() if payload else ""
-        async with self._transaction():
+        async with self._core._transaction():
             # The source text is stored once per submission: delivered artifact
             # rows (PDF/Word/review HTML) used to each carry a full copy,
             # inflating every library payload with duplicates. The first
@@ -312,7 +314,7 @@ class LibraryRepositoryMixin(DatabaseCore):
             effective_text = str(content_text) if content_text is not None else None
             if effective_text and submission_id is not None:
                 existing_copy = await _rows(
-                    self.db,
+                    self._core.db,
                     "SELECT 1 FROM library_items "
                     "WHERE user_id = ? AND submission_id = ? "
                     "AND content_text IS NOT NULL AND trim(content_text) != '' "
@@ -324,7 +326,7 @@ class LibraryRepositoryMixin(DatabaseCore):
             item_id = 0
             if submission_id is not None and artifact_kind:
                 existing = await _rows(
-                    self.db,
+                    self._core.db,
                     "SELECT item_id FROM library_items "
                     "WHERE user_id = ? AND submission_id = ? AND artifact_kind = ? "
                     "AND delivered = 1 ORDER BY item_id DESC LIMIT 1",
@@ -332,7 +334,7 @@ class LibraryRepositoryMixin(DatabaseCore):
                 )
                 if existing:
                     item_id = int(existing[0][0])
-                    await self.db.execute(
+                    await self._core.db.execute(
                         "UPDATE library_items SET kind = ?, chat_id = ?, message_id = ?, "
                         "title = ?, created_at = ?, unavailable = 0, "
                         "content_text = COALESCE(?, content_text) "
@@ -349,7 +351,7 @@ class LibraryRepositoryMixin(DatabaseCore):
                         ),
                     )
             if not item_id:
-                cursor = await self.db.execute(
+                cursor = await self._core.db.execute(
                     "INSERT INTO library_items(user_id, submission_id, kind, chat_id, "
                     "message_id, title, created_at, content_text, delivered, artifact_kind) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
@@ -367,7 +369,7 @@ class LibraryRepositoryMixin(DatabaseCore):
                 )
                 item_id = int(cursor.lastrowid or 0)
             if payload and filename:
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO library_file_blobs("
                     "item_id, user_id, filename, content_type, content, sha256, "
                     "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
@@ -393,7 +395,7 @@ class LibraryRepositoryMixin(DatabaseCore):
     ) -> dict[str, Any] | None:
         """Return one owner's persisted library file blob, never another user's."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT item_id, user_id, filename, content_type, content, sha256, "
             "created_at, updated_at FROM library_file_blobs "
             "WHERE item_id = ? AND user_id = ?",
@@ -403,8 +405,8 @@ class LibraryRepositoryMixin(DatabaseCore):
 
     async def library_delete(self, user_id: int, item_id: int) -> bool:
         """Remove a delivered file from the user's library (cascades its stored blob)."""
-        async with self._transaction():
-            cursor = await self.db.execute(
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
                 "DELETE FROM library_items WHERE user_id = ? AND item_id = ? AND delivered = 1",
                 (int(user_id), int(item_id)),
             )
@@ -415,7 +417,7 @@ class LibraryRepositoryMixin(DatabaseCore):
     ) -> dict[str, Any] | None:
         """Return an internal/existing booklet source record for one submission."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT item_id, user_id, submission_id, kind, chat_id, message_id, "
             "title, created_at, unavailable, content_text, delivered, artifact_kind "
             "FROM library_items "
@@ -430,7 +432,7 @@ class LibraryRepositoryMixin(DatabaseCore):
     ) -> str | None:
         """Return cached booklet text for a submission regardless of delivered flag."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT content_text FROM library_items "
             "WHERE user_id = ? AND submission_id = ? "
             "AND content_text IS NOT NULL AND trim(content_text) != '' "
@@ -456,7 +458,7 @@ class LibraryRepositoryMixin(DatabaseCore):
     async def library_category_counts(self, user_id: int) -> dict[str, int]:
         """Return delivered file counts grouped by user-facing library category."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT kind, COUNT(*) FROM library_items "
             "WHERE user_id = ? AND delivered = 1 GROUP BY kind",
             (int(user_id),),
@@ -484,7 +486,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         kinds = self._category_kinds(category)
         placeholders = ",".join("?" for _ in kinds)
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT item_id, user_id, submission_id, kind, chat_id, message_id, "
             "title, created_at, unavailable, delivered, artifact_kind "
             f"FROM library_items WHERE user_id = ? AND delivered = 1 AND kind IN ({placeholders}) "
@@ -497,7 +499,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         kinds = self._category_kinds(category)
         placeholders = ",".join("?" for _ in kinds)
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT COUNT(*) FROM library_items "
             f"WHERE user_id = ? AND delivered = 1 AND kind IN ({placeholders})",
             (int(user_id), *kinds),
@@ -509,7 +511,7 @@ class LibraryRepositoryMixin(DatabaseCore):
     ) -> list[dict[str, Any]]:
         """Delivered booklets that carry cached text for quiz generation."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT item_id, user_id, submission_id, kind, chat_id, message_id, "
             "title, created_at, unavailable, delivered, artifact_kind "
             "FROM library_items WHERE user_id = ? AND delivered = 1 AND kind = 'booklet' "
@@ -521,7 +523,7 @@ class LibraryRepositoryMixin(DatabaseCore):
 
     async def library_source_booklets_count(self, user_id: int) -> int:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM library_items "
             "WHERE user_id = ? AND delivered = 1 AND kind = 'booklet' "
             "AND content_text IS NOT NULL AND trim(content_text) != ''",
@@ -533,7 +535,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         self, user_id: int, limit: int = 6, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT item_id, user_id, submission_id, kind, chat_id, message_id, "
             "title, created_at, unavailable, delivered, artifact_kind "
             "FROM library_items WHERE user_id = ? AND delivered = 1 "
@@ -556,7 +558,7 @@ class LibraryRepositoryMixin(DatabaseCore):
                 "title, created_at, unavailable, 1 AS delivered, '' AS artifact_kind "
                 "FROM library_items WHERE user_id = ? AND item_id = ?"
             )
-        rows = await _rows(self.read_db, sql, (int(user_id), int(item_id)))
+        rows = await _rows(self._core.read_db, sql, (int(user_id), int(item_id)))
         return dict(rows[0]) if rows else None
 
     async def library_item_detail(
@@ -575,11 +577,11 @@ class LibraryRepositoryMixin(DatabaseCore):
                 "title, created_at, unavailable, content_text, 1 AS delivered, '' AS artifact_kind "
                 "FROM library_items WHERE user_id = ? AND item_id = ?"
             )
-        rows = await _rows(self.read_db, sql, (int(user_id), int(item_id)))
+        rows = await _rows(self._core.read_db, sql, (int(user_id), int(item_id)))
         return dict(rows[0]) if rows else None
 
     async def library_set_content(self, item_id: int, content_text: str) -> None:
-        await self._write(
+        await self._core._write(
             "UPDATE library_items SET content_text = ? WHERE item_id = ?",
             (str(content_text), int(item_id)),
         )
@@ -593,32 +595,32 @@ class LibraryRepositoryMixin(DatabaseCore):
         028 column is optional at runtime: a bot binary may run against a
         database whose migration has not been applied yet.
         """
-        schema = await _rows(self.read_db, "PRAGMA table_info(library_items)")
+        schema = await _rows(self._core.read_db, "PRAGMA table_info(library_items)")
         if not any(str(row[1]) == "structured_json" for row in schema):
             return
-        await self._write(
+        await self._core._write(
             "UPDATE library_items SET structured_json = ? WHERE item_id = ?",
             (str(structured_json), int(item_id)),
         )
 
     async def library_count(self, user_id: int) -> int:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM library_items WHERE user_id = ? AND delivered = 1",
             (int(user_id),),
         )
         return int(rows[0][0]) if rows else 0
 
     async def library_mark_unavailable(self, item_id: int) -> bool:
-        async with self._transaction():
-            cursor = await self.db.execute(
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
                 "UPDATE library_items SET unavailable = 1 WHERE item_id = ?",
                 (int(item_id),),
             )
             return cursor.rowcount == 1
 
     async def library_mark_available(self, item_id: int) -> None:
-        await self._write(
+        await self._core._write(
             "UPDATE library_items SET unavailable = 0 WHERE item_id = ?",
             (int(item_id),),
         )
@@ -657,16 +659,16 @@ class LibraryRepositoryMixin(DatabaseCore):
             + exclusion
         )
         params: tuple[Any, ...] = (int(user_id), int(user_id), keep, *protected)
-        async with self._transaction():
+        async with self._core._transaction():
             doomed = await _rows(
-                self.db,
+                self._core.db,
                 f"SELECT item_id FROM library_items WHERE {where}",
                 params,
             )
             item_ids = [int(row["item_id"]) for row in doomed]
             if not item_ids:
                 return 0
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 f"DELETE FROM library_items WHERE {where}",
                 params,
             )
@@ -674,7 +676,7 @@ class LibraryRepositoryMixin(DatabaseCore):
             # Chunked so a large backlog cannot exceed SQLite's parameter cap.
             for start in range(0, len(item_ids), 400):
                 chunk = item_ids[start:start + 400]
-                await self.db.execute(
+                await self._core.db.execute(
                     "DELETE FROM study_assets WHERE user_id = ? "
                     "AND source_kind = 'library_blob' AND source_ref IN ("
                     + ",".join("?" for _ in chunk) + ")",
@@ -686,7 +688,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         self, user_id: int, kind: str, *, limit: int = 6, offset: int = 0
     ) -> list[dict[str, Any]]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT item_id, user_id, submission_id, kind, chat_id, message_id, "
             "title, created_at, unavailable, delivered, artifact_kind "
             "FROM library_items WHERE user_id = ? AND delivered = 1 AND kind = ? "
@@ -697,7 +699,7 @@ class LibraryRepositoryMixin(DatabaseCore):
 
     async def library_count_kind(self, user_id: int, kind: str) -> int:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT COUNT(*) FROM library_items "
             "WHERE user_id = ? AND delivered = 1 AND kind = ?",
             (int(user_id), str(kind)),
@@ -721,7 +723,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         completion message can therefore show exactly the buttons that exist,
         and no artifact depends on another one having been generated.
         """
-        await self._write(
+        await self._core._write(
             "INSERT INTO submission_artifacts(submission_id, user_id, kind, reference, "
             "payload, available, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(submission_id, kind) DO UPDATE SET "
@@ -734,14 +736,14 @@ class LibraryRepositoryMixin(DatabaseCore):
                 str(reference),
                 payload,
                 int(bool(available)),
-                iso(self._now()),
+                iso(self._core._now()),
             ),
         )
 
     async def artifact_list(self, submission_id: int) -> list[dict[str, Any]]:
         """All lightweight artifact registrations for one submission."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT artifact_id, kind, reference, payload, available, created_at "
             "FROM submission_artifacts WHERE submission_id = ? ORDER BY artifact_id",
             (int(submission_id),),
@@ -774,14 +776,14 @@ class LibraryRepositoryMixin(DatabaseCore):
         if not payload:
             raise ValueError("binary artifact content must not be empty")
         digest = hashlib.sha256(payload).hexdigest()
-        now = iso(self._now())
+        now = iso(self._core._now())
         schema = await _rows(
-            self.read_db, "PRAGMA table_info(submission_binary_artifacts)"
+            self._core.read_db, "PRAGMA table_info(submission_binary_artifacts)"
         )
         if revision_id is not None and any(
             str(row[1]) == "revision_id" for row in schema
         ):
-            await self._write(
+            await self._core._write(
                 "INSERT INTO submission_binary_artifacts("
                 "submission_id, user_id, kind, filename, content_type, content, sha256, "
                 "created_at, updated_at, revision_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -796,7 +798,7 @@ class LibraryRepositoryMixin(DatabaseCore):
                 ),
             )
             return
-        await self._write(
+        await self._core._write(
             "INSERT INTO submission_binary_artifacts("
             "submission_id, user_id, kind, filename, content_type, content, sha256, "
             "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -815,7 +817,7 @@ class LibraryRepositoryMixin(DatabaseCore):
     ) -> dict[str, Any] | None:
         """Return one owner's persisted booklet artifact, never another user's."""
         schema = await _rows(
-            self.read_db, "PRAGMA table_info(submission_binary_artifacts)"
+            self._core.read_db, "PRAGMA table_info(submission_binary_artifacts)"
         )
         existing = {str(row[1]) for row in schema}
         columns = [
@@ -831,7 +833,7 @@ class LibraryRepositoryMixin(DatabaseCore):
             ))
         selected_columns = ", ".join(columns)
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             f"SELECT {selected_columns} FROM submission_binary_artifacts "
             "WHERE submission_id = ? AND user_id = ? AND kind = ?",
             (int(submission_id), int(user_id), str(kind)),
@@ -847,7 +849,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         only need the size, digest and content type for display.
         """
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT kind, filename, content_type, sha256, length(content) AS byte_size "
             "FROM submission_binary_artifacts "
             "WHERE submission_id = ? AND user_id = ? AND kind = ?",
@@ -859,14 +861,14 @@ class LibraryRepositoryMixin(DatabaseCore):
         self, submission_id: int, user_id: int, kind: str
     ) -> bool:
         """Durably record a user-initiated attempt to fetch a stored file."""
-        async with self._transaction():
-            cursor = await self.db.execute(
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
                 "UPDATE submission_binary_artifacts "
                 "SET delivery_attempts = delivery_attempts + 1, "
                 "last_delivery_attempt_at = ?, last_delivery_error = NULL "
                 "WHERE submission_id = ? AND user_id = ? AND kind = ?",
                 (
-                    iso(self._now()), int(submission_id), int(user_id), str(kind),
+                    iso(self._core._now()), int(submission_id), int(user_id), str(kind),
                 ),
             )
             return cursor.rowcount == 1
@@ -881,8 +883,8 @@ class LibraryRepositoryMixin(DatabaseCore):
         error_kind: str | None = None,
     ) -> bool:
         """Finish one outstanding attempt; a crash leaves it visibly unresolved."""
-        async with self._transaction():
-            cursor = await self.db.execute(
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
                 "UPDATE submission_binary_artifacts SET "
                 "delivery_successes = delivery_successes + ?, "
                 "delivery_failures = delivery_failures + ?, "
@@ -901,13 +903,13 @@ class LibraryRepositoryMixin(DatabaseCore):
         """Available persisted binary kinds (PDF, DOCX, HTML), optionally owner-scoped."""
         if user_id is None:
             rows = await _rows(
-                self.read_db,
+                self._core.read_db,
                 "SELECT kind FROM submission_binary_artifacts WHERE submission_id = ?",
                 (int(submission_id),),
             )
         else:
             rows = await _rows(
-                self.read_db,
+                self._core.read_db,
                 "SELECT kind FROM submission_binary_artifacts WHERE submission_id = ? "
                 "AND user_id = ?",
                 (int(submission_id), int(user_id)),
@@ -917,7 +919,7 @@ class LibraryRepositoryMixin(DatabaseCore):
     async def artifact_kinds(self, submission_id: int) -> set[str]:
         """The available kinds across lightweight and persisted file registries."""
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT kind FROM submission_artifacts "
             "WHERE submission_id = ? AND available = 1",
             (int(submission_id),),
@@ -930,7 +932,7 @@ class LibraryRepositoryMixin(DatabaseCore):
         self, submission_id: int, kind: str
     ) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT artifact_id, kind, reference, payload, available "
             "FROM submission_artifacts WHERE submission_id = ? AND kind = ?",
             (int(submission_id), str(kind)),
@@ -950,12 +952,12 @@ class LibraryRepositoryMixin(DatabaseCore):
         name = str(custom_name).strip()[:64]
         if not name:
             return
-        schema = await _rows(self.read_db, "PRAGMA table_info(speaker_names)")
+        schema = await _rows(self._core.read_db, "PRAGMA table_info(speaker_names)")
         has_role = any(str(row[1]) == "role" for row in schema)
-        now = iso(self._now())
+        now = iso(self._core._now())
         if role is not None and has_role:
             clean_role = " ".join(str(role).split())[:64]
-            await self._write(
+            await self._core._write(
                 "INSERT INTO speaker_names(submission_id, speaker_label, custom_name, "
                 "role, named_at) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT(submission_id, speaker_label) DO UPDATE SET "
@@ -964,7 +966,7 @@ class LibraryRepositoryMixin(DatabaseCore):
                 (int(submission_id), str(speaker_label), name, clean_role, now),
             )
             return
-        await self._write(
+        await self._core._write(
             "INSERT INTO speaker_names(submission_id, speaker_label, custom_name, named_at) "
             "VALUES (?, ?, ?, ?) ON CONFLICT(submission_id, speaker_label) "
             "DO UPDATE SET custom_name = excluded.custom_name, named_at = excluded.named_at",
@@ -973,9 +975,12 @@ class LibraryRepositoryMixin(DatabaseCore):
 
     async def speaker_names(self, submission_id: int) -> dict[str, str]:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT speaker_label, custom_name FROM speaker_names WHERE submission_id = ?",
             (int(submission_id),),
         )
         return {str(row[0]): str(row[1]) for row in rows}
 
+
+#: Backwards-compatible alias for the pre-Phase-5 mixin name.
+LibraryRepositoryMixin = LibraryRepository

@@ -11,14 +11,26 @@ import json
 import sqlite3
 from typing import Any
 
-from .db_billing import BillingRepositoryMixin
 from .db_core import _rows, iso
-from .db_users import UsersRepositoryMixin
 from .metrics import METRICS
 
 
-class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
+class LearningRepository:
     """Single-responsibility persistence slice for quizzes."""
+
+    def __init__(self, core: Any,
+        _dep_users: Any = None,
+        _dep_billing: Any = None) -> None:
+        """Bind this slice to the shared core and its siblings.
+
+        The core supplies the connection, the ``BEGIN IMMEDIATE``
+        transaction, the write lock and the clock; sibling repositories
+        are injected so this module never reaches for the composed
+        facade.
+        """
+        self._core = core
+        self._dep_users = _dep_users
+        self._dep_billing = _dep_billing
 
     async def quiz_admission(
         self,
@@ -27,17 +39,17 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
         max_active_hours: int,
         max_sessions_per_hour: int,
     ) -> str | None:
-        now = self._now()
+        now = self._core._now()
         cutoff = iso(now - timedelta(hours=max_active_hours))
         hour_ago = iso(now - timedelta(hours=1))
-        async with self._transaction():
-            await self.db.execute(
+        async with self._core._transaction():
+            await self._core.db.execute(
                 "UPDATE quiz_sessions SET status = 'expired', updated_at = ? "
                 "WHERE user_id = ? AND status = 'active' AND updated_at < ?",
                 (iso(now), int(user_id), cutoff),
             )
             active = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT 1 FROM quiz_sessions WHERE user_id = ? AND status = 'active' "
                 "LIMIT 1",
                 (int(user_id),),
@@ -46,7 +58,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
                 return "active"
             # Quiz sessions are written with iso(), a fixed UTC ISO timestamp.
             recent = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT COUNT(*) FROM quiz_sessions WHERE user_id = ? "
                 "AND created_at >= ?",
                 (int(user_id), hour_ago),
@@ -64,7 +76,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
         historical source with no pack simply yields ``None`` and stays valid.
         """
         rows = await _rows(
-            self.db,
+            self._core.db,
             "SELECT pack_id FROM study_packs WHERE user_id = ? AND source_item_id = ? "
             "AND deleted_at IS NULL ORDER BY pack_id DESC LIMIT 1",
             (int(user_id), int(item_id)),
@@ -72,7 +84,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
         if rows:
             return int(rows[0][0])
         rows = await _rows(
-            self.db,
+            self._core.db,
             "SELECT p.pack_id FROM study_packs p "
             "JOIN library_items i ON i.submission_id = p.submission_id "
             "WHERE p.user_id = ? AND i.user_id = ? AND i.item_id = ? "
@@ -106,12 +118,12 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
                     or not 0 <= question["correct_index"] < 4):
                 METRICS.record_learning_validation_failure()
                 raise ValueError("invalid quiz question shape")
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             # Questions belong to the Study Pack that produced their source, so
             # Review can group them by pack instead of by ad-hoc session.
             pack_id = await self._pack_id_for_item_locked(int(user_id), int(item_id))
-            cursor = await self.db.execute(
+            cursor = await self._core.db.execute(
                 "INSERT INTO quiz_sessions(user_id, item_id, question_count, "
                 "current_index, score, status, created_at, updated_at, pack_id) "
                 "VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?)",
@@ -121,7 +133,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
                 ),
             )
             session_id = int(cursor.lastrowid or 0)
-            await self.db.executemany(
+            await self._core.db.executemany(
                 "INSERT INTO quiz_questions(session_id, idx, question, "
                 "options_json, correct_index, explanation, source, difficulty) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -131,15 +143,15 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
                   str(question.get("source", ""))[:120], str(question.get("difficulty", ""))[:20])
                  for idx, question in enumerate(questions)),
             )
-            await self._finalize_free_use_locked(user_id, "quiz", free_claim_id)
-            await self._finalize_learning_charge_locked(user_id, paid_charge_id, refund_seconds_value)
+            await self._dep_users._finalize_free_use_locked(user_id, "quiz", free_claim_id)
+            await self._dep_billing._finalize_learning_charge_locked(user_id, paid_charge_id, refund_seconds_value)
             return session_id
 
     async def quiz_get_session(
         self, session_id: int, user_id: int
     ) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT session_id, user_id, item_id, question_count, current_index, "
             "score, status, created_at, updated_at, pack_id FROM quiz_sessions "
             "WHERE session_id = ? AND user_id = ?",
@@ -149,7 +161,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
 
     async def quiz_current_question(self, session_id: int) -> dict[str, Any] | None:
         rows = await _rows(
-            self.read_db,
+            self._core.read_db,
             "SELECT q.question_id, q.idx, q.question, q.options_json, "
             "q.correct_index, q.explanation, q.source, q.difficulty, s.current_index, s.question_count "
             "FROM quiz_questions q JOIN quiz_sessions s ON s.session_id = q.session_id "
@@ -166,10 +178,10 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
     async def quiz_record_answer(
         self, session_id: int, question_id: int, chosen_index: int
     ) -> dict[str, Any]:
-        now = iso(self._now())
-        async with self._transaction():
+        now = iso(self._core._now())
+        async with self._core._transaction():
             session_rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT question_count, current_index, status FROM quiz_sessions "
                 "WHERE session_id = ?",
                 (int(session_id),),
@@ -179,7 +191,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
             question_count = int(session_rows[0]["question_count"])
             current_index = int(session_rows[0]["current_index"])
             question_rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT question_id, idx, options_json, correct_index, explanation "
                 "FROM quiz_questions WHERE question_id = ? AND session_id = ?",
                 (int(question_id), int(session_id)),
@@ -187,7 +199,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
             if not question_rows or not 0 <= int(chosen_index) <= 3:
                 return {"status": "stale"}
             existing = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT 1 FROM quiz_answers WHERE question_id = ?",
                 (int(question_id),),
             )
@@ -199,7 +211,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
             correct_index = int(question["correct_index"])
             is_correct = int(chosen_index) == correct_index
             try:
-                await self.db.execute(
+                await self._core.db.execute(
                     "INSERT INTO quiz_answers(session_id, question_id, "
                     "chosen_index, is_correct, answered_at) VALUES (?, ?, ?, ?, ?)",
                     (
@@ -212,10 +224,10 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
                 )
             except sqlite3.IntegrityError:
                 METRICS.record_db_error()
-                await self.db.rollback()
+                await self._core.db.rollback()
                 return {"status": "already"}
             if is_correct:
-                updated = await self.db.execute(
+                updated = await self._core.db.execute(
                     "UPDATE quiz_sessions SET score = score + 10, "
                     "current_index = current_index + 1, updated_at = ? "
                     "WHERE session_id = ? AND current_index = ?",
@@ -224,7 +236,7 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
                 if updated.rowcount != 1:
                     raise sqlite3.IntegrityError("quiz cursor changed during answer")
             else:
-                updated = await self.db.execute(
+                updated = await self._core.db.execute(
                     "UPDATE quiz_sessions SET current_index = current_index + 1, "
                     "updated_at = ? WHERE session_id = ? AND current_index = ?",
                     (now, int(session_id), current_index),
@@ -233,13 +245,13 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
                     raise sqlite3.IntegrityError("quiz cursor changed during answer")
             finished = current_index + 1 >= question_count
             if finished:
-                await self.db.execute(
+                await self._core.db.execute(
                     "UPDATE quiz_sessions SET status = 'done', updated_at = ? "
                     "WHERE session_id = ?",
                     (now, int(session_id)),
                 )
             score_rows = await _rows(
-                self.db,
+                self._core.db,
                 "SELECT score FROM quiz_sessions WHERE session_id = ?",
                 (int(session_id),),
             )
@@ -258,8 +270,12 @@ class LearningRepositoryMixin(UsersRepositoryMixin, BillingRepositoryMixin):
     async def quiz_finish(self, session_id: int, status: str) -> None:
         if status not in ("quit", "expired", "done"):
             raise ValueError(f"invalid terminal quiz status {status!r}")
-        await self._write(
+        await self._core._write(
             "UPDATE quiz_sessions SET status = ?, updated_at = ? "
             "WHERE session_id = ? AND status = 'active'",
-            (status, iso(self._now()), int(session_id)),
+            (status, iso(self._core._now()), int(session_id)),
         )
+
+
+#: Backwards-compatible alias for the pre-Phase-5 mixin name.
+LearningRepositoryMixin = LearningRepository
