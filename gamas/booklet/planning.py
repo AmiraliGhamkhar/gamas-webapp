@@ -147,6 +147,87 @@ def _boundaries(document: NormalizedDocument, blocks: tuple[SourceBlock, ...]) -
             for (start, title, level, anchored), end in zip(starts, ends, strict=False)]
 
 
+def _number_span(text: str, occurrence: Any) -> tuple[int, int, Any]:
+    """Recover the exact source span of a number/date occurrence.
+
+    The shared evidence scanner can absorb spaces created by masking a Latin
+    token; the literal/SI recovery below restores the exact source span.
+    """
+    start, end = occurrence.start, occurrence.end
+    if _DATE_VALUE.fullmatch(occurrence.signal.value):
+        return start, end, None
+    if (start and text[start - 1] in "+-−"
+            and (start < 2 or not text[start - 2].isalnum())):
+        start -= 1
+    si_unit = None
+    if not occurrence.signal.unit and (literal := _LITERAL_NUMBER.match(text, occurrence.start, end)):
+        end = literal.end()
+        si_unit = _SI_SUFFIX.match(text, end)
+        if si_unit:
+            end = si_unit.end()
+    return start, end, si_unit
+
+
+def _collect_number_signals(
+    text: str, occurrences: Sequence[Any], numbers: dict[str, None], dimensions: set[str]
+) -> None:
+    """Record numbers/dates and the unit/date dimensions they imply."""
+    for occurrence in occurrences:
+        start, end, si_unit = _number_span(text, occurrence)
+        if _DATE_VALUE.fullmatch(occurrence.signal.value):
+            dimensions.add("dates")
+        elif occurrence.signal.unit or si_unit:
+            dimensions.add("units")
+        numbers[text[start:end].strip()] = None
+        dimensions.add("numbers")
+
+
+def _collect_terms(text: str, terms: dict[str, None], dimensions: set[str]) -> None:
+    """Record detected, marked, and abbreviated terms."""
+    for occurrence in extract_term_occurrences(text):
+        if occurrence.signal.kind == "term":
+            terms[text[occurrence.start:occurrence.end]] = None
+    for marked in _MARKED_TERM.finditer(text):
+        term = (marked[1] or marked[2]).strip()
+        if term and any(char.isalpha() for char in term):
+            terms[term] = None
+    abbreviations = _ABBREVIATION.findall(text)
+    if abbreviations:
+        dimensions.add("abbreviations")
+        terms.update(dict.fromkeys(abbreviations))
+
+
+def _collect_fact_fragments(
+    text: str,
+    occurrences: Sequence[Any],
+    facts: dict[str, None],
+    terms: dict[str, None],
+    dimensions: set[str],
+) -> None:
+    """Keep exact source sentences carrying numbers, formulas or definitions."""
+    offset = 0
+    next_number = 0
+    for line in text.splitlines(keepends=True):
+        for start, end in sentence_spans(line):
+            fragment = line[start:end].strip()
+            while next_number < len(occurrences) and occurrences[next_number].start < offset + start:
+                next_number += 1
+            has_number = (
+                next_number < len(occurrences) and occurrences[next_number].start < offset + end
+            )
+            formula = bool(_FORMULA.search(fragment))
+            definition = bool(_DEFINITION.search(fragment))
+            if formula:
+                dimensions.add("formulas")
+            if definition:
+                dimensions.add("definitions")
+                if match_subject := _DEFINITION_SUBJECT.match(fragment):
+                    terms[match_subject[1].strip()] = None
+            if fragment and (has_number or formula or definition):
+                facts[fragment] = None
+        offset += len(line)
+
+
 def _signals(blocks: tuple[SourceBlock, ...]) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     facts: dict[str, None] = {}
     terms: dict[str, None] = {}
@@ -157,63 +238,15 @@ def _signals(blocks: tuple[SourceBlock, ...]) -> tuple[tuple[str, ...], tuple[st
         if not text.strip():
             continue
         occurrences = extract_number_occurrences(text)
-        for match in occurrences:
-            start, end = match.start, match.end
-            is_date = bool(_DATE_VALUE.fullmatch(match.signal.value))
-            if is_date:
-                dimensions.add("dates")
-            else:
-                if (start and text[start - 1] in "+-−"
-                        and (start < 2 or not text[start - 2].isalnum())):
-                    start -= 1
-                si_unit = None
-                if not match.signal.unit and (literal := _LITERAL_NUMBER.match(text, match.start, end)):
-                    # The shared evidence scanner can absorb spaces created
-                    # by masking a Latin token. Recover the exact source span.
-                    end = literal.end()
-                    si_unit = _SI_SUFFIX.match(text, end)
-                    if si_unit:
-                        end = si_unit.end()
-                if match.signal.unit or si_unit:
-                    dimensions.add("units")
-            numbers[text[start:end].strip()] = None
-            dimensions.add("numbers")
-        for match in extract_term_occurrences(text):
-            if match.signal.kind == "term":
-                terms[text[match.start:match.end]] = None
-        for marked in _MARKED_TERM.finditer(text):
-            term = (marked[1] or marked[2]).strip()
-            if term and any(char.isalpha() for char in term):
-                terms[term] = None
-        abbreviations = _ABBREVIATION.findall(text)
-        if abbreviations:
-            dimensions.add("abbreviations")
-            terms.update(dict.fromkeys(abbreviations))
+        _collect_number_signals(text, occurrences, numbers, dimensions)
+        _collect_terms(text, terms, dimensions)
         for dim_name, dim_pattern in _PEDAGOGICAL_DIMENSION_PATTERNS:
             if dim_pattern.search(text):
                 dimensions.add(dim_name)
         if _FORMULA.search(text) or _DEFINITION.search(text) or occurrences:
             # Choose exact source sentences/lines. Keep long facts intact rather
             # than chopping their numerical context or formula in half.
-            offset = 0
-            next_number = 0
-            for line in text.splitlines(keepends=True):
-                for start, end in sentence_spans(line):
-                    fragment = line[start:end].strip()
-                    while next_number < len(occurrences) and occurrences[next_number].start < offset + start:
-                        next_number += 1
-                    has_number = next_number < len(occurrences) and occurrences[next_number].start < offset + end
-                    formula = bool(_FORMULA.search(fragment))
-                    definition = bool(_DEFINITION.search(fragment))
-                    if formula:
-                        dimensions.add("formulas")
-                    if definition:
-                        dimensions.add("definitions")
-                        if match_subject := _DEFINITION_SUBJECT.match(fragment):
-                            terms[match_subject[1].strip()] = None
-                    if fragment and (has_number or formula or definition):
-                        facts[fragment] = None
-                offset += len(line)
+            _collect_fact_fragments(text, occurrences, facts, terms, dimensions)
     if terms:
         dimensions.add("terminology")
     return tuple(facts), tuple(terms), tuple(numbers), tuple(sorted(dimensions))
