@@ -656,6 +656,56 @@ def _node_key(section: "NoteSection", index: int) -> str:
     return str(getattr(section, "section_id", "") or "") or f"section:{index}"
 
 
+def _block_owners(plan: ContentPlan) -> dict[str, list[str]]:
+    """Map every planned source block to the topics that own it."""
+    owner_by_block: dict[str, list[str]] = {}
+    for topic in plan.topics:
+        for block_id in topic.unit_ids:
+            owner_by_block.setdefault(block_id, []).append(topic.id)
+    return owner_by_block
+
+
+def _node_topic_ids(section: "NoteSection", block_ids: Sequence[str], owners: dict[str, list[str]]) -> list[str]:
+    """Topic ownership: the declared id first, then every citing topic."""
+    topic_ids: list[str] = []
+    declared = str(getattr(section, "topic_id", "") or "")
+    if declared:
+        topic_ids.append(declared)
+    for block_id in block_ids:
+        for topic_id in owners.get(block_id, ()):
+            if topic_id not in topic_ids:
+                topic_ids.append(topic_id)
+    return topic_ids
+
+
+def _node(section: "NoteSection", index: int, block_ids: Sequence[str],
+          blocks: dict[str, tuple[int, int]], owners: dict[str, list[str]]) -> _Node:
+    """Materialize one evidence-bearing node from a content-bearing section."""
+    from .evidence.signals import split_sentences
+
+    content = _section_plain_text(section)
+    sentences = tuple(split_sentences(content))
+    return _Node(
+        index=index,
+        key=_node_key(section, index),
+        section_id=str(getattr(section, "section_id", "") or ""),
+        heading=str(getattr(section, "heading", "") or ""),
+        topic_ids=tuple(_node_topic_ids(section, block_ids, owners)),
+        block_ids=tuple(block_ids),
+        ranges=_spans(tuple(block_ids), blocks),
+        text=content,
+        sentences=sentences,
+        sentence_words=tuple(content_words(sentence) for sentence in sentences),
+        words=content_words(content),
+        signals=frozenset(extract_signals(content)),
+        definition_terms=frozenset(
+            _comparison_phrase(definition.term)
+            for definition in getattr(section, "definitions", ()) or ()
+        ),
+        structured=_structured_kinds(section),
+    )
+
+
 def _build_nodes(
     sections: Sequence["NoteSection"],
     plan: ContentPlan,
@@ -667,47 +717,13 @@ def _build_nodes(
     topic whose source blocks it cites (the same attribution the verifier
     uses). Its ranges come from those block ids, never from bookkeeping.
     """
-    from .evidence.signals import split_sentences
-
-    owner_by_block: dict[str, list[str]] = {}
-    for topic in plan.topics:
-        for block_id in topic.unit_ids:
-            owner_by_block.setdefault(block_id, []).append(topic.id)
-
+    owners = _block_owners(plan)
     nodes: list[_Node] = []
     for index, section in enumerate(sections):
         if not _section_has_content(section):
             continue
-        content = _section_plain_text(section)
         block_ids = tuple(str(block_id) for block_id in getattr(section, "source_block_ids", ()) or ())
-        topic_ids: list[str] = []
-        declared = str(getattr(section, "topic_id", "") or "")
-        if declared:
-            topic_ids.append(declared)
-        for block_id in block_ids:
-            for topic_id in owner_by_block.get(block_id, ()):
-                if topic_id not in topic_ids:
-                    topic_ids.append(topic_id)
-        sentences = tuple(split_sentences(content))
-        nodes.append(_Node(
-            index=index,
-            key=_node_key(section, index),
-            section_id=str(getattr(section, "section_id", "") or ""),
-            heading=str(getattr(section, "heading", "") or ""),
-            topic_ids=tuple(topic_ids),
-            block_ids=block_ids,
-            ranges=_spans(block_ids, blocks),
-            text=content,
-            sentences=sentences,
-            sentence_words=tuple(content_words(sentence) for sentence in sentences),
-            words=content_words(content),
-            signals=frozenset(extract_signals(content)),
-            definition_terms=frozenset(
-                _comparison_phrase(definition.term)
-                for definition in getattr(section, "definitions", ()) or ()
-            ),
-            structured=_structured_kinds(section),
-        ))
+        nodes.append(_node(section, index, block_ids, blocks, owners))
     return tuple(nodes)
 
 
