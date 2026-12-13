@@ -29,7 +29,7 @@ import re
 import pytest
 
 from gamas import web_admin
-from gamas.webapp_api import _API_PATH_PATTERNS, _API_PATHS
+from gamas.web.paths import _API_PATH_PATTERNS, _API_PATHS
 from tests._route_contract_harness import ContractApp
 
 CASES: tuple[tuple[str, str, str, str, int, object], ...] = (
