@@ -37,6 +37,11 @@ jobs:
           python -m scripts.sync_requirements --check
       - name: Lint
         run: ruff check .
+      - name: Complexity report (advisory, C901 max 15)
+        # Non-blocking: the baseline in docs/quality/complexity-baseline.txt
+        # already exceeds the budget; this step only makes regressions visible.
+        continue-on-error: true
+        run: ruff check . --select C901 --statistics
       - name: Type check (incremental gate)
         run: python -m mypy
       - name: Byte-compile every module
