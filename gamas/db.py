@@ -55,7 +55,7 @@ from typing import Any
 
 import aiosqlite
 
-from .db_billing import BillingRepositoryMixin
+from .db_billing import BillingRepository
 from .db_blog import BlogRepository
 from .db_core import (
     ADD_COLUMN_RE,
@@ -115,7 +115,7 @@ from .protocols import (
 logger = logging.getLogger(__name__)
 
 
-class Database(BillingRepositoryMixin, DatabaseCore):
+class Database(DatabaseCore):
     """Compatibility facade: one object, every domain, unchanged signatures."""
 
     # ==================== referrals slice ====================
@@ -1009,6 +1009,188 @@ class Database(BillingRepositoryMixin, DatabaseCore):
         return await self._users.user_identity(user_id)
 
 
+    # ==================== billing slice ====================
+    async def _add_credit_locked(self,
+        user_id: int,
+        seconds: int,
+        *,
+        note: str,
+        validity_days: int | None = None) -> int:
+        """Insert one credit lot inside the caller's transaction."""
+        return await self._billing._add_credit_locked(user_id, seconds, note=note, validity_days=validity_days)
+
+    async def _available_seconds_locked(self, user_id: int) -> int:
+        """Delegate to the billing slice."""
+        return await self._billing._available_seconds_locked(user_id)
+
+    async def _credit_lots(self,
+        user_id: int,
+        at: str,
+        before_id: int | None = None,
+        *,
+        conn: aiosqlite.Connection | None = None) -> list[sqlite3.Row]:
+        """Delegate to the billing slice."""
+        return await self._billing._credit_lots(user_id, at, before_id, conn=conn)
+
+    async def _existing_refund_locked(self, user_id: int, debit_id: int) -> sqlite3.Row | None:
+        """The already-committed refund of *debit_id*, if one exists."""
+        return await self._billing._existing_refund_locked(user_id, debit_id)
+
+    async def _finalize_learning_charge_locked(self,
+        user_id: int,
+        operation_id: str | None,
+        refund_seconds_value: int = 0) -> None:
+        """Delegate to the billing slice."""
+        return await self._billing._finalize_learning_charge_locked(user_id, operation_id, refund_seconds_value)
+
+    async def _link_job_billing_locked(self, submission_id: int, status: str, *, now: str) -> None:
+        """Keep the owning durable job's billing state in step with the hold."""
+        return await self._billing._link_job_billing_locked(submission_id, status, now=now)
+
+    async def _refresh_balance_locked(self, user_id: int) -> int:
+        """Recompute the cache from authoritative allocations inside the current write."""
+        return await self._billing._refresh_balance_locked(user_id)
+
+    async def _refund_debit_locked(self,
+        user_id: int,
+        debit_id: int,
+        seconds: int,
+        note: str,
+        now: str) -> int:
+        """Mint a refund backed by the original debit, inside a transaction."""
+        return await self._billing._refund_debit_locked(user_id, debit_id, seconds, note, now)
+
+    async def _reserve_locked(self, user_id: int, submission_id: int, seconds: int) -> str:
+        """Reservation body shared by :meth:`reserve` and atomic admission."""
+        return await self._billing._reserve_locked(user_id, submission_id, seconds)
+
+    async def _settle_hold_locked(self, submission_id: int, measured_seconds: int, now: str) -> str:
+        """Settlement body; returns ``settled``, ``unlimited`` or ``none``."""
+        return await self._billing._settle_hold_locked(submission_id, measured_seconds, now)
+
+    async def _write_job_reservation_locked(self, job_id: str, seconds: int, *, now: str) -> None:
+        """Stamp the reservation on a job row inside the caller's transaction."""
+        return await self._billing._write_job_reservation_locked(job_id, seconds, now=now)
+
+    async def active_credit_expiry(self, user_id: int) -> str | None:
+        """Earliest unpaid-out credit lot expiry for ``user_id`` (or None)."""
+        return await self._billing.active_credit_expiry(user_id)
+
+    async def add_credit(self,
+        user_id: int,
+        seconds: int,
+        *,
+        note: str,
+        validity_days: int | None = None,
+        admin_id: int | None = None) -> None:
+        """Delegate to the billing slice."""
+        return await self._billing.add_credit(user_id, seconds, note=note, validity_days=validity_days, admin_id=admin_id)
+
+    async def admin_financial_events(self,
+        *,
+        where: str = '1 = 1',
+        params: tuple[Any,
+        ...] = (),
+        limit: int = 50,
+        offset: int = 0) -> list[dict[str, Any]]:
+        """Administrative projection across users (authorization upstream)."""
+        return await self._billing.admin_financial_events(where=where, params=params, limit=limit, offset=offset)
+
+    async def available_seconds(self, user_id: int) -> int:
+        """Delegate to the billing slice."""
+        return await self._billing.available_seconds(user_id)
+
+    async def ensure_reservation(self,
+        user_id: int,
+        submission_id: int,
+        seconds: int,
+        *,
+        allow_failed: bool = False) -> str:
+        """Reserve *seconds* for a submission, topping up an open hold if needed."""
+        return await self._billing.ensure_reservation(user_id, submission_id, seconds, allow_failed=allow_failed)
+
+    async def ensure_submission_hold(self, user_id: int, submission_id: int, seconds: int) -> str:
+        """Idempotently ensure one active/settled hold exists for *submission_id*."""
+        return await self._billing.ensure_submission_hold(user_id, submission_id, seconds)
+
+    async def financial_events(self,
+        user_id: int,
+        *,
+        limit: int = 100,
+        offset: int = 0) -> list[dict[str, Any]]:
+        """Owner-scoped audit projection of every credit movement."""
+        return await self._billing.financial_events(user_id, limit=limit, offset=offset)
+
+    async def grant_free_plan_once(self, user_id: int, seconds: int) -> bool:
+        """Delegate to the billing slice."""
+        return await self._billing.grant_free_plan_once(user_id, seconds)
+
+    async def reconcile_orphaned_reservations(self, *, limit: int = 200) -> int:
+        """Release reservations whose owning job can never settle them."""
+        return await self._billing.reconcile_orphaned_reservations(limit=limit)
+
+    async def recover_pending_learning_charges(self) -> int:
+        """Delegate to the billing slice."""
+        return await self._billing.recover_pending_learning_charges()
+
+    async def refund_learning_charge(self, user_id: int, operation_id: str) -> bool:
+        """Delegate to the billing slice."""
+        return await self._billing.refund_learning_charge(user_id, operation_id)
+
+    async def refund_seconds(self,
+        user_id: int,
+        seconds: int,
+        note: str,
+        *,
+        debit_id: int | None = None) -> int | None:
+        """Refund a previous debit, exactly once."""
+        return await self._billing.refund_seconds(user_id, seconds, note, debit_id=debit_id)
+
+    async def release_hold(self, submission_id: int, reason: str) -> bool:
+        """Release an open reservation without charging it (exactly once)."""
+        return await self._billing.release_hold(submission_id, reason)
+
+    async def reserve(self, user_id: int, submission_id: int, seconds: int) -> None:
+        """Reserve *seconds* for *submission_id*."""
+        return await self._billing.reserve(user_id, submission_id, seconds)
+
+    async def reserve_for_job(self,
+        *,
+        job_id: str,
+        submission_id: int,
+        user_id: int,
+        seconds: int) -> str:
+        """Reserve a job's price and stamp the reservation onto the job row."""
+        return await self._billing.reserve_for_job(job_id=job_id, submission_id=submission_id, user_id=user_id, seconds=seconds)
+
+    async def set_ledger_maintenance(self, allowed: bool, *, operator: str, reason: str) -> None:
+        """Open/close the append-only guard around a deliberate maintenance task."""
+        return await self._billing.set_ledger_maintenance(allowed, operator=operator, reason=reason)
+
+    async def settle_hold(self, submission_id: int, measured_seconds: int) -> None:
+        """Settle one open reservation into a measured debit, exactly once."""
+        return await self._billing.settle_hold(submission_id, measured_seconds)
+
+    async def settle_hold_for_job(self,
+        submission_id: int,
+        measured_seconds: int,
+        *,
+        job_id: str,
+        worker_id: str,
+        lease_token: str) -> str:
+        """Atomically verify the worker's active lease and settle the job's hold."""
+        return await self._billing.settle_hold_for_job(submission_id, measured_seconds, job_id=job_id, worker_id=worker_id, lease_token=lease_token)
+
+    async def spend_seconds(self,
+        user_id: int,
+        seconds: int,
+        note: str,
+        *,
+        operation_id: str | None = None) -> bool:
+        """Delegate to the billing slice."""
+        return await self._billing.spend_seconds(user_id, seconds, note, operation_id=operation_id)
+
+
 
     # ------------------------------------------------- domain class constants
     # These were class attributes of the mixins and are part of the published
@@ -1043,7 +1225,7 @@ class Database(BillingRepositoryMixin, DatabaseCore):
         different core than the one holding the transaction.
         """
         super().__init__(path, clock=clock)
-        self._billing = self  # ledger slice is still inherited in this step
+        self._billing = BillingRepository(self)
         self._users = UsersRepository(self, self._billing)
         self._referrals = ReferralsRepository(self)
         self._library = LibraryRepository(self)
@@ -1058,6 +1240,32 @@ class Database(BillingRepositoryMixin, DatabaseCore):
     async def user_reference_integrity(self) -> list[str]:
         """Route the integrity probe to the slice that implements it."""
         return await self._reporting.user_reference_integrity()
+
+    async def _backfill_allocations(self) -> None:
+        """Route legacy allocation backfill to the billing slice."""
+        await self._billing._backfill_allocations()
+
+    async def _backfill_failed_transcript_status_locked(self) -> None:
+        """Route the transcript-status repair to the billing slice."""
+        await self._billing._backfill_failed_transcript_status_locked()
+
+    async def _backfill_user_balances(self) -> None:
+        """Route the balance-cache backfill to the billing slice."""
+        await self._billing._backfill_user_balances()
+
+    async def _check_user_balances(self) -> None:
+        """Route the balance-cache audit to the billing slice."""
+        await self._billing._check_user_balances()
+
+    async def _flush_balance_dirty_locked(self, limit: int | None = None) -> int:
+        """Flush the dirty balance cache inside the core's transaction.
+
+        ``DatabaseCore._transaction`` calls this on ``self`` before commit. The
+        billing slice owns the body, so the facade forwards while the core is
+        mid-transaction, preserving the pre-Phase-5 lookup and ordering (hooks
+        scoped to a single billing write must still run mid-transaction).
+        """
+        return await self._billing._flush_balance_dirty_locked(limit)
 
     # ------------------------------------------------------------- ISP views
     @property
