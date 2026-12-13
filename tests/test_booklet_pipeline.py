@@ -153,7 +153,7 @@ def test_attempt_telemetry_has_stage_retry_exact_counts_estimates_and_no_content
     # A rate-limit response is known not to have completed a generation, so
     # failover is safe; 5xx responses are intentionally treated as ambiguous.
     session = FakeSession([_FakeResponse(429, {"error": {"message": "rate limited"}}), _wire_reply("{}", exact=True)])
-    with caplog.at_level(logging.INFO, logger="gamas.llm"), patch.object(llm, "_retry_delay_seconds", return_value=0):
+    with caplog.at_level(logging.INFO, logger="gamas.llm"), patch.object(llm.completion, "_retry_delay_seconds", return_value=0):
         assert asyncio.run(llm.complete_json(session, settings, task="BOOKLET_VERIFY",
                                              system="PRIVATE INSTRUCTIONS", user="PRIVATE CONTENT")) == {}
         session = FakeSession([_wire_reply("not-json-but-has-text"), "{}"])

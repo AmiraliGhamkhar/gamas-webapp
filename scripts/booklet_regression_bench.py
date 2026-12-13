@@ -237,7 +237,7 @@ async def run(*, repeats: int, jobs: int, compile_enabled: bool, fault: bool) ->
             return (time.perf_counter() - t, generated - t, quality(booklet), booklet.quality_state)
 
         start = time.perf_counter()
-        with patch.object(llm, "_dispatch_across_routes", record_stage), patch.object(llm, "_retry_delay_seconds", return_value=0):
+        with patch.object(llm.completion, "_dispatch_across_routes", record_stage), patch.object(llm.completion, "_retry_delay_seconds", return_value=0):
             results = await asyncio.gather(*(job(session) for session in sessions))
         elapsed = time.perf_counter() - start
     usage = sum((session.usage for session in sessions), Counter())
