@@ -1026,6 +1026,87 @@ def _table_markup(table: NoteTable) -> str:
     return "\n".join(out)
 
 
+def _definitions_markup(section: NoteSection) -> list[str]:
+    """Render the chapter's terminology definitions."""
+    parts: list[str] = []
+    for definition in section.definitions:
+        term = _typst_inline(definition.term, highlight_emphasis=False, style_latin=False)
+        body = _typst_inline(definition.definition)
+        if definition.term_en:
+            en_esc = _escape_typst(_clean_text(definition.term_en))
+            parts.append(f"#gamas-definition([{term}], term-en: [{en_esc}], [{body}])")
+        else:
+            parts.append(f"#gamas-definition([{term}], [{body}])")
+    return parts
+
+
+def _bullets_markup(section: NoteSection) -> list[str]:
+    """Render the chapter's bullet list block."""
+    if not section.bullets:
+        return []
+    parts: list[str] = ["#block(width: 100%, above: 3pt, below: 6pt)["]
+    for bullet in section.bullets:
+        b_text = _typst_inline(bullet)
+        parts.append(
+            "  #grid(columns: (auto, 1fr), gutter: 6pt, align: (right + top, right + top), "
+            f'text(weight: "bold", fill: c-teal-600)[•], [{b_text}])'
+        )
+        parts.append("  #v(2.5pt)")
+    parts.append("]")
+    return parts
+
+
+def _steps_markup(section: NoteSection) -> list[str]:
+    """Render the chapter's procedure steps."""
+    if not section.steps:
+        return []
+    step_items = ", ".join(f"[{_typst_inline(step)}]" for step in section.steps)
+    return [
+        '#gamas-subheading("مراحل و روند انجام")',
+        f"#gamas-steps(({step_items},))",
+    ]
+
+
+def _formulas_markup(section: NoteSection) -> list[str]:
+    """Render the chapter's formulas, preserving LTR/RTL detection."""
+    if not section.formulas:
+        return []
+    parts: list[str] = ['#gamas-subheading("فرمول‌ها و روابط علمی")']
+    for formula in section.formulas:
+        is_ltr = _is_ltr_formula(formula)
+        f_text = _typst_inline(formula, highlight_emphasis=False, style_latin=not is_ltr)
+        ltr_flag = "true" if is_ltr else "false"
+        parts.append(f"#gamas-formula([{f_text}], is-ltr: {ltr_flag})")
+    return parts
+
+
+def _examples_markup(section: NoteSection) -> list[str]:
+    """Render the chapter's worked examples."""
+    if not section.examples:
+        return []
+    parts: list[str] = ['#gamas-subheading("مثال‌های کاربردی")']
+    for ex_idx, example in enumerate(section.examples, start=1):
+        parts.append(f"#gamas-example({ex_idx}, [{_typst_inline(example)}])")
+    return parts
+
+
+def _callouts_markup(section: NoteSection) -> list[str]:
+    """Render the chapter's callout notes."""
+    parts: list[str] = []
+    for callout in section.callouts:
+        kind_esc = _escape_typst_string(callout.kind)
+        parts.append(f'#gamas-callout("{kind_esc}", [{_typst_inline(callout.text)}])')
+    return parts
+
+
+def _section_key_points_markup(section: NoteSection) -> list[str]:
+    """Render the chapter's own high-yield key points."""
+    if not section.key_points:
+        return []
+    kp_items = ", ".join(f"[{_typst_inline(kp)}]" for kp in section.key_points)
+    return [f'#gamas-high-yield("نکته‌های کلیدی این فصل", ({kp_items},))']
+
+
 def _section_markup(section: NoteSection, index: int) -> str:
     """Render one structured chapter with all educational blocks."""
     ch_num = to_persian_digits(index)
@@ -1051,59 +1132,17 @@ def _section_markup(section: NoteSection, index: int) -> str:
         if body:
             parts.append(f"{body}\n")
 
-    for definition in section.definitions:
-        term = _typst_inline(definition.term, highlight_emphasis=False, style_latin=False)
-        body = _typst_inline(definition.definition)
-        if definition.term_en:
-            en_esc = _escape_typst(_clean_text(definition.term_en))
-            parts.append(f"#gamas-definition([{term}], term-en: [{en_esc}], [{body}])")
-        else:
-            parts.append(f"#gamas-definition([{term}], [{body}])")
-
-    if section.bullets:
-        parts.append("#block(width: 100%, above: 3pt, below: 6pt)[")
-        for bullet in section.bullets:
-            b_text = _typst_inline(bullet)
-            parts.append(
-                "  #grid(columns: (auto, 1fr), gutter: 6pt, align: (right + top, right + top), "
-                f'text(weight: "bold", fill: c-teal-600)[•], [{b_text}])'
-            )
-            parts.append("  #v(2.5pt)")
-        parts.append("]")
-
-    if section.steps:
-        step_items = ", ".join(f"[{_typst_inline(step)}]" for step in section.steps)
-        parts.append('#gamas-subheading("مراحل و روند انجام")')
-        parts.append(f"#gamas-steps(({step_items},))")
-
-    if section.formulas:
-        parts.append('#gamas-subheading("فرمول‌ها و روابط علمی")')
-        for formula in section.formulas:
-            is_ltr = _is_ltr_formula(formula)
-            f_text = _typst_inline(formula, highlight_emphasis=False, style_latin=not is_ltr)
-            ltr_flag = "true" if is_ltr else "false"
-            parts.append(f"#gamas-formula([{f_text}], is-ltr: {ltr_flag})")
-
-    if section.examples:
-        parts.append('#gamas-subheading("مثال‌های کاربردی")')
-        for ex_idx, example in enumerate(section.examples, start=1):
-            parts.append(f"#gamas-example({ex_idx}, [{_typst_inline(example)}])")
-
-    for callout in section.callouts:
-        kind_esc = _escape_typst_string(callout.kind)
-        parts.append(f'#gamas-callout("{kind_esc}", [{_typst_inline(callout.text)}])')
-
+    parts.extend(_definitions_markup(section))
+    parts.extend(_bullets_markup(section))
+    parts.extend(_steps_markup(section))
+    parts.extend(_formulas_markup(section))
+    parts.extend(_examples_markup(section))
+    parts.extend(_callouts_markup(section))
     for table in section.all_tables:
         parts.append(_table_markup(table))
-
-    if section.key_points:
-        kp_items = ", ".join(f"[{_typst_inline(kp)}]" for kp in section.key_points)
-        parts.append(
-            f'#gamas-high-yield("نکته‌های کلیدی این فصل", ({kp_items},))'
-        )
+    parts.extend(_section_key_points_markup(section))
 
     return "\n".join(parts)
-
 
 def _glossary_markup(notes: StructuredNotes) -> str:
     """Render the bilingual Persian/English scientific glossary table."""
@@ -1154,83 +1193,138 @@ def _practice_questions_markup(questions: Sequence[PracticeQuestion]) -> str:
     return "\n".join(parts)
 
 
+def _bulleted_items(items: Sequence[str]) -> str:
+    """Join rendered inline items into a Typst tuple of content blocks."""
+    return ", ".join(f"[{_typst_inline(item)}]" for item in items)
+
+
+def _opening_markup(notes: StructuredNotes) -> list[str]:
+    """Render the table of contents, objectives and summary spread."""
+    parts: list[str] = []
+    if len(notes.sections) >= 2 or notes.glossary or notes.practice_questions:
+        parts.append(f'#gamas-display-heading("{_escape_typst_string(design.LABELS["toc"])}")')
+        parts.append("#outline(title: none, depth: 1)")
+        parts.append("#v(8pt)")
+    if notes.learning_objectives:
+        parts.append(
+            f'#gamas-display-heading("{_escape_typst_string(design.LABELS["objectives"])}")'
+        )
+        parts.append(
+            '#gamas-high-yield("آنچه در این جزوه می‌آموزید", '
+            f"({_bulleted_items(notes.learning_objectives)},), "
+            "fill-col: c-obj-fill, border-col: c-obj-border, title-col: c-teal-700)"
+        )
+    if notes.summary:
+        parts.append(f'#gamas-display-heading("{_escape_typst_string(design.LABELS["summary"])}")')
+        parts.append(f"#gamas-card(c-sum-fill, c-sum-border, [{_typst_inline(notes.summary)}])")
+    return parts
+
+
+def _key_points_section_markup(notes: StructuredNotes) -> list[str]:
+    """Render the closing key-points synthesis chapter."""
+    if not notes.key_points:
+        return []
+    kp_label = _escape_typst(design.LABELS["key_points"])
+    return [
+        f"#gamas-chapter(none, [{kp_label}], [{kp_label}])",
+        '#gamas-high-yield("مهم‌ترین نکته‌های کلیدی جزوه", '
+        f"({_bulleted_items(notes.key_points)},))",
+    ]
+
+
+def _tip_markup(tip: Any) -> str:
+    """Render one practical tip, choosing the emphasis palette by kind."""
+    kind_esc = _escape_typst_string(tip.kind)
+    is_dark = tip.kind == "آزمونی"
+    tip_body = _typst_inline(
+        tip.text,
+        highlight_emphasis=not is_dark,
+        emphasis_color="c-cyan-300" if is_dark else "c-navy-900",
+        latin_color="c-cyan-300" if is_dark else "c-teal-700",
+    )
+    return f'#gamas-tip("{kind_esc}", [{tip_body}])'
+
+
+def _tips_section_markup(notes: StructuredNotes) -> list[str]:
+    """Render the closing practical-tips chapter."""
+    if not notes.practical_tips:
+        return []
+    tips_label = _escape_typst(design.LABELS["tips"])
+    return [
+        f"#gamas-chapter(none, [{tips_label}], [{tips_label}])",
+        *[_tip_markup(tip) for tip in notes.practical_tips],
+    ]
+
+
+def _simple_chapter_markup(
+    label: str, items: Sequence[str], *, high_yield: bool, title: str = "", extra: str = ""
+) -> list[str]:
+    """Render a closing chapter that is a plain list of inline items."""
+    parts = [f"#gamas-chapter(none, [{_escape_typst(label)}], [{_escape_typst(label)}])"]
+    rendered = _bulleted_items(items)
+    if high_yield:
+        suffix = f", {extra}" if extra else ""
+        parts.append(f'#gamas-high-yield("{title}", ({rendered},){suffix})')
+    else:
+        parts.append(f"#gamas-steps(({rendered},))")
+    return parts
+
+
+def _review_section_markup(notes: StructuredNotes) -> list[str]:
+    """Render the closing review-questions chapter."""
+    if not notes.review_questions:
+        return []
+    return _simple_chapter_markup(
+        design.LABELS["review"], notes.review_questions, high_yield=False
+    )
+
+
+def _common_mistakes_section_markup(notes: StructuredNotes) -> list[str]:
+    """Render the closing common-mistakes chapter."""
+    if not notes.common_mistakes:
+        return []
+    return _simple_chapter_markup(
+        design.LABELS["common_mistakes"],
+        notes.common_mistakes,
+        high_yield=True,
+        title="خطاها، هشدارها و دام‌های رایج",
+        extra="fill-col: c-pit-fill, border-col: c-pit-border, title-col: c-danger",
+    )
+
+
+def _final_review_section_markup(notes: StructuredNotes) -> list[str]:
+    """Render the closing final-review chapter."""
+    if not notes.final_review:
+        return []
+    fr_label = _escape_typst(design.LABELS["final_review"])
+    fr_items = _bulleted_items(notes.final_review)
+    return [
+        f"#gamas-chapter(none, [{fr_label}], [{fr_label}])",
+        f'#gamas-high-yield("نکته‌های ضروری برای مرور پایانی", ({fr_items},))',
+    ]
+
+
 def render_typst_source(notes: StructuredNotes) -> str:
     """Build the complete Typst source document for ``notes``."""
     parts: list[str] = [_preamble(notes.display_title), _cover_markup(notes)]
 
     # --- Opening Overview Spread: TOC + At a Glance + Objectives + Summary ---
-    if len(notes.sections) >= 2 or notes.glossary or notes.practice_questions:
-        parts.append(f'#gamas-display-heading("{_escape_typst_string(design.LABELS["toc"])}")')
-        parts.append("#outline(title: none, depth: 1)")
-        parts.append("#v(8pt)")
-
-    if notes.learning_objectives:
-        obj_items = ", ".join(f"[{_typst_inline(item)}]" for item in notes.learning_objectives)
-        parts.append(f'#gamas-display-heading("{_escape_typst_string(design.LABELS["objectives"])}")')
-        parts.append(
-            f'#gamas-high-yield("آنچه در این جزوه می‌آموزید", ({obj_items},), '
-            "fill-col: c-obj-fill, border-col: c-obj-border, title-col: c-teal-700)"
-        )
-
-    if notes.summary:
-        parts.append(f'#gamas-display-heading("{_escape_typst_string(design.LABELS["summary"])}")')
-        parts.append(
-            f"#gamas-card(c-sum-fill, c-sum-border, [{_typst_inline(notes.summary)}])"
-        )
+    parts.extend(_opening_markup(notes))
 
     # --- Main Chapters ---
     for index, section in enumerate(notes.sections, start=1):
         parts.append(_section_markup(section, index))
 
     # --- Closing Synthesis & Exam-Prep Sections ---
-    if notes.key_points:
-        kp_label = _escape_typst(design.LABELS["key_points"])
-        kp_items = ", ".join(f"[{_typst_inline(kp)}]" for kp in notes.key_points)
-        parts.append(f"#gamas-chapter(none, [{kp_label}], [{kp_label}])")
-        parts.append(f'#gamas-high-yield("مهم‌ترین نکته‌های کلیدی جزوه", ({kp_items},))')
-
-    if notes.practical_tips:
-        tips_label = _escape_typst(design.LABELS["tips"])
-        parts.append(f"#gamas-chapter(none, [{tips_label}], [{tips_label}])")
-        for tip in notes.practical_tips:
-            kind_esc = _escape_typst_string(tip.kind)
-            is_dark = tip.kind == "آزمونی"
-            tip_body = _typst_inline(
-                tip.text,
-                highlight_emphasis=not is_dark,
-                emphasis_color="c-cyan-300" if is_dark else "c-navy-900",
-                latin_color="c-cyan-300" if is_dark else "c-teal-700",
-            )
-            parts.append(f'#gamas-tip("{kind_esc}", [{tip_body}])')
-
+    parts.extend(_key_points_section_markup(notes))
+    parts.extend(_tips_section_markup(notes))
     if notes.practice_questions:
         parts.append(_practice_questions_markup(notes.practice_questions))
-
-    if notes.review_questions:
-        rev_label = _escape_typst(design.LABELS["review"])
-        parts.append(f"#gamas-chapter(none, [{rev_label}], [{rev_label}])")
-        rev_items = ", ".join(f"[{_typst_inline(q)}]" for q in notes.review_questions)
-        parts.append(f"#gamas-steps(({rev_items},))")
-
-    if notes.common_mistakes:
-        pit_label = _escape_typst(design.LABELS["common_mistakes"])
-        pit_items = ", ".join(f"[{_typst_inline(item)}]" for item in notes.common_mistakes)
-        parts.append(f"#gamas-chapter(none, [{pit_label}], [{pit_label}])")
-        parts.append(
-            f'#gamas-high-yield("خطاها، هشدارها و دام‌های رایج", ({pit_items},), '
-            "fill-col: c-pit-fill, border-col: c-pit-border, title-col: c-danger)"
-        )
-
+    parts.extend(_review_section_markup(notes))
+    parts.extend(_common_mistakes_section_markup(notes))
     if notes.glossary:
         parts.append(_glossary_markup(notes))
-
-    if notes.final_review:
-        fr_label = _escape_typst(design.LABELS["final_review"])
-        fr_items = ", ".join(f"[{_typst_inline(item)}]" for item in notes.final_review)
-        parts.append(f"#gamas-chapter(none, [{fr_label}], [{fr_label}])")
-        parts.append(
-            f'#gamas-high-yield("نکته‌های ضروری برای مرور پایانی", ({fr_items},))'
-        )
+    parts.extend(_final_review_section_markup(notes))
 
     return "\n\n".join(parts) + "\n"
 
