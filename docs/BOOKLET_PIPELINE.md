@@ -648,7 +648,7 @@ modules with a ``booklet_`` prefix (and in ``note_planning.py``) were moved
 into it, so generation, planning, synthesis, verification, telemetry and the
 data model are all one package with one import graph. The prompts and the
 section writer still live in ``gamas/notes.py``, and
-``document_model.py`` / ``semantic_segments.py`` / ``llm.py`` / ``config.py``
+``document_model.py`` / ``semantic_segments.py`` / ``llm/`` / ``config.py``
 remain their own modules; the package wires them together rather than
 duplicating them.
 

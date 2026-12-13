@@ -93,7 +93,7 @@ ignore = [
 
 [tool.ruff.lint.mccabe]
 # Complexity budget for new code. C901 is deliberately NOT in ``select`` above:
-# the existing code base has ~55 functions over the limit (see
+# the existing code base has ~50 functions over the limit (see
 # docs/quality/complexity-baseline.txt), so CI reports it in a separate,
 # non-blocking "Complexity report" step until the refactor brings it down.
 max-complexity = 15
