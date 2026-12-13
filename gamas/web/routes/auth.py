@@ -17,16 +17,9 @@ from gamas.http.wsgi import json_response
 from ..context import RequestContext, cookie_value, set_cookie
 from ..csrf import csrf_error
 from ..deps import AppDependencies
+from ..errors import error_response
 from ..middleware import session_cookies
 from ..router import Router
-
-_AUTH_STATUS = {
-    400: "400 Bad Request",
-    401: "401 Unauthorized",
-    403: "403 Forbidden",
-    409: "409 Conflict",
-    429: "429 Too Many Requests",
-}
 
 #: OTP-delivery routes get the narrower per-IP budget; everything else gets the
 #: credential budget. Both are checked before any hashing or delivery work.
@@ -40,8 +33,8 @@ _OTP_ROUTES = {
 
 
 def _auth_error(start_response: Callable, exc: web_auth.AuthError) -> list[bytes]:
-    status = _AUTH_STATUS.get(exc.status, "400 Bad Request")
-    return json_response(start_response, status, {"error": exc.code})
+    """Translate an ``AuthError`` via the central exception → HTTP table."""
+    return error_response("auth", exc, start_response)
 
 
 def _issue_session(

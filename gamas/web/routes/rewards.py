@@ -18,6 +18,7 @@ from gamas.rewards import REWARD_CATALOG as _REWARD_CATALOG
 
 from ..context import RequestContext
 from ..deps import AppDependencies
+from ..errors import error_response
 from ..router import Router
 
 logger = logging.getLogger(__name__)
@@ -65,19 +66,12 @@ def _redeem(ctx: RequestContext, deps: AppDependencies, start_response: Callable
 
     try:
         result = deps.run_db(_run)
-    except UserBannedError:
-        return json_response(start_response, "403 Forbidden", {"error": "user_banned"})
-    except Exception:
+    except UserBannedError as exc:
+        return error_response("rewards.redeem", exc, start_response)
+    except Exception as exc:  # noqa: BLE001
         # Nothing was committed: no points were spent and no credit was granted,
-        # so this is the only honest answer.
-        return json_response(
-            start_response,
-            "500 Internal Server Error",
-            {
-                "error": "redemption_failed",
-                "detail": "no points were deducted and no credit was granted",
-            },
-        )
+        # so this is the only honest answer (the table carries that detail).
+        return error_response("rewards.redeem", exc, start_response)
     if not result.get("ok"):
         error = str(result.get("error") or "")
         if error in {"unknown_reward", "reward_expired"}:

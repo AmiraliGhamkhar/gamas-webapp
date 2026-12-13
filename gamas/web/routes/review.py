@@ -8,6 +8,7 @@ from gamas.http.wsgi import json_response, paging
 
 from ..context import RequestContext
 from ..deps import AppDependencies
+from ..errors import error_response
 from ..helpers import safe_int64
 from ..router import Router
 
@@ -42,8 +43,8 @@ def _questions(ctx: RequestContext, deps: AppDependencies, start_response: Calla
             review_legacy_item_id = int(group_key[len("legacy:"):])
         elif group_key:
             raise ValueError("unknown group")
-    except ValueError:
-        return json_response(start_response, "400 Bad Request", {"error": "invalid group"})
+    except ValueError as exc:
+        return error_response("review.questions", exc, start_response)
 
     async def _payload(db: Any) -> dict[str, Any]:
         questions, total = await db.review.review_questions(

@@ -30,6 +30,7 @@ from .db_blog import BlogError
 from .db_core import PaymentSnapshotError, _rows
 from .db_jobs import DURABLE_JOB_STATUSES
 from .http.wsgi import json_response, paging, query_params, read_json_body
+from .web.errors import decide
 
 _PREFIX = "/api/v1/admin/"
 
@@ -680,22 +681,9 @@ def handle(
         )
         try:
             return await route.handler(ctx, db)
-        except _RouteError as exc:
-            return f"{exc.status} {_STATUS_TEXT[exc.status]}", {"error": exc.code}
-        except BlogError as exc:
-            return f"{exc.status} {_STATUS_TEXT[exc.status]}", {"error": exc.code}
-        except web_rbac.RbacError as exc:
-            return f"{exc.status} {_STATUS_TEXT[exc.status]}", {"error": exc.code}
+        except (_RouteError, BlogError, web_rbac.RbacError) as exc:
+            # Status line and payload come from the central web-layer table.
+            return decide("admin", exc)
 
     status, payload = asyncio.run(with_db(cfg, _dispatch))
     return json_response(start_response, status, payload, method=method)
-
-
-_STATUS_TEXT = {
-    400: "Bad Request",
-    401: "Unauthorized",
-    403: "Forbidden",
-    404: "Not Found",
-    409: "Conflict",
-    429: "Too Many Requests",
-}

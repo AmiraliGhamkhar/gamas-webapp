@@ -17,6 +17,7 @@ from gamas.http.wsgi import json_response
 
 from ..context import RequestContext
 from ..deps import AppDependencies
+from ..errors import decide, error_response
 from ..gateway import session_redirect_url, verify_and_settle_gateway_order
 from ..helpers import public_origin, sanitize_payment, safe_int64
 from ..router import Router
@@ -98,15 +99,9 @@ def _open_order_or_error(
     """
     try:
         return _open_gateway_order(deps, user_id, plan_code, idem_key)
-    except UserBannedError:
-        return _OrderError("403 Forbidden", {"error": "forbidden"})
-    except OpenPaymentError as exc:
-        return _OrderError("409 Conflict", {"error": "open_payment_exists", "open_plan_code": str(exc)})
-    except ValueError as exc:
-        msg = str(exc)
-        code = "idempotency_conflict" if msg == "idempotency_key_plan_mismatch" else "invalid_plan"
-        status = "409 Conflict" if code == "idempotency_conflict" else "400 Bad Request"
-        return _OrderError(status, {"error": code})
+    except (UserBannedError, OpenPaymentError, ValueError) as exc:
+        status, payload = decide("payments.open", exc)
+        return _OrderError(status, payload)
 
 
 def _build_and_attach_session(
@@ -141,7 +136,6 @@ def _build_and_attach_session(
         # except block ends, so the lambda must not reference it directly.
         err_reason = str(exc)
         err_code = exc.provider_code or exc.code
-        is_transient = exc.transient
         deps.run_db(
             lambda db: db.fail_gateway_order_init(
                 payment_id,
@@ -149,8 +143,7 @@ def _build_and_attach_session(
                 status_code=err_code,
             )
         )
-        http_status = "502 Bad Gateway" if is_transient else "400 Bad Request"
-        return json_response(start_response, http_status, {"error": "gateway_request_failed"})
+        return error_response("payments.request", exc, start_response)
 
     attached = deps.run_db(
         lambda db: db.attach_gateway_session(
@@ -261,12 +254,8 @@ def _verify_action(
         settled_row, newly_credited, result_code = verify_and_settle_gateway_order(
             deps, pay_row, callback_params=None
         )
-    except (payment_gateway.PaymentGatewayError, ValueError):
-        return json_response(
-            start_response,
-            "502 Bad Gateway",
-            {"error": "verification_failed"},
-        )
+    except (payment_gateway.PaymentGatewayError, ValueError) as exc:
+        return error_response("payments.verify", exc, start_response)
     credit_bal = deps.run_db(lambda db: db.available_seconds(user_id))
     return json_response(
         start_response,

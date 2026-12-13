@@ -14,6 +14,7 @@ from gamas.http.wsgi import json_response
 
 from .. import helpers
 from ..deps import AppDependencies
+from ..errors import error_response
 from ..router import Router
 
 logger = logging.getLogger(__name__)
@@ -38,14 +39,9 @@ def _deep(ctx: Any, deps: AppDependencies, start_response: Callable) -> list[byt
     try:
         payload = deps.run_db(_healthz)
         return json_response(start_response, "200 OK", payload, method=ctx.method)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("healthz database check failed", exc_info=True)
-        return json_response(
-            start_response,
-            "503 Service Unavailable",
-            {"status": "error", "db": "down"},
-            method=ctx.method,
-        )
+        return error_response("health.deep", exc, start_response, method=ctx.method)
 
 
 def register(router: Router, deps: AppDependencies) -> None:

@@ -15,6 +15,7 @@ from gamas.http.wsgi import json_response
 
 from ..context import redirect_response
 from ..deps import AppDependencies
+from ..errors import decide
 from ..gateway import verify_and_settle_gateway_order
 from ..helpers import wallet_return_url
 from ..router import Router
@@ -64,13 +65,15 @@ def _callback(ctx: Any, deps: AppDependencies, start_response: Callable) -> list
         logger.warning(
             "gateway callback rejected payment_id=%s err=%s", payment_id, exc
         )
-        return _cb_finish(payment_id, "invalid_callback", "400 Bad Request")
-    except Exception:  # noqa: BLE001
+        status, payload = decide("payments.callback", exc)
+        return _cb_finish(payment_id, str(payload["result"]), status)
+    except Exception as exc:  # noqa: BLE001
         logger.exception(
             "unexpected error verifying gateway callback payment_id=%s",
             payment_id,
         )
-        return _cb_finish(payment_id, "verification_failed", "502 Bad Gateway")
+        status, payload = decide("payments.callback", exc)
+        return _cb_finish(payment_id, str(payload["result"]), status)
     return _cb_finish(payment_id, result_code)
 
 
