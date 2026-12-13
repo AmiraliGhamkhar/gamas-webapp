@@ -548,6 +548,79 @@ def _candidate(basis: n.StructuredNotes, entries: list[_Entry], title: str, reco
     return candidate
 
 
+async def _whole_edit(editor: "_Editor", entries: list[_Entry]) -> tuple[str, tuple[list[_Entry], str] | None]:
+    """Attempt the single whole-body edit request.
+
+    Returns ``("whole", edited)`` when the model returned an edit, ``("keep",
+    None)`` when a whole-body request returned nothing (the baseline must stay),
+    ``("groups", None)`` when that request would not fit the budget, and
+    ``("overflow", None)`` when the body has to be edited in groups instead.
+    """
+    if len(editor.message(entries, "whole")) > editor.budget:
+        return "groups", None
+    try:
+        edited = await editor.request(entries, "whole")
+    except (LLMContextOverflowError, LLMOutputBudgetError) as exc:
+        logger.info("synthesis whole overflow reason=%s; falling back to whole-section groups", type(exc).__name__)
+        return "overflow", None
+    return ("keep", None) if edited is None else ("whole", edited)
+
+
+async def _body_edits(editor: "_Editor", entries: list[_Entry], plan: ContentPlan, *, split: bool) -> list[_Entry]:
+    """Apply body edits in groups and restore the deterministic section order."""
+    cut = _split_point(entries) if split and len(entries) > 1 else 0
+    groups = ([entries[:cut], entries[cut:]] if cut else []) if split else editor.groups(entries)
+    original_order = [entry.id for entry in entries]
+    if not groups:
+        # A single overflowed body cannot be cut in the editing stage. A
+        # final outline may still rename it, but the original body stays whole.
+        editor.rejected = True
+        return entries
+    edited_groups = await asyncio.gather(*(editor.group(group) for group in groups))
+    merged = [entry for group in edited_groups for entry in group]
+    if _order_ok(merged, plan):
+        return merged
+    by_id = {entry.id: entry for entry in merged}
+    return [by_id[key] for key in original_order]
+
+
+async def _outline_level(
+    editor: "_Editor", group: list[_Entry], level: str, fallback_title: str
+) -> tuple[list[_Entry], str]:
+    """One outline level; overflow drops the recap menu, then keeps the order."""
+    try:
+        return await editor.request(group, level) or (group, fallback_title)
+    except (LLMContextOverflowError, LLMOutputBudgetError) as exc:
+        if level == "chapter" and len(editor.message(group, level, highlights=True)) <= editor.budget:
+            # Retry on the complete manifest without the optional recap menu.
+            try:
+                return await editor.request(group, level, include_highlights=False) or (group, fallback_title)
+            except (LLMContextOverflowError, LLMOutputBudgetError):
+                pass
+        editor.rejected = True
+        logger.info("synthesis kept outline level=%s reason=%s sections=%d", level, type(exc).__name__, len(group))
+        return group, fallback_title
+
+
+async def _outline_entries(
+    editor: "_Editor", entries: list[_Entry], basis: n.StructuredNotes
+) -> tuple[list[_Entry], str]:
+    """Chapter/global levels see an explicit, complete ID manifest.
+
+    Each chapter is an independent request over its own sections, so they run
+    in one gather, bounded by the shared provider semaphore; ``editor.request``
+    assigns request IDs synchronously before its first await, which keeps the
+    reserved final-outline budget deterministic. Booklet order is restored from
+    the input sequence, never from completion order.
+    """
+    chapter_groups = [list(iterator) for _, iterator in groupby(entries, key=lambda item: item.chapter)]
+    outcomes = await asyncio.gather(
+        *(_outline_level(editor, group, "chapter", basis.title) for group in chapter_groups)
+    )
+    chapters = [entry for group, _ in outcomes for entry in group]
+    return await _outline_level(editor, chapters, "final", basis.title)
+
+
 async def synthesize_booklet(
     sections: n.StructuredNotes | Sequence[n.NoteSection], plan: ContentPlan,
     document: NormalizedDocument, router: n.SectionWriter,
@@ -566,54 +639,12 @@ async def synthesize_booklet(
         return basis  # never lose an unresolved original section
     budget = n.effective_compile_max_chars(router.settings, mode=router.mode)
     editor = _Editor(basis, plan, router, budget)
-    if len(editor.message(entries, "whole")) <= budget:
-        try:
-            edited = await editor.request(entries, "whole")
-        except (LLMContextOverflowError, LLMOutputBudgetError) as exc:
-            logger.info("synthesis whole overflow reason=%s; falling back to whole-section groups", type(exc).__name__)
-        else:
-            if edited is None:
-                return replace(basis, quality_state=n.QUALITY_RECOVERED)
-            return _candidate(basis, *edited, False, document, router)
-        cut = _split_point(entries) if len(entries) > 1 else 0
-        groups = [entries[:cut], entries[cut:]] if cut else []
-    else:
-        groups = editor.groups(entries)
-    original_order = [entry.id for entry in entries]
-    if not groups:
-        # A single overflowed body cannot be cut in the editing stage. A
-        # final outline may still rename it, but the original body stays whole.
-        editor.rejected = True
-    else:
-        edited_groups = await asyncio.gather(*(editor.group(group) for group in groups))
-        entries = [entry for group in edited_groups for entry in group]
-        if not _order_ok(entries, plan):
-            by_id = {entry.id: entry for entry in entries}
-            entries = [by_id[key] for key in original_order]
-
-    async def outline(group: list[_Entry], level: str) -> tuple[list[_Entry], str]:
-        try:
-            return await editor.request(group, level) or (group, basis.title)
-        except (LLMContextOverflowError, LLMOutputBudgetError) as exc:
-            if level == "chapter" and len(editor.message(group, level, highlights=True)) <= editor.budget:
-                # Retry on the complete manifest without the optional recap menu.
-                try:
-                    return await editor.request(group, level, include_highlights=False) or (group, basis.title)
-                except (LLMContextOverflowError, LLMOutputBudgetError):
-                    pass
-            editor.rejected = True
-            logger.info("synthesis kept outline level=%s reason=%s sections=%d", level, type(exc).__name__, len(group))
-            return group, basis.title
-
-    # Chapter/global levels see an explicit, complete ID manifest rather than
-    # a silently shortened version of an over-budget booklet body. Each chapter
-    # is an independent request over its own sections, so they run in one
-    # gather, bounded by the shared provider semaphore; `editor.request`
-    # assigns the request IDs synchronously before its first await, which keeps
-    # the reserved final-outline budget deterministic. Booklet order is restored
-    # from the input sequence, never from completion order.
-    chapter_groups = [list(iterator) for _, iterator in groupby(entries, key=lambda item: item.chapter)]
-    outcomes = await asyncio.gather(*(outline(group, "chapter") for group in chapter_groups))
-    chapters = [entry for group, _ in outcomes for entry in group]
-    entries, title = await outline(chapters, "final")
+    status, edited = await _whole_edit(editor, entries)
+    if status == "keep":
+        return replace(basis, quality_state=n.QUALITY_RECOVERED)
+    if status == "whole":
+        assert edited is not None  # only the "whole" status carries an edit
+        return _candidate(basis, *edited, False, document, router)
+    entries = await _body_edits(editor, entries, plan, split=status == "overflow")
+    entries, title = await _outline_entries(editor, entries, basis)
     return _candidate(basis, entries, title, editor.rejected, document, router)
