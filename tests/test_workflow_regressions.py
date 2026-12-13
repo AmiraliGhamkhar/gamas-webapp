@@ -400,12 +400,16 @@ class LegacyAllocationMigrationTests(DatabaseTestCase):
         """)
         conn.close()
         # Fail after allocation but before the durable completion marker.
-        original = self.db._credit_lots
+        # Phase 5: ``_credit_lots`` lives on the billing repository; the
+        # backfill calls it on that slice, so patch the seam there.
+        original = self.db._billing._credit_lots
         async def fail_after_read(*args, **kwargs):
             result = await original(*args, **kwargs)
             await self.db.db.execute("CREATE TEMP TRIGGER fail_marker BEFORE INSERT ON billing_migrations BEGIN SELECT RAISE(ABORT, 'test'); END")
             return result
-        with mock.patch.object(self.db, "_credit_lots", side_effect=fail_after_read):
+        with mock.patch.object(
+            self.db._billing, "_credit_lots", side_effect=fail_after_read
+        ):
             with self.assertRaises(sqlite3.IntegrityError):
                 await self.db.connect()
         self.assertEqual((await self.db.db.execute_fetchall("SELECT COUNT(*) FROM debit_allocations"))[0][0], 0)

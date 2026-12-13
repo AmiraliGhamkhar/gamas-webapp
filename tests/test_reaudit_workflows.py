@@ -91,7 +91,9 @@ class LearningChargeRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     "SELECT COUNT(*) FROM ledger WHERE note LIKE 'refund:%'"
                 ))[0][0]
                 await self.db.spend_seconds(OWNER, 300, kind, operation_id=kind)
-                refund = self.db._refund_debit_locked
+                # Phase 5: the refund body lives on the billing repository;
+                # the facade only delegates, so the seam to patch is there.
+                refund = self.db._billing._refund_debit_locked
 
                 # ``_refund`` binds the real method now, without consuming the
                 # first positional argument the mock forwards to us.
@@ -99,7 +101,9 @@ class LearningChargeRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     await _refund(*args, **kwargs)
                     raise sqlite3.OperationalError("simulated failure after credit")
 
-                with mock.patch.object(self.db, "_refund_debit_locked", side_effect=fail_after_credit):
+                with mock.patch.object(
+                    self.db._billing, "_refund_debit_locked", side_effect=fail_after_credit
+                ):
                     with self.assertRaises(sqlite3.OperationalError):
                         await self.db.quiz_create_session(
                             OWNER, self.item_id,
