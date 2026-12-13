@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import blog, health, library
+from . import blog, explore, health, library, review
 from .context import RequestContext
 from .router import Route, Router
 
@@ -23,6 +23,8 @@ ROUTES: tuple[Route, ...] = (
     *health.ROUTES,
     *blog.ROUTES,
     *library.ROUTES,
+    *review.ROUTES,
+    *explore.ROUTES,
 )
 
 ROUTER = Router(ROUTES, fallback=_no_fallback, form_prefix=AUTH_PREFIX)
