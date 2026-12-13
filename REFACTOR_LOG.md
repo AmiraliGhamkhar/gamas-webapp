@@ -258,3 +258,67 @@ Verification: targeted suites green (`test_root_webapp`/`test_pwa_static`/`test_
 - **Pre-existing gap, NOT introduced here:** the wheel does not ship `migrations/v3/`, so `gamas.job_worker --once` inside a standalone clean venv fails with `RuntimeError: Missing migrations directory`. This is inherent to the STEP 0 wheel build (top-level `migrations/` is not a Python package); nothing in this phase changed it. Recommended follow-up (separate chore, out of PHASE 1 scope): either ship the SQL files as package data or make the worker load migrations from an explicit `MIGRATIONS_DIR` override.
 - **stitch-reference/** left in place (per PHASE 1 scope). It is a design-reference artifact (1 file), not runtime code; I propose moving it under `docs/archive/` or a top-level `design-reference/` in a future cleanup, but it was not moved here.
 - Root reports moved to `docs/archive/`; their relative links were fixed in `31bc412`. Historical text inside those reports is unchanged (including references to the old root paths, which document the file placement at the time of writing).
+
+---
+
+# PHASE 2 — COMPLETE
+
+Branch `refactor/integrate-phase-1-2` (base: PR #20 head `0dad0ee`). PR #20 is the
+canonical Phase 2; the competing `gamas/api` implementation in PR #21/#22 is not
+used (those PRs are to be closed). PR #21's additive extras are ported below.
+
+**What Phase 2 delivered (PR #20):**
+
+- `gamas/webapp_api.py` went from a 3,001-line monolith (one `make_wsgi_app` whose
+  nested handlers scored mccabe 312 / nested `app()` 217 / `_auth_routes()` 52) to a
+  thin composer (~130 lines incl. the security-header re-exports) that builds
+  `AppDependencies` and calls `gamas.web.app.build_app`.
+- `gamas/web/` package (~3,900 lines): `app.py` (ordered pipeline: public routes →
+  known-path gate → auth → session gate → CSRF → admin → private routes → SPA),
+  `router.py`, `context.py` (`RequestContext`, cookies, `session_cookie_flags`),
+  `deps.py`, `middleware.py`, `paths.py` (the `/api/` 404 gatekeeper tables),
+  `csrf.py`, `limiters.py`, `gateway.py`, `helpers.py`, `settings.py`, `spa.py`,
+  `routes/{account,auth,blog,callback,explore,health,jobs,library,payments,plans,review,rewards}.py`.
+- HTTP-layer SQL moved into repository methods; characterization snapshots for every
+  WSGI route (`tests/test_web_characterization.py`).
+
+**Verification on this branch (after the Phase 2 fixes below):**
+
+- Route-contract snapshot from PR #21 (`tests/test_api_route_contract.py`, 249 rows:
+  every `_API_PATHS`/`_API_PATH_PATTERNS`/admin route × anonymous / anonymous+CSRF /
+  member / admin, plus SPA mounts) passes **unchanged** against `gamas/web`. Only the
+  import of the private path tables moved (`gamas.webapp_api` → `gamas.web.paths`). No
+  row differed, so no behaviour regression was found in the split.
+- PR #20 as merged did **not** pass the blocking CI gates: `ruff check .` (7 errors:
+  unused imports, one C416, and F821 `exc` referenced inside a closure in
+  `routes/payments.py`) and `mypy` (11 errors in `routes/payments.py` / `context.py`).
+  Fixed behaviour-preservingly in `fix(web): make the Phase 2 HTTP layer pass the CI
+  ruff and mypy gates`: the gateway-failure closure now binds reason/code/transient to
+  locals first (as the historic monolith did), the `("error", status, payload)` tuple
+  sentinel became a private `_OrderError` dataclass with identical statuses/payloads,
+  and the memoized `RequestContext.body` returns a non-Optional local. A new test pins
+  the previously untested gateway-request-failure branch (502 transient / 400
+  permanent; order closed `failed` with reason + provider code).
+- Complexity: radon no longer reports anything in `gamas/webapp_api.py`; the only
+  D-grade entries in `gamas/web` are moved code (`routes/library._read_asset` 30,
+  `gateway.verify_and_settle_gateway_order` 21). Ruff C901 findings 60 → 56. See
+  `docs/quality/complexity-baseline.txt`.
+
+# Integration of PR #21 extras
+
+| #21 commit | Result on this branch |
+| --- | --- |
+| `301f468` route contract snapshot | Cherry-picked; import of `_API_PATHS`/`_API_PATH_PATTERNS` re-pointed to `gamas.web.paths` (no private names re-added to `webapp_api`). 249/249 rows pass. |
+| `8db3d08` security headers | Re-implemented in `gamas/web/security_headers.py` (`apply_security_headers`, `with_security_headers`, `SPA_CONTENT_SECURITY_POLICY`, `HSTS_VALUE`) using `gamas.web.context.session_cookie_flags`; `make_wsgi_app` returns `with_security_headers(build_app(deps))`; the names are re-exported from `gamas.webapp_api`. Baseline headers are added only when absent (case-insensitive), so the `nosniff`/`Referrer-Policy` pair already emitted via `gamas.http.wsgi.SECURITY_HEADERS` is never duplicated (`test_no_header_is_duplicated`). New on every response: `X-Frame-Options: DENY`; HSTS on HTTPS; report-only CSP on inline HTML. |
+| `4361cd2` proxy-independent OTP test + pip-audit note | Clean cherry-pick. `tests/test_otp_delivery.py::test_delivers_through_a_real_http_server` now passes in this sandbox (was a baseline env failure). |
+| `36c45fc` complexity baseline + advisory C901 | Cherry-picked; `docs/quality/complexity-baseline.txt` regenerated for this branch (radon 6.0.1 + ruff C901 view); `max-complexity = 15` configured, CI step non-blocking. |
+| `62980df` WebP marketing images | Clean cherry-pick. `npm ci`, `npx tsc -b`, `npm test` (23 files / 215 tests) and `npm run build` (dist 2.0 MB) all pass. |
+| `d23d618` duplicate migration-number test | Not ported as a file: `tests/test_migration_ordering.py` (#20) already enforces unique prefixes with the deployed 016 pair allowlisted. Its one extra check (filename shape `^\d{3}_[a-z0-9_]+\.sql$`) was folded into the existing suite. |
+| `daa2b27` reports → docs/reports, stitch → docs/design | Skipped. Reports already live in `docs/archive/` (#20). `stitch-reference/` is still referenced (`docs/FINAL_ARCHITECTURE_AUDIT.md`, this log), so it was not moved. |
+
+**Gates (Stage A final):** `python -m pytest -q` → **16 failed, 2378 passed, 2 skipped,
+630 subtests passed**; every failure is in the known sandbox-environment set
+(`test_booklet_contract` rendering, `test_booklet_rendering`, `test_pdf_visual_qa`,
+`test_scientific_booklet_overhaul` typst, `test_web_payments::PaymentGatewayAdapterTests`
+×3); the OTP real-HTTP failure is gone. `ruff check .` clean · `mypy` clean (140 files) ·
+`scripts.sync_requirements --check` up to date · web `tsc -b`/`npm test`/`npm run build` green.
