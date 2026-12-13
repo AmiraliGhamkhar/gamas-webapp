@@ -143,7 +143,8 @@ await sharp(Buffer.from(appleSvg)).resize(180, 180).png({ compressionLevel: 9 })
 await sharp(Buffer.from(appleSvg)).resize(180, 180).webp({ quality: 90, effort: 6 }).toFile(path.join(publicDir, "apple-touch-icon.webp"));
 
 // Export modern web companions for the generated hero render and marketing
-// imagery. PNGs stay as the dependable fallback and retain the original image.
+// imagery. The PNGs are the full-resolution masters kept in the repository;
+// the app imports only these WebP companions, so the PNGs never ship in dist.
 const heroIcon = path.join(brandDir, "gamas-icon-3d.png");
 await sharp(heroIcon)
   .resize({ width: 1024, withoutEnlargement: true })

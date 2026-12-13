@@ -1,10 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
-import bookletPng from "../assets/marketing/booklet-photo.png";
 import bookletWebp from "../assets/marketing/booklet-photo.webp";
-import micPng from "../assets/marketing/mic-3d.png";
 import micWebp from "../assets/marketing/mic-3d.webp";
-import gamasIconCutoutPng from "../assets/brand/gamas-icon-cutout.png";
 import gamasIconCutoutWebp from "../assets/brand/gamas-icon-cutout.webp";
 import { Beams } from "../ui/Beams";
 import { BentoCard, BentoGrid } from "../ui/BentoGrid";
@@ -61,10 +58,9 @@ export function HomePage() {
 
         <div className="hero-visual" role="group" aria-label={english ? "A PDF becoming a study booklet" : "تبدیل PDF به جزوهٔ مطالعاتی"}>
           <picture className="hero-product">
-            <source srcSet={gamasIconCutoutWebp} type="image/webp" />
             <img
               className="hero-icon"
-              src={gamasIconCutoutPng}
+              src={gamasIconCutoutWebp}
               alt={english ? "Teal glass Gamas ECG app icon" : "نشان شیشه‌ای گاماس با خط نوار قلب"}
               width={1024}
               height={1024}
@@ -188,9 +184,8 @@ export function HomePage() {
               <p>{english ? "Warm paper, clear structure and references that remain visible." : "ساختار روشن و ارجاع‌هایی که در متن دیده می‌شوند."}</p>
             </div>
             <picture>
-              <source srcSet={bookletWebp} type="image/webp" />
               <img
-                src={bookletPng}
+                src={bookletWebp}
                 alt={english ? "Open cream study booklet on an ink desk" : "جزوهٔ چاپی باز روی میز تیره"}
                 width={1376}
                 height={768}
@@ -206,9 +201,8 @@ export function HomePage() {
               <p>{english ? "TinyASR turns a lecture recording into editable text in your browser." : "TinyASR صدای درس را در مرورگر به متن قابل ویرایش تبدیل می‌کند."}</p>
             </div>
             <picture className="bento-mic">
-              <source srcSet={micWebp} type="image/webp" />
               <img
-                src={micPng}
+                src={micWebp}
                 alt={english ? "Frosted teal glass microphone" : "میکروفون شیشه‌ای فیروزه‌ای"}
                 width={1024}
                 height={1024}

@@ -1,14 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import blogBookletsPng from "../assets/marketing/blog-booklets.png";
 import blogBookletsWebp from "../assets/marketing/blog-booklets.webp";
-import blogCapsulesPng from "../assets/marketing/blog-capsules.png";
 import blogCapsulesWebp from "../assets/marketing/blog-capsules.webp";
-import blogEcgPng from "../assets/marketing/blog-ecg.png";
 import blogEcgWebp from "../assets/marketing/blog-ecg.webp";
-import blogHeartPng from "../assets/marketing/blog-heart.png";
 import blogHeartWebp from "../assets/marketing/blog-heart.webp";
-import blogStethoscopePng from "../assets/marketing/blog-stethoscope.png";
 import blogStethoscopeWebp from "../assets/marketing/blog-stethoscope.webp";
 import { formatDate, toFa } from "../lib/format";
 import { Markdown, safeUrl } from "../lib/markdown";
@@ -17,11 +12,11 @@ import { blog, type Article, type BlogPage } from "../services/blog";
 import type { BlogTaxonomy } from "../services/contracts";
 
 const FALLBACK_COVERS = [
-  { webp: blogStethoscopeWebp, png: blogStethoscopePng },
-  { webp: blogCapsulesWebp, png: blogCapsulesPng },
-  { webp: blogHeartWebp, png: blogHeartPng },
-  { webp: blogBookletsWebp, png: blogBookletsPng },
-  { webp: blogEcgWebp, png: blogEcgPng },
+  { webp: blogStethoscopeWebp },
+  { webp: blogCapsulesWebp },
+  { webp: blogHeartWebp },
+  { webp: blogBookletsWebp },
+  { webp: blogEcgWebp },
 ];
 
 function date(value: string) {
@@ -61,10 +56,13 @@ function CoverImage({
     );
   }
   return (
+    // WebP only: every browser the Vite build targets (Safari 14+, Chrome 87+,
+    // Firefox 78+, Edge 88+) decodes it, so a multi-megabyte PNG fallback
+    // would only add bundle weight. The PNG masters stay in src/assets for
+    // scripts/generate-brand-assets.mjs.
     <picture className="mb-4 block aspect-[16/9] overflow-hidden rounded-field border border-line bg-surface2">
-      <source srcSet={fallback.webp} type="image/webp" />
       <img
-        src={fallback.png}
+        src={fallback.webp}
         alt={alt}
         loading="lazy"
         decoding="async"
