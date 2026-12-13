@@ -1,12 +1,17 @@
 # Cyclomatic complexity baseline (radon)
 #
-# Branch: refactor/phase-4-settings (Phase 1+2 + PR #21 + Phase 3 gamas/llm/
-# + Phase 4 gamas/settings/ split).
+# Branch: refactor/phase-5-repositories (Phase 1-4 + the db mixin ->
+# repository move).
 # Phase 3 removed every gamas/llm entry (old gamas/llm.py: 8 D-or-worse,
 # max 98); no function in gamas/llm/ exceeds cyclomatic complexity 15.
 # Phase 4 removed the last gamas/config.py entry (normalize_note_base_url,
 # radon 26 -> 8 after decomposition); nothing in gamas/settings/ or
 # gamas/config.py exceeds cyclomatic complexity 15 either (max 13).
+# Phase 5 only renamed class bases and added constructor/delegator plumbing in
+# gamas/db*.py: every domain score is unchanged (BillingRepository._reserve_locked
+# 26, PaymentsRepository.settle_gateway_payment_verified 25, review_payment 21,
+# ReportingRepository.admin_report 48). The facade's ~180 delegators are all
+# rank A, and the D-or-worse count stays at 76.
 # Generated with:   python -m radon cc gamas -s -n D        (radon 6.0.1)
 # Lists every function/method/class graded D or worse (complexity >= 21).
 #
@@ -27,15 +32,15 @@ gamas/artifact_validation.py
     F 387:0 validate_learning_html_artifact - E (39)
     F 137:0 _attribute_errors - D (24)
 gamas/db_billing.py
-    M 322:4 BillingRepositoryMixin._reserve_locked - D (26)
+    M 326:4 BillingRepository._reserve_locked - D (26)
 gamas/db_jobs.py
     M 726:4 JobRepository.enqueue_with_submission - E (37)
     M 594:4 JobRepository.enqueue - D (29)
 gamas/db_payments.py
-    M 464:4 PaymentsRepositoryMixin.settle_gateway_payment_verified - D (25)
-    M 874:4 PaymentsRepositoryMixin.review_payment - D (21)
+    M 463:4 PaymentsRepository.settle_gateway_payment_verified - D (25)
+    M 873:4 PaymentsRepository.review_payment - D (21)
 gamas/db_reporting.py
-    M 305:4 ReportingRepositoryMixin.admin_report - F (48)
+    M 322:4 ReportingRepository.admin_report - F (48)
 gamas/doc_extract.py
     F 658:0 chunks_from_json - D (22)
 gamas/document_model.py
