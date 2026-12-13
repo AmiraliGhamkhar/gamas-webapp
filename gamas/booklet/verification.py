@@ -197,6 +197,62 @@ class VerificationAnswer:
         }
 
 
+def _failed_sections(notes: "StructuredNotes") -> list[dict[str, Any]]:
+    """Q5: describe every section generation failure."""
+    return [
+        {
+            "topic_id": getattr(f, "topic_id", None),
+            "source_range": (
+                getattr(f.source_range, "start_offset", None),
+                getattr(f.source_range, "end_offset", None),
+            ),
+            "error_type": getattr(f, "error_type", None),
+            "recovered": getattr(f, "recovered", None),
+        }
+        for f in (getattr(notes, "failed_sections", ()) or ())
+    ]
+
+
+def _repaired_sections(notes: "StructuredNotes", report: "VerificationReport") -> list[str]:
+    """Q6: which sections were repaired.
+
+    Prefer explicit succeeded repair attempts recorded on the report, falling
+    back to booklet-level REPAIRED state and downgraded repairable issues for
+    legacy reports.
+    """
+    repaired: list[str] = []
+    for target_id in getattr(report, "repaired_targets", ()) or ():
+        if target_id not in repaired:
+            repaired.append(target_id)
+    if not repaired and getattr(notes, "quality_state", None) == "REPAIRED":
+        repaired.append("<booklet>")
+    for issue in report.issues:
+        if issue.code in REPAIRABLE_ISSUE_CODES and issue.severity not in ("critical", "high"):
+            if issue.section_id and issue.section_id not in repaired:
+                repaired.append(issue.section_id)
+    return repaired
+
+
+def _answer_summary(
+    passed: bool, coverage: CoverageSummary, failed: Sequence[dict[str, Any]], repaired: Sequence[str],
+    completeness: BookletCompleteness | None,
+) -> str:
+    """The one-line verdict used for telemetry and logging."""
+    summary = ("PASS" if passed else "FAIL") + (
+        f" coverage={'complete' if coverage.complete else 'incomplete'}"
+        f" missing={coverage.missing_length}"
+        f" failed_sections={len(failed)} repaired_sections={len(repaired)}"
+    )
+    if completeness is not None:
+        summary += (
+            f" semantic={'complete' if completeness.semantic.complete else 'incomplete'}"
+            f" missing_topics={len(completeness.semantic.defects)}"
+            f" detail={'complete' if completeness.detail.complete else 'incomplete'}"
+            f" missing_details={len(completeness.detail.defects)}"
+        )
+    return summary
+
+
 def diagnose(
     notes: "StructuredNotes",
     document: "NormalizedDocument",
@@ -241,39 +297,8 @@ def diagnose(
     generated_topic_ids = {topic_id for topic_id in generated_ids if topic_id}
     all_planned = not missing_topics and planned_ids.issubset(generated_topic_ids)
 
-    # Q3: generated sections cover their assigned ranges -> every section has a
-    # valid, in-bounds source range and the union covers the source.
-    sections_cover = questions1
-
-    # Q5: which sections failed.
-    failures = getattr(notes, "failed_sections", ()) or ()
-    failed = [
-        {
-            "topic_id": getattr(f, "topic_id", None),
-            "source_range": (
-                getattr(f.source_range, "start_offset", None),
-                getattr(f.source_range, "end_offset", None),
-            ),
-            "error_type": getattr(f, "error_type", None),
-            "recovered": getattr(f, "recovered", None),
-        }
-        for f in failures
-    ]
-
-    # Q6: which sections were repaired -> prefer explicit succeeded repair
-    # attempts recorded on the report, falling back to booklet-level REPAIRED
-    # state and downgraded repairable issues for legacy reports.
-    repaired: list[str] = []
-    for target_id in getattr(report, "repaired_targets", ()) or ():
-        if target_id not in repaired:
-            repaired.append(target_id)
-    if not repaired and getattr(notes, "quality_state", None) == "REPAIRED":
-        repaired.append("<booklet>")
-    for issue in report.issues:
-        if issue.code in REPAIRABLE_ISSUE_CODES and issue.severity not in ("critical", "high"):
-            if issue.section_id and issue.section_id not in repaired:
-                repaired.append(issue.section_id)
-
+    failed = _failed_sections(notes)
+    repaired = _repaired_sections(notes, report)
     passed = bool(report.passed) and questions1
 
     # Semantic and detail coverage are measured independently of the range
@@ -287,25 +312,12 @@ def diagnose(
         else None
     )
 
-    summary = (
-        "PASS" if passed else "FAIL"
-    ) + (
-        f" coverage={'complete' if coverage.complete else 'incomplete'}"
-        f" missing={coverage.missing_length}"
-        f" failed_sections={len(failed)} repaired_sections={len(repaired)}"
-    )
-    if completeness is not None:
-        summary += (
-            f" semantic={'complete' if completeness.semantic.complete else 'incomplete'}"
-            f" missing_topics={len(completeness.semantic.defects)}"
-            f" detail={'complete' if completeness.detail.complete else 'incomplete'}"
-            f" missing_details={len(completeness.detail.defects)}"
-        )
-
     return VerificationAnswer(
         source_processed=questions1,
         all_planned_sections_generated=all_planned,
-        sections_cover_assigned_ranges=sections_cover,
+        # Q3: generated sections cover their assigned ranges -> every section has
+        # a valid, in-bounds source range and the union covers the source.
+        sections_cover_assigned_ranges=questions1,
         uncovered_ranges=[(g.start, g.end) for g in questions4],
         failed_sections=failed,
         repaired_sections=repaired,
@@ -313,7 +325,7 @@ def diagnose(
         coverage=coverage,
         report=report,
         completeness=completeness,
-        summary=summary,
+        summary=_answer_summary(passed, coverage, failed, repaired, completeness),
     )
 
 
@@ -2171,6 +2183,75 @@ def with_report(notes: n.StructuredNotes, report: VerificationReport, *, strict:
     return replace(notes, verification_report=report, quality_state=state)
 
 
+async def _apply_editorial_proposal(
+    notes: n.StructuredNotes, run: "_VerificationRun", before_verify: Callable[[n.StructuredNotes], Awaitable[n.StructuredNotes]],
+) -> n.StructuredNotes:
+    """Offer the deterministic preflight report to an editorial callback.
+
+    Progressive delivery and editorial input get a deterministic preflight.
+    Paid semantic verification and the single repair pass only run on the
+    chosen artifact, not on both the draft and the editorial proposal.
+    """
+    baseline = await asyncio.to_thread(_inspect, notes, run.source, strict=run.strict, semantic=False)
+    if not any(f.issue.severity == "critical" for f in baseline.findings):
+        proposal = await before_verify(with_report(notes, baseline.report, strict=run.strict))
+        if proposal != notes:
+            proposed = await asyncio.to_thread(_inspect, proposal, run.source, strict=run.strict, semantic=False)
+            known = {(f.issue.code, f.issue.section_id, _finding_key(f)) for f in baseline.findings}
+            if any(f.issue.severity in ("critical", "high") and
+                   (f.issue.code, f.issue.section_id, _finding_key(f)) not in known for f in proposed.findings):
+                return replace(notes, quality_state=n.QUALITY_RECOVERED)
+            # The draft's preflight report is not the final verdict.
+            return replace(proposal, verification_report=None)
+    return notes
+
+
+async def _apply_repair(
+    run: "_VerificationRun", draft: n.StructuredNotes, current: "_Check", *, allow_semantic: bool,
+) -> tuple[n.StructuredNotes, "_Check"]:
+    """Run the single bounded repair pass, then re-verify any accepted edit."""
+    edited = draft
+    if not _repair_needed(current.report):
+        return edited, current
+    candidate, changed = await run.repair(edited, current)
+    if not changed:
+        return edited, current
+    edited = replace(
+        candidate,
+        quality_state=n.QUALITY_REPAIRED if candidate.quality_state == n.QUALITY_VERIFIED else candidate.quality_state,
+    )
+    # Accept no edit before a full local and semantic re-verification.
+    return edited, await run.check(edited, reason=allow_semantic)
+
+
+def _whole_source_fallback(run: "_VerificationRun", router: n.SectionWriter) -> n.StructuredNotes:
+    """Last-resort whole-source fallback for an unrenderable or unsafe artifact.
+
+    Whole-source fallback is a reaction to an unrenderable or still unsafe
+    artifact, not to a local omission or low score.
+    """
+    fallback = n.deterministic_fallback_notes(run.source.text)
+    fallback, audit = n.gate_notes(fallback, run.source.text, strict=run.strict)
+    n.enforce_final_acceptance(fallback, audit, mode=router.mode, stage="verification_fallback",
+                               allow_incomplete=True, check_grounding=run.strict)
+    return replace(fallback, quality_state=n.QUALITY_RECOVERED)
+
+
+def _record_repair_exhaustion(run: "_VerificationRun", router: n.SectionWriter, final: "_Check") -> None:
+    """Mark the repair budget exhausted when it blocked or depleted repairs."""
+    repair_enabled = router.settings.note_quality_gate == "repair" and (
+        run.strict or router.settings.note_completeness_fill
+    )
+    if repair_enabled and (
+        (run.repair_calls > 0 and run.repair_calls >= run.repair_call_budget)
+        or (run.repair_call_budget == 0 and _repair_needed(final.report))
+    ):
+        # Exhaustion means the call allowance is depleted, or a zero budget
+        # blocked an actionable repair. This remains true if local safety
+        # cleanup subsequently removes the problematic assertion.
+        run.repair_budget_exhausted = True
+
+
 async def verify_and_repair(notes: n.StructuredNotes, document: NormalizedDocument, plan: ContentPlan,
                             router: n.SectionWriter, *, allow_repair: bool = True,
                             before_verify: Callable[[n.StructuredNotes], Awaitable[n.StructuredNotes]] | None = None
@@ -2184,21 +2265,7 @@ async def verify_and_repair(notes: n.StructuredNotes, document: NormalizedDocume
     """
     run = _VerificationRun(_Source(document, plan), router, notes)
     if before_verify is not None:
-        # Progressive delivery and editorial input get a deterministic preflight.
-        # Paid semantic verification and the single repair pass only run on the
-        # chosen artifact, not on both the draft and the editorial proposal.
-        baseline = await asyncio.to_thread(_inspect, notes, run.source, strict=run.strict, semantic=False)
-        if not any(f.issue.severity == "critical" for f in baseline.findings):
-            proposal = await before_verify(with_report(notes, baseline.report, strict=run.strict))
-            if proposal != notes:
-                proposed = await asyncio.to_thread(_inspect, proposal, run.source, strict=run.strict, semantic=False)
-                known = {(f.issue.code, f.issue.section_id, _finding_key(f)) for f in baseline.findings}
-                if any(f.issue.severity in ("critical", "high") and
-                       (f.issue.code, f.issue.section_id, _finding_key(f)) not in known for f in proposed.findings):
-                    notes = replace(notes, quality_state=n.QUALITY_RECOVERED)
-                else:
-                    # The draft's preflight report is not the final verdict.
-                    notes = replace(proposal, verification_report=None)
+        notes = await _apply_editorial_proposal(notes, run, before_verify)
     pre_gate = _deterministic_pre_gate(notes)
     allow_semantic = allow_repair and not pre_gate
     if pre_gate:
@@ -2209,49 +2276,27 @@ async def verify_and_repair(notes: n.StructuredNotes, document: NormalizedDocume
     draft = notes
     current = await run.check(draft, reason=allow_semantic)
     edited = draft
-    if allow_repair and _repair_needed(current.report):
-        candidate, changed = await run.repair(edited, current)
-        if changed:
-            edited = replace(
-                candidate,
-                quality_state=n.QUALITY_REPAIRED if candidate.quality_state == n.QUALITY_VERIFIED else candidate.quality_state,
-            )
-            # Accept no edit before a full local and semantic re-verification.
-            current = await run.check(edited, reason=allow_semantic)
+    if allow_repair:
+        edited, current = await _apply_repair(run, draft, current, allow_semantic=allow_semantic)
     safe, withheld = _localize_unsafe(edited, current, run.source, strict=run.strict,
                                       fallback=router.settings.note_enable_deterministic_fallback)
+    finalized = n.ensure_structured_booklet(safe, run.source.text)
     if not safe.sections:
         if not router.settings.note_enable_deterministic_fallback:
             raise n.StructuringError("ساختار جزوه برای رندر معتبر نبود.")
         withheld.append(_issue("source_only_fallback", "high", "No safe renderable draft remained; source text was retained.").issue)
-    finalized = n.ensure_structured_booklet(safe, run.source.text)
     final = await run.check(finalized, reason=allow_semantic) if finalized != edited or finalized != safe else current
     try:
         n.enforce_final_acceptance(finalized, final.audit, mode=router.mode, stage="verification",
                                    allow_incomplete=True, check_grounding=run.strict)
     except n.NoteQualityError:
-        # Whole-source fallback is a last resort for an unrenderable or still
-        # unsafe artifact, not a reaction to a local omission or low score.
         if not router.settings.note_enable_deterministic_fallback:
             raise
-        fallback = n.deterministic_fallback_notes(run.source.text)
-        fallback, audit = n.gate_notes(fallback, run.source.text, strict=run.strict)
-        n.enforce_final_acceptance(fallback, audit, mode=router.mode, stage="verification_fallback",
-                                   allow_incomplete=True, check_grounding=run.strict)
-        finalized = replace(fallback, quality_state=n.QUALITY_RECOVERED)
+        finalized = _whole_source_fallback(run, router)
         final = await run.check(finalized, reason=False)
         withheld.append(_issue("source_only_fallback", "high", "No safe renderable draft remained; source text was retained.").issue)
-    repair_enabled = router.settings.note_quality_gate == "repair" and (
-        run.strict or router.settings.note_completeness_fill
-    )
-    if allow_repair and repair_enabled and (
-        (run.repair_calls > 0 and run.repair_calls >= run.repair_call_budget)
-        or (run.repair_call_budget == 0 and _repair_needed(final.report))
-    ):
-        # Exhaustion means the call allowance is depleted, or a zero budget
-        # blocked an actionable repair. This remains true if local safety
-        # cleanup subsequently removes the problematic assertion.
-        run.repair_budget_exhausted = True
+    if allow_repair:
+        _record_repair_exhaustion(run, router, final)
     final_report = replace(
         final.report,
         repair_attempts=tuple(run.repair_history),
