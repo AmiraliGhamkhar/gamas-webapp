@@ -1,12 +1,20 @@
 """Configuration for the Gamas web application and booklet worker.
 
-One frozen dataclass, one ``from_env`` factory, one ``check`` self-test. Every
-value the process needs lives here; nothing else reads ``os.environ`` at
-runtime (``load_dotenv`` is applied once, here).
+This module is the composition root of the configuration surface:
+
+* :class:`Settings` is the canonical, frozen, flat configuration object — one
+  field per setting, exactly the attributes it has always had.
+* Each domain in :mod:`gamas.settings` owns its part of the parse
+  (``gamas/settings/storage.py``, ``.../notes.py``, ...) and is available as a
+  typed view (``settings.notes.note_concurrency``).
+* ``from_env`` reads ``.env`` once and composes the domains into ``Settings``.
+* ``check``/``from_web_env`` validate the composed object.
+
+Every public name that used to be defined here is still importable from here.
 
 Design rules:
 
-* **One settings dataclass.** Anything that existed only to support the deleted
+* **One settings object.** Anything that existed only to support the deleted
   provider platforms (routes, registries, quotas, credentials) is gone.
 * Provider order *is* failover policy: ``NOTE_PROVIDERS=gemini,avalai``
   means "try Gemini, then AvalAI".
@@ -19,222 +27,231 @@ Design rules:
 from __future__ import annotations
 
 import logging
-import math
-import os
-import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from typing import Any
+from dataclasses import dataclass, field, fields
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 
-from .billing import FREE_PLAN_HOURS, PAID_PLAN_SPECS
+# Domain-owned names, re-exported so the historic import path keeps working.
+# Ruff cannot see a re-export used from another module, so the F401 findings for
+# this block are expected and the module `__all__` below documents the surface.
+from .settings.constants import (
+    APPROVED_LLM_PROVIDERS,
+    AUDIO_FORMAT_POLICIES,
+    DEFAULT_AVALAI_BASE_URL,
+    DEFAULT_AVALAI_MODEL,
+    DEFAULT_DEDUP_WINDOW_SECONDS,
+    DEFAULT_GEMINI_MODEL,
+    DEFAULT_GEMINI_THINKING_LEVEL,
+    DEFAULT_LLM_FALLBACK_MAX_IN_FLIGHT,
+    DEFAULT_LLM_PRIMARY_MAX_IN_FLIGHT,
+    DEFAULT_LLM_SLOT_WAIT_TIMEOUT_SECONDS,
+    DEFAULT_MAX_CONCURRENT_DOWNLOADS,
+    DEFAULT_MAX_CONCURRENT_UPLOADS,
+    DEFAULT_MAX_FILE_SIZE_BYTES,
+    DEFAULT_MAX_MEDIA_DURATION_SECONDS,
+    DEFAULT_NOTE_CHUNK_CHARS,
+    DEFAULT_NOTE_CONCURRENCY,
+    DEFAULT_NOTE_CONTEXT_TOKENS,
+    DEFAULT_NOTE_MAX_OUTPUT_TOKENS,
+    DEFAULT_NOTE_MODELS,
+    DEFAULT_NOTE_PACK_TARGET_CHARS,
+    DEFAULT_NOTE_PROVIDERS,
+    DEFAULT_NOTE_REPAIR_BUDGET,
+    DEFAULT_NOTE_REQUEST_TIMEOUT_SECONDS,
+    DEFAULT_NOTE_TTFB_TIMEOUT_SECONDS,
+    DEFAULT_OFFICE_JOB_CONCURRENCY,
+    DEFAULT_OPENROUTER_BASE_URL,
+    DEFAULT_OPENROUTER_MODEL,
+    DEFAULT_PRESENTATION_MAX_CLIPS,
+    DEFAULT_PRESENTATION_MAX_DURATION_SECONDS,
+    DEFAULT_PRESENTATION_MAX_TEMP_BYTES,
+    DEFAULT_PRESENTATION_MAX_UNPACKED_BYTES,
+    DEFAULT_TEMP_MIN_FREE_BYTES,
+    LEGACY_LLM_ENV_VARS,
+    FREE_PLAN_HOURS,
+    GEMINI_THINKING_LEVELS,
+    MAX_NOTE_REPAIR_BUDGET,
+    MIN_NOTE_INPUT_TOKENS,
+    MIN_NOTE_OUTPUT_TOKENS_PER_SECOND,
+    MIN_NOTE_PROMPT_TOKENS,
+    NOTE_BASE_URL_DEFAULTS,
+    NOTE_JSON_OBJECT_PROVIDERS,
+    NOTE_PDF_ENGINES,
+    NOTE_PROVIDER_LABELS,
+    NOTE_PROVIDER_SLUGS,
+    NOTE_QUALITY_GATES,
+    NOTE_REASONING_EFFORTS,
+    NOTE_REQUEST_STYLE,
+    PAID_PLAN_SPECS,
+    PLAN_ENV_FIELDS,
+    RAW_TEXT_PROFILES,
+    TRUTHY,
+)
+from .settings.domains import ALIASES, DomainViews
+from .settings.views import DomainFieldsMixin as DomainFields
+from .settings.primitives import PROJECT_DIR, WORKER_ENV, EnvMode, Primitives
+from .settings.primitives import (
+    _env,
+    _env_bool,
+    _env_float,
+    _env_int,
+    _plan_value,
+    _project_path,
+)
+from .settings.providers import (
+    NoteRoute,
+    _normalize_api_key,
+    _parse_note_providers,
+    avalai_main_api_problem,
+    normalize_note_base_url,
+    note_route_order,
+    note_route_summary,
+    note_routes,
+    note_slot_credentials,
+)
+from .settings.auth import AuthSettings, _parse_admin_ids
+from .settings.learning import LearningSettings
+from .settings.limits import LimitSettings
+from .settings.llm import LLMSettings
+from .settings.notes import NoteSettings
+from .settings.office import OfficeSettings
+from .settings.payments import PaymentSettings
+from .settings.presentation import PresentationSettings
+from .settings.raw_text import RawTextSettings
+from .settings.resolvers import (
+    format_payment_card,
+    normalize_note_compile_provider,
+    resolve_audio_format_policy,
+    resolve_gemini_thinking_level,
+    resolve_note_mode,
+    resolve_note_pdf_engine,
+    resolve_note_quality_gate,
+    resolve_note_reasoning_effort,
+    resolve_raw_text_profile,
+)
+from .settings.retention import RetentionSettings
+from .settings.storage import StorageSettings
+from .settings.support import SupportSettings
+from .settings.workers import WorkerSettings
 
-logger = logging.getLogger(__name__)
-
-TRUTHY = {"1", "true", "yes", "on"}
-
-#: Project directory: the folder that contains this package's parent.
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-
-#: CR-3: the booklet is always produced in FULL (class-replacement) mode.
-#: The tuple is kept (with a single value) because the note model still
-#: normalises the stored ``note_mode`` field through it for backward
-#: compatibility with previously archived booklets.
-RAW_TEXT_PROFILES = ("plain", "timestamped")
-
-#: The three approved LLM providers, with the request style each one speaks.
-#: ``openrouter``/``avalai`` are OpenAI-compatible chat-completions APIs;
-#: ``gemini`` has its own contract. This frozenset is the single authoritative
-#: provider allowlist: nothing outside it can ever route a request, regardless
-#: of which environment variables or settings an operator sets.
-APPROVED_LLM_PROVIDERS = frozenset({"gemini", "avalai", "openrouter"})
-NOTE_PROVIDER_SLUGS = ("gemini", "avalai", "openrouter")
-
-NOTE_REQUEST_STYLE = {
-    "openrouter": "openai",
-    "gemini": "gemini",
-    "avalai": "openai",
-}
-NOTE_PROVIDER_LABELS = {
-    "openrouter": "OpenRouter",
-    "gemini": "Gemini",
-    "avalai": "AvalAI",
-}
-#: OpenAI ``response_format`` JSON mode is only sent to providers whose public
-#: API documents it, so asking for it elsewhere would be an unsupported
-#: parameter.
-NOTE_JSON_OBJECT_PROVIDERS = frozenset({"openrouter", "avalai"})
-#: Documented API defaults per provider. Each default pins one active model
-#: whose endpoint limits and wire contract are explicitly registered in
-#: :mod:`gamas.llm_profiles` (overridable via environment variables).
-DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free"
-#: Google AI Studio's active Gemini 3.5 Flash-Lite model: 1M context, 65,536
-#: max output tokens, native ``responseFormat.text`` JSON output, and
-#: ``thinkingLevel`` control (``minimal`` default).
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-#: AvalAI OpenAI-compatible gateway (``https://api.avalai.ir/v1``) serving
-#: ``deepseek-v4.1-flash`` (base ``DeepSeek-V4.1-Flash-1017``): 1M input,
-#: 393,216 (384K) max output tokens, documented JSON / ``json_schema`` output,
-#: and prompt caching (https://docs.avalai.ir/en/providers/deepseek).
-DEFAULT_AVALAI_BASE_URL = "https://api.avalai.ir/v1"
-DEFAULT_AVALAI_MODEL = "deepseek-v4.1-flash"
-#: Gemini 3.5 Flash-Lite ``generationConfig.thinkingConfig.thinkingLevel``
-#: enum (``minimal`` is Google's default for high-throughput extraction).
-DEFAULT_GEMINI_THINKING_LEVEL = "minimal"
-GEMINI_THINKING_LEVELS = ("minimal", "low", "medium", "high")
-NOTE_BASE_URL_DEFAULTS = {
-    "openrouter": DEFAULT_OPENROUTER_BASE_URL,
-    "gemini": "https://generativelanguage.googleapis.com/v1beta",
-    "avalai": DEFAULT_AVALAI_BASE_URL,
-}
-
-#: Default note failover order: AvalAI first, then Gemini, then OpenRouter as
-#: the emergency last fallback. Only approved providers can appear in the
-#: chain and a slug without its own credential is skipped. Task-specific
-#: policy takes priority over the configured order; OpenRouter stays last.
-#:
-#: This is a *project-wide* default, not a deployment recommendation: a
-#: deployment can narrow it (e.g. ``NOTE_PROVIDERS=gemini,openrouter``, see
-#: ``docs/PROVIDERS.md``) without changing what other deployments get out of
-#: the box.
-DEFAULT_NOTE_PROVIDERS = "avalai,gemini,openrouter"
-
-DEFAULT_NOTE_MODELS = {
-    "gemini": DEFAULT_GEMINI_MODEL,
-    "openrouter": DEFAULT_OPENROUTER_MODEL,
-    "avalai": DEFAULT_AVALAI_MODEL,
-}
-
-#: Context window assumed for one note request when the operator does not say.
-#: It is the *smallest* window among the configured models that matters, because
-#: the chain must fit the tightest provider that may answer. The operational
-#: budget stays below the 1M reference model windows while giving ample room
-#: for packed multi-topic requests and the conservative Persian character-to-
-#: token estimate in ``notes.py``.
-DEFAULT_NOTE_CONTEXT_TOKENS = 262144
-#: Per-chunk character ceiling of one note request (an upper bound that the
-#: token budget in ``notes.effective_chunk_chars`` may still shrink).
-DEFAULT_NOTE_CHUNK_CHARS = 64000
-#: Target character budget for packing consecutive small topics/pages/slides
-#: into a single booklet-generation request so typical sources (~<=50k chars)
-#: complete in 1–3 parallel requests instead of fragmenting per page/slide.
-#: Set ``NOTE_PACK_TARGET_CHARS=0`` to disable cross-topic packing.
-DEFAULT_NOTE_PACK_TARGET_CHARS = 20000
-#: Output-token budget sent as ``max_tokens`` / ``maxOutputTokens`` on every
-#: note request. Matches Gemini 3.5 Flash-Lite's native 65,536 completion cap
-#: and stays within OpenRouter (131,072) and AvalAI (393,216) caps so packed
-#: multi-topic responses do not hit ``finish_reason=length``.
-DEFAULT_NOTE_MAX_OUTPUT_TOKENS = 65536
-#: Maximum repair requests per booklet. The effective budget is further
-#: bounded by booklet size (one request per two sections/topics, rounded up).
-#: The hard environment parser ceiling is eight; zero disables provider repairs.
-DEFAULT_NOTE_REPAIR_BUDGET = 4
-MAX_NOTE_REPAIR_BUDGET = 8
-#: Wall-clock deadline of one note request, in seconds. A hung provider must
-#: not inherit the media pipeline's multi-hour read timeout — but the deadline must
-#: still be long enough for a packed request's output to be produced by a slow
-#: (free-tier, shared-pool) gateway.
-DEFAULT_NOTE_REQUEST_TIMEOUT_SECONDS = 1200.0
-#: Conservative output speed (tokens per second) a free or shared note
-#: gateway is assumed to sustain. Used only to warn that a configured output
-#: budget cannot be produced inside the request deadline — the warning is
-#: advisory, because a fast or paid gateway easily beats this estimate.
-MIN_NOTE_OUTPUT_TOKENS_PER_SECOND = 20.0
-#: Reasoning-effort levels accepted for OpenRouter's unified ``reasoning``
-#: object (``none`` disables thinking via ``{"enabled": False}``; all other
-#: levels send ``{"effort": level, "exclude": True}``). ``ultra`` is accepted
-#: as an alias of ``max``.
-NOTE_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
-#: A request needs at least this much room for the transcript itself.
-MIN_NOTE_INPUT_TOKENS = 4096
-#: Headroom for the note system prompt and provider/request scaffolding.
-MIN_NOTE_PROMPT_TOKENS = 4096
-
-#: Environment variable -> resolved Settings attribute -> canonical default.
-#: Plan amounts are derived from the one catalog in ``billing.PAID_PLAN_SPECS``;
-#: configuration parsing cannot drift to a second set of prices.
-PLAN_ENV_FIELDS: tuple[tuple[str, str, int], ...] = (
-    (("FREE_PLAN_HOURS", "free_plan_hours", FREE_PLAN_HOURS),)
-    + tuple(
-        field
-        for spec in PAID_PLAN_SPECS
-        for field in (
-            (f"PLAN_{spec.hours}_HOURS", f"{spec.key}_hours", spec.hours),
-            (
-                f"PLAN_{spec.hours}_ORIGINAL_PRICE_TOMAN",
-                f"{spec.key}_original_price_toman",
-                spec.original_price_toman,
-            ),
-            (
-                f"PLAN_{spec.hours}_PRICE_TOMAN",
-                f"{spec.key}_price_toman",
-                spec.price_toman,
-            ),
-            (
-                f"PLAN_{spec.hours}_VALIDITY_DAYS",
-                f"{spec.key}_validity_days",
-                spec.validity_days,
-            ),
-        )
-    )
+# --------------------------------------------------------------------------
+# Compatibility surface
+# --------------------------------------------------------------------------
+# Everything above the ``Settings`` class is re-exported, so this module still
+# answers every ``from gamas.config import X`` that worked before the Phase 4
+# split: constants, resolvers, provider policy and the parsing helpers.
+#
+# ``Settings`` stores the values and is the object every call site gets; the
+# ``gamas.settings`` domains own the parsing and are available as typed views
+# (``settings.notes``, ``settings.storage``, ...).
+#
+# The test suite pins this contract in
+# ``tests/test_settings_characterization.py::test_public_name_is_still_importable_from_gamas_config``.
+#: The complete public surface of this module. Every name below resolves from
+#: ``gamas.config`` exactly as it did before the Phase 4 split; the ones owned by
+#: ``gamas.settings`` are listed here so the re-export (and ruff's view of it) is
+#: explicit rather than incidental. Kept as an assignment (not ``__all__``) so
+#: ``import *`` behaviour — and the historical ``dir()`` output — is unchanged.
+REEXPORTED_FROM_SETTINGS = (
+    APPROVED_LLM_PROVIDERS,
+    AUDIO_FORMAT_POLICIES,
+    AuthSettings,
+    DEFAULT_AVALAI_BASE_URL,
+    DEFAULT_AVALAI_MODEL,
+    DEFAULT_DEDUP_WINDOW_SECONDS,
+    DEFAULT_GEMINI_MODEL,
+    DEFAULT_GEMINI_THINKING_LEVEL,
+    DEFAULT_LLM_FALLBACK_MAX_IN_FLIGHT,
+    DEFAULT_LLM_PRIMARY_MAX_IN_FLIGHT,
+    DEFAULT_LLM_SLOT_WAIT_TIMEOUT_SECONDS,
+    DEFAULT_MAX_CONCURRENT_DOWNLOADS,
+    DEFAULT_MAX_CONCURRENT_UPLOADS,
+    DEFAULT_MAX_FILE_SIZE_BYTES,
+    DEFAULT_MAX_MEDIA_DURATION_SECONDS,
+    DEFAULT_NOTE_CHUNK_CHARS,
+    DEFAULT_NOTE_CONCURRENCY,
+    DEFAULT_NOTE_CONTEXT_TOKENS,
+    DEFAULT_NOTE_MAX_OUTPUT_TOKENS,
+    DEFAULT_NOTE_MODELS,
+    DEFAULT_NOTE_PACK_TARGET_CHARS,
+    DEFAULT_NOTE_PROVIDERS,
+    DEFAULT_NOTE_REPAIR_BUDGET,
+    DEFAULT_NOTE_REQUEST_TIMEOUT_SECONDS,
+    DEFAULT_NOTE_TTFB_TIMEOUT_SECONDS,
+    DEFAULT_OFFICE_JOB_CONCURRENCY,
+    DEFAULT_OPENROUTER_BASE_URL,
+    DEFAULT_OPENROUTER_MODEL,
+    DEFAULT_PRESENTATION_MAX_CLIPS,
+    DEFAULT_PRESENTATION_MAX_DURATION_SECONDS,
+    DEFAULT_PRESENTATION_MAX_TEMP_BYTES,
+    DEFAULT_PRESENTATION_MAX_UNPACKED_BYTES,
+    DEFAULT_TEMP_MIN_FREE_BYTES,
+    DomainViews,
+    EnvMode,
+    FREE_PLAN_HOURS,
+    GEMINI_THINKING_LEVELS,
+    LEGACY_LLM_ENV_VARS,
+    LLMSettings,
+    LearningSettings,
+    LimitSettings,
+    MAX_NOTE_REPAIR_BUDGET,
+    MIN_NOTE_INPUT_TOKENS,
+    MIN_NOTE_OUTPUT_TOKENS_PER_SECOND,
+    MIN_NOTE_PROMPT_TOKENS,
+    NOTE_BASE_URL_DEFAULTS,
+    NOTE_JSON_OBJECT_PROVIDERS,
+    NOTE_PDF_ENGINES,
+    NOTE_PROVIDER_LABELS,
+    NOTE_PROVIDER_SLUGS,
+    NOTE_QUALITY_GATES,
+    NOTE_REASONING_EFFORTS,
+    NOTE_REQUEST_STYLE,
+    NoteRoute,
+    NoteSettings,
+    OfficeSettings,
+    PAID_PLAN_SPECS,
+    PLAN_ENV_FIELDS,
+    PROJECT_DIR,
+    PaymentSettings,
+    PresentationSettings,
+    Primitives,
+    RAW_TEXT_PROFILES,
+    RawTextSettings,
+    RetentionSettings,
+    StorageSettings,
+    SupportSettings,
+    TRUTHY,
+    WorkerSettings,
+    _env,
+    _env_bool,
+    _env_float,
+    _env_int,
+    _normalize_api_key,
+    _parse_admin_ids,
+    _parse_note_providers,
+    _plan_value,
+    _project_path,
+    avalai_main_api_problem,
+    format_payment_card,
+    normalize_note_base_url,
+    normalize_note_compile_provider,
+    note_route_order,
+    note_route_summary,
+    note_routes,
+    note_slot_credentials,
+    resolve_audio_format_policy,
+    resolve_gemini_thinking_level,
+    resolve_note_mode,
+    resolve_note_pdf_engine,
+    resolve_note_quality_gate,
+    resolve_note_reasoning_effort,
+    resolve_raw_text_profile,
 )
 
-#: Upload ceilings default to 1 GiB. Operators must provision adequate disk and
-#: processing capacity before enabling these limits on constrained hosts.
-DEFAULT_MAX_FILE_SIZE_BYTES = 1024**3
-DEFAULT_TEMP_MIN_FREE_BYTES = 64 * 1024**2
-DEFAULT_MAX_MEDIA_DURATION_SECONDS = 2 * 60 * 60
-DEFAULT_PRESENTATION_MAX_CLIPS = 50
-DEFAULT_PRESENTATION_MAX_DURATION_SECONDS = 2 * 60 * 60
-DEFAULT_PRESENTATION_MAX_UNPACKED_BYTES = 1024**3
-DEFAULT_PRESENTATION_MAX_TEMP_BYTES = 2 * 1024**3
-
-#: Default stage and provider concurrency controls tuned conservatively for
-#: shared cPanel hosting (1 GB RAM, limited CPU, disk I/O and process slots).
-DEFAULT_MAX_CONCURRENT_DOWNLOADS = 2
-DEFAULT_MAX_CONCURRENT_UPLOADS = 2
-DEFAULT_LLM_PRIMARY_MAX_IN_FLIGHT = 3
-DEFAULT_LLM_FALLBACK_MAX_IN_FLIGHT = 1
-#: How long a request may wait for any note-provider slot when every configured
-#: route is at its in-flight cap. It must be comparable to how long an attempt
-#: legitimately holds a slot (up to ``NOTE_REQUEST_TIMEOUT_SECONDS``): a 30 s
-#: bound made excess chunk requests fail whenever a single configured route's
-#: slots were busy with slow completions. 300 s is the bounded wait; primary
-#: saturation still overflows to a secondary route in 0 ms whenever one has a
-#: free slot.
-DEFAULT_LLM_SLOT_WAIT_TIMEOUT_SECONDS = 300.0
-DEFAULT_DEDUP_WINDOW_SECONDS = 120.0
-#: Bounded concurrency for user-facing Free Office build, note and delivery
-#: operations; kept separate from lecture and learning-generation queues.
-DEFAULT_OFFICE_JOB_CONCURRENCY = 2
-
-#: Shipped note-layer performance defaults. Each is a documented trade-off, so
-#: they live here rather than as literals in ``from_env``:
-#:
-#: * ``NOTE_CONCURRENCY`` — the map phase never starts more requests than there
-#:   are chunks (capped at 8); 3 keeps per-job request bursts modest on shared hosts.
-#: * ``NOTE_TTFB_TIMEOUT_SECONDS`` — a route that has not produced a first byte
-#:   within 60 s is treated as an ambiguous outcome: dispatch stops rather than
-#:   starting a duplicate completion on another route.
-DEFAULT_NOTE_CONCURRENCY = 3
-DEFAULT_NOTE_TTFB_TIMEOUT_SECONDS = 60.0
-
-
-def _project_path(value: str | None, default: str) -> Path:
-    """Anchor a configured path to the project directory."""
-    raw = (value or default).strip()
-    path = Path(raw).expanduser()
-    if not path.is_absolute():
-        path = PROJECT_DIR / path
-    return path
-
-
-def _env(name: str, default: str = "") -> str:
-    value = os.environ.get(name)
-    return default if value is None or value.strip() == "" else value.strip()
+logger = logging.getLogger(__name__)
 
 
 def available_memory_mib() -> int | None:
@@ -265,147 +282,14 @@ def recommended_max_active_jobs(*, mem_available_mib: int | None = None) -> int:
     return 3
 
 
-def _env_int(name: str, default: int, *, minimum: int = 1, maximum: int | None = None) -> int:
-    raw = _env(name, str(default))
-    try:
-        value = int(float(raw))
-    except ValueError:
-        value = default
-    value = max(value, minimum)
-    if maximum is not None:
-        value = min(value, maximum)
-    return value
-
-
-def _plan_value(name: str, default: int) -> int:
-    """Read one tariff value *without* clamping it.
-
-    ``_env_int`` clamps to its minimum, which turned ``PLAN_3_PRICE_TOMAN=0``
-    into a 1-Toman price instead of a visible configuration error — the exact
-    kind of silently-quoted number this project refuses elsewhere. The raw
-    integer is kept here so ``billing._resolved`` can fall back to the
-    canonical default *and* ``check()`` can report the mistake at startup.
-    """
-    raw = _env(name)
-    if not raw:
-        return default
-    try:
-        return int(float(raw))
-    except ValueError:
-        return default
-
-
-def _env_float(
-    name: str,
-    default: float,
-    *,
-    minimum: float = 0.0,
-    maximum: float | None = None,
-) -> float:
-    raw = _env(name, str(default))
-    try:
-        value = float(raw)
-    except ValueError:
-        value = default
-    if not math.isfinite(value):
-        value = default
-    value = max(value, minimum)
-    if maximum is not None:
-        value = min(value, maximum)
-    return value
-
-
-def _env_bool(name: str, default: bool) -> bool:
-    raw = _env(name, "1" if default else "0").strip().lower()
-    return raw in TRUTHY
-
-
-#: The two evidence-gate behaviours. ``repair`` is the default; ``warn`` exists
-#: so an operator can observe the audit on real lectures before it is allowed
-#: to change an answer.
-NOTE_QUALITY_GATES = ("repair", "warn")
-
-
-NOTE_PDF_ENGINES = ("typst", "reportlab")
-
-
-def resolve_note_pdf_engine(value: str | None) -> str:
-    """Resolve ``NOTE_PDF_ENGINE``; an unknown value defaults to ``typst``."""
-    resolved = (value or "").strip().lower()
-    return resolved if resolved in NOTE_PDF_ENGINES else "typst"
-
-
-def resolve_note_quality_gate(value: str | None) -> str:
-    """Resolve ``NOTE_QUALITY_GATE``; an unknown value means ``repair``."""
-    resolved = (value or "").strip().lower()
-    return resolved if resolved in NOTE_QUALITY_GATES else "repair"
-
-
-#: Container policies for the prepared audio. ``auto`` weighs encoder CPU
-#: against transfer time; the others force one container.
-AUDIO_FORMAT_POLICIES = ("auto", "wav", "opus")
-
-
-def resolve_audio_format_policy(value: str | None) -> str:
-    """Resolve ``AUDIO_FORMAT_POLICY``; an unknown value means ``auto``."""
-    resolved = (value or "").strip().lower()
-    return resolved if resolved in AUDIO_FORMAT_POLICIES else "auto"
-
-
-def normalize_note_compile_provider(value: str | None) -> str:
-    """Resolve ``NOTE_COMPILE_PROVIDER`` to a known note-provider slug.
-
-    An unknown slug resolves to empty (the configured route order) instead of
-    being forwarded: pinning the compile to a provider that does not exist
-    would otherwise silently disable the compile pass.
-    """
-    resolved = (value or "").strip().lower()
-    return resolved if resolved in NOTE_PROVIDER_LABELS else ""
-
-
-def resolve_note_mode(mode: str | None) -> str:
-    """Resolve the sole note mode to ``"full"`` for *any* input.
-
-    CR-3 removed the two legacy compression modes. This is deliberately a
-    total function: old ``NOTE_MODE`` env values, junk, stored DB values and
-    ``None`` all resolve to ``"full"`` so startup and archived booklets never
-    crash. ``mode`` is accepted for backward-compatible call sites only.
-    """
-    return "full"
-
-
-def resolve_note_reasoning_effort(effort: str | None) -> str:
-    """Resolve ``NOTE_REASONING_EFFORT``; empty means \"provider default\".
-
-    An unrecognised value resolves to empty rather than being forwarded: an
-    unsupported level must never become a request a provider rejects.
-    """
-    value = (effort or "").strip().lower()
-    if value == "ultra":
-        value = "max"
-    return value if value in NOTE_REASONING_EFFORTS else ""
-
-
-def resolve_gemini_thinking_level(level: str | None) -> str:
-    """Resolve the documented Gemini 3.x thinking level enum."""
-    value = (level or "").strip().lower()
-    return value if value in GEMINI_THINKING_LEVELS else DEFAULT_GEMINI_THINKING_LEVEL
-
-
-def resolve_raw_text_profile(profile: str | None) -> str:
-    value = (profile or "").strip().lower()
-    return value if value in RAW_TEXT_PROFILES else "plain"
-
-
-def format_payment_card(number: str) -> str:
-    """Group the stored card number for display; never alters the stored value."""
-    digits = re.sub(r"\D", "", str(number))
-    return " ".join(digits[index : index + 4] for index in range(0, len(digits), 4))
+#: The approved provider order as the rest of the process reads it.
+NOTE_PROVIDER_ORDER = NOTE_PROVIDER_SLUGS
 
 
 @dataclass(frozen=True)
-class Settings:
+class Settings(DomainViews, DomainFields):
     """The whole configuration surface of the process."""
+
 
     # Administrative allowlist keys are internal account IDs, never transport IDs.
     admin_ids: frozenset[int]
@@ -654,270 +538,43 @@ class Settings:
         """The resolved tariff mapping consumed by ``billing.plan_catalog``."""
         return dict(self.plan_values)
 
-@dataclass(frozen=True, slots=True)
-class NoteRoute:
-    """One eligible note provider: everything one request needs, and nothing else."""
 
-    slug: str
-    label: str
-    style: str
-    base_url: str
-    model: str
-    api_key: str
-    json_object_mode: bool
-
-
-def _normalize_api_key(value: str | None) -> str:
-    """Strip surrounding whitespace and any accidental ``Bearer `` prefix.
-
-    Operators sometimes copy ``Bearer sk-...`` directly from curl snippets into
-    ``.env``; stripping the scheme prevents ``Authorization: Bearer Bearer ...``
-    on AvalAI/OpenRouter and ``x-goog-api-key: Bearer ...`` on Gemini.
-    """
-    raw = (value or "").strip()
-    if not raw:
-        return ""
-    return re.sub(r"^bearer\s+", "", raw, flags=re.IGNORECASE).strip()
-
-
-def normalize_note_base_url(base_url: str | None, slug: str = "") -> str:
-    """Normalize a note provider base URL without losing explicit paths/queries.
-
-    Heals common operator copy-paste mistakes:
-    * Pasting a full endpoint URL (``.../chat/completions``,
-      ``.../models/<id>:generateContent``, or ``.../v1beta/models``).
-    * Pasting a bare origin without the documented API version prefix
-      (``https://api.avalai.ir`` -> ``/v1``, ``https://openrouter.ai`` ->
-      ``/api/v1``,
-      ``https://generativelanguage.googleapis.com`` -> ``/v1beta``).
-    """
-    raw = (base_url or "").strip().rstrip("/")
-    if not raw:
-        return ""
-    parsed = urlsplit(raw)
-    if not parsed.scheme or not parsed.netloc:
-        return raw
-    host = (parsed.hostname or "").lower()
-    path = parsed.path.rstrip("/")
-
-    for action in (":generateContent", ":streamGenerateContent"):
-        if action in path:
-            models_idx = path.rfind("/models/")
-            if models_idx >= 0:
-                path = path[:models_idx]
-            else:
-                path = path[: path.find(action)]
-            break
-
-    for suffix in ("/chat/completions",):
-        if path.endswith(suffix):
-            path = path[: -len(suffix)].rstrip("/")
-
-    is_openrouter_host = host == "openrouter.ai" or host.endswith(".openrouter.ai")
-    is_gemini_host = host == "generativelanguage.googleapis.com"
-    is_avalai_host = host == "avalai.ir" or host.endswith(".avalai.ir")
-
-    if (slug == "gemini" or is_gemini_host) and path.endswith("/models"):
-        path = path[: -len("/models")].rstrip("/")
-
-    if path == "":
-        if slug == "openrouter" or is_openrouter_host:
-            path = "/api/v1"
-        elif slug == "gemini" or is_gemini_host:
-            path = "/v1beta"
-        elif slug == "avalai" or is_avalai_host:
-            path = "/v1"
-    elif path == "/api" and (slug == "openrouter" or is_openrouter_host):
-        path = "/api/v1"
-
-    return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
-
-
-def _parse_note_providers(raw: str) -> tuple[str, ...]:
-    """Parse the note failover order: approved slugs, de-duplicated, order kept.
-
-    A legacy or unknown slug is dropped (degradation), never admitted: routing
-    never attempts it, and startup must not crash on a stale ``NOTE_PROVIDERS``
-    value. A warning names the setting, never its untrusted value.
-    """
-    order: list[str] = []
-    for part in re.split(r"[,\s]+", raw):
-        slug = part.strip().lower()
-        if not slug:
-            continue
-        if slug not in APPROVED_LLM_PROVIDERS:
-            logger.warning(
-                "Unsupported LLM provider in NOTE_PROVIDERS ignored; approved providers: %s",
-                ",".join(NOTE_PROVIDER_SLUGS),
-            )
-            continue
-        if slug not in order:
-            order.append(slug)
-    return tuple(order)
-
-
-def note_slot_credentials(settings: Settings, slug: str) -> tuple[str, str, str]:
-    """``(api_key, base_url, model)`` configured for one approved provider slot.
-
-    Each provider uses only its dedicated credential and model/base settings.
-    Missing credentials make a route ineligible; keys are never shared between
-    providers.
-    """
-    if slug == "openrouter":
-        key = settings.openrouter_api_key
-        base, model = settings.openrouter_base_url, settings.openrouter_model
-    elif slug == "gemini":
-        key = settings.gemini_api_key
-        base, model = "", settings.gemini_model
-    elif slug == "avalai":
-        key = settings.avalai_api_key
-        base, model = settings.avalai_base_url, settings.avalai_model
-    else:  # not an approved provider: no credential can ever be resolved
-        return "", "", ""
-    return _normalize_api_key(key), normalize_note_base_url(base, slug), model.strip()
-
-
-def note_route_order(settings: Settings) -> tuple[str, ...]:
-    """The configured eligible order, with OpenRouter always last."""
-    order = list(dict.fromkeys(
-        slug for slug in settings.note_providers if slug in APPROVED_LLM_PROVIDERS
-    ))
-    return tuple(slug for slug in order if slug != "openrouter") + (
-        ("openrouter",) if "openrouter" in order else ()
-    )
-
-
-def _note_route(settings: Settings, slug: str) -> NoteRoute | None:
-    """Build one provider's route, or ``None`` when its slot is not configured.
-
-    Eligibility is configuration, never assumption: only an approved provider
-    slug can produce a route, a hosted provider needs its own credential (a
-    missing key is not a configured provider), and a provider without a model
-    can never build a request.
-    """
-    style = NOTE_REQUEST_STYLE.get(slug)
-    if slug not in APPROVED_LLM_PROVIDERS or style is None:
-        return None
-    key, base, model = note_slot_credentials(settings, slug)
-    # Every approved provider has a documented default model used when the
-    # operator does not name one.
-    model = model or DEFAULT_NOTE_MODELS.get(slug, "")
-    if not key:
-        return None
-    if not model:
-        return None
-    return NoteRoute(
-        slug=slug,
-        label=NOTE_PROVIDER_LABELS[slug],
-        style=style,
-        base_url=normalize_note_base_url(base or NOTE_BASE_URL_DEFAULTS[slug], slug),
-        model=model,
-        api_key=_normalize_api_key(key),
-        json_object_mode=settings.note_json_mode and slug in NOTE_JSON_OBJECT_PROVIDERS,
-    )
-
-
-def note_routes(settings: Settings) -> tuple[NoteRoute, ...]:
-    """The ordered, eligible note providers — the note pipeline's whole policy."""
-    routes: list[NoteRoute] = []
-    for slug in note_route_order(settings):
-        route = _note_route(settings, slug)
-        if route is not None:
-            routes.append(route)
-    return tuple(routes)
-
-
-def avalai_main_api_problem(base_url: str) -> str | None:
-    """Return a safe diagnostic for an AvalAI URL unsuitable for this route.
-
-    The ``avalai`` note provider deliberately speaks only AvalAI's documented
-    OpenAI-compatible main API (``https://api.avalai.ir/v1``). The User API
-    (``/user/v1``) and Google-native ``/v1beta`` use different endpoint
-    families and must never receive a chat-completions payload or this route's
-    bearer credential by mistake.
-    """
-    parsed = urlsplit(base_url)
-    host = (parsed.hostname or "").lower()
-    if host != "api.avalai.ir":
-        # A deliberate private proxy remains supported; only validate the
-        # official host whose documented endpoint families are unambiguous.
-        return None
-    if parsed.scheme.lower() != "https":
-        return (
-            "AVALAI_BASE_URL must use HTTPS for api.avalai.ir; use "
-            "https://api.avalai.ir/v1."
-        )
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
-        return (
-            "AVALAI_BASE_URL must not contain credentials, a query string, or a fragment; "
-            "put the key only in AVALAI_API_KEY."
-        )
-    path = parsed.path.rstrip("/") or "/"
-    if path == "/user/v1" or path.startswith("/user/v1/"):
-        return (
-            "AVALAI_BASE_URL points at AvalAI's User API (/user/v1), not its "
-            "OpenAI-compatible Chat Completions API; use https://api.avalai.ir/v1."
-        )
-    if path == "/v1beta" or path.startswith("/v1beta/"):
-        return (
-            "AVALAI_BASE_URL points at AvalAI's Google-native /v1beta API, which is not "
-            "compatible with this chat-completions route; use https://api.avalai.ir/v1."
-        )
-    return None
-
-
-def note_route_summary(settings: Settings) -> list[str]:
-    """Credential-free lines describing the *effective* note configuration.
-
-    ``Settings`` is built once at process start, so this is what the running
-    application will actually attempt. Only slugs, labels, model ids and non-secret
-    numeric/boolean settings are included: no API keys, base URLs (which can
-    carry a key in their query string), prompts or transcript content. Safe to
-    print from ``--check`` or an operator probe.
-    """
-    routes = note_routes(settings)
-    lines = [
-        f"Provider order: {', '.join(route.slug for route in routes) or '(none)'}",
-        f"Declared NOTE_PROVIDERS: {', '.join(settings.note_providers) or '(none)'}",
-        f"Structured output: {'enabled' if settings.note_structured_output else 'disabled'}",
-        f"Reasoning effort: {settings.note_reasoning_effort or '(provider default)'}",
-        f"Maximum output tokens: {settings.note_max_output_tokens}",
-        f"Gemini 3.x thinking level: {settings.gemini_thinking_level}",
-        "Active providers:",
-    ]
-    if not routes:
-        lines.append("  (none; raw transcript only)")
-    for route in routes:
-        lines.append(f"  - {route.slug}: {route.label} model={route.model}")
-    return lines
-
-
-def _parse_admin_ids(raw: str) -> frozenset[int]:
-    ids: set[int] = set()
-    for part in re.split(r"[,\s]+", raw):
-        if not part:
-            continue
-        try:
-            value = int(part)
-        except ValueError:
-            logger.warning("Ignoring non-numeric ADMIN_IDS entry: %r", part)
-            continue
-        if value > 0:
-            ids.add(value)
-    return frozenset(ids)
-
-
-# Deprecation diagnostics only: none of these names is read into Settings.
-_LEGACY_LLM_ENV_VARS = (
-    "NARA_API_KEY", "NARA_BASE_URL", "NARA_MODEL",
-    "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL",
-    "GROQ_API_KEY", "GROQ_BASE_URL", "GROQ_MODEL",
-    "CEREBRAS_API_KEY", "CEREBRAS_BASE_URL", "CEREBRAS_MODEL",
-    "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",
-    "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL",
-    "NOTE_PROVIDER", "NOTE_API_KEY", "NOTE_BASE_URL", "NOTE_MODEL",
-    "NOTE_GEMINI_THINKING_BUDGET", "NOTE_HEDGE_AFTER_SECONDS",
+#: The composed domains, in the order ``from_env`` builds them. The order is
+#: the parse order: every domain reads the environment exactly where it used to
+#: be read by the single 366-line function, so a warning (an unsupported
+#: ``NOTE_PROVIDERS`` slug, a legacy variable, a non-numeric ``ADMIN_IDS``
+#: entry) is still emitted at the same point and in the same order.
+DOMAIN_ORDER: tuple[str, ...] = (
+    "auth",
+    "storage",
+    "limits",
+    "presentation",
+    "notes",
+    "raw_text",
+    "office",
+    "payments",
+    "learning",
+    "retention",
+    "support",
+    "llm",
+    "workers",
 )
+
+def settings_from_domains(**domains: Any) -> Settings:
+    """Compose one :class:`Settings` from the per-domain dataclasses.
+
+    Every flat field is filled from exactly one domain, so the split cannot
+    leave a setting unparsed or silently fall back to a dataclass default. The
+    domains are slotted frozen dataclasses, so their values are read through
+    ``dataclasses.fields`` (``vars`` would raise on ``slots=True``).
+    """
+    values: dict[str, object] = {}
+    for name in DOMAIN_ORDER:
+        domain = domains[name]
+        aliases = ALIASES.get(name, {})
+        for item in fields(domain):
+            values[aliases.get(item.name, item.name)] = getattr(domain, item.name)
+    return Settings(**values)  # type: ignore[arg-type]
 
 
 def from_env(env_file: str | None = None) -> Settings:
@@ -934,358 +591,28 @@ def from_env(env_file: str | None = None) -> Settings:
             if candidate.is_file():
                 load_dotenv(candidate, override=False)
                 break
-    ignored = [name for name in _LEGACY_LLM_ENV_VARS if _env(name)]
+    ignored = [name for name in LEGACY_LLM_ENV_VARS if _env(name)]
     if ignored:
         logger.warning(
             "Removed LLM settings ignored: %s; configure only Gemini, AvalAI or OpenRouter",
             ", ".join(ignored),
         )
 
-    raw_note_providers = _env("NOTE_PROVIDERS", DEFAULT_NOTE_PROVIDERS)
-    plan_values = {
-        attribute: _plan_value(name, default)
-        for name, attribute, default in PLAN_ENV_FIELDS
-    }
-
-    return Settings(
-        admin_ids=_parse_admin_ids(_env("ADMIN_IDS")),
-        db_path=_project_path(_env("DB_PATH"), "data/gamas_v3.db"),
-        temp_dir=_project_path(_env("TEMP_DIR"), "data/tmp"),
-        log_file=(
-            _project_path(value, "data/gamas.log")
-            if (value := _env("LOG_FILE")) not in ("", "-")
-            else None
-        ),
-        log_level=_env("LOG_LEVEL", "INFO").strip().upper() or "INFO",
-        log_format=_env("LOG_FORMAT", "plain").strip().lower() or "plain",
-        log_max_bytes=_env_int("LOG_MAX_BYTES", 5 * 1024 * 1024, minimum=100_000),
-        log_backup_count=_env_int("LOG_BACKUP_COUNT", 5, minimum=1),
-        max_file_size=_env_int(
-            "MAX_FILE_SIZE", DEFAULT_MAX_FILE_SIZE_BYTES, minimum=1024
-        ),
-        doc_max_bytes=_env_int(
-            "DOC_MAX_BYTES", DEFAULT_MAX_FILE_SIZE_BYTES, minimum=1024, maximum=1024**3
-        ),
-        doc_unpacked_max_bytes=_env_int(
-            "DOC_UNPACKED_MAX_BYTES", DEFAULT_MAX_FILE_SIZE_BYTES, minimum=1024, maximum=1024**3
-        ),
-        max_media_duration_seconds=_env_float(
-            "MAX_MEDIA_DURATION_SECONDS",
-            DEFAULT_MAX_MEDIA_DURATION_SECONDS,
-            minimum=1.0,
-            maximum=12 * 60 * 60,
-        ),
-        max_active_jobs=_env_int("MAX_ACTIVE_JOBS", 3, minimum=1, maximum=32),
-        # Per-user admission: a balance check at intake cannot see the jobs a
-        # user queued one second earlier, so N uploads each individually
-        # affordable would all be downloaded before the first reserve fails.
-        max_active_jobs_per_user=_env_int(
-            "MAX_ACTIVE_JOBS_PER_USER", 2, minimum=1, maximum=16
-        ),
-        # Minimum 1: ``asyncio.Queue(maxsize=0)`` is unbounded, so 0 would
-        # silently remove the queue's back-pressure instead of disabling it.
-        max_queued_jobs=_env_int("MAX_QUEUED_JOBS", 8, minimum=1, maximum=100),
-        job_lease_seconds=_env_float(
-            "JOB_LEASE_SECONDS", 120.0, minimum=10.0, maximum=3600.0
-        ),
-        job_heartbeat_interval_seconds=_env_float(
-            "JOB_HEARTBEAT_INTERVAL_SECONDS", 30.0, minimum=1.0, maximum=1800.0
-        ),
-        job_poll_interval_seconds=_env_float(
-            "JOB_POLL_INTERVAL_SECONDS", 2.0, minimum=0.1, maximum=60.0
-        ),
-        job_recovery_interval_seconds=_env_float(
-            "JOB_RECOVERY_INTERVAL_SECONDS", 30.0, minimum=1.0, maximum=600.0
-        ),
-        job_default_max_attempts=_env_int(
-            "JOB_DEFAULT_MAX_ATTEMPTS", 3, minimum=1, maximum=20
-        ),
-        job_retry_base_seconds=_env_float(
-            "JOB_RETRY_BASE_SECONDS", 10.0, minimum=0.0, maximum=600.0
-        ),
-        job_retry_max_seconds=_env_float(
-            "JOB_RETRY_MAX_SECONDS", 300.0, minimum=1.0, maximum=86400.0
-        ),
-        job_max_pending_per_user=_env_int(
-            "JOB_MAX_PENDING_PER_USER", 3, minimum=1, maximum=100
-        ),
-        job_max_payload_bytes=_env_int(
-            "JOB_MAX_PAYLOAD_BYTES", 65536, minimum=1024, maximum=1048576
-        ),
-        job_shutdown_grace_seconds=_env_float(
-            "JOB_SHUTDOWN_GRACE_SECONDS", 30.0, minimum=0.0, maximum=300.0
-        ),
-        media_worker_concurrency=_env_int(
-            "MEDIA_WORKER_CONCURRENCY", 1, minimum=1, maximum=8
-        ),
-        media_timeout=_env_float("MEDIA_TIMEOUT", 3600.0, minimum=1.0),
-        convert_timeout=_env_float("CONVERT_TIMEOUT", 600.0, minimum=1.0),
-        temp_min_free_bytes=_env_int(
-            "TEMP_MIN_FREE_BYTES", DEFAULT_TEMP_MIN_FREE_BYTES, minimum=0
-        ),
-        download_stall_seconds=_env_float(
-            "DOWNLOAD_STALL_SECONDS", 300.0, minimum=30.0
-        ),
-        audio_format_policy=resolve_audio_format_policy(_env("AUDIO_FORMAT_POLICY")),
-        presentation_max_clips=_env_int(
-            "PRESENTATION_MAX_CLIPS", DEFAULT_PRESENTATION_MAX_CLIPS, minimum=1
-        ),
-        presentation_max_total_duration=_env_float(
-            "PRESENTATION_MAX_TOTAL_DURATION",
-            DEFAULT_PRESENTATION_MAX_DURATION_SECONDS,
-            minimum=1.0,
-        ),
-        presentation_max_unpacked_bytes=_env_int(
-            "PRESENTATION_MAX_UNPACKED_BYTES",
-            DEFAULT_PRESENTATION_MAX_UNPACKED_BYTES,
-            minimum=1024,
-        ),
-        presentation_max_temp_bytes=_env_int(
-            "PRESENTATION_MAX_TEMP_BYTES",
-            DEFAULT_PRESENTATION_MAX_TEMP_BYTES,
-            minimum=1024,
-        ),
-        presentation_min_clip_seconds=_env_float(
-            "PRESENTATION_MIN_CLIP_SECONDS", 0.5, minimum=0.0
-        ),
-        presentation_silence_seconds=_env_float(
-            "PRESENTATION_SILENCE_SECONDS", 0.25, minimum=0.0, maximum=60.0
-        ),
-        presentation_wav_limit_bytes=_env_int(
-            "PRESENTATION_WAV_LIMIT_BYTES", DEFAULT_MAX_FILE_SIZE_BYTES, minimum=1024
-        ),
-        presentation_include_slide_text=_env_bool("PRESENTATION_INCLUDE_SLIDE_TEXT", True),
-        presentation_include_video_audio=_env_bool("PRESENTATION_INCLUDE_VIDEO_AUDIO", True),
-        presentation_include_unreferenced_media=_env_bool(
-            "PRESENTATION_INCLUDE_UNREFERENCED_MEDIA", False
-        ),
-        audio_preprocess=_env_bool("AUDIO_PREPROCESS", True),
-        audio_stereo=_env_bool("AUDIO_STEREO", False),
-        note_providers=_parse_note_providers(raw_note_providers),
-        openrouter_api_key=_normalize_api_key(_env("OPENROUTER_API_KEY")),
-        openrouter_base_url=normalize_note_base_url(
-            _env("OPENROUTER_BASE_URL", DEFAULT_OPENROUTER_BASE_URL), "openrouter"
-        ),
-        openrouter_model=_env("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL),
-        gemini_api_key=_normalize_api_key(_env("GEMINI_API_KEY")),
-        gemini_model=_env("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
-        avalai_api_key=_normalize_api_key(_env("AVALAI_API_KEY")),
-        avalai_base_url=normalize_note_base_url(
-            _env("AVALAI_BASE_URL", DEFAULT_AVALAI_BASE_URL), "avalai"
-        ),
-        avalai_model=_env("AVALAI_MODEL", DEFAULT_AVALAI_MODEL),
-        gemini_thinking_level=resolve_gemini_thinking_level(
-            _env("NOTE_GEMINI_THINKING_LEVEL", DEFAULT_GEMINI_THINKING_LEVEL)
-        ),
-        note_context_tokens=_env_int(
-            "NOTE_CONTEXT_TOKENS", DEFAULT_NOTE_CONTEXT_TOKENS, minimum=2048
-        ),
-        note_mode=resolve_note_mode(_env("NOTE_MODE")),
-        note_max_output_tokens=_env_int(
-            "NOTE_MAX_OUTPUT_TOKENS", DEFAULT_NOTE_MAX_OUTPUT_TOKENS, minimum=256
-        ),
-        note_request_timeout=_env_float(
-            "NOTE_REQUEST_TIMEOUT_SECONDS",
-            DEFAULT_NOTE_REQUEST_TIMEOUT_SECONDS,
-            minimum=30.0,
-            maximum=3600.0,
-        ),
-        note_json_mode=_env_bool("NOTE_JSON_MODE", False),
-        note_chunk_chars=_env_int(
-            "NOTE_CHUNK_CHARS", DEFAULT_NOTE_CHUNK_CHARS, minimum=0, maximum=200_000
-        ),
-        note_pack_target_chars=_env_int(
-            "NOTE_PACK_TARGET_CHARS",
-            DEFAULT_NOTE_PACK_TARGET_CHARS,
-            minimum=0,
-            maximum=200_000,
-        ),
-        note_concurrency=_env_int(
-            "NOTE_CONCURRENCY", DEFAULT_NOTE_CONCURRENCY, minimum=1, maximum=8
-        ),
-        note_compile=_env_bool("NOTE_COMPILE", False),
-        note_global_outline=_env_bool("NOTE_GLOBAL_OUTLINE", True),
-        note_unknown_model_context_tokens=_env_int("NOTE_UNKNOWN_MODEL_CONTEXT_TOKENS", 32_768, minimum=2048),
-        note_unknown_model_max_output_tokens=_env_int("NOTE_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS", 4_096, minimum=256),
-        note_capacity_safety_tokens=_env_int("NOTE_CAPACITY_SAFETY_TOKENS", 512, minimum=0),
-        note_compile_max_output_tokens=_env_int("NOTE_COMPILE_MAX_OUTPUT_TOKENS", 0, minimum=0),
-        note_repair_max_output_tokens=_env_int("NOTE_REPAIR_MAX_OUTPUT_TOKENS", 0, minimum=0),
-        note_compile_max_chars=_env_int(
-            "NOTE_COMPILE_MAX_CHARS", 0, minimum=0, maximum=2_000_000
-        ),
-        note_reasoning_effort=resolve_note_reasoning_effort(_env("NOTE_REASONING_EFFORT")),
-        note_strict_grounding=_env_bool("NOTE_STRICT_GROUNDING", False),
-        note_quality_gate=resolve_note_quality_gate(_env("NOTE_QUALITY_GATE")),
-        note_openrouter_throughput=_env_bool("NOTE_OPENROUTER_THROUGHPUT", True),
-        note_structured_output=_env_bool("NOTE_STRUCTURED_OUTPUT", True),
-        note_progressive_booklet=_env_bool("NOTE_PROGRESSIVE_BOOKLET", False),
-        note_completeness_fill=_env_bool("NOTE_COMPLETENESS_FILL", True),
-        note_repair_budget=_env_int(
-            "NOTE_REPAIR_BUDGET", DEFAULT_NOTE_REPAIR_BUDGET,
-            minimum=0, maximum=MAX_NOTE_REPAIR_BUDGET,
-        ),
-        note_enable_deterministic_fallback=_env_bool(
-            "NOTE_ENABLE_DETERMINISTIC_FALLBACK", True
-        ),
-        note_pdf_engine=resolve_note_pdf_engine(_env("NOTE_PDF_ENGINE")),
-        note_compile_provider=normalize_note_compile_provider(
-            _env("NOTE_COMPILE_PROVIDER")
-        ),
-        raw_text_profile=resolve_raw_text_profile(_env("RAW_TEXT_PROFILE")),
-        raw_fallback_file_chars=_env_int(
-            "RAW_FALLBACK_FILE_CHARS", 100_000, minimum=1_000, maximum=400_000
-        ),
-        raw_fallback_max_files=_env_int(
-            "RAW_FALLBACK_MAX_FILES", 8, minimum=1, maximum=20
-        ),
-        office_enabled=_env_bool("OFFICE_ENABLED", True),
-        office_max_input_bytes=_env_int(
-            "OFFICE_MAX_INPUT_BYTES", 1_000_000, minimum=1024, maximum=50_000_000
-        ),
-        office_max_chars=_env_int(
-            "OFFICE_MAX_CHARS", 100_000, minimum=200, maximum=1_000_000
-        ),
-        # 0 = unlimited deck size; the renderer splits over-full sections
-        # into readable continuation slides instead of refusing the build.
-        office_max_slides=_env_int(
-            "OFFICE_MAX_SLIDES", 0, minimum=0, maximum=100_000
-        ),
-        # The section is free and its xlsx/pptx builds can call the note model
-        # (``infer_table`` / ``plan_deck``), so one user must not be able to loop
-        # paste → build and drain the shared quota. 0 disables the throttle.
-        office_min_interval_seconds=_env_float(
-            "OFFICE_MIN_INTERVAL_SECONDS", 10.0, minimum=0.0, maximum=3600.0
-        ),
-        # No fallback card: a deployment that forgets PAYMENT_CARD_* must not
-        # silently direct its users' money to a card baked into the source.
-        # ``_start_payment`` refuses to open a payment while this is empty.
-        payment_card_number=re.sub(r"\D", "", _env("PAYMENT_CARD_NUMBER"))[-16:],
-        payment_card_holder=_env("PAYMENT_CARD_HOLDER"),
-        payment_bank_name=_env("PAYMENT_BANK_NAME"),
-        receipt_dir=_project_path(_env("RECEIPT_DIR"), "data/receipts"),
-        receipt_retention_days=_env_int("RECEIPT_RETENTION_DAYS", 90, minimum=1),
-        max_payment_receipt_bytes=_env_int("MAX_PAYMENT_RECEIPT_BYTES", 5 * 1024 * 1024, minimum=1024),
-        transcript_retention_days=_env_int(
-            "TRANSCRIPT_RETENTION_DAYS", 0, minimum=0, maximum=3650
-        ),
-        llm_connector_limit=_env_int("LLM_CONNECTOR_LIMIT", 32, minimum=1),
-        llm_connector_limit_per_host=_env_int(
-            "LLM_CONNECTOR_LIMIT_PER_HOST", 8, minimum=1
-        ),
-        llm_connector_ttl_dns_cache=_env_int(
-            "LLM_CONNECTOR_TTL_DNS_CACHE", 300, minimum=0
-        ),
-        llm_connector_keepalive=_env_int("LLM_CONNECTOR_KEEPALIVE", 300, minimum=0),
-        llm_prewarm=_env_bool("LLM_PREWARM", True),
-        note_ttfb_timeout=_env_float(
-            "NOTE_TTFB_TIMEOUT_SECONDS",
-            DEFAULT_NOTE_TTFB_TIMEOUT_SECONDS,
-            minimum=0.0,
-            maximum=3600.0,
-        ),
-        office_ai_concurrency=_env_int(
-            "OFFICE_AI_CONCURRENCY", 3, minimum=1, maximum=16
-        ),
-        plan_values=plan_values,
-        max_concurrent_downloads=_env_int(
-            "MAX_CONCURRENT_DOWNLOADS",
-            DEFAULT_MAX_CONCURRENT_DOWNLOADS,
-            minimum=1,
-            maximum=8,
-        ),
-        max_concurrent_uploads=_env_int(
-            "MAX_CONCURRENT_UPLOADS",
-            DEFAULT_MAX_CONCURRENT_UPLOADS,
-            minimum=1,
-            maximum=8,
-        ),
-        download_timeout=_env_float(
-            "DOWNLOAD_TIMEOUT_SECONDS",
-            900.0,
-            minimum=10.0,
-            maximum=14400.0,
-        ),
-        upload_timeout=_env_float(
-            "UPLOAD_TIMEOUT_SECONDS",
-            600.0,
-            minimum=10.0,
-            maximum=14400.0,
-        ),
-        llm_primary_max_in_flight=_env_int(
-            "LLM_PRIMARY_MAX_IN_FLIGHT",
-            DEFAULT_LLM_PRIMARY_MAX_IN_FLIGHT,
-            minimum=1,
-            maximum=64,
-        ),
-        llm_fallback_max_in_flight=_env_int(
-            "LLM_FALLBACK_MAX_IN_FLIGHT",
-            DEFAULT_LLM_FALLBACK_MAX_IN_FLIGHT,
-            minimum=1,
-            maximum=64,
-        ),
-        llm_slot_wait_timeout=_env_float(
-            "LLM_SLOT_WAIT_TIMEOUT_SECONDS",
-            DEFAULT_LLM_SLOT_WAIT_TIMEOUT_SECONDS,
-            minimum=0.0,
-            maximum=1800.0,
-        ),
-        avalai_rpm_limit=_env_int("AVALAI_RPM_LIMIT", 35, minimum=0, maximum=10000),
-        avalai_tpm_limit=_env_int("AVALAI_TPM_LIMIT", 750000, minimum=0, maximum=100000000),
-        avalai_rpd_limit=_env_int("AVALAI_RPD_LIMIT", 0, minimum=0, maximum=1000000),
-        avalai_max_in_flight=_env_int("AVALAI_MAX_IN_FLIGHT", 3, minimum=1, maximum=64),
-        gemini_rpm_limit=_env_int("GEMINI_RPM_LIMIT", 0, minimum=0, maximum=10000),
-        gemini_tpm_limit=_env_int("GEMINI_TPM_LIMIT", 0, minimum=0, maximum=100000000),
-        gemini_rpd_limit=_env_int("GEMINI_RPD_LIMIT", 0, minimum=0, maximum=1000000),
-        gemini_max_in_flight=_env_int("GEMINI_MAX_IN_FLIGHT", 1, minimum=1, maximum=64),
-        openrouter_rpm_limit=_env_int("OPENROUTER_RPM_LIMIT", 10, minimum=0, maximum=10000),
-        openrouter_tpm_limit=_env_int("OPENROUTER_TPM_LIMIT", 0, minimum=0, maximum=100000000),
-        openrouter_rpd_limit=_env_int("OPENROUTER_RPD_LIMIT", 15, minimum=0, maximum=1000000),
-        openrouter_max_in_flight=_env_int("OPENROUTER_MAX_IN_FLIGHT", 1, minimum=1, maximum=64),
-        llm_token_estimation_chars_per_token=_env_float(
-            "LLM_TOKEN_ESTIMATION_CHARS_PER_TOKEN", 1.5, minimum=0.5, maximum=8.0
-        ),
-        office_job_concurrency=_env_int(
-            "OFFICE_JOB_CONCURRENCY",
-            DEFAULT_OFFICE_JOB_CONCURRENCY,
-            minimum=1,
-            maximum=8,
-        ),
-        library_max_items=_env_int("LIBRARY_MAX_ITEMS", 50, minimum=1, maximum=10_000),
-        support_max_open_tickets=_env_int("SUPPORT_MAX_OPEN_TICKETS", 3, minimum=1, maximum=1000),
-        support_ticket_cooldown_seconds=_env_int(
-            "SUPPORT_TICKET_COOLDOWN_SECONDS", 600, minimum=0, maximum=86400
-        ),
-        quiz_cost_seconds_per_question=_env_int(
-            "QUIZ_COST_SECONDS_PER_QUESTION", 60, minimum=1, maximum=86_400
-        ),
-        office_cost_seconds_per_page=_env_int(
-            "OFFICE_COST_SECONDS_PER_PAGE", 900, minimum=0, maximum=86_400
-        ),
-        quiz_max_active_hours=_env_int(
-            "QUIZ_MAX_ACTIVE_HOURS", 6, minimum=1, maximum=168
-        ),
-        quiz_max_sessions_per_hour=_env_int(
-            "QUIZ_MAX_SESSIONS_PER_HOUR", 3, minimum=1, maximum=100
-        ),
-        learning_chunk_concurrency=_env_int(
-            "LEARNING_CHUNK_CONCURRENCY", 1, minimum=1, maximum=8
-        ),
-        document_retention_days=_env_int("DOCUMENT_RETENTION_DAYS", 0, minimum=0, maximum=3650),
-        learning_retention_days=_env_int("LEARNING_RETENTION_DAYS", 0, minimum=0, maximum=3650),
-        audit_retention_days=_env_int("AUDIT_RETENTION_DAYS", 0, minimum=0, maximum=3650),
-        holds_retention_days=_env_int("HOLDS_RETENTION_DAYS", 0, minimum=0, maximum=3650),
-        learning_global_concurrency=_env_int(
-            "LEARNING_GLOBAL_CONCURRENCY", 2, minimum=1, maximum=8
-        ),
-        learning_max_output_tokens=_env_int(
-            "LEARNING_MAX_OUTPUT_TOKENS", 8192, minimum=256, maximum=32768
-        ),
-        dedup_window_seconds=_env_float(
-            "DEDUP_WINDOW_SECONDS",
-            DEFAULT_DEDUP_WINDOW_SECONDS,
-            minimum=0.0,
-            maximum=3600.0,
-        ),
+    primitives = Primitives(WORKER_ENV)
+    return settings_from_domains(
+        auth=AuthSettings.from_env(primitives, primitives.mode),
+        storage=StorageSettings.from_env(primitives, primitives.mode),
+        limits=LimitSettings.from_env(primitives, primitives.mode),
+        presentation=PresentationSettings.from_env(primitives, primitives.mode),
+        notes=NoteSettings.from_env(primitives, primitives.mode),
+        raw_text=RawTextSettings.from_env(primitives, primitives.mode),
+        office=OfficeSettings.from_env(primitives, primitives.mode),
+        payments=PaymentSettings.from_env(primitives, primitives.mode),
+        learning=LearningSettings.from_env(primitives, primitives.mode),
+        retention=RetentionSettings.from_env(primitives, primitives.mode),
+        support=SupportSettings.from_env(primitives, primitives.mode),
+        llm=LLMSettings.from_env(primitives, primitives.mode),
+        workers=WorkerSettings.from_env(primitives, primitives.mode),
     )
 
 

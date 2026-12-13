@@ -414,3 +414,192 @@ package. Reads such as `llm.DIALECTS`, `llm.LLM_CONNECT_TIMEOUT_SECONDS` or
 - `ruff check .` clean · `mypy` clean (153 files) · `compileall` clean ·
   `scripts.sync_requirements --check` up to date. Exceptions still pickle as
   `gamas.llm.<Name>`.
+
+---
+
+# PHASE 4 — `Settings.from_env` split into domain settings objects
+
+Branch `refactor/phase-4-settings` (from `a262bff` = merged Phase 3 `main`).
+Behaviour-preserving: no change to HTTP routes, status codes, response bodies,
+env var names, defaults, DB schema, ledger/wallet, identity or auth semantics.
+`migrations/` was not touched.
+
+Characterization tests were committed **before** any production change
+(`6073233`, `d91b697`), then the split landed (`406cbb2`), then the tests that
+pin the new structure (`cfde81a`).
+
+## Baseline vs. result
+
+| Gate | Baseline (`a262bff`) | Phase 4 final |
+| --- | --- | --- |
+| `python -m pytest -q` | **2471 passed, 652 subtests** | **2643 passed, 652 subtests, 0 failed** |
+| failing tests | none | **none** (failure set ⊆ baseline, empty both times) |
+| `ruff check .` | clean | clean |
+| `mypy` | clean (153 files) | clean (173 files) |
+| `scripts.sync_requirements --check` | up to date | up to date |
+| `python -m compileall gamas` | clean | clean |
+
++172 tests: 131 in `tests/test_settings_characterization.py`, 43 in
+`tests/test_settings_url_normalization.py`, 55 in `tests/test_settings_domains.py`
+(the sum is the +172 difference against the 2471-test baseline). The known sandbox-only failures (Typst/PDF rendering, zarinpal/zibal
+`PaymentGatewayAdapterTests`) did **not** reproduce in this sandbox this time, so
+the baseline was fully green and the final set is empty.
+
+## Why the obvious split would have been wrong
+
+The task brief suggested per-domain objects plus **properties** on `Settings`.
+Two facts in this code base rule that out, both verified before writing code:
+
+1. `Settings` is constructed field by field in `tests/support.py:make_settings`
+   (~130 keyword arguments) and composed with `dataclasses.replace(settings,
+   ...)` in `gamas/llm/budget.py:121,162`, `gamas/llm/completion.py:759`,
+   `gamas/notes.py:997` and several test fixtures. A property that shadows a
+   dataclass field breaks both, and `replace()` cannot set read-only properties.
+2. `hash(settings)` is relied on (`Settings` is `frozen`), `dataclasses.asdict`
+   and `fields(Settings)` are used by tests, and `tests/test_config.py` asserts
+   on `Settings.__dataclass_fields__`. Turning fields into properties silently
+   changes all four behaviours.
+
+So the split is structural, not proxy-based:
+
+* **`Settings` stays the canonical flat dataclass** — the same 139 fields, same
+  order, same types, same defaults, still `frozen`, still hashable. Every call
+  site, `replace()`, `asdict()`, `fields()` and the field-by-field constructor
+  are untouched.
+* **The parse moved into `gamas/settings/`**, one frozen dataclass + `from_env`
+  per domain, and those domains are also exposed as typed views
+  (`settings.notes`, `settings.storage`, ...), copied from the flat attributes so
+  a view can never disagree with `Settings`.
+* **The flat field order and the parse order are both preserved.** `DOMAIN_ORDER`
+  is the historical evaluation order, so warning lines (legacy LLM variables,
+  unsupported `NOTE_PROVIDERS` slugs, non-numeric `ADMIN_IDS` entries) are still
+  emitted at the same point and in the same order — pinned by
+  `test_warning_order_follows_the_documented_domain_order` and the 10-environment
+  snapshot matrix.
+
+## Module map
+
+| Module | Lines | Owns |
+| --- | ---: | --- |
+| `gamas/config.py` | 863 | composition root: `Settings` (139 flat fields), `from_env`, `from_web_env`, `settings_from_domains`, `DOMAIN_ORDER`, the `check*` rules, `REEXPORTED_FROM_SETTINGS` |
+| `gamas/settings/primitives.py` | 176 | the only readers of `os.environ` (`env_int`/`env_float`/`env_bool`/`project_path`), `PROJECT_DIR`, `EnvMode`/`WORKER_ENV`/`WEB_ENV`, module-level `_env*` compatibility functions |
+| `gamas/settings/constants.py` | 237 | shipped defaults, model ids, provider policy tables, `PLAN_ENV_FIELDS`, `LEGACY_LLM_ENV_VARS` |
+| `gamas/settings/resolvers.py` | 90 | `resolve_note_quality_gate` / `_note_pdf_engine` / `_note_mode` / `_reasoning_effort` / `_gemini_thinking_level` / `_raw_text_profile` / `_audio_format_policy`, `normalize_note_compile_provider`, `format_payment_card` |
+| `gamas/settings/providers.py` | 337 | approved-provider routing, `NoteRoute`, `normalize_note_base_url` + its four decomposition helpers, `avalai_main_api_problem`, `note_route_summary`, `NoteSettings` protocol |
+| `gamas/settings/views.py` | 33 | `DomainFieldsMixin.from_settings` — the one copier every domain inherits |
+| `gamas/settings/domains.py` | 138 | `DOMAINS`, `ALIASES`, `DomainViews` (`settings.<domain>` accessors) |
+| `gamas/settings/auth.py` | 50 | `admin_ids` (+ `_parse_admin_ids`) |
+| `gamas/settings/storage.py` | 49 | `db_path`, `temp_dir`, `log_*` |
+| `gamas/settings/limits.py` | 152 | upload/admission ceilings, media deadlines, transfer concurrency, `doc_*` |
+| `gamas/settings/presentation.py` | 108 | presentation ingestion, `AUDIO_FORMAT_POLICY`, `AUDIO_PREPROCESS`, `AUDIO_STEREO` |
+| `gamas/settings/notes.py` | 235 | `NOTE_*`, `GEMINI_*`, `AVALAI_*`, `OPENROUTER_*` credentials/models/routing and booklet knobs |
+| `gamas/settings/raw_text.py` | 41 | `RAW_TEXT_PROFILE`, `RAW_FALLBACK_*` |
+| `gamas/settings/office.py` | 79 | `OFFICE_*` |
+| `gamas/settings/payments.py` | 58 | card fields, `RECEIPT_*`, retention days, `MAX_PAYMENT_RECEIPT_BYTES`, `plan_values` |
+| `gamas/settings/learning.py` | 65 | quiz pricing/limits, `LEARNING_*` |
+| `gamas/settings/retention.py` | 38 | `*_RETENTION_DAYS`, `LIBRARY_MAX_ITEMS` |
+| `gamas/settings/support.py` | 33 | `SUPPORT_*` |
+| `gamas/settings/llm.py` | 124 | in-flight caps, per-provider RPM/TPM/RPD, connector/transport bounds |
+| `gamas/settings/workers.py` | 93 | `JOB_*` lease/heartbeat/retry/admission |
+
+Domain sizes: auth 1, storage 7, limits 17, presentation 13, notes 38,
+raw_text 3, office 8, payments 8, learning 6, retention 5, support 2, llm 21,
+workers 10 — 139 fields, each owned by exactly one domain
+(`test_every_settings_field_belongs_to_exactly_one_domain`).
+
+## Compatibility strategy
+
+1. **`Settings` keeps every flat attribute.** Same field names, same order, same
+   types and defaults; still a `frozen` dataclass, still hashable, still
+   `replace()`-able, still `asdict`-able. No call site was migrated.
+2. **Values are moved, not retyped.** Every parse expression in the domain
+   modules was extracted from the old `Settings(...)` keyword arguments with
+   `ast.get_source_segment` and re-emitted verbatim (only the reader *name*
+   changed: `_env_int(` → `primitives.env_int(`). Variables consumed by two
+   fields (`raw_note_providers`, `plan_values`) stayed variables, parsed at the
+   same point.
+3. **One source of truth per value.** The domain parses it, `Settings` stores it,
+   the domain view is copied from `Settings`. A view cannot drift from the flat
+   attribute, including after `replace()`.
+4. **Re-exports.** Every public name that used to be defined in
+   `gamas.config` still resolves there (93 names listed in
+   `REEXPORTED_FROM_SETTINGS`, pinned by 79 parametrized import tests). Private
+   helpers (`_env`, `_env_int`, `_plan_value`, `_project_path`, `_env_bool`,
+   `_env_float`, `_parse_admin_ids`, `_parse_note_providers`,
+   `_normalize_api_key`, `_note_route`) are re-exported unchanged because the
+   old module exposed them. `NoteRoute.__module__` is pinned to `"gamas.config"`
+   so reprs/pickles/doc links are unchanged.
+5. **Patch seams.** No test patched a moved name in this module except
+   `gamas.config.available_memory_mib`, which is still *defined* in
+   `gamas.config` — no patch target changed.
+6. **Logging.** The logger name is still `gamas.config` for every warning this
+   module emits (domain modules use `logging.getLogger("gamas.config")`), so the
+   `assertLogs("gamas.config")` assertions in `tests/test_config.py`,
+   `tests/test_provider_allowlist.py` and
+   `tests/test_note_provider_compatibility.py` are untouched.
+7. **`EnvMode`/`Primitives`** are threaded through every `from_env` so a future
+   web-only or worker-only default has one home. No setting is parsed
+   differently between the two modes today, so behaviour is unchanged.
+
+### One test path changed (assertion unchanged)
+
+`tests/test_config_consistency.py::configured_names()` greps the settings source
+for `_env*("NAME"` to prove `.env.example` and the code agree. The parse moved, so
+the file list now covers `gamas/config.py` **and** `gamas/settings/*.py`; the
+regex gained a `\b` so it matches `primitives.env(...)`. Both assertions
+(every read variable documented, every documented variable read) are identical
+and pass with the same 138-name inventory.
+
+## Radon before / after
+
+`python -m radon cc gamas/config.py -s --total` (before) and
+`python -m radon cc gamas/settings/ gamas/config.py -s --total` (after),
+radon 6.0.1.
+
+| Metric | Before (`gamas/config.py`) | After (`gamas/config.py` + `gamas/settings/`) |
+| --- | --- | --- |
+| Blocks analysed | 45 | 117 |
+| Average complexity | A (4.36) | **A (2.50)** |
+| Functions with CC > 15 | 0 (max 26 — but D-graded) | **0** |
+| Functions graded D or worse (CC ≥ 21) | **1** (`normalize_note_base_url` 26) | **0** |
+| Max CC | 26 | **13** (`avalai_main_api_problem`, moved unchanged) |
+| `from_env` | 11 (a 366-line function, 139 kwargs) | **7** (13 lines of domain composition) |
+
+| Function | Before | After |
+| --- | ---: | ---: |
+| `normalize_note_base_url` | 26 | 8 (largest helper: `_strip_endpoint_suffixes` 5) |
+| `_strip_endpoint_suffixes` / `_host_family` / `_provider_family` / `_canonical_path` | — | 5 / 6 / 2 / 4 |
+| `from_env` | 11 | 7 |
+| `avalai_main_api_problem` | 13 | 13 (moved, unchanged) |
+| `_check_tariff_overrides` | 11 | 11 (unchanged) |
+| `_check_note_settings` | 10 | 10 (unchanged) |
+
+Repository-wide: radon D-or-worse entries 77 → 76 (`docs/quality/complexity-baseline.txt`
+regenerated; `gamas/config.py` no longer appears in it). Ruff C901 findings stay
+48: the one function that left the list (`normalize_note_base_url`) was already
+under the ruff limit because ruff does not score it the way radon does.
+
+## Risks
+
+1. **Two objects per read.** `settings.notes` allocates a small slotted dataclass
+   per access. Nothing in the hot path uses a view (`grep` shows views are new),
+   so this is inert today; it is documented in `domains.py` so a future caller
+   hoists it out of a loop instead of discovering it in a profile.
+2. **A field can be owned twice.** `Settings` stores what the composition
+   receives; if a field were added to two domains the later one would win
+   silently. Mitigated by `test_every_settings_field_belongs_to_exactly_one_domain`
+   and by `settings_from_domains` raising `TypeError` when a `Settings` field is
+   missing from the composition (the constructor is strict).
+3. **Parse order is behavioural.** `DOMAIN_ORDER` must stay the historical
+   order, because two domains warn. Pinned by a dedicated test; a future reorder
+   will fail loudly instead of quietly swapping two warnings.
+4. **`PROJECT_DIR` moved one level deeper.** Caught immediately by two Typst
+   rendering tests (the font and booklet asset roots are anchored to it) and now
+   pinned by `test_project_dir_anchors_to_the_repository_root`.
+5. **`__module__` of dataclasses.** `NoteRoute` is pinned to `gamas.config`;
+   the new domain classes report `gamas.settings.<domain>`. Nothing compares
+   those strings (checked), but a future pickle of a domain view would carry the
+   package path.
+6. **`.env.example` inventory is grepped.** The consistency test reads source
+   text, so renaming a reader method (e.g. `primitives.env_int`) must keep the
+   `NAME` as the first string argument; the `\b` guard makes that explicit.

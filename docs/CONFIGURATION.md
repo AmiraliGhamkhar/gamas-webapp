@@ -9,6 +9,33 @@ Run `python scripts/cpanel_preflight.py --offline` for local environment diagnos
 `data/gamas_v3.db`; set `DB_PATH` only when deliberately selecting another
 location, and include that path in backups.
 
+## Where the settings code lives
+
+`gamas/config.py` is the composition root: it exposes `Settings` (one frozen
+dataclass with one field per setting), `from_env`, `from_web_env` and the
+`check*` validators, and it re-exports every constant and helper the rest of
+the code imports from it. The parsing itself lives in `gamas/settings/`:
+
+| Module | Owns |
+| --- | --- |
+| `primitives.py` | the only readers of `os.environ` (`env_int`, `env_float`, `env_bool`, path anchoring, `PROJECT_DIR`) |
+| `constants.py` | shipped defaults, model ids, provider policy tables and `PLAN_ENV_FIELDS` |
+| `resolvers.py` | one raw string to one validated value (`NOTE_QUALITY_GATE`, `NOTE_PDF_ENGINE`, ...) |
+| `providers.py` | `NOTE_PROVIDERS` routing, base-URL healing, `NoteRoute` |
+| `auth`, `storage`, `limits`, `presentation`, `notes`, `raw_text`, `office`, `payments`, `learning`, `retention`, `support`, `llm`, `workers` | one frozen dataclass plus its `from_env` parser per domain |
+| `domains.py` | `DOMAINS`, `ALIASES` and the `settings.<domain>` views |
+
+Every setting is still read as a flat attribute (`settings.note_concurrency`),
+so existing code and operator scripts are unaffected. Domains are also
+available as typed views: `settings.notes.note_concurrency`,
+`settings.storage.db_path`, `settings.payments.plan_values`.
+
+Adding a setting means adding one field and one line to the domain that owns
+it, plus a `.env.example` entry: `tests/test_config_consistency.py` fails if a
+variable the code reads is undocumented (or a documented one is unread), and
+`tests/test_settings_domains.py` fails if a `Settings` field belongs to no
+domain or to two.
+
 ## Configuration by topic
 
 - **Text-generation provider credentials, model overrides, route order, quotas
