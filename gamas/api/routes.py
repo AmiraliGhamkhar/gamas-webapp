@@ -8,11 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import admin, blog, explore, health, jobs, library, payments, review
+from . import account, admin, auth, blog, explore, health, jobs, library, payments, review
 from .context import RequestContext
 from .router import Route, Router
-
-AUTH_PREFIX = "/api/v1/auth/"
 
 
 def _no_fallback(ctx: RequestContext) -> Any:
@@ -28,6 +26,8 @@ ROUTES: tuple[Route, ...] = (
     *jobs.ROUTES,
     *admin.ROUTES,
     *payments.ROUTES,
+    *auth.ROUTES,
+    *account.ROUTES,
 )
 
-ROUTER = Router(ROUTES, fallback=_no_fallback, form_prefix=AUTH_PREFIX)
+ROUTER = Router(ROUTES, fallback=_no_fallback, form_prefix=auth.AUTH_PREFIX)
