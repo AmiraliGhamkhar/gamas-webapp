@@ -425,7 +425,7 @@ def test_office_unlocated_source_splits_blocks_and_surfaces_recovered_state(tmp_
     # When all routes fail in direct mode, generate_full_booklet must report fallback=True.
     settings = _shipped_settings(tmp_path, NOTE_PROVIDERS="avalai")
     session = FakeSession([_FakeResponse(503, {"error": {"message": "down"}})] * 4)
-    with patch.object(llm, "_retry_delay_seconds", return_value=0):
+    with patch.object(llm.completion, "_retry_delay_seconds", return_value=0):
         booklet, used_fallback = asyncio.run(
             generate_full_booklet(chunks, title="درس", settings=settings, session=session)
         )

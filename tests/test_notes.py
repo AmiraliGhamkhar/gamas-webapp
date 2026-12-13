@@ -590,7 +590,7 @@ class ContextBudgetTests(unittest.TestCase):
                 current_settings.note_capacity_safety_tokens, "test-capability",
             )
 
-        with patch("gamas.llm.model_capacity", side_effect=capacity):
+        with patch("gamas.llm.budget.model_capacity", side_effect=capacity):
             budget = build_chunk_budget(
                 settings, system="system " * 1000, user_metadata="", schema={},
                 task="BOOKLET_GENERATION",
@@ -1168,7 +1168,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings(note_chunk_chars=100000)
         session = FakeSession([])
         session.post = lambda *a, **k: _AsyncCM(_FakeResponse(500, {}))
-        with mock.patch("gamas.llm.MAX_TRANSIENT_RETRIES", 0), \
+        with mock.patch("gamas.llm.completion.MAX_TRANSIENT_RETRIES", 0), \
              mock.patch("asyncio.sleep", new=lambda *_a, **_k: _noop()):
             notes = await structure_transcript("متن کوتاه.", settings, session)
         self.assertEqual(notes.quality_state, "RECOVERED")

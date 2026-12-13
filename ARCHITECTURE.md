@@ -68,9 +68,18 @@ transcription.
   `docx_export.py`, `notes_pdf.py`, `notes_typst.py`, `review_sheet_html.py`,
   `learning_html.py` and related modules handle supported study documents and
   PDF/DOCX outputs. These libraries remain production dependencies.
-- **Providers and billing** — `llm.py`, `llm_profiles.py`, `llm_quota.py`,
-  `payment_gateway.py`, `billing.py` and repositories implement provider
-  routing, plan/payment flows and append-only credit/reward accounting.
+- **Providers and billing** — the `llm/` package, `llm_profiles.py`,
+  `llm_quota.py`, `payment_gateway.py`, `billing.py` and repositories implement
+  provider routing, plan/payment flows and append-only credit/reward
+  accounting. `llm/` is split by concern: `errors` (error hierarchy and
+  provider error parsing), `transport` (bounded body/stream reads, the one POST
+  shape), `dialects` (per-wire-format request building and response parsing),
+  `request_adjustment` (ordered `RejectionRule`s within the bounded
+  compatibility budget), `routing` (route order, capacity/quota reservation,
+  failover, cooldowns), `completion`/`streaming` (one-route attempts), plus
+  `budget`, `json_output`, `redaction`, `telemetry` and `state`. Provider
+  differences live in `llm_profiles.ProviderCapabilityProfile`; `gamas.llm`
+  re-exports the historic public and private names.
 - **Persistence and private files** — `db.py` and `db_*` repositories use
   versioned SQL migrations and SQLite WAL. Database, uploads, payment receipts,
   job inputs and generated artifacts must remain outside public document roots.

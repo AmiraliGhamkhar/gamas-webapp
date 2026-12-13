@@ -222,7 +222,7 @@ def test_mixed_provider_errors_preserve_adaptive_recoverable_capacity_signal(tmp
             raise LLMTransientError("synthetic transient failure")
         raise LLMContextOverflowError("synthetic capacity failure")
 
-    with patch("gamas.llm._complete_json_on_route", side_effect=reply):
+    with patch("gamas.llm.completion._complete_json_on_route", side_effect=reply):
         with pytest.raises(LLMContextOverflowError):
             asyncio.run(complete_json(FakeSession([]), settings, system="S", user="U", adaptive_capacity=True))
     assert paths == ["avalai", "openrouter"]

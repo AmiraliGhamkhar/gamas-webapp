@@ -789,13 +789,13 @@ class CompleteJsonTests(unittest.IsolatedAsyncioTestCase):
         pool.acquire_any = mock.AsyncMock(return_value=None)
 
         # A fully-saturated pool rejects the request; it does not linger.
-        orig = llm.pool_for
+        orig = llm.routing.pool_for
         try:
-            llm.pool_for = lambda *a, **k: pool
+            llm.routing.pool_for = lambda *a, **k: pool
             with self.assertRaises(llm.LLMTransientError):
                 await complete_json(FakeSession([]), settings, system="S", user="U", wait_for_capacity=False)
         finally:
-            llm.pool_for = orig
+            llm.routing.pool_for = orig
         self.assertEqual(pool.acquire_any.await_args.kwargs["timeout"], 0.0)
 
     async def test_per_call_output_limit_shares_original_capacity_pool(self):
@@ -806,7 +806,7 @@ class CompleteJsonTests(unittest.IsolatedAsyncioTestCase):
         settings = make_settings(
             avalai_api_key="avalai-test-key", note_max_output_tokens=8192
         )
-        with mock.patch.object(llm, "pool_for", wraps=llm.pool_for) as pool:
+        with mock.patch.object(llm.routing, "pool_for", wraps=llm.routing.pool_for) as pool:
             await complete_json(session, settings, system="S", user="U", max_output_tokens=1024)
         self.assertIs(pool.call_args.args[1], settings)
 

@@ -322,3 +322,95 @@ used (those PRs are to be closed). PR #21's additive extras are ported below.
 `test_scientific_booklet_overhaul` typst, `test_web_payments::PaymentGatewayAdapterTests`
 ×3); the OTP real-HTTP failure is gone. `ruff check .` clean · `mypy` clean (140 files) ·
 `scripts.sync_requirements --check` up to date · web `tsc -b`/`npm test`/`npm run build` green.
+
+---
+
+# PHASE 3 — `gamas/llm.py` → `gamas/llm/` package
+
+Branch `refactor/phase-3-llm` (from the finished `refactor/integrate-phase-1-2`).
+Behaviour-preserving: no API, log-line, metric, error-message or retry/failover
+change. Characterization tests were committed **before** any refactor
+(`tests/test_llm_characterization.py`: 41 `_adjust_rejected_request_param` rows
+covering every rule, fall-through and ordering case; 41 `_error_from_payload`
+rows covering every envelope shape and classification branch, plus
+`__module__ == "gamas.llm"`).
+
+## Package layout
+
+| Module | Lines | Owns |
+| --- | ---: | --- |
+| `__init__.py` | 391 | Re-exports every name the old module exposed (162 names, incl. the third-party names it imported such as `pool_for`, `model_capacity`, `estimate_tokens`) |
+| `errors.py` | 660 | `LLMError` hierarchy (`__module__` pinned to `gamas.llm` for `job_worker`'s classifier), request-id helpers, `_parse_error_envelope` → per-shape parsers, ordered `_ERROR_CLASSIFIERS`, in-body error detection |
+| `transport.py` | 205 | `MAX_LLM_RESPONSE_BYTES`, bounded body reads, `ResponseLineReader` (iter_chunked / line iterator / read()-only, TTFB guard, size ceiling), `open_post` (the one POST shape), timeouts |
+| `dialects.py` | 655 | `OpenAIDialect`/`GeminiDialect`, `DIALECTS` registry, `_build_request_for` (the shared request builder), response parsing, usage extraction |
+| `request_adjustment.py` | 531 | `RejectionContext`, `RejectionRule` protocol, ordered `REJECTION_RULES`, `MAX_COMPATIBILITY_ADJUSTMENTS`, stream-option/streaming rejection predicates |
+| `routing.py` | 489 | cooldowns, `route_max_in_flight`, `_provider_budget`, `_dispatch_across_routes` (acquire → reserve → run → fail over), task/preference route ordering |
+| `completion.py` | 806 | `_RouteAttempt` + `_prepare_route_attempt`, `_complete_on_route`, retries (`MAX_TRANSIENT_RETRIES`, `_retry_delay_seconds`), `get_json`, `complete`, `complete_json` |
+| `streaming.py` | 425 | SSE framing, `_OpenAIStreamAccumulator`/`_GeminiStreamAccumulator`, `_complete_streaming_on_route` |
+| `budget.py` / `json_output.py` / `redaction.py` / `telemetry.py` / `state.py` / `_json.py` | 211 / 250 / 108 / 93 / 47 / 16 | chunk budgets; JSON extraction/strict parsing; prompt credential removal; usage/request telemetry; context vars; orjson/stdlib loader |
+
+Provider-specific slug checks moved into `llm_profiles.ProviderCapabilityProfile`:
+`invalid_argument_drops_schema` (gemini), `native_token_count_host` (gemini),
+`last_resort_route` (openrouter), read through the non-raising
+`find_provider_profile`. Remaining `style == "gemini"` checks pick a wire
+dialect, not a provider.
+
+## Before / after metrics (radon 6.0.1)
+
+| Metric | Before (`gamas/llm.py`) | After (`gamas/llm/`) |
+| --- | --- | --- |
+| Lines | 3,518 (one file) | 4,887 in 14 modules (incl. 391-line re-export `__init__`) |
+| Blocks analysed / average CC | 98 / B (8.58) | 234 / A (4.60) |
+| Functions with CC > 15 | 9 | **0** |
+| Functions graded D or worse (CC ≥ 21) | 8 | 0 |
+| Max CC | 98 | 15 (`_header_value`, unchanged code) |
+| ruff C901 findings (max 15, counts nested closures) | 8 (incl. streaming 75, `consume_line` 37) | 0 |
+| Maintainability index | C | A for every module except `dialects.py` (B) |
+
+| Function | Before | After |
+| --- | ---: | ---: |
+| `_adjust_rejected_request_param` | 98 | 4 (largest rule: 11) |
+| `_error_from_payload` | 58 | 3 (largest helper: `_is_auth_failure` 9) |
+| `_complete_on_route` | 57 | 8 |
+| `_complete_streaming_on_route` | 53 | 7 |
+| `_dispatch_across_routes` | 40 | 10 |
+| `GeminiDialect.parse_response` | 29 | 14 |
+| `OpenAIDialect.parse_response` | 26 | 8 |
+| `extract_json_object` | 21 | 7 |
+| `_parse_sse_line` | 16 | 5 |
+
+Repository-wide: ruff C901 findings 56 → 48; radon D-or-worse entries 85 → 77
+(`docs/quality/complexity-baseline.txt` regenerated).
+
+## Patch seams that moved (patch path only; assertions unchanged)
+
+Tests patching `gamas.llm.X` keep working for every name except the ones a
+moved function now looks up in its own module. Those patch paths were updated:
+
+| Old target | New target | Files |
+| --- | --- | --- |
+| `gamas.llm.model_capacity` | `gamas.llm.budget.model_capacity` | `tests/test_notes.py` |
+| `gamas.llm.MAX_TRANSIENT_RETRIES` | `gamas.llm.completion.MAX_TRANSIENT_RETRIES` | `tests/test_notes.py` |
+| `gamas.llm._complete_json_on_route` | `gamas.llm.completion._complete_json_on_route` | `tests/test_semantic_segments.py`, `tests/test_llm_perf.py` |
+| `gamas.llm._complete_on_route` | `gamas.llm.completion._complete_on_route` | `tests/test_llm_perf.py` |
+| `gamas.llm._retry_delay_seconds` | `gamas.llm.completion._retry_delay_seconds` | `tests/test_booklet_pipeline.py`, `tests/test_booklet_packing_and_resilience.py`, `scripts/booklet_regression_bench.py` |
+| `gamas.llm._dispatch_across_routes` | `gamas.llm.completion._dispatch_across_routes` | `scripts/booklet_regression_bench.py` |
+| `gamas.llm.MAX_LLM_RESPONSE_BYTES` | `gamas.llm.transport.MAX_LLM_RESPONSE_BYTES` | `tests/test_llm_perf.py` |
+| `gamas.llm.pool_for` | `gamas.llm.routing.pool_for` | `tests/test_llm.py` |
+
+Rule for new tests: patch where the name is *used* (the submodule), not on the
+package. Reads such as `llm.DIALECTS`, `llm.LLM_CONNECT_TIMEOUT_SECONDS` or
+`llm.NOTE_TEMPERATURE` are unaffected (`DIALECTS` is the same dict object).
+
+## Verification
+
+- After every commit: `tests/test_llm*.py`, `tests/test_provider_*.py`,
+  `tests/test_note_provider_compatibility.py`, `tests/test_concurrency_and_failover.py`,
+  `tests/test_solid_architecture.py` → **328 passed, 76 subtests**; plus the 18 other
+  test files that import `gamas.llm` → **443 passed, 110 subtests**.
+- Full suite (final): **16 failed, 2461 passed, 2 skipped, 630 subtests**; the
+  failure set is identical to Stage A's (sandbox rendering/typst/zarinpal-zibal
+  environment failures only). The +83 vs Stage A are the characterization tests.
+- `ruff check .` clean · `mypy` clean (153 files) · `compileall` clean ·
+  `scripts.sync_requirements --check` up to date. Exceptions still pickle as
+  `gamas.llm.<Name>`.

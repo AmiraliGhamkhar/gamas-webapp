@@ -156,7 +156,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             sse(delta("never read")),
         ])
         session = DispatchSession([("api.avalai.ir", response)])
-        with mock.patch.object(llm, "MAX_LLM_RESPONSE_BYTES", 4):
+        with mock.patch.object(llm.transport, "MAX_LLM_RESPONSE_BYTES", 4):
             with self.assertRaises(LLMResponseError):
                 await llm._complete_streaming_on_route(
                     route,
@@ -190,7 +190,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nonstreaming_body_reader_stops_at_one_byte_over_the_cap(self):
         response = _BoundedBodyResponse(b"{\"content\":\"too large\"}")
-        with mock.patch.object(llm, "MAX_LLM_RESPONSE_BYTES", 5):
+        with mock.patch.object(llm.transport, "MAX_LLM_RESPONSE_BYTES", 5):
             with self.assertRaises(LLMResponseError):
                 await llm._read_json_body(response)
         self.assertEqual(response.content.position, 6)
@@ -424,7 +424,7 @@ class SerialFailoverTests(unittest.IsolatedAsyncioTestCase):
                         await release.wait()
                     return expected
 
-                with mock.patch.object(llm, seam, side_effect=provider):
+                with mock.patch.object(llm.completion, seam, side_effect=provider):
                     job = asyncio.create_task(self.invoke(entry, settings))
                     try:
                         await asyncio.wait_for(entered.wait(), timeout=2.0)
@@ -464,7 +464,7 @@ class SerialFailoverTests(unittest.IsolatedAsyncioTestCase):
                     finally:
                         events.append(f"{route.slug}:stop")
 
-                with mock.patch.object(llm, seam, side_effect=provider):
+                with mock.patch.object(llm.completion, seam, side_effect=provider):
                     job = asyncio.create_task(self.invoke(entry, settings))
                     try:
                         await asyncio.wait_for(entered.wait(), timeout=2.0)
@@ -495,7 +495,7 @@ class SerialFailoverTests(unittest.IsolatedAsyncioTestCase):
                         await asyncio.Event().wait()
                     return expected
 
-                with mock.patch.object(llm, seam, side_effect=provider):
+                with mock.patch.object(llm.completion, seam, side_effect=provider):
                     job = asyncio.create_task(self.invoke(entry, settings))
                     try:
                         await asyncio.wait_for(entered.wait(), timeout=2.0)
