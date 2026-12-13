@@ -1499,21 +1499,10 @@ class _VerificationRun:
         if self.settings.note_quality_gate != "repair" or not (self.strict or self.settings.note_completeness_fill):
             return draft, False
         initial_sections = list(draft.sections)
-        pending: list[tuple[list[_Finding], n.NoteSection | None, int | None, str, str]] = []
-        for findings in self.repair_targets(check):
-            anchor = findings[0]
-            if not self.strict and not anchor.issue.code.startswith("missing_"):
-                continue
-            index = anchor.index
-            original = initial_sections[index] if index is not None else None
-            target_kind = "section" if original is not None else "topic"
-            target_id = (
-                (original.section_id or original.topic_id or f"section[{index}]")
-                if original is not None
-                else (anchor.issue.topic_id or anchor.issue.section_id or "unknown")
-            )
-            if (target_kind, target_id) not in self.attempted_targets:
-                pending.append((findings, original, index, target_kind, target_id))
+        pending = _eligible_targets(
+            self.repair_targets(check), initial_sections, strict=self.strict,
+            attempted=self.attempted_targets,
+        )
         max_attempts = max(0, self.repair_call_budget - self.repair_calls)
         if not pending:
             return draft, False
@@ -1523,146 +1512,247 @@ class _VerificationRun:
         attempts = 0
         result = list(draft.sections)
         changed = False
-        for findings, original, index, target_kind, target_id in pending:
+        for target in pending:
             if attempts >= max_attempts:
                 self.repair_budget_exhausted = True
                 break
-            anchor = findings[0]
-            self.attempted_targets.add((target_kind, target_id))
-            issue_codes = tuple(sorted({f.issue.code for f in findings}))
-            topic = self.source.topics.get(anchor.issue.topic_id or "")
-            scope = self.source.scope(original) if original is not None else self.source.by_topic.get(anchor.issue.topic_id or "", _Evidence((), ""))
-            if original is None and all(f.issue.code == "missing_source_block" for f in findings):
-                scope = self.source.evidence([ref for finding in findings for ref in finding.issue.source_references])
-            if not scope.text.strip():
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="no_evidence",
-                )
-                continue
-            sentences = tuple(_sentences(scope.text))
-            evidence = scope.text if len(scope.text) <= _MAX_EVIDENCE_CHARS else "\n".join(dict.fromkeys(
-                exact for finding in findings[:_MAX_REPAIR_ISSUES_PER_NODE]
-                if (exact := _closest(finding.assertion or finding.evidence, sentences))))
-            if not evidence.strip() or len(evidence) > _MAX_EVIDENCE_CHARS:
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="evidence_budget_exceeded",
-                )
-                continue
-            request = json.dumps({
-                "target": {"topic_id": anchor.issue.topic_id, "section_id": anchor.issue.section_id,
-                           "heading": topic.title if topic else (original.heading if original else "")},
-                "section": n.section_payload(original) if original else None,
-                "source_references": list(scope.refs), "source_evidence": evidence,
-                "issues": [{"code": f.issue.code, "field": f.field, "current": f.assertion,
-                            "evidence_hint": f.evidence, "expected_correction": _correction(f.issue.code, f.issue.description)}
-                           for f in findings[:_MAX_REPAIR_ISSUES_PER_NODE]],
-                "preserve": "Preserve all unaffected content, heading, order and provenance. Do not edit other sections.",
-            }, ensure_ascii=False)
-            if len(request) > self.repair_request_budget_chars:
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="request_budget_exceeded",
-                )
-                continue
-            linked_topic = anchor.issue.topic_id or (original.topic_id if original is not None else "")
-            source_range: tuple[int, int] | None = None
-            if original is not None:
-                identity = _GENERATED_RANGE.fullmatch(original.section_id)
-                if identity is not None:
-                    source_range = (int(identity[2]), int(identity[3]))
-            if source_range is None and scope.refs:
-                blocks = [self.source.blocks[ref] for ref in scope.refs if ref in self.source.blocks]
-                if blocks:
-                    source_range = (min(block.start_offset for block in blocks),
-                                    max(block.end_offset for block in blocks))
+            self.attempted_targets.add((target.target_kind, target.target_id))
             attempts += 1
-            payload = await self.request(
-                _REPAIR_PROMPT, request, task="BOOKLET_REPAIR", schema=self.schema,
-                unit_id=target_id, topic_ids=(linked_topic,) if linked_topic else (),
-                source_range=source_range, source_block_ids=scope.refs,
-                section_ids=(original.section_id,) if original is not None and original.section_id else (),
-            )
-            if not isinstance(payload, dict) or not isinstance(payload.get("sections"), list) or len(payload["sections"]) != 1:
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="invalid_payload",
-                )
-                continue
-            raw = payload["sections"][0]
-            if n._contains_forbidden_booklet_metadata(raw) or not isinstance(raw, dict) or not isinstance(raw.get("heading"), str) or not raw["heading"].strip():
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="forbidden_or_invalid_section",
-                )
-                continue
-            candidate = n.NoteSection.from_payload(raw, 1)
+            candidate, reason = await _repair_one(self, target)
             if candidate is None:
                 self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="parse_failed",
+                    target_kind=target.target_kind, target_id=target.target_id,
+                    issue_codes=target.issue_codes, status="failed", reason=reason,
                 )
                 continue
-            if original is not None:
-                candidate = replace(candidate, section_id=original.section_id, topic_id=original.topic_id,
-                                    parent_topic_id=original.parent_topic_id, source_block_ids=original.source_block_ids,
-                                    source_locators=original.source_locators)
-                if not _preserves_node(original, candidate, findings):
-                    self._record_repair(
-                        target_kind=target_kind, target_id=target_id,
-                        issue_codes=issue_codes, status="failed", reason="preservation_failed",
-                    )
-                    continue
-            elif topic is not None:
-                candidate = replace(candidate, heading=topic.title, section_id=f"repair:{topic.id}",
-                                    topic_id=topic.id, parent_topic_id=topic.parent_id, source_block_ids=scope.refs,
-                                    source_locators=tuple(locator for locator in topic.locators
-                                                          if self.source.valid_locator(locator, scope)))
-            else:
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="unknown_topic",
-                )
-                continue
-            local = _local_check(candidate, scope, strict=True)
-            before = _local_check(original, scope, strict=True) if original else []
-            known = {_finding_key(f) for f in before if f.issue.severity == "critical"}
-            if any(f.issue.severity == "critical" and _finding_key(f) not in known for f in local):
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="new_critical_issue",
-                )
-                continue
-            if original is not None:
-                if candidate == original or not _improves_node(original, candidate, findings, before, local):
-                    self._record_repair(
-                        target_kind=target_kind, target_id=target_id,
-                        issue_codes=issue_codes, status="failed", reason="no_improvement",
-                    )
-                    continue
-                assert index is not None
-                result[index] = candidate
+            if target.original is not None:
+                assert target.index is not None
+                result[target.index] = candidate
             else:
                 result.append(candidate)
             changed = True
             self._record_repair(
-                target_kind=target_kind, target_id=target_id,
-                issue_codes=issue_codes, status="succeeded",
+                target_kind=target.target_kind, target_id=target.target_id,
+                issue_codes=target.issue_codes, status="succeeded",
             )
         logger.info("booklet node repair calls=%d budget=%d changed=%s", attempts, max_attempts, changed)
         if not changed:
             return draft, False
         # Missing nodes are inserted into plan order without moving baseline
         # sections relative to each other. A repair can never reschedule a node.
-        if len(result) > len(initial_sections):
-            restored = result[len(initial_sections):]
-            result = result[:len(initial_sections)]
-            ranks = {key: i for i, key in enumerate(self.source.topics)}
-            for section in restored:
-                position = next((i for i, item in enumerate(result) if ranks.get(item.topic_id, -1) > ranks[section.topic_id]), len(result))
-                result.insert(position, section)
+        result = _insert_restored(result, len(initial_sections), self.source)
         return replace(draft, sections=tuple(result)), True
+
+
+@dataclass(slots=True)
+class _RepairTarget:
+    """One eligible repair target with everything the loop needs to act."""
+
+    findings: list[_Finding]
+    original: n.NoteSection | None
+    index: int | None
+    target_kind: str
+    target_id: str
+
+    @property
+    def anchor(self) -> _Finding:
+        return self.findings[0]
+
+    @property
+    def issue_codes(self) -> tuple[str, ...]:
+        return tuple(sorted({finding.issue.code for finding in self.findings}))
+
+
+def _repair_target_id(
+    original: n.NoteSection | None, index: int | None, anchor: _Finding
+) -> tuple[str, str]:
+    """Return the (kind, id) pair a repair attempt is recorded against."""
+    if original is not None:
+        return "section", original.section_id or original.topic_id or f"section[{index}]"
+    return "topic", anchor.issue.topic_id or anchor.issue.section_id or "unknown"
+
+
+def _eligible_targets(
+    nodes: list[list[_Finding]], sections: Sequence[n.NoteSection], *, strict: bool,
+    attempted: set[tuple[str, str]],
+) -> list[_RepairTarget]:
+    """Collect the nodes worth repairing, each at most once per booklet."""
+    targets: list[_RepairTarget] = []
+    for findings in nodes:
+        anchor = findings[0]
+        if not strict and not anchor.issue.code.startswith("missing_"):
+            continue
+        index = anchor.index
+        original = sections[index] if index is not None else None
+        target_kind, target_id = _repair_target_id(original, index, anchor)
+        if (target_kind, target_id) not in attempted:
+            targets.append(_RepairTarget(findings, original, index, target_kind, target_id))
+    return targets
+
+
+def _repair_scope(source: _Source, target: _RepairTarget) -> _Evidence:
+    """Evidence the repaired node is allowed to draw on."""
+    if target.original is not None:
+        return source.scope(target.original)
+    if all(f.issue.code == "missing_source_block" for f in target.findings):
+        return source.evidence([ref for f in target.findings for ref in f.issue.source_references])
+    return source.by_topic.get(target.anchor.issue.topic_id or "", _Evidence((), ""))
+
+
+def _repair_evidence(findings: list[_Finding], scope: _Evidence) -> str:
+    """Pack the closest sentences under the per-request evidence budget."""
+    if len(scope.text) <= _MAX_EVIDENCE_CHARS:
+        return scope.text
+    sentences = tuple(_sentences(scope.text))
+    return "\n".join(dict.fromkeys(
+        exact for finding in findings[:_MAX_REPAIR_ISSUES_PER_NODE]
+        if (exact := _closest(finding.assertion or finding.evidence, sentences))
+    ))
+
+
+def _repair_request_body(
+    target: _RepairTarget, scope: _Evidence, evidence: str, topic: PlannedTopic | None
+) -> dict:
+    """Build the JSON body sent to the repair model."""
+    anchor = target.anchor
+    original = target.original
+    return {
+        "target": {
+            "topic_id": anchor.issue.topic_id,
+            "section_id": anchor.issue.section_id,
+            "heading": topic.title if topic else (original.heading if original else ""),
+        },
+        "section": n.section_payload(original) if original else None,
+        "source_references": list(scope.refs), "source_evidence": evidence,
+        "issues": [
+            {
+                "code": f.issue.code, "field": f.field, "current": f.assertion,
+                "evidence_hint": f.evidence, "expected_correction": _correction(f.issue.code, f.issue.description),
+            }
+            for f in target.findings[:_MAX_REPAIR_ISSUES_PER_NODE]
+        ],
+        "preserve": "Preserve all unaffected content, heading, order and provenance. Do not edit other sections.",
+    }
+
+
+def _repair_source_range(
+    original: n.NoteSection | None, scope: _Evidence, source: _Source
+) -> tuple[int, int] | None:
+    """Locate the source span a repair request covers, when it is known."""
+    if original is not None:
+        identity = _GENERATED_RANGE.fullmatch(original.section_id)
+        if identity is not None:
+            return (int(identity[2]), int(identity[3]))
+    if not scope.refs:
+        return None
+    blocks = [source.blocks[ref] for ref in scope.refs if ref in source.blocks]
+    if not blocks:
+        return None
+    return (min(block.start_offset for block in blocks), max(block.end_offset for block in blocks))
+
+
+def _candidate_section(
+    payload: object, target: _RepairTarget, topic: PlannedTopic | None, scope: _Evidence, source: _Source
+) -> tuple[n.NoteSection | None, str]:
+    """Validate a repair reply and rebuild the candidate section.
+
+    Returns ``(candidate, "")`` on success or ``(None, reason)`` on rejection.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("sections"), list) or len(payload["sections"]) != 1:
+        return None, "invalid_payload"
+    raw = payload["sections"][0]
+    if (n._contains_forbidden_booklet_metadata(raw) or not isinstance(raw, dict)
+            or not isinstance(raw.get("heading"), str) or not raw["heading"].strip()):
+        return None, "forbidden_or_invalid_section"
+    candidate = n.NoteSection.from_payload(raw, 1)
+    if candidate is None:
+        return None, "parse_failed"
+    original = target.original
+    if original is not None:
+        candidate = replace(
+            candidate, section_id=original.section_id, topic_id=original.topic_id,
+            parent_topic_id=original.parent_topic_id, source_block_ids=original.source_block_ids,
+            source_locators=original.source_locators,
+        )
+        if not _preserves_node(original, candidate, target.findings):
+            return None, "preservation_failed"
+        return candidate, ""
+    if topic is None:
+        return None, "unknown_topic"
+    candidate = replace(
+        candidate, heading=topic.title, section_id=f"repair:{topic.id}",
+        topic_id=topic.id, parent_topic_id=topic.parent_id, source_block_ids=scope.refs,
+        source_locators=tuple(locator for locator in topic.locators
+                              if source.valid_locator(locator, scope)),
+    )
+    return candidate, ""
+
+
+def _accept_candidate(
+    original: n.NoteSection | None, candidate: n.NoteSection, findings: list[_Finding], scope: _Evidence
+) -> str:
+    """Return "" when the candidate is acceptable, else the rejection reason."""
+    local = _local_check(candidate, scope, strict=True)
+    before = _local_check(original, scope, strict=True) if original else []
+    known = {_finding_key(f) for f in before if f.issue.severity == "critical"}
+    if any(f.issue.severity == "critical" and _finding_key(f) not in known for f in local):
+        return "new_critical_issue"
+    if original is not None and (candidate == original or not _improves_node(original, candidate, findings, before, local)):
+        return "no_improvement"
+    return ""
+
+
+def _insert_restored(
+    result: list[n.NoteSection], initial_count: int, source: _Source
+) -> list[n.NoteSection]:
+    """Insert restored nodes into plan order without moving baseline sections."""
+    if len(result) <= initial_count:
+        return result
+    restored = result[initial_count:]
+    result = result[:initial_count]
+    ranks = {key: i for i, key in enumerate(source.topics)}
+    for section in restored:
+        position = next(
+            (i for i, item in enumerate(result) if ranks.get(item.topic_id, -1) > ranks[section.topic_id]),
+            len(result),
+        )
+        result.insert(position, section)
+    return result
+
+
+async def _repair_one(run: "Any", target: _RepairTarget) -> tuple[n.NoteSection | None, str]:
+    """Ask the model to repair one node; return (candidate, rejection reason)."""
+    topic = run.source.topics.get(target.anchor.issue.topic_id or "")
+    scope = _repair_scope(run.source, target)
+    if not scope.text.strip():
+        return None, "no_evidence"
+    evidence = _repair_evidence(target.findings, scope)
+    if not evidence.strip() or len(evidence) > _MAX_EVIDENCE_CHARS:
+        return None, "evidence_budget_exceeded"
+    request = json.dumps(
+        _repair_request_body(target, scope, evidence, topic), ensure_ascii=False
+    )
+    if len(request) > run.repair_request_budget_chars:
+        return None, "request_budget_exceeded"
+    linked_topic = target.anchor.issue.topic_id or (
+        target.original.topic_id if target.original is not None else ""
+    )
+    payload = await run.request(
+        _REPAIR_PROMPT, request, task="BOOKLET_REPAIR", schema=run.schema,
+        unit_id=target.target_id, topic_ids=(linked_topic,) if linked_topic else (),
+        source_range=_repair_source_range(target.original, scope, run.source),
+        source_block_ids=scope.refs,
+        section_ids=(target.original.section_id,)
+        if target.original is not None and target.original.section_id else (),
+    )
+    candidate, reason = _candidate_section(payload, target, topic, scope, run.source)
+    if candidate is None:
+        return None, reason
+    reason = _accept_candidate(target.original, candidate, target.findings, scope)
+    if reason:
+        return None, reason
+    return candidate, ""
+
 
 
 def _correction(code: str, description: str) -> str:
