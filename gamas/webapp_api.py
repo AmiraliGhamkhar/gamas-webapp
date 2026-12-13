@@ -14,7 +14,7 @@ import mimetypes
 import re
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from . import payment_gateway, web_rbac, web_auth
 from .api.context import AppServices, RequestContext, with_db
@@ -34,7 +34,6 @@ from .api.http import (
     public_origin as _public_origin,
     redirect_response as _redirect_response,
     safe_int64 as _safe_int64,
-    safe_filename as _safe_filename_impl,
     set_cookie as _set_cookie,
     stream_file_range as _stream_file_range,
     utc_now_iso as _utc_now_iso,
@@ -65,7 +64,6 @@ from .explore_recommender import (
 )
 from .explore_sources import row_source_payload
 from .rewards import REWARD_CATALOG as _REWARD_CATALOG
-from .study_storage import resolve_private_asset
 
 __all__ = [
     "AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE",
@@ -79,9 +77,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-_V1_LIB_PACK_RE = re.compile(r"^/api/v1/library/(\d+)$")
-_V1_LIB_ASSETS_RE = re.compile(r"^/api/v1/library/(\d+)/assets$")
-_V1_LIB_DL_RE = re.compile(r"^/api/v1/library/(\d+)/download/(\d+)$")
 _V1_REVIEW_Q_RE = re.compile(r"^/api/v1/review/questions/(\d+)$")
 _V1_JOB_ACTION_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})/(cancel|retry)$")
 _V1_JOB_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})$")
@@ -90,33 +85,30 @@ _V1_PAYMENT_ACTION_RE = re.compile(r"^/api/v1/me/payments/(\d+)/(cancel|verify)$
 
 # Match paths before authentication so an unknown API path never falls through
 # to the SPA and is consistently 404. Keep in sync with the handlers below.
-_API_PATHS = frozenset({
-    "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/v1/me",
+_API_PATHS = ROUTER.literal_paths | frozenset({
+    "/api/v1/me",
     "/api/v1/me/plan", "/api/v1/plans",
     "/api/v1/me/credits", "/api/v1/me/referrals", "/api/v1/me/payments",
     "/api/v1/me/credits/events", "/api/v1/payments/callback",
     "/api/v1/jobs", "/api/v1/jobs/cancel",
-    "/api/v1/library", "/api/v1/review/groups",
+    "/api/v1/review/groups",
     "/api/v1/review/questions", "/api/v1/review/answers", "/api/v1/review/share",
     "/api/v1/explore/feed", "/api/v1/explore/impressions",
     "/api/v1/explore/engagement", "/api/v1/explore/answers",
     "/api/v1/rewards/balance", "/api/v1/rewards/catalog", "/api/v1/rewards/redeem",
-    "/api/v1/blog",
     "/api/v1/auth/session", "/api/v1/auth/register", "/api/v1/auth/login",
     "/api/v1/auth/logout", "/api/v1/auth/password/recovery",
     "/api/v1/auth/password/recovery/verify", "/api/v1/auth/password/reset",
     "/api/v1/auth/password/change", "/api/v1/auth/verify/email",
     "/api/v1/auth/verify/email/resend",
 })
-_API_PATH_PATTERNS = (_V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE,
-                      _V1_LIB_DL_RE, _V1_REVIEW_Q_RE, _V1_JOB_RE, _V1_JOB_ACTION_RE,
+_API_PATH_PATTERNS = ROUTER.patterns + (_V1_REVIEW_Q_RE, _V1_JOB_RE, _V1_JOB_ACTION_RE,
                       _V1_PAYMENT_ITEM_RE, _V1_PAYMENT_ACTION_RE)
 
 
 def _known_api_path(path: str) -> bool:
     return (
-        ROUTER.is_known(path)
-        or path in _API_PATHS
+        path in _API_PATHS
         or any(pattern.fullmatch(path) for pattern in _API_PATH_PATTERNS)
         # The administrative dispatcher answers every /api/v1/admin/* subpath
         # itself (404 for unknown ones), so the whole prefix is a known API
@@ -158,19 +150,6 @@ def _job_payload(record: Any) -> dict[str, Any]:
         "finished_at": record.finished_at,
         "reserved_seconds": int(record.reserved_seconds or 0),
         "billing_status": record.billing_status,
-    }
-
-
-def _sanitize_asset(asset: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "asset_id": asset["asset_id"],
-        "pack_id": asset["pack_id"],
-        "kind": asset["kind"],
-        "title": asset["title"],
-        "mime_type": asset["mime_type"],
-        "byte_size": asset["byte_size"],
-        "sha256": asset["sha256"],
-        "created_at": asset["created_at"],
     }
 
 
@@ -287,7 +266,6 @@ def make_wsgi_app(
         return Path(cfg.temp_dir).parent / "private_assets"
 
     _with_db = with_db
-    _safe_filename = _safe_filename_impl
     services = AppServices(
         settings=settings,
         settings_loader=_cached_env_settings,
@@ -300,98 +278,6 @@ def make_wsgi_app(
         otp_limiter=_otp_limiter,
         payment_limiter=_payment_limiter,
     )
-
-    async def _read_asset(
-        db: Database, user_id: int, cfg: Settings, asset: dict[str, Any]
-    ) -> tuple[bytes, str, str] | None:
-        """Resolve one asset to ``(bytes, content_type, filename)``.
-
-        A pack asset is a *reference*: the bytes stay in the store that already
-        owns them (transcription, submission artifact, document text or library
-        blob), so nothing is copied and every source keeps a single owner. The
-        owning row's ``user_id`` is re-checked here so a reference can never be
-        used to read another account's content.
-        """
-        source_kind = str(asset.get("source_kind") or "file")
-        ref = str(asset.get("source_ref") or "")
-        mime = str(asset.get("mime_type") or "application/octet-stream")
-        if source_kind == "file":
-            try:
-                path = resolve_private_asset(_assets_root(cfg), str(asset["storage_path"]))
-            except ValueError:
-                return None
-            if not path.is_file():
-                return None
-            return path.read_bytes(), mime, path.name
-        if source_kind == "artifact":
-            submission_part, _, kind = ref.partition(":")
-            if not submission_part.isdigit() or not kind:
-                return None
-            row = await db.binary_artifact(int(submission_part), int(user_id), kind)
-            if row is None:
-                return None
-            return (
-                bytes(row.get("content") or b""),
-                str(row.get("content_type") or mime),
-                str(row.get("filename") or kind),
-            )
-        if source_kind == "transcription":
-            if not ref.isdigit():
-                return None
-            submission = await db.submission(int(ref))
-            if submission is None or int(submission.user_id) != int(user_id):
-                return None
-            row = await db.transcription(int(ref))
-            text = str((row or {}).get("text") or "")
-            return text.encode("utf-8"), mime, f"transcript-{ref}.txt"
-        if source_kind == "document_text":
-            if not ref.isdigit():
-                return None
-            document = await db.document_get(int(user_id), int(ref))
-            if document is None:
-                return None
-            return (
-                str(document.get("text") or "").encode("utf-8"),
-                mime,
-                f"document-{ref}.txt",
-            )
-        if source_kind == "library_blob":
-            if not ref.isdigit():
-                return None
-            blob = await db.library_file_blob(int(user_id), int(ref))
-            if blob is None:
-                return None
-            return (
-                bytes(blob.get("content") or b""),
-                str(blob.get("content_type") or mime),
-                str(blob.get("filename") or f"file-{ref}"),
-            )
-        return None
-
-    def _serve_asset(
-        start_response: Callable, resolved: tuple[bytes, str, str] | None
-    ) -> list[bytes]:
-        if resolved is None:
-            return _json_response(
-                start_response, "404 Not Found", {"error": "not found"}
-            )
-        data, mime, filename = resolved
-        start_response(
-            "200 OK",
-            [
-                ("Content-Type", mime),
-                ("Content-Length", str(len(data))),
-                (
-                    "Content-Disposition",
-                    "attachment; "
-                    f'filename="{_safe_filename(filename)}"; '
-                    f"filename*=UTF-8''{quote(filename or _safe_filename(filename), safe='')}",
-                ),
-                ("Cache-Control", "private, no-store"),
-                *_SECURITY_HEADERS,
-            ],
-        )
-        return [data]
 
     def _wallet_return_url(payment_id: int | None, result_code: str) -> str:
         params: dict[str, str] = {"payment_result": result_code}
@@ -1952,160 +1838,6 @@ def make_wsgi_app(
                         "credit_seconds": int(credit_bal),
                     },
                 )
-
-            # ------------------------------------------------ Library APIs
-            if path == "/api/v1/library" and method == "GET":
-                params = _query_params(environ)
-                limit, offset = _paging(params, default=50, maximum=200)
-
-                async def _list(db: Database) -> dict[str, Any]:
-                    packs = await db.study_packs.study_pack_list(
-                        user_id, limit=limit, offset=offset
-                    )
-                    return {
-                        "packs": packs,
-                        "limit": limit,
-                        "offset": offset,
-                        "total": await db.study_packs.study_pack_count(user_id),
-                    }
-
-                return _json_response(
-                    start_response, "200 OK", asyncio.run(_with_db(cfg, _list))
-                )
-
-            if path == "/api/v1/library" and method == "POST":
-                body = _read_json_body(environ)
-                title = str(body.get("title") or "").strip()
-                if not title:
-                    return _json_response(
-                        start_response,
-                        "400 Bad Request",
-                        {"error": "title is required"},
-                    )
-                source_type = str(body.get("source_type") or "upload")[:40]
-
-                async def _create(db: Database) -> dict[str, Any]:
-                    await db.ensure_user(int(user_id))
-                    if await db.is_banned(int(user_id)):
-                        raise UserBannedError("account is banned")
-                    pack_id = await db.study_packs.study_pack_create(
-                        user_id, title, source_type=source_type
-                    )
-                    pack = await db.study_packs.study_pack_get(user_id, pack_id)
-                    return {"pack": pack}
-
-                try:
-                    created_pack = asyncio.run(_with_db(cfg, _create))
-                except UserBannedError:
-                    return _json_response(
-                        start_response, "403 Forbidden", {"error": "user_banned"}
-                    )
-                return _json_response(start_response, "201 Created", created_pack)
-
-            m_pack = _V1_LIB_PACK_RE.match(path)
-            if m_pack:
-                parsed_pack_id = _safe_int64(m_pack.group(1))
-                if parsed_pack_id is None:
-                    return _json_response(
-                        start_response, "404 Not Found", {"error": "not found"}
-                    )
-                pack_id = parsed_pack_id
-                if method == "GET":
-                    async def _get(db: Database) -> dict[str, Any] | None:
-                        pack = await db.study_packs.study_pack_get(user_id, pack_id)
-                        if pack is None:
-                            return None
-                        assets = await db.study_packs.study_pack_assets(user_id, pack_id)
-                        return {
-                            "pack": pack,
-                            "assets": [_sanitize_asset(a) for a in assets],
-                            # Review is the pack's own questions; the count lets
-                            # the detail screen offer Review only when it exists.
-                            "question_count": await db.review.review_question_count(
-                                user_id, pack_id
-                            ),
-                        }
-
-                    res = asyncio.run(_with_db(cfg, _get))
-                    if res is None:
-                        return _json_response(
-                            start_response, "404 Not Found", {"error": "not found"}
-                        )
-                    return _json_response(start_response, "200 OK", res)
-
-                if method == "DELETE":
-                    async def _del(db: Database) -> bool:
-                        return await db.study_packs.study_pack_delete(user_id, pack_id)
-
-                    if not asyncio.run(_with_db(cfg, _del)):
-                        return _json_response(
-                            start_response, "404 Not Found", {"error": "not found"}
-                        )
-                    return _json_response(
-                        start_response, "200 OK", {"deleted": True, "pack_id": pack_id}
-                    )
-
-            m_assets = _V1_LIB_ASSETS_RE.match(path)
-            if m_assets and method == "GET":
-                parsed_assets_pack_id = _safe_int64(m_assets.group(1))
-                if parsed_assets_pack_id is None:
-                    return _json_response(
-                        start_response, "404 Not Found", {"error": "not found"}
-                    )
-                pack_id = parsed_assets_pack_id
-
-                async def _list_assets(db: Database) -> list[dict[str, Any]] | None:
-                    if await db.study_packs.study_pack_get(user_id, pack_id) is None:
-                        return None
-                    assets = await db.study_packs.study_pack_assets(user_id, pack_id)
-                    return [_sanitize_asset(a) for a in assets]
-
-                res = asyncio.run(_with_db(cfg, _list_assets))
-                if res is None:
-                    return _json_response(
-                        start_response, "404 Not Found", {"error": "not found"}
-                    )
-                return _json_response(start_response, "200 OK", {"assets": res})
-
-            m_v1_dl = _V1_LIB_DL_RE.match(path)
-            if m_v1_dl and method == "GET":
-                parsed_dl_pack_id = _safe_int64(m_v1_dl.group(1))
-                parsed_dl_asset_id = _safe_int64(m_v1_dl.group(2))
-                if parsed_dl_pack_id is None or parsed_dl_asset_id is None:
-                    return _json_response(
-                        start_response, "404 Not Found", {"error": "not found"}
-                    )
-                pack_id = parsed_dl_pack_id
-                asset_id = parsed_dl_asset_id
-
-                async def _get_v1_asset(db: Database) -> dict[str, Any] | None:
-                    asset = await db.study_packs.study_asset_get(user_id, asset_id)
-                    if asset is None or int(asset["pack_id"]) != pack_id:
-                        return None
-                    return asset
-
-                asset = asyncio.run(_with_db(cfg, _get_v1_asset))
-                if asset is None:
-                    resolved = None
-                elif str(asset.get("source_kind") or "file") == "file":
-                    try:
-                        file_path = resolve_private_asset(
-                            _assets_root(cfg), str(asset["storage_path"])
-                        )
-                    except ValueError:
-                        resolved = None
-                    else:
-                        resolved = (
-                            (file_path.read_bytes(),
-                             str(asset.get("mime_type") or "application/octet-stream"),
-                             file_path.name)
-                            if file_path.is_file() else None
-                        )
-                else:
-                    resolved = asyncio.run(
-                        _with_db(cfg, lambda db: _read_asset(db, user_id, cfg, asset))
-                    )
-                return _serve_asset(start_response, resolved)
 
             # ------------------------------------------------- Review APIs
             # Review is a Study Pack view: questions are read through the pack

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import blog, health
+from . import blog, health, library
 from .context import RequestContext
 from .router import Route, Router
 
@@ -22,6 +22,7 @@ def _no_fallback(ctx: RequestContext) -> Any:
 ROUTES: tuple[Route, ...] = (
     *health.ROUTES,
     *blog.ROUTES,
+    *library.ROUTES,
 )
 
 ROUTER = Router(ROUTES, fallback=_no_fallback, form_prefix=AUTH_PREFIX)
