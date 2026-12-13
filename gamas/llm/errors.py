@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import aiohttp
@@ -287,59 +289,111 @@ def _extract_raw_upstream_message(raw_value: object) -> str | None:
     return None
 
 
-def _error_from_payload(
-    label: str,
-    status: int,
-    payload: object,
-    headers: Any,
-    api_key: str | None,
-) -> LLMError:
+def _scalar_markers(error: dict) -> list[str]:
+    """Upper-cased ``status``/``code``/``type`` values of an error object."""
+    markers: list[str] = []
+    for field in ("status", "code", "type"):
+        value = error.get(field)
+        if isinstance(value, (str, int)) and not isinstance(value, bool):
+            markers.append(str(value).upper())
+    return markers
+
+
+_GENERIC_DETAILS = ("provider returned error", "error", "unknown error")
+
+
+def _parse_openrouter_metadata(
+    metadata: dict, detail: str | None, markers: list[str]
+) -> str | None:
+    """OpenRouter ``error.metadata``: typed markers plus the upstream ``raw`` message."""
+    for meta_field in ("error_type", "reason", "limit_source"):
+        meta_val = metadata.get(meta_field)
+        if isinstance(meta_val, str) and meta_val.strip():
+            markers.append(meta_val.strip().upper())
+    raw_msg = _extract_raw_upstream_message(metadata.get("raw"))
+    if raw_msg and (not detail or detail.lower() in _GENERIC_DETAILS):
+        return f"{detail}: {raw_msg}" if detail else raw_msg
+    return detail
+
+
+def _parse_google_details(
+    details: list, detail: str | None, markers: list[str]
+) -> str | None:
+    """Google ``error.details[]``: ``reason`` markers and a fallback message."""
+    for item in details:
+        if not isinstance(item, dict):
+            continue
+        reason = item.get("reason")
+        if isinstance(reason, str) and reason.strip():
+            markers.append(reason.strip().upper())
+        item_meta = item.get("metadata")
+        if isinstance(item_meta, dict):
+            meta_reason = item_meta.get("reason")
+            if isinstance(meta_reason, str) and meta_reason.strip():
+                markers.append(meta_reason.strip().upper())
+        if not detail and isinstance(item.get("message"), str):
+            detail = _sanitize_error_text(item["message"])
+    return detail
+
+
+def _parse_error_object(error: dict) -> tuple[str | None, list[str]]:
+    """``(detail, markers)`` of a structured ``{"error": {...}}`` object."""
     detail: str | None = None
+    message = error.get("message")
+    if isinstance(message, str) and message.strip():
+        detail = _sanitize_error_text(message)
+    markers = _scalar_markers(error)
+    metadata = error.get("metadata")
+    if isinstance(metadata, dict):
+        detail = _parse_openrouter_metadata(metadata, detail, markers)
+    details = error.get("details")
+    if isinstance(details, list):
+        detail = _parse_google_details(details, detail, markers)
+    return detail, markers
+
+
+def _parse_error_envelope(payload: object) -> tuple[str | None, list[str]]:
+    """``(detail, markers)`` from any supported provider error body shape."""
+    if not isinstance(payload, dict):
+        return None, []
+    error = payload.get("error")
+    if isinstance(error, dict):
+        return _parse_error_object(error)
+    if isinstance(error, str) and error.strip():
+        return _sanitize_error_text(error), []
+    return None, []
+
+
+@dataclass(frozen=True, slots=True)
+class _ErrorFacts:
+    """Everything the classifier needs about one provider error response."""
+
+    label: str
+    status: int
+    payload: object
+    headers: Any
+    detail: str | None
+    codes: str
+    suffix: str
+    markers: frozenset[str]
+
+    @property
+    def lower_detail(self) -> str:
+        return (self.detail or "").lower()
+
+    def retry_after(self) -> float | None:
+        return _retry_after_seconds(self.headers, self.payload)
+
+
+def _error_facts(
+    label: str, status: int, payload: object, headers: Any, api_key: str | None
+) -> _ErrorFacts:
     # The provider's own correlation key. AvalAI's documented
     # ``avalai-request-id`` header takes precedence, because it is the id its
     # User API uses for exact cost reconciliation; a generic ``request_id``
     # field in an error envelope is used otherwise.
     request_id = _response_request_id(headers, payload=payload, api_key=api_key)
-    error_markers: list[str] = []
-    if isinstance(payload, dict):
-        error = payload.get("error")
-        if isinstance(error, dict):
-            message = error.get("message")
-            if isinstance(message, str) and message.strip():
-                detail = _sanitize_error_text(message)
-            for field in ("status", "code", "type"):
-                value = error.get(field)
-                if isinstance(value, (str, int)) and not isinstance(value, bool):
-                    error_markers.append(str(value).upper())
-            metadata = error.get("metadata")
-            if isinstance(metadata, dict):
-                for meta_field in ("error_type", "reason", "limit_source"):
-                    meta_val = metadata.get(meta_field)
-                    if isinstance(meta_val, str) and meta_val.strip():
-                        error_markers.append(meta_val.strip().upper())
-                raw_msg = _extract_raw_upstream_message(metadata.get("raw"))
-                if raw_msg and (
-                    not detail
-                    or detail.lower() in ("provider returned error", "error", "unknown error")
-                ):
-                    detail = f"{detail}: {raw_msg}" if detail else raw_msg
-            details = error.get("details")
-            if isinstance(details, list):
-                for item in details:
-                    if not isinstance(item, dict):
-                        continue
-                    reason = item.get("reason")
-                    item_meta = item.get("metadata")
-                    if isinstance(reason, str) and reason.strip():
-                        error_markers.append(reason.strip().upper())
-                    if isinstance(item_meta, dict):
-                        meta_reason = item_meta.get("reason")
-                        if isinstance(meta_reason, str) and meta_reason.strip():
-                            error_markers.append(meta_reason.strip().upper())
-                    if not detail and isinstance(item.get("message"), str):
-                        detail = _sanitize_error_text(item["message"])
-        elif isinstance(error, str) and error.strip():
-            detail = _sanitize_error_text(error)
+    detail, error_markers = _parse_error_envelope(payload)
     codes = ""
     if error_markers:
         codes = _sanitize_error_text(", ".join(dict.fromkeys(error_markers)), limit=80)
@@ -351,78 +405,125 @@ def _error_from_payload(
     suffix = f": {detail}" if detail else ""
     if request_id:
         suffix = f"{suffix} [request_id={request_id}]"
-    lower_detail = (detail or "").lower()
-    marker_set = frozenset(error_markers)
+    return _ErrorFacts(
+        label=label, status=status, payload=payload, headers=headers, detail=detail,
+        codes=codes, suffix=suffix, markers=frozenset(error_markers),
+    )
 
+
+_IN_FLIGHT_BUDGET_MARKERS = frozenset({"IN_FLIGHT_BUDGET_EXHAUSTED", "OPENROUTER_IN_FLIGHT_BUDGET"})
+_MODERATION_MARKERS = frozenset({"CONTENT_POLICY_VIOLATION", "REFUSAL"})
+_AUTH_MARKERS = frozenset(
+    {
+        "API_KEY_INVALID",
+        "INVALID_API_KEY",
+        "UNAUTHENTICATED",
+        "PERMISSION_DENIED",
+        "AUTHENTICATION",
+        "PAYMENT_REQUIRED",
+        "BILLING_DISABLED",
+    }
+)
+_RATE_LIMIT_MARKERS = frozenset({"RATE_LIMITED", "RESOURCE_EXHAUSTED", "TOO_MANY_REQUESTS"})
+
+
+def _in_flight_budget_error(facts: _ErrorFacts) -> LLMError | None:
     # OpenRouter documents HTTP 402 with limit_source="openrouter_in_flight_budget"
     # (reason="in_flight_budget_exhausted") as a transient concurrent reservation
     # cap accompanied by Retry-After, distinct from a depleted credit balance.
-    if status == 402 and marker_set & {
-        "IN_FLIGHT_BUDGET_EXHAUSTED",
-        "OPENROUTER_IN_FLIGHT_BUDGET",
-    }:
+    if facts.status == 402 and facts.markers & _IN_FLIGHT_BUDGET_MARKERS:
         return LLMTransientError(
-            f"{label} موقتاً در دسترس نیست (HTTP {status}){suffix}",
-            retry_after_seconds=_retry_after_seconds(headers, payload),
+            f"{facts.label} موقتاً در دسترس نیست (HTTP {facts.status}){facts.suffix}",
+            retry_after_seconds=facts.retry_after(),
             rate_limited=True,
         )
+    return None
 
+
+def _is_auth_failure(facts: _ErrorFacts) -> bool:
     # OpenRouter uses HTTP 403 with error_type="content_policy_violation" or
     # "refusal" for prompt moderation blocks; those are request rejections, not
     # broken credentials.
-    is_moderation_403 = status == 403 and bool(
-        marker_set & {"CONTENT_POLICY_VIOLATION", "REFUSAL"}
-    )
-    auth_error = (
-        (status in (401, 402, 403) and not is_moderation_403)
-        or bool(
-            marker_set
-            & {
-                "API_KEY_INVALID",
-                "INVALID_API_KEY",
-                "UNAUTHENTICATED",
-                "PERMISSION_DENIED",
-                "AUTHENTICATION",
-                "PAYMENT_REQUIRED",
-                "BILLING_DISABLED",
-            }
-        )
+    is_moderation_403 = facts.status == 403 and bool(facts.markers & _MODERATION_MARKERS)
+    lower_detail = facts.lower_detail
+    return (
+        (facts.status in (401, 402, 403) and not is_moderation_403)
+        or bool(facts.markers & _AUTH_MARKERS)
         or (
-            "FAILED_PRECONDITION" in marker_set
+            "FAILED_PRECONDITION" in facts.markers
             and any(w in lower_detail for w in ("billing", "free tier", "country", "key"))
         )
         or "api key not valid" in lower_detail
         or "invalid api key" in lower_detail
     )
-    if auth_error:
-        return LLMAuthError(f"{label} اعتبارنامه را نپذیرفت (HTTP {status}){suffix}")
+
+
+def _auth_error(facts: _ErrorFacts) -> LLMError | None:
+    if _is_auth_failure(facts):
+        return LLMAuthError(
+            f"{facts.label} اعتبارنامه را نپذیرفت (HTTP {facts.status}){facts.suffix}"
+        )
+    return None
+
+
+def _context_overflow_error(facts: _ErrorFacts) -> LLMError | None:
     # HTTP 413 is an oversized body ("The request body or input is too large")
     # on every gateway, and OpenRouter/OpenAI-compatible gateways report typed
     # context/token limit codes in error.metadata.error_type / error.code.
     if (
-        status == 413
-        or bool(marker_set & CONTEXT_OVERFLOW_CODES)
-        or (status in (400, 422) and is_context_overflow(f"{detail or ''} {codes}"))
+        facts.status == 413
+        or bool(facts.markers & CONTEXT_OVERFLOW_CODES)
+        or (
+            facts.status in (400, 422)
+            and is_context_overflow(f"{facts.detail or ''} {facts.codes}")
+        )
     ):
         return LLMContextOverflowError(
-            f"{label} متن ورودی را بزرگ‌تر از پنجرهٔ زمینهٔ خود دانست "
-            f"(HTTP {status}){suffix}"
+            f"{facts.label} متن ورودی را بزرگ‌تر از پنجرهٔ زمینهٔ خود دانست "
+            f"(HTTP {facts.status}){facts.suffix}"
         )
-    if (
-        status in (408, 409, 425, 429, 499)
-        or status >= 500
-        or bool(marker_set & TRANSIENT_ERROR_CODES)
-    ):
-        is_rl = status == 429 or bool(
-            marker_set & {"RATE_LIMITED", "RESOURCE_EXHAUSTED", "TOO_MANY_REQUESTS"}
-        )
-        return LLMTransientError(
-            f"{label} موقتاً در دسترس نیست (HTTP {status}){suffix}",
-            retry_after_seconds=_retry_after_seconds(headers, payload),
-            rate_limited=is_rl,
-            may_have_completed=(status in (408, 499) or status >= 500 or (not is_rl and bool(marker_set & TRANSIENT_ERROR_CODES))),
-        )
-    return LLMRequestError(f"{label} درخواست را رد کرد (HTTP {status}){suffix}")
+    return None
+
+
+def _transient_error(facts: _ErrorFacts) -> LLMError | None:
+    status = facts.status
+    transient_marker = bool(facts.markers & TRANSIENT_ERROR_CODES)
+    if not (status in (408, 409, 425, 429, 499) or status >= 500 or transient_marker):
+        return None
+    is_rl = status == 429 or bool(facts.markers & _RATE_LIMIT_MARKERS)
+    return LLMTransientError(
+        f"{facts.label} موقتاً در دسترس نیست (HTTP {status}){facts.suffix}",
+        retry_after_seconds=facts.retry_after(),
+        rate_limited=is_rl,
+        may_have_completed=(
+            status in (408, 499) or status >= 500 or (not is_rl and transient_marker)
+        ),
+    )
+
+
+#: Classification order: the first classifier that returns an error wins.
+_ERROR_CLASSIFIERS: tuple[Callable[[_ErrorFacts], LLMError | None], ...] = (
+    _in_flight_budget_error,
+    _auth_error,
+    _context_overflow_error,
+    _transient_error,
+)
+
+
+def _error_from_payload(
+    label: str,
+    status: int,
+    payload: object,
+    headers: Any,
+    api_key: str | None,
+) -> LLMError:
+    """Classify a provider error response into the :class:`LLMError` hierarchy."""
+    facts = _error_facts(label, status, payload, headers, api_key)
+    for classify in _ERROR_CLASSIFIERS:
+        error = classify(facts)
+        if error is not None:
+            return error
+    return LLMRequestError(f"{label} درخواست را رد کرد (HTTP {status}){facts.suffix}")
 
 
 async def _error_from_response(
