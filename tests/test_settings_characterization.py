@@ -1140,6 +1140,18 @@ def test_settings_class_keeps_its_module_and_qualified_name() -> None:
     assert Settings.__module__ == "gamas.config"
 
 
+def test_project_dir_anchors_to_the_repository_root() -> None:
+    """``PROJECT_DIR`` must stay the folder that contains the ``gamas`` package.
+
+    Relative defaults (``data/gamas_v3.db``, the font and booklet asset roots,
+    the ``.env`` lookup) are anchored to it, so an off-by-one would silently
+    relocate the database, the log and every rendered asset.
+    """
+    assert config.PROJECT_DIR == Path(config.__file__).resolve().parent.parent
+    assert (config.PROJECT_DIR / "gamas" / "config.py").is_file()
+    assert (config.PROJECT_DIR / "assets" / "fonts").is_dir()
+
+
 def test_note_route_and_diagnostic_keep_their_module() -> None:
     """These types are compared/serialized; their repr is part of the surface."""
     assert config.NoteRoute.__module__ == "gamas.config"

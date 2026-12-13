@@ -26,7 +26,13 @@ from gamas.config import PLAN_ENV_FIELDS, PROJECT_DIR, from_env
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
-CONFIG_SOURCE = Path(config.__file__)
+#: Every source file that parses environment variables. The Phase 4 split moved
+#: the parse out of ``gamas/config.py`` into ``gamas/settings/`` (the constants
+#: and the resolvers live there too), so the inventory follows the code.
+CONFIG_SOURCES = (
+    Path(config.__file__),
+    *sorted((REPO_ROOT / "gamas" / "settings").glob("*.py")),
+)
 
 #: ``NAME=value`` and ``#NAME=value`` lines of the example file.
 ENV_LINE = re.compile(r"^#?\s*([A-Z0-9_]+)=(.*)$", re.M)
@@ -204,9 +210,13 @@ def example_values() -> dict[str, str]:
 
 
 def configured_names() -> set[str]:
-    """Every environment variable name ``config.py`` reads."""
-    source = CONFIG_SOURCE.read_text(encoding="utf-8")
-    names = set(re.findall(r'_env(?:_int|_float|_bool)?\(\s*"([A-Z0-9_]+)"', source))
+    """Every environment variable name the settings code reads."""
+    names: set[str] = set()
+    for path in CONFIG_SOURCES:
+        source = path.read_text(encoding="utf-8")
+        names.update(
+            re.findall(r'\benv(?:_int|_float|_bool)?\(\s*"([A-Z0-9_]+)"', source)
+        )
     names.update(name for name, _attribute, _default in PLAN_ENV_FIELDS)
     return names
 
