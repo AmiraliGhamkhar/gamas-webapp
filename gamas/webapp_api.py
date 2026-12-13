@@ -85,10 +85,6 @@ def _known_api_path(path: str) -> bool:
     return (
         path in _API_PATHS
         or any(pattern.fullmatch(path) for pattern in _API_PATH_PATTERNS)
-        # The administrative dispatcher answers every /api/v1/admin/* subpath
-        # itself (404 for unknown ones), so the whole prefix is a known API
-        # path and never falls through to the SPA.
-        or path.startswith("/api/v1/admin/")
     )
 
 
@@ -1072,20 +1068,6 @@ def make_wsgi_app(
                         {"error": csrf_err},
                         method=method,
                     )
-
-            # -------------------------------------------- Administrative API
-            # Every /api/v1/admin/* path is dispatched here, after the
-            # credential and CSRF gates above. The dispatcher resolves the
-            # caller's role first and answers 403 for non-admins before any
-            # handler runs — React hiding a button is never authorization.
-            from . import web_admin  # noqa: PLC0415 - avoids an import cycle
-
-            admin_response = web_admin.handle(
-                environ, start_response, cfg, method, path, int(user_id),
-                with_db=_with_db,
-            )
-            if admin_response is not None:
-                return admin_response
 
             ctx.session = session
             routed = ROUTER.dispatch_session(ctx)
