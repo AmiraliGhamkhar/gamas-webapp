@@ -1337,6 +1337,50 @@ def _semantic_key(finding: _Finding) -> tuple:
     return finding.issue.section_id, _literal(finding.assertion), _literal(finding.evidence)
 
 
+def _accepted_verdicts(payload: object, ids: dict[str, _Finding]) -> dict[str, str] | None:
+    """Parse a BOOKLET_VERIFY reply into {claim id: verdict}, or None."""
+    verdicts = payload.get("verdicts") if isinstance(payload, dict) else None
+    if not isinstance(verdicts, list) or len(verdicts) != len(ids):
+        return None
+    accepted: dict[str, str] = {}
+    for row in verdicts:
+        if (not isinstance(row, dict) or not isinstance(row.get("id"), str) or row["id"] not in ids
+                or row["id"] in accepted
+                or row.get("verdict") not in ("supported", "unsupported", "unclear")):
+            return None
+        accepted[row["id"]] = row["verdict"]
+    return accepted
+
+
+def _merge_verdicts(check: _Check, cache: dict[tuple, str]) -> _Check:
+    """Apply cached verdicts to the semantic findings of a check."""
+    remaining: list[_Finding] = []
+    supported = 0
+    for finding in check.findings:
+        if finding.issue.code != "semantic_unverified":
+            remaining.append(finding)
+            continue
+        verdict = cache.get(_semantic_key(finding))
+        if verdict == "supported":
+            supported += 1
+            continue
+        if verdict == "unsupported":
+            issue = replace(
+                finding.issue,
+                severity="critical" if finding.issue.severity == "high" else "high",
+                code="semantic_contradiction",
+                description="The selected source evidence contradicts or does not support the claim.",
+            )
+            finding = replace(finding, issue=issue)
+        remaining.append(finding)
+    issues = [f.issue for f in remaining]
+    score = (check.evidence_good + supported) / check.evidence_total if check.evidence_total else 1.0
+    return replace(
+        check, findings=remaining,
+        report=replace(check.report, passed=not issues, issues=issues, evidence_score=score),
+    )
+
+
 class _VerificationRun:
     def __init__(self, source: _Source, router: n.SectionWriter, notes: n.StructuredNotes) -> None:
         self.source = source
@@ -1417,56 +1461,51 @@ class _VerificationRun:
             logger.info("booklet verification request retained baseline task=%s reason=%s", task, type(exc).__name__)
             return None
 
+    async def _semantic_batch(self, ids: dict[str, _Finding]) -> dict[str, str] | None:
+        """Ask the model about one batch of claims; None when it is skipped."""
+        if any(len(f.assertion) + len(f.evidence) > _MAX_EVIDENCE_CHARS for f in ids.values()):
+            return None
+        message = json.dumps(
+            {"claims": [{"id": key, "assertion": f.assertion, "evidence": f.evidence}
+                        for key, f in ids.items()]},
+            ensure_ascii=False,
+        )
+        if len(message) > self.semantic_budget:
+            return None
+        payload = await self.request(
+            _SEMANTIC_PROMPT, message, task="BOOKLET_VERIFY", schema=None
+        )
+        return _accepted_verdicts(payload, ids)
+
+    async def _reason_semantics(self, check: _Check) -> None:
+        """Resolve uncached semantic findings node by node, within the budget."""
+        pending: dict[int | None, dict[tuple, _Finding]] = defaultdict(dict)
+        for finding in check.findings:
+            if finding.issue.code == "semantic_unverified" and _semantic_key(finding) not in self.semantic_cache:
+                pending[finding.index].setdefault(_semantic_key(finding), finding)
+        ordered = sorted(
+            pending.values(),
+            key=lambda node: min(_SEVERITY[f.issue.severity] for f in node.values()),
+        )
+        for node in ordered:
+            if self.verification_calls >= _MAX_SEMANTIC_CALLS:
+                break
+            subset = list(node.values())[:_MAX_CLAIMS_PER_CHECK]
+            ids = {f"q{i}": finding for i, finding in enumerate(subset, 1)}
+            accepted = await self._semantic_batch(ids)
+            for key, finding in ids.items():
+                self.semantic_cache[_semantic_key(finding)] = (
+                    accepted.get(key, "unclear") if accepted is not None and set(accepted) == set(ids) else "unclear"
+                )
+
     async def check(self, notes: n.StructuredNotes, *, reason: bool = True) -> _Check:
         check = await asyncio.to_thread(_inspect, notes, self.source, strict=self.strict, semantic=True)
         candidates = [f for f in check.findings if f.issue.code == "semantic_unverified"]
         if not candidates:
             return check
         if self.allow_reasoning and reason:
-            pending: dict[int | None, dict[tuple, _Finding]] = defaultdict(dict)
-            for f in candidates:
-                if _semantic_key(f) not in self.semantic_cache:
-                    pending[f.index].setdefault(_semantic_key(f), f)
-            for node in sorted(pending.values(), key=lambda node: min(_SEVERITY[f.issue.severity] for f in node.values())):
-                if self.verification_calls >= _MAX_SEMANTIC_CALLS:
-                    break
-                subset = list(node.values())[:_MAX_CLAIMS_PER_CHECK]
-                ids = {f"q{i}": finding for i, finding in enumerate(subset, 1)}
-                if any(len(f.assertion) + len(f.evidence) > _MAX_EVIDENCE_CHARS for f in ids.values()):
-                    continue
-                message = json.dumps({"claims": [{"id": key, "assertion": f.assertion, "evidence": f.evidence}
-                                                  for key, f in ids.items()]}, ensure_ascii=False)
-                if len(message) > self.semantic_budget:
-                    continue
-                payload = await self.request(_SEMANTIC_PROMPT, message, task="BOOKLET_VERIFY", schema=None)
-                verdicts = payload.get("verdicts") if isinstance(payload, dict) else None
-                accepted: dict[str, str] = {}
-                if isinstance(verdicts, list) and len(verdicts) == len(ids):
-                    for row in verdicts:
-                        if (not isinstance(row, dict) or not isinstance(row.get("id"), str) or row["id"] not in ids
-                                or row["id"] in accepted or row.get("verdict") not in ("supported", "unsupported", "unclear")):
-                            break
-                        accepted[row["id"]] = row["verdict"]
-                for key, finding in ids.items():
-                    self.semantic_cache[_semantic_key(finding)] = accepted.get(key, "unclear") if set(accepted) == set(ids) else "unclear"
-        remaining = []
-        supported = 0
-        for finding in check.findings:
-            if finding.issue.code != "semantic_unverified":
-                remaining.append(finding)
-                continue
-            verdict = self.semantic_cache.get(_semantic_key(finding))
-            if verdict == "supported":
-                supported += 1
-                continue
-            if verdict == "unsupported":
-                issue = replace(finding.issue, severity="critical" if finding.issue.severity == "high" else "high",
-                                code="semantic_contradiction", description="The selected source evidence contradicts or does not support the claim.")
-                finding = replace(finding, issue=issue)
-            remaining.append(finding)
-        issues = [f.issue for f in remaining]
-        score = (check.evidence_good + supported) / check.evidence_total if check.evidence_total else 1.0
-        return replace(check, findings=remaining, report=replace(check.report, passed=not issues, issues=issues, evidence_score=score))
+            await self._reason_semantics(check)
+        return _merge_verdicts(check, self.semantic_cache)
 
     def repair_targets(self, check: _Check) -> list[list[_Finding]]:
         nodes: dict[tuple[str, int | str], list[_Finding]] = defaultdict(list)
