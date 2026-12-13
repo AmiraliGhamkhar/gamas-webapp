@@ -7,11 +7,12 @@ All amounts and statuses are server-side; the browser may only send a
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import urlencode
 
 from gamas import payment_gateway, web_auth
-from gamas.db_core import InsufficientBalanceError, OpenPaymentError, UserBannedError
+from gamas.db_core import OpenPaymentError, UserBannedError
 from gamas.http.wsgi import json_response
 
 from ..context import RequestContext
@@ -61,8 +62,8 @@ def _open_gateway_order(deps: AppDependencies, user_id: int, plan_code: str, ide
 
 def _validate_create_body(
     body: dict[str, Any],
-) -> tuple[str, str | None, str | None]:
-    """Return ``(error, status, payload)`` – or ``("", "", (plan_code, idem_key))``."""
+) -> tuple[str, str, tuple[str, str | None] | None]:
+    """Return ``(error, status, None)`` – or ``("", "", (plan_code, idem_key))``."""
     forbidden = {"price", "amount", "amount_toman", "amount_rial", "seconds", "hours", "credits"}
     if any(field in body for field in forbidden):
         return "client_price_forbidden", "400 Bad Request", None
@@ -75,29 +76,37 @@ def _validate_create_body(
     return "", "", (plan_code, idem_key)
 
 
+@dataclass(frozen=True)
+class _OrderError:
+    """An order-opening failure the caller answers instead of continuing."""
+
+    status: str
+    payload: dict[str, Any]
+
+
 def _open_order_or_error(
     deps: AppDependencies,
     user_id: int,
     plan_code: str,
     idem_key: str | None,
-) -> tuple[dict[str, Any], bool, str] | tuple[str, str, dict[str, Any]]:
+) -> tuple[dict[str, Any], bool, str] | _OrderError:
     """Open (or reuse) a gateway order.
 
-    Returns ``(order_row, reused, buyer_email)`` on success, or
-    ``("error", status_text, payload)`` when the caller must respond to the
-    error instead of continuing.
+    Returns ``(order_row, reused, buyer_email)`` on success, or an
+    :class:`_OrderError` when the caller must respond to the error instead of
+    continuing.
     """
     try:
         return _open_gateway_order(deps, user_id, plan_code, idem_key)
     except UserBannedError:
-        return ("error", "403 Forbidden", {"error": "forbidden"})
+        return _OrderError("403 Forbidden", {"error": "forbidden"})
     except OpenPaymentError as exc:
-        return ("error", "409 Conflict", {"error": "open_payment_exists", "open_plan_code": str(exc)})
+        return _OrderError("409 Conflict", {"error": "open_payment_exists", "open_plan_code": str(exc)})
     except ValueError as exc:
         msg = str(exc)
         code = "idempotency_conflict" if msg == "idempotency_key_plan_mismatch" else "invalid_plan"
         status = "409 Conflict" if code == "idempotency_conflict" else "400 Bad Request"
-        return ("error", status, {"error": code})
+        return _OrderError(status, {"error": code})
 
 
 def _build_and_attach_session(
@@ -128,14 +137,19 @@ def _build_and_attach_session(
             email=buyer_email or None,
         )
     except payment_gateway.PaymentGatewayError as exc:
+        # Bind the values before the closure: ``exc`` is unbound once the
+        # except block ends, so the lambda must not reference it directly.
+        err_reason = str(exc)
+        err_code = exc.provider_code or exc.code
+        is_transient = exc.transient
         deps.run_db(
             lambda db: db.fail_gateway_order_init(
                 payment_id,
-                reason=str(exc),
-                status_code=exc.provider_code or exc.code,
+                reason=err_reason,
+                status_code=err_code,
             )
         )
-        http_status = "502 Bad Gateway" if exc.transient else "400 Bad Request"
+        http_status = "502 Bad Gateway" if is_transient else "400 Bad Request"
         return json_response(start_response, http_status, {"error": "gateway_request_failed"})
 
     attached = deps.run_db(
@@ -163,10 +177,10 @@ def _create(ctx: RequestContext, deps: AppDependencies, start_response: Callable
 
     # Strict anti-tampering guard: browser must NEVER send amount, price,
     # credits, or hours; only plan_code (+ idempotency_key).
-    error, status, payload = _validate_create_body(ctx.body)
-    if error:
+    error, status, validated = _validate_create_body(ctx.body)
+    if error or validated is None:
         return json_response(start_response, status, {"error": error})
-    plan_code, idem_key = payload  # type: ignore[misc]
+    plan_code, idem_key = validated
 
     if gateway is None:
         return json_response(
@@ -178,9 +192,8 @@ def _create(ctx: RequestContext, deps: AppDependencies, start_response: Callable
         return json_response(start_response, "429 Too Many Requests", {"error": "rate_limited"})
 
     opened = _open_order_or_error(deps, user_id, plan_code, idem_key)
-    if opened[0] == "error":
-        _, status_str, payload = opened
-        return json_response(start_response, status_str, payload)
+    if isinstance(opened, _OrderError):
+        return json_response(start_response, opened.status, opened.payload)
     order_row, reused, buyer_email = opened
 
     existing_redirect = session_redirect_url(order_row, gateway)

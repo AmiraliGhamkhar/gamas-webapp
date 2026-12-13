@@ -6,7 +6,6 @@ engine; this module only performs the admission and translation work.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Callable
 
 from gamas.explore_recommender import (

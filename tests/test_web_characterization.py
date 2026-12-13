@@ -219,7 +219,7 @@ class AuthEndpointTests(SessionCase):
         self.assertEqual(snap["status"], "201 Created")
         self.assertEqual(snap["keys"], ["csrf_token", "user", "verification_sent"])
         self.assertFalse(json.loads(snap["body"])["verification_sent"])
-        cookies = [v for v in snap["set_cookie"]]
+        cookies = list(snap["set_cookie"])
         self.assertTrue(any("gamas_session" in c for c in cookies))
         self.assertTrue(any("HttpOnly" in c for c in cookies))
 

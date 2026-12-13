@@ -104,9 +104,11 @@ class RequestContext:
     def body(self) -> dict[str, Any]:
         # The WSGI body stream is consumed by the first read, so the parsed
         # body must be memoized for every subsequent access in the request.
-        if self._body_cache is None:
-            object.__setattr__(self, "_body_cache", read_json_body(self.environ))
-        return self._body_cache
+        cached = self._body_cache
+        if cached is None:
+            cached = read_json_body(self.environ)
+            object.__setattr__(self, "_body_cache", cached)
+        return cached
 
     @property
     def client_ip(self) -> str:
