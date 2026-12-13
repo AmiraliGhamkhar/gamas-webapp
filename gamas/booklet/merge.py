@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Sequence
+from typing import Any
 from dataclasses import replace
 
 from .models import (
@@ -187,6 +188,72 @@ def _same_logical_section(first: NoteSection, second: NoteSection) -> bool:
     a, b = map(_literal_continuation_title, (first.heading, second.heading))
     return bool(a and a == b) or (not second.topic_id and not b and bool(a))
 
+_IDENTITY_CONFLICT = ("section_id",)
+
+
+def _parent_conflict(section: NoteSection, parents: dict[str, str | None], conflicts: list[MergeConflict]) -> None:
+    """Report a topic seen with two different parents."""
+    topic = section.topic_id
+    if not topic:
+        return
+    if topic in parents and parents[topic] != section.parent_topic_id:
+        conflicts.append(MergeConflict("topic_parent", (topic,)))
+    elif topic:
+        parents[topic] = section.parent_topic_id
+
+
+def _unique_alias(identity: str, explicit: set[str]) -> str:
+    """Allocate a deterministic alias that does not collide with any known ID."""
+    counter = 2
+    while f"{identity}~{counter}" in explicit:
+        counter += 1
+    alias = f"{identity}~{counter}"
+    explicit.add(alias)
+    return alias
+
+
+def _resolve_identity(
+    section: NoteSection,
+    *,
+    seen_ids: dict[str, NoteSection],
+    explicit: set[str],
+    conflicting_ids: set[str],
+    merged: list[NoteSection],
+    conflicts: list[MergeConflict],
+) -> tuple[NoteSection, bool]:
+    """Resolve a repeated section identifier.
+
+    Returns ``(section, consumed)`` where ``consumed`` means the section was
+    already folded into the merged output by this step.
+    """
+    identity = section.section_id
+    if not identity:
+        return section, False
+    if identity not in seen_ids:
+        seen_ids[identity] = section
+        return section, False
+    original = seen_ids[identity]
+    same = (
+        original == replace(section, source_locators=original.source_locators)
+        and original.topic_id == section.topic_id
+        and original.parent_topic_id == section.parent_topic_id
+    )
+    if not same:
+        # Do not let aliases obscure two different sections. Preserve both,
+        # allocate a deterministic ID, report the collision.
+        alias = _unique_alias(identity, explicit)
+        conflicting_ids.update((identity, alias))
+        conflicts.append(MergeConflict("section_id", (identity, alias)))
+        return replace(section, section_id=alias), False
+    if merged and merged[-1].section_id == identity and _same_logical_section(merged[-1], section):
+        merged[-1] = _combine_sections(merged[-1], section)
+        return section, True
+    # An explicitly repeated ID away from its original position is still kept
+    # in source order with its own record.
+    alias = _unique_alias(identity, explicit)
+    return replace(section, section_id=alias), False
+
+
 def _merge_sections(sections: list[NoteSection], conflicts: list[MergeConflict]) -> tuple[NoteSection, ...]:
     """Combine adjacent equivalent sections, keeping source order and references."""
     merged: list[NoteSection] = []
@@ -197,41 +264,13 @@ def _merge_sections(sections: list[NoteSection], conflicts: list[MergeConflict])
     for section in sections:
         if not section.has_content:
             continue
-        topic = section.topic_id
-        if topic and topic in parent_by_topic and parent_by_topic[topic] != section.parent_topic_id:
-            conflicts.append(MergeConflict("topic_parent", (topic,)))
-        elif topic:
-            parent_by_topic[topic] = section.parent_topic_id
-        identity = section.section_id
-        if identity and identity in seen_ids:
-            original = seen_ids[identity]
-            same = (original == replace(section, source_locators=original.source_locators) and original.topic_id == topic
-                    and original.parent_topic_id == section.parent_topic_id)
-            if not same:
-                # Do not let aliases obscure two different sections. Preserve
-                # both, allocate a deterministic ID, report the collision.
-                counter = 2
-                while f"{identity}~{counter}" in explicit:
-                    counter += 1
-                alias = f"{identity}~{counter}"
-                explicit.add(alias)
-                conflicting_ids.update((identity, alias))
-                conflicts.append(MergeConflict("section_id", (identity, alias)))
-                section = replace(section, section_id=alias)
-            elif merged and merged[-1].section_id == identity and _same_logical_section(merged[-1], section):
-                merged[-1] = _combine_sections(merged[-1], section)
-                continue
-            else:
-                # An explicitly repeated ID away from its original position is
-                # still kept in source order with its own record.
-                counter = 2
-                while f"{identity}~{counter}" in explicit:
-                    counter += 1
-                alias = f"{identity}~{counter}"
-                explicit.add(alias)
-                section = replace(section, section_id=alias)
-        elif identity:
-            seen_ids[identity] = section
+        _parent_conflict(section, parent_by_topic, conflicts)
+        section, consumed = _resolve_identity(
+            section, seen_ids=seen_ids, explicit=explicit, conflicting_ids=conflicting_ids,
+            merged=merged, conflicts=conflicts,
+        )
+        if consumed:
+            continue
         if (merged and merged[-1].section_id not in conflicting_ids and section.section_id not in conflicting_ids
                 and _same_logical_section(merged[-1], section)):
             merged[-1] = _combine_sections(merged[-1], section)
@@ -361,6 +400,71 @@ def _dedupe_tips(tips: Sequence[PracticalTip]) -> tuple[PracticalTip, ...]:
         by_key.setdefault(key, tip)
     return tuple(by_key.values())
 
+def _single_piece_merge(
+    only: StructuredNotes, sections: tuple[NoteSection, ...], diagnostics: tuple[MergeConflict, ...],
+    glossary: tuple[GlossaryEntry, ...],
+) -> StructuredNotes:
+    """Return the single input unchanged when nothing had to be merged."""
+    if glossary == only.glossary and diagnostics == only.merge_conflicts and len(sections) == len(only.sections) and all(
+        new is old for new, old in zip(sections, only.sections, strict=True)
+    ):
+        return only
+    return replace(only, sections=sections, merge_conflicts=diagnostics, glossary=glossary)
+
+
+def _merged_quality(pieces: list[StructuredNotes]) -> str:
+    """The worst quality state among the merged pieces."""
+    return max((item.quality_state for item in pieces), key=lambda state: {
+        QUALITY_VERIFIED: 0, QUALITY_REPAIRED: 1, QUALITY_DEGRADED: 2, QUALITY_RECOVERED: 3,
+    }.get(state, 0))
+
+
+def _merged_learning_materials(pieces: list[StructuredNotes]) -> dict[str, Any]:
+    """Deduplicate the booklet-level learning materials across pieces."""
+    return {
+        "key_points": _dedupe_by_key(
+            [point for item in pieces for point in item.key_points], _literal_key
+        ),
+        "learning_objectives": _dedupe_by_key(
+            [item for note in pieces for item in note.learning_objectives], _literal_key
+        ),
+        "review_questions": _dedupe_by_key(
+            [item for note in pieces for item in note.review_questions], _literal_key
+        ),
+        "practice_questions": _dedupe_practice_questions(
+            [item for note in pieces for item in note.practice_questions]
+        ),
+        "practical_tips": _dedupe_tips([tip for note in pieces for tip in note.practical_tips]),
+        "common_mistakes": _dedupe_by_key(
+            [item for note in pieces for item in note.common_mistakes], _literal_key
+        ),
+        "final_review": _dedupe_by_key(
+            [item for note in pieces for item in note.final_review], _literal_key
+        ),
+    }
+
+
+def _merged_globals(
+    pieces: list[StructuredNotes], sections: tuple[NoteSection, ...], conflicts: list[MergeConflict],
+) -> StructuredNotes:
+    """Assemble a multi-piece booklet from its validated parts."""
+    return StructuredNotes(
+        quality_state=_merged_quality(pieces),
+        title=next((item.title for item in pieces if item.title), ""),
+        subtitle=next((item.subtitle for item in pieces if item.subtitle), ""),
+        summary=_merge_summaries(pieces),
+        sections=sections,
+        merge_conflicts=tuple(dict.fromkeys(conflicts)),
+        input_ranges=tuple(dict.fromkeys(span for item in pieces for span in item.input_ranges)),
+        semantic_recoveries=tuple(dict.fromkeys(event for item in pieces for event in item.semantic_recoveries)),
+        failed_sections=tuple(dict.fromkeys(failure for item in pieces for failure in item.failed_sections)),
+        glossary=_dedupe_glossary(pieces),
+        # CR-3: every merged booklet is FULL, regardless of legacy stored values.
+        note_mode="full",
+        **_merged_learning_materials(pieces),
+    )
+
+
 def merge_structured_notes(notes: list[StructuredNotes]) -> StructuredNotes:
     """Combine validated pieces in source order without paraphrasing their contents."""
     if not notes:
@@ -374,50 +478,10 @@ def merge_structured_notes(notes: list[StructuredNotes]) -> StructuredNotes:
     if len(notes) == 1:
         if not notes[0].has_content:
             raise StructuringError("ساختار جزوهٔ دریافتی خالی بود.")
-        only = notes[0]
-        diagnostics = tuple(dict.fromkeys(conflicts))
-        glossary = _dedupe_glossary(notes)
-        if glossary == only.glossary and diagnostics == only.merge_conflicts and len(sections) == len(only.sections) and all(
-            new is old for new, old in zip(sections, only.sections, strict=True)
-        ):
-            return only
-        return replace(only, sections=sections, merge_conflicts=diagnostics, glossary=glossary)
-    quality = max((item.quality_state for item in notes), key=lambda state: {
-        QUALITY_VERIFIED: 0, QUALITY_REPAIRED: 1, QUALITY_DEGRADED: 2, QUALITY_RECOVERED: 3,
-    }.get(state, 0))
-    merged = StructuredNotes(
-        quality_state=quality,
-        title=next((item.title for item in notes if item.title), ""),
-        subtitle=next((item.subtitle for item in notes if item.subtitle), ""),
-        summary=_merge_summaries(notes),
-        sections=sections,
-        merge_conflicts=tuple(dict.fromkeys(conflicts)),
-        input_ranges=tuple(dict.fromkeys(span for item in notes for span in item.input_ranges)),
-        semantic_recoveries=tuple(dict.fromkeys(event for item in notes for event in item.semantic_recoveries)),
-        failed_sections=tuple(dict.fromkeys(failure for item in notes for failure in item.failed_sections)),
-        key_points=_dedupe_by_key(
-            [point for item in notes for point in item.key_points], _literal_key
-        ),
-        glossary=_dedupe_glossary(notes),
-        # CR-3: every merged booklet is FULL, regardless of legacy stored values.
-        note_mode="full",
-        learning_objectives=_dedupe_by_key(
-            [item for note in notes for item in note.learning_objectives], _literal_key
-        ),
-        review_questions=_dedupe_by_key(
-            [item for note in notes for item in note.review_questions], _literal_key
-        ),
-        practice_questions=_dedupe_practice_questions(
-            [item for note in notes for item in note.practice_questions]
-        ),
-        practical_tips=_dedupe_tips([tip for note in notes for tip in note.practical_tips]),
-        common_mistakes=_dedupe_by_key(
-            [item for note in notes for item in note.common_mistakes], _literal_key
-        ),
-        final_review=_dedupe_by_key(
-            [item for note in notes for item in note.final_review], _literal_key
-        ),
-    )
+        return _single_piece_merge(
+            notes[0], sections, tuple(dict.fromkeys(conflicts)), _dedupe_glossary(notes)
+        )
+    merged = _merged_globals(notes, sections, conflicts)
     if not merged.has_content:
         raise StructuringError("ساختار جزوهٔ دریافتی خالی بود.")
     return merged
