@@ -613,8 +613,8 @@ semantics, or transaction boundaries. `migrations/` was not touched.
 
 Characterization tests were committed **before** any production change
 (`1778cd3`). Then the eight non-ledger slices and the facade landed together
-(`ae64455`), then the ledger slice alone (`72e450a`), then the three tests whose
-patch targets moved (`76e2a8a`).
+(`ae64455`), then the ledger slice alone (`72e450a`) together with the three
+tests whose patch targets it moved (`9d23a42`), then this log (`a5db98a`).
 
 The slice moves could not be split into one commit per domain while keeping
 every commit green: the modules are a mutually-recursive composition, so the
@@ -623,6 +623,9 @@ the not-yet-extracted ones. Rather than leave seven commits that fail at import,
 the split follows the property that matters for review — **billing, the only
 slice that mints or destroys credit, moves alone in its own passing commit** —
 and the log records the per-domain map instead.
+
+Every commit in the series was checked out and run on its own; each is green
+(2728 passed, 652 subtests, 0 failed).
 
 ## Baseline vs. result
 
@@ -804,7 +807,7 @@ accounting) on `read_db`, the `query_only` connection.
    method and pinned by the balance-cache tests.
 4. **Tests patched the composed object.** Three tests patched `_credit_lots` /
    `_refund_debit_locked` on the database object; those bodies now live on the
-   billing slice, so the patch target moved (`76e2a8a`). No assertion changed.
+   billing slice, so the patch target moved (`9d23a42`, inside the ledger commit). No assertion changed.
 5. **Line numbers in `docs/quality/complexity-baseline.txt` drift** because each
    module gained a constructor. Complexity *scores* are identical; the file was
    regenerated and diffed to prove it.
