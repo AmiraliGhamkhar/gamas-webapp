@@ -6,6 +6,13 @@ error hierarchy and the exception→HTTP table; Part C moves mutable globals
 behind an explicit app context. Anything not listed here as *changed* must
 keep its current behaviour.
 
+**Status — Phase 7 delivered:** Part B1 added `gamas.errors.GamasError`
+(§2 intro), Part B2 centralized the §2.1 mappings into the single table in
+`gamas/web/errors.py`, Part C renamed the per-app container to `AppContext`
+keeping `AppDependencies` as an alias (§1.3) and collapsed the duplicate
+`gamas/web/settings.py` settings cache into the `webapp_api` one (§1.2).
+§4 records the contract against what landed.
+
 Method: AST scan of `gamas/**/*.py` for module-level assignments, exception
 class definitions, and `except` handlers, cross-checked against manual reads
 of each site. Numbers: **56 exception classes**, **435 `except` handlers**
@@ -31,20 +38,21 @@ module-level objects** (plus frozen constant mappings, which are excluded).
 
 | Object | Module | Readers | Writers | Safety | Reset |
 |---|---|---|---|---|---|
-| `_env_settings_cache` (`(stamp, Settings) \| None`) | `gamas/webapp_api.py:44` and `gamas/web/settings.py:16` (two separate caches!) | `get_settings()` on each request when no explicit settings | `_cached_env_settings()` rewrites when `.env` mtime/size changes | unsynchronized read-modify-write; benign in single-threaded WSGI, racy under threaded servers (last writer wins with an equal-stamp value) | tests assign `webapp_api._env_settings_cache = None` |
+| `_env_settings_cache` (`(stamp, Settings) \| None`) | `gamas/webapp_api.py:44` — the **single** cache since Part C (the duplicate in `gamas/web/settings.py:16` was removed; `get_settings(None)` now delegates here) | `AppContext.settings` / `get_settings()` when no explicit settings | `_cached_env_settings()` rewrites when `.env` mtime/size changes | unsynchronized read-modify-write; benign in single-threaded WSGI, racy under threaded servers (last writer wins with an equal-stamp value) | tests assign `webapp_api._env_settings_cache = None` |
 | gzip cache (`dict[(path, mtime, size), bytes]`, max 32, `cache.clear()` on overflow) | `gamas/web/spa.py:93` | SPA static serving | on miss | per-app (owned by `AppDependencies.gzip_cache`) — not shared between two `make_wsgi_app` calls | per-app instance |
 | `_WORD_RE_CACHE` (`dict[str, re.Pattern]`) | `gamas/document/assets.py:127` | booklet asset lookup | on miss | unbounded, unsynchronized; only written from job workers (one loop each) — practically safe, never cleared | none |
 | `manifest()` `@lru_cache(maxsize=1)` | `gamas/document/assets.py:138` | asset QA, booklet render | first call | `functools.lru_cache` is thread-safe | `manifest.cache_clear()` (unused by tests) |
 | `build_source_index()` `@lru_cache(maxsize=16)` | `gamas/booklet/evidence/source_evidence.py:49` | booklet evidence scoring | first call | thread-safe cache, values immutable | `cache_clear()` |
 | `question_tokens()` `@lru_cache(maxsize=2048)` | `gamas/explore_seed.py:112` | explore seeding/dedupe | first call | thread-safe, immutable values | `cache_clear()` |
 | learning/review HTML `@lru_cache(maxsize=1)` | `gamas/learning_html.py:49`, `gamas/review_sheet_html.py:122` | renderers | first call | thread-safe, immutable | `cache_clear()` |
-| `_env_settings_cache` in `gamas/web/settings.py` | (see above) | `gamas.web.settings.get_settings` | same stamp-keyed rewrite | same as above | same |
 
-### 1.3 Per-app state (already instance-owned via `AppDependencies`)
+### 1.3 Per-app state (instance-owned via `AppContext`)
 
-Created in `make_wsgi_app` → `AppDependencies.__init__`, one set per app
-instance — **two app instances do not share these** (characterization test
-`test_two_apps_do_not_share_per_app_state` pins this):
+Created in `make_wsgi_app` → `AppContext.__init__` (Part C renamed the
+class; `AppDependencies` remains a module-level alias of the same class),
+one set per app instance — **two app instances do not share these**
+(characterization tests `test_two_apps_do_not_share_per_app_state` and
+`test_app_context_is_explicit_and_per_app` pin this):
 
 - `credential_limiter` / `otp_limiter` / `payment_limiter`
   (`SlidingWindowLimiter`, per-IP deques + internal `threading.Lock`;
@@ -111,7 +119,18 @@ root), `AuthError`, `PaymentGatewayConfigError`, `OtpConfigError`,
 Pinned by `tests/test_phase7_errors_characterization.py`:
 `__module__`, stdlib roots, LLM `__module__ == "gamas.llm"` + pickling.
 
+Since Part B1 every class also inherits `gamas.errors.GamasError` (roots
+composed as multiple bases, e.g. `class AuthError(GamasError, ValueError)`;
+no class renamed or moved, all stdlib roots unchanged — pinned by
+`test_domain_exceptions_derive_from_gamas_error`).
+
 ### 2.1 HTTP-mapped (web layer)
+
+Since Part B2 every status/body decision below is looked up in the single
+ordered table in `gamas/web/errors.py` (one variant per route surface;
+routes keep their `except` clauses and side effects). The mappings and
+bodies are unchanged — the route-contract snapshot and the response-body
+tests pin them.
 
 | Exception | Module | Raised in | Caught in | HTTP mapping |
 |---|---|---|---|---|
@@ -283,14 +302,26 @@ here as *left as-is* per the task rule).
 
 ## 4. What Part B / Part C will change (contract)
 
+**Delivered in Phase 7** — commits `a9f63b2` (B1), `d3ee5eb` (B2),
+`55eaf9e` (C); what landed matches the contract below:
+
 - **Part B**: add `GamasError` base under the existing classes without
   renaming or moving any class (all 56 keep their module and stdlib roots —
   pinned by `HIERARCHY_ROWS`); centralize the HTTP status/body mapping of
   §2.1 into one table in `gamas/web` reproducing the exact status codes and
   bodies the route-contract snapshot pins; keep
   `classify_job_exception`'s `__module__` string checks working (pinned).
+  → landed as `gamas/errors.py` + `gamas/web/errors.py` (15 route-surface
+  variants; `web_admin` joins through a lazy `_RouteError` import so the
+  module graph stays acyclic; `_AUTH_STATUS`/`_STATUS_TEXT` moved into the
+  table).
 - **Part C**: build an explicit context in `make_wsgi_app` owning the
   per-app objects of §1.3 (and, where safe, the settings caches of §1.2);
   module-level accessors remain as thin shims; `METRICS`, `db_broker`,
   capacity/cooldown registries stay process-scoped singletons behind their
   existing reset hooks (pinned by `test_phase7_global_state_characterization`).
+  → landed as `AppContext` (alias `AppDependencies`), and the "where safe"
+  settings cache was consolidated: `web.settings.get_settings(None)`
+  delegates to `webapp_api._cached_env_settings` (the cache tests reset and
+  patch). The remaining process-scoped singletons and their reset hooks are
+  unchanged.
