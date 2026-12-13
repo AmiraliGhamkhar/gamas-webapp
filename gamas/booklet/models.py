@@ -23,6 +23,7 @@ name, so ``from gamas.notes import StructuredNotes`` keeps working.
 """
 
 from __future__ import annotations
+from ..errors import GamasError
 
 import json
 import logging
@@ -426,7 +427,7 @@ class RepairIssue:
             payload["source_signal_metadata"] = dict(self.source_signal_metadata)
         return payload
 
-class StructuringError(RuntimeError):
+class StructuringError(GamasError, RuntimeError):
     """Note generation failed; the caller degrades to the raw transcript."""
 
 class NoteQualityError(StructuringError):

@@ -1,7 +1,21 @@
-"""AppDependencies — the per-app shared services a request handler may use.
+"""AppContext — the per-app dependency container (Phase 7 Part C).
 
-Built once per ``make_wsgi_app`` call in the composition root. Handlers receive
-this object; no handler reads a module-level global.
+Built once per ``make_wsgi_app`` call in the composition root and owned by
+the WSGI app it returns. It owns the per-app objects: the OTP and payment
+gateway clients, the three rate-limiter pools and the gzip static-asset
+cache. Handlers receive this object; no handler reads a module-level
+global.
+
+``AppDependencies`` is the pre-Phase-7 name kept as a module-level alias
+(``AppContext`` is the same class object), so existing imports,
+annotations and test references keep working unchanged.
+
+Process-scoped state deliberately stays outside the context behind its
+existing module-level accessors and reset hooks: ``METRICS``, the
+``db_broker``, the capacity/LLM-cooldown registries, the dummy OTP-code
+hash in ``web_auth`` and the env-settings cache in ``webapp_api`` (which
+tests reset and patch directly; ``web.settings.get_settings`` is a thin
+shim delegating to it).
 """
 
 from __future__ import annotations
@@ -26,8 +40,8 @@ from .settings import get_settings as _resolve_settings
 _DEFAULT_SETTINGS = lambda: _resolve_settings(None)  # noqa: E731
 
 
-class AppDependencies:
-    """Shared services wired into the WSGI middleware stack."""
+class AppContext:
+    """Per-app clients, pools and caches wired into the WSGI stack."""
 
     def __init__(
         self,
@@ -102,6 +116,10 @@ class AppDependencies:
         return asyncio.run(self._with_db(fn))
 
 
-def run_db(deps: AppDependencies, fn: Callable[[Database], Awaitable[Any]]) -> Any:
+#: Pre-Phase-7 name: same class object, kept for existing imports/annotations.
+AppDependencies = AppContext
+
+
+def run_db(deps: AppContext, fn: Callable[[Database], Awaitable[Any]]) -> Any:
     """One helper for every route: run ``fn`` against the shared database."""
     return deps.run_db(fn)

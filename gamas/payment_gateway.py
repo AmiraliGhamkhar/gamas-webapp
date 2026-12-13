@@ -28,6 +28,7 @@ Security invariants:
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import json
 import logging
@@ -52,11 +53,11 @@ VERIFIED_AMOUNT_MISMATCH = "amount_mismatch"
 VERIFIED_TRANSIENT_ERROR = "transient_error"
 
 
-class PaymentGatewayConfigError(ValueError):
+class PaymentGatewayConfigError(GamasError, ValueError):
     """Invalid payment gateway configuration; names variables, never secrets."""
 
 
-class PaymentGatewayError(RuntimeError):
+class PaymentGatewayError(GamasError, RuntimeError):
     """Sanitized gateway communication or rejection error."""
 
     def __init__(

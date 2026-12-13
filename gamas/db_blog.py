@@ -16,6 +16,7 @@ storing a payload such as ``<script>`` is inert by construction.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import json
 import math
@@ -54,7 +55,7 @@ _SEO_DESC_MAX = 300
 _SLUG_MAX = 160
 
 
-class BlogError(Exception):
+class BlogError(GamasError):
     """Stable machine code plus the HTTP status the route should answer."""
 
     def __init__(self, code: str, status: int = 400) -> None:

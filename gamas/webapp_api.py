@@ -18,7 +18,7 @@ from .config import PROJECT_DIR, Settings, from_web_env
 
 # Re-exports: tests patch these names on this module, so the production path
 # must go through the functions below and never a private alias.
-from .web.deps import AppDependencies
+from .web.deps import AppDependencies, AppContext
 from .web.app import build_app
 from .web.security_headers import (
     HSTS_VALUE,
@@ -33,6 +33,7 @@ __all__ = [
     "HSTS_VALUE",
     "SPA_CONTENT_SECURITY_POLICY",
     "AppDependencies",
+    "AppContext",
     "apply_security_headers",
     "from_web_env",
     "make_wsgi_app",
@@ -110,7 +111,11 @@ def make_wsgi_app(
         else payment_gateway.payment_gateway_from_env()
     )
 
-    deps = AppDependencies(
+    # The explicit per-app context: owns the clients (OTP sender, payment
+    # gateway), the limiter pools and the gzip cache. ``_cached_env_settings``
+    # stays module-level so tests can reset/patch it; the context calls it
+    # through ``settings_resolver``.
+    context = AppContext(
         settings=settings,
         web_dist=dist_dir,
         private_assets_dir=private_assets_dir,
@@ -119,4 +124,4 @@ def make_wsgi_app(
         pay_gateway=pay_gateway,
         settings_resolver=_cached_env_settings,
     )
-    return with_security_headers(build_app(deps))
+    return with_security_headers(build_app(context))

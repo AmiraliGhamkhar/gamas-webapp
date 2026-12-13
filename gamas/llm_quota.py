@@ -6,6 +6,7 @@ charges are conservative estimates (input plus the full requested output cap)
 when provider usage cannot be reconciled by the public completion API.
 """
 from __future__ import annotations
+from .errors import GamasError
 
 import sqlite3
 import time
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-class QuotaUnavailable(RuntimeError):
+class QuotaUnavailable(GamasError, RuntimeError):
     """A provider has no configured operational budget left for this request."""
 
 

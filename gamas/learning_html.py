@@ -8,6 +8,7 @@ The deliverable is a single, self-contained Persian RTL HTML file with:
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import base64
 from collections.abc import Mapping, Sequence
@@ -32,7 +33,7 @@ MAX_LEARNING_HTML_BYTES: Final = 4 * 1024 * 1024
 _DATA_ELEMENT_ID: Final = "gamas-learning-data"
 
 
-class LearningHtmlRenderError(RuntimeError):
+class LearningHtmlRenderError(GamasError, RuntimeError):
     """Raised when interactive learning HTML cannot be rendered safely."""
 
 

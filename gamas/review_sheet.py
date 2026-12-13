@@ -23,6 +23,7 @@ and those are the only items that go through the grounding gate.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import asyncio
 import logging
@@ -109,7 +110,7 @@ _UNIT_PREFIX: Final = {
 }
 
 
-class ReviewPlanError(ValueError):
+class ReviewPlanError(GamasError, ValueError):
     """The planning response is structurally unusable (not merely unsupported)."""
 
 
@@ -672,7 +673,7 @@ async def plan_review_sheet(
     return parse_review_plan(payload, notes, duration_minutes=duration_minutes)
 
 
-class ReviewSheetError(RuntimeError):
+class ReviewSheetError(GamasError, RuntimeError):
     """A rendered review sheet failed HTML validation and must not be stored."""
 
 

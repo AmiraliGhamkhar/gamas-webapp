@@ -981,3 +981,120 @@ Non-booklet C901 outliers, in descending score:
 4. **`diagnose` C(15) and `verify_and_repair` C(14)** are close to the bar. Their
    phases are separated, but the driver still enumerates the seven questions and
    the four verification phases respectively; a further split would be cosmetic.
+
+---
+
+# PHASE 7 — Unified error hierarchy and explicit app context (no behaviour change)
+
+Phase 7 had three parts, each gated by a full `pytest` + `ruff check .` +
+`mypy` + `python -m scripts.sync_requirements --check` run and committed
+separately:
+
+1. **Part A — inventory and characterization first** (as always). An AST
+   survey of `gamas/**/*.py` produced `docs/architecture/global-state.md`:
+   ~30 mutable module-level objects (readers/writers/safety/reset hooks),
+   all 56 exception classes with their HTTP and job-retry mappings, and the
+   113 broad `except Exception`/`BaseException` handlers grouped by
+   behaviour. `tests/test_phase7_errors_characterization.py` and
+   `tests/test_phase7_global_state_characterization.py` (71 tests) pin the
+   hierarchy, the classifier's decision table, the sharing contract of
+   every global, and the reset hooks the suite relies on.
+2. **Part B1 — `GamasError`.** `gamas/errors.py` adds
+   `class GamasError(Exception)`; all 36 directly stdlib-rooted domain
+   exceptions now derive from it with their root preserved as a second
+   base (`class AuthError(GamasError, ValueError)`,
+   `class InsufficientBalanceError(GamasError, RuntimeError)`), the 4
+   plain-`Exception` roots become `class BlogError(GamasError)`, and the
+   19 domain-rooted subclasses inherit the base transitively. No class
+   was renamed or moved: `__module__` pins, `classify_job_exception`'s
+   `gamas.llm` string keying, pickling and every existing `except` clause
+   are untouched.
+3. **Part B2 — one exception→HTTP table.** `gamas/web/errors.py` holds an
+   ordered rule table per route surface (`jobs.create/retry/cancel`,
+   `payments.open/request/verify/callback`, `auth`, `library.create`,
+   `rewards.redeem`, `review.questions`, `health.deep`, `explore.payload`,
+   `admin`) mapping exception types to `(status line, JSON payload)` with
+   first-`isinstance`-match-wins — mirroring each route's original
+   `except` order, which matters for the dual-rooted
+   `InvalidJobPayloadError` on retry. Routes keep their `except` clauses
+   and side effects (`METRICS.record_job_rejected`, gateway failure
+   bookkeeping, callback/health logging) and delegate only the status and
+   body. `_AUTH_STATUS` and `_STATUS_TEXT` moved into the table;
+   `web_admin`'s three copy-pasted excepts collapsed into one tuple clause
+   through a lazy `_RouteError` import that keeps the module graph
+   acyclic. The route-contract snapshot and every response-body test pass
+   unchanged.
+4. **Part C — explicit `AppContext`.** The per-app container in
+   `gamas/web/deps.py` is renamed `AppContext`; `AppDependencies` stays a
+   module-level alias of the same class so the fifteen importing modules
+   and all annotations keep working. `make_wsgi_app` now visibly builds
+   the context that owns the per-app clients (OTP sender, payment
+   gateway), the three limiter pools and the gzip cache. The duplicated
+   settings cache in `gamas/web/settings.py` was removed:
+   `get_settings(None)` delegates to `webapp_api._cached_env_settings`,
+   the single cache the suite resets (`_env_settings_cache = None`) and
+   patches (`from_web_env`, `_env_file_stamp`). Process-scoped singletons
+   (`METRICS`, `db_broker`, capacity pools, LLM cooldowns, the lazy dummy
+   OTP hash) stay module-level behind their existing reset hooks.
+
+## Baseline vs. result
+
+- Baseline at `21bf9b7` (start of Phase 7): **3078 passed, 2 skipped,
+  675 subtests**; zero failures.
+- After Part A (commits `7f8ca35`, `54b5df8`): 3149 / 2 / 675.
+- Final (after B1/B2/C): **3152 passed, 2 skipped, 675 subtests** — the
+  baseline set plus the 74 characterization/pin tests Phase 7 added
+  (71 + 1 hierarchy pin + 2 context pins), i.e. a strict superset with no
+  losses.
+- One mid-session failure was proven unrelated and fixed first: commit
+  `ffd0e19` makes `test_personalisation_does_not_eliminate_discovery`'s
+  impression timestamp relative to now. The test hard-coded
+  `2026-11-26` while the recommender decays affinities as
+  `exp(-0.1·age_days)`; the decayed topic crossed the feed cutoff during
+  the session and the test failed on a clean `54b5df8` tree too (verified
+  by stashing all Phase 7 work; it passes again with a 2-hour-old
+  timestamp). Test-only change, made with explicit approval.
+
+## Commits
+
+| Commit | Content |
+|---|---|
+| `7f8ca35` | Part A: characterization tests (2 files, 71 tests) |
+| `54b5df8` | Part A: `docs/architecture/global-state.md` inventory |
+| `ffd0e19` | Test: relative timestamp for the explore personalization fixture |
+| `a9f63b2` | Part B1: `GamasError` base (27 files, 36 class bases) + hierarchy pin |
+| `d3ee5eb` | Part B2: `gamas/web/errors.py` table + 10 route/admin call sites |
+| `55eaf9e` | Part C: `AppContext`, alias, settings-cache consolidation + 2 pins |
+
+## Shims kept vs. globals removed
+
+Kept as shims/aliases (existing imports and test patches keep working):
+`AppDependencies = AppContext`, `webapp_api._cached_env_settings` /
+`_env_file_stamp` / `_env_settings_cache` (the reset/patch surface),
+`web.settings.get_settings` (now delegating), `web_auth._dummy_code_hash`
+(lazy process constant), all process singletons and their reset hooks.
+
+Removed: the duplicate `_env_settings_cache` + `_env_file_stamp` +
+`_cached_env_settings` copy in `gamas/web/settings.py`; `_AUTH_STATUS`
+(route-local) and `_STATUS_TEXT` (admin-local) in favour of the central
+table.
+
+## Risks
+
+1. **The table raises `LookupError` for an unmapped variant or class.**
+   That is deliberate: a route that grows a new `except` without a table
+   entry fails loudly (and the route contract fails with it) instead of
+   silently answering 500 with a different body.
+2. **`web_admin` imports `gamas.web.errors`, which imports
+   `web_admin._RouteError` lazily** inside the admin rule builder. The
+   lazy import exists solely to break the cycle; moving `_RouteError`
+   into `gamas.web` would remove it but changes the class's `__module__`,
+   which the pins forbid.
+3. **The alias means `AppDependencies is AppContext`.** Code doing
+   `type(x).__name__ == "AppDependencies"` would now see `AppContext`;
+   no such check exists in `gamas/` or `tests/` (verified).
+4. **`decide()` order is load-bearing.** Reordering rules inside a
+   variant can change which branch an exception hits (the retry route
+   relies on `ValueError` matching before `JobQueueError` for the
+   dual-rooted `InvalidJobPayloadError`); the route-contract and
+   response-body tests are the guard.

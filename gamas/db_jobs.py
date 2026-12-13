@@ -29,6 +29,7 @@ Concurrency & reliability guarantees:
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -131,11 +132,11 @@ DEFAULT_CANCELLED_MESSAGE_FA = "پردازش لغو شد."
 DEFAULT_SAFE_ERROR_FA = "پردازش با خطا متوقف شد؛ لطفاً دوباره تلاش کنید."
 
 
-class QueueFullError(RuntimeError):
+class QueueFullError(GamasError, RuntimeError):
     """The pending queue is at capacity; the work item was not accepted."""
 
 
-class JobQueueError(RuntimeError):
+class JobQueueError(GamasError, RuntimeError):
     """Base error for durable job-queue operations."""
 
 

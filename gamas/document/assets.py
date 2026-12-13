@@ -15,6 +15,7 @@ Gamas artwork is used.
 """
 
 from __future__ import annotations
+from ..errors import GamasError
 
 import json
 import logging
@@ -31,7 +32,7 @@ ASSET_ROOT = PROJECT_DIR / "assets" / "booklet"
 MANIFEST_NAME = "manifest.json"
 
 
-class MissingAsset(LookupError):
+class MissingAsset(GamasError, LookupError):
     """A manifest entry or its file is unavailable."""
 
     def __init__(self, key: str, detail: str) -> None:

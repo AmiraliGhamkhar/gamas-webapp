@@ -17,6 +17,7 @@ from gamas.http.wsgi import json_response
 
 from ..context import RequestContext
 from ..deps import AppDependencies
+from ..errors import error_response
 from ..helpers import utc_now_iso
 from ..router import Router
 
@@ -55,8 +56,8 @@ def _impression(ctx: RequestContext, deps: AppDependencies, start_response: Call
         return json_response(start_response, "400 Bad Request", {"error": "invalid payload"})
     try:
         dwell_ms = int(raw_dwell or 0)
-    except (TypeError, ValueError):
-        return json_response(start_response, "400 Bad Request", {"error": "invalid payload"})
+    except (TypeError, ValueError) as exc:
+        return error_response("explore.payload", exc, start_response)
     if isinstance(impression_qid, bool) or not isinstance(impression_qid, int) or dwell_ms < 0:
         return json_response(start_response, "400 Bad Request", {"error": "invalid payload"})
     signal = 2 if dwell_ms > 8000 else (1 if dwell_ms < 3000 else 0)
@@ -87,8 +88,8 @@ def _answer(ctx: RequestContext, deps: AppDependencies, start_response: Callable
         return json_response(start_response, "400 Bad Request", {"error": "invalid payload"})
     try:
         dwell_ms = int(raw_dwell or 0)
-    except (TypeError, ValueError):
-        return json_response(start_response, "400 Bad Request", {"error": "invalid payload"})
+    except (TypeError, ValueError) as exc:
+        return error_response("explore.payload", exc, start_response)
     if (
         isinstance(explore_answer_qid, bool)
         or not isinstance(explore_answer_qid, int)

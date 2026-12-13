@@ -24,6 +24,7 @@ built from the template in ``assets/review_sheet/skeleton.html``:
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import base64
 import re
@@ -46,7 +47,7 @@ from .textnorm import to_persian_digits
 from .review_sheet import ReviewSection, ReviewSheetPlan, ReviewUnit
 
 
-class ReviewSheetRenderError(RuntimeError):
+class ReviewSheetRenderError(GamasError, RuntimeError):
     """The sheet cannot be rendered on this host (missing font or template)."""
 
 

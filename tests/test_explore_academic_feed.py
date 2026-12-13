@@ -17,6 +17,7 @@ import asyncio
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from gamas.db import Database
@@ -426,12 +427,18 @@ class ExploreFeedDatabaseTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_personalisation_does_not_eliminate_discovery(self) -> None:
         await seed_explore_questions(self.db)
-        # Twenty strong signals for one topic.
+        # Twenty strong signals for one topic. The timestamp must stay recent:
+        # the recommender decays impression affinities exponentially
+        # (exp(-0.1·age_days)), so a hard-coded date older than ~3 weeks rots
+        # the personalised topic below the feed cutoff as real time passes.
+        shown_at = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(
+            timespec="seconds"
+        )
         for _ in range(20):
             await self.db.db.execute(
                 "INSERT INTO explore_impressions(user_id, question_id, shown_at, dwell_ms, signal)"
-                " VALUES (?, 1, '2026-11-26T00:00:00+00:00', 12000, 3)",
-                (USER,),
+                " VALUES (?, 1, ?, 12000, 3)",
+                (USER, shown_at),
             )
         await self.db.db.commit()
         page = await recommend_explore_page(self.db, USER, limit=12)

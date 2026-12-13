@@ -18,6 +18,7 @@ from gamas.study_storage import resolve_private_asset
 
 from ..context import RequestContext
 from ..deps import AppDependencies
+from ..errors import error_response
 from ..helpers import sanitize_asset, safe_int64, safe_filename
 from ..router import Router
 
@@ -157,8 +158,8 @@ def _create(ctx: RequestContext, deps: AppDependencies, start_response: Callable
 
     try:
         created_pack = deps.run_db(_payload)
-    except UserBannedError:
-        return json_response(start_response, "403 Forbidden", {"error": "user_banned"})
+    except UserBannedError as exc:
+        return error_response("library.create", exc, start_response)
     return json_response(start_response, "201 Created", created_pack)
 
 

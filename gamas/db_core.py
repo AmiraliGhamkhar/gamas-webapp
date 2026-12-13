@@ -6,6 +6,7 @@ repositories (:mod:`gamas.db_users`, :mod:`gamas.db_billing`, etc.).
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Iterable
@@ -152,7 +153,7 @@ def iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-class InsufficientBalanceError(RuntimeError):
+class InsufficientBalanceError(GamasError, RuntimeError):
     """A billing denial carrying the auditable available/required seconds."""
 
     def __init__(self, available_seconds: int, required_seconds: int):
@@ -163,11 +164,11 @@ class InsufficientBalanceError(RuntimeError):
         )
 
 
-class UserBannedError(ValueError):
+class UserBannedError(GamasError, ValueError):
     """A blocked user cannot start billable work."""
 
 
-class PaymentSnapshotError(RuntimeError):
+class PaymentSnapshotError(GamasError, RuntimeError):
     """An approval that would credit nothing because the snapshot is missing."""
 
     def __init__(self, payment_id: int):
@@ -175,7 +176,7 @@ class PaymentSnapshotError(RuntimeError):
         super().__init__(f"payment {payment_id} has no purchase snapshot")
 
 
-class OpenPaymentError(RuntimeError):
+class OpenPaymentError(GamasError, RuntimeError):
     """The user already has an open request for a different plan."""
 
     def __init__(self, plan_code: str):
@@ -183,7 +184,7 @@ class OpenPaymentError(RuntimeError):
         super().__init__(f"an open payment already exists for plan {plan_code}")
 
 
-class TooManyActiveJobsError(RuntimeError):
+class TooManyActiveJobsError(GamasError, RuntimeError):
     """Admission control: this user already has the maximum active work."""
 
     def __init__(self, limit: int):
@@ -191,7 +192,7 @@ class TooManyActiveJobsError(RuntimeError):
         super().__init__(f"user already has {self.limit} active submission(s)")
 
 
-class TicketStateError(RuntimeError):
+class TicketStateError(GamasError, RuntimeError):
     """An event that the ticket's current status does not allow."""
 
     def __init__(self, event: str, current: str | None):

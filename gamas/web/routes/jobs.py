@@ -21,6 +21,7 @@ from gamas.metrics import METRICS
 
 from ..context import RequestContext
 from ..deps import AppDependencies
+from ..errors import error_response
 from ..helpers import job_payload
 from ..router import Router
 
@@ -127,37 +128,15 @@ def _create(ctx: RequestContext, deps: AppDependencies, start_response: Callable
         result = _admit_text_booklet(deps, body, user_id)
     except InsufficientBalanceError as exc:
         METRICS.record_job_rejected()
-        return json_response(
-            start_response,
-            "402 Payment Required",
-            {
-                "error": "insufficient_balance",
-                "required_seconds": exc.required_seconds,
-                "available_seconds": exc.available_seconds,
-                "price_seconds": booklet_price_seconds(),
-            },
-            method=ctx.method,
-        )
-    except UserBannedError:
+        return error_response("jobs.create", exc, start_response, method=ctx.method)
+    except UserBannedError as exc:
         METRICS.record_job_rejected()
-        return json_response(
-            start_response, "403 Forbidden", {"error": "user_banned"}, method=ctx.method
-        )
+        return error_response("jobs.create", exc, start_response, method=ctx.method)
     except QueueCapacityError as exc:
         METRICS.record_job_rejected()
-        return json_response(
-            start_response,
-            "429 Too Many Requests",
-            {"error": "queue_capacity", "detail": str(exc)},
-            method=ctx.method,
-        )
+        return error_response("jobs.create", exc, start_response, method=ctx.method)
     except ValueError as exc:
-        return json_response(
-            start_response,
-            "400 Bad Request",
-            {"error": str(exc)},
-            method=ctx.method,
-        )
+        return error_response("jobs.create", exc, start_response, method=ctx.method)
 
     # ``deduplicated`` is reported so a retried request is observably the same job.
     payload = {
@@ -187,16 +166,16 @@ def _retry(ctx: RequestContext, deps: AppDependencies, start_response: Callable)
 
     try:
         result = deps.run_db(_run)
-    except JobNotFoundError:
-        return json_response(start_response, "404 Not Found", {"error": "job_not_found"})
-    except InsufficientBalanceError:
-        return json_response(start_response, "402 Payment Required", {"error": "insufficient_balance"})
-    except UserBannedError:
-        return json_response(start_response, "403 Forbidden", {"error": "user_banned"})
-    except ValueError:
-        return json_response(start_response, "409 Conflict", {"error": "job_not_retryable"})
-    except (QueueCapacityError, JobQueueError):
-        return json_response(start_response, "429 Too Many Requests", {"error": "queue_capacity"})
+    except JobNotFoundError as exc:
+        return error_response("jobs.retry", exc, start_response)
+    except InsufficientBalanceError as exc:
+        return error_response("jobs.retry", exc, start_response)
+    except UserBannedError as exc:
+        return error_response("jobs.retry", exc, start_response)
+    except ValueError as exc:
+        return error_response("jobs.retry", exc, start_response)
+    except (QueueCapacityError, JobQueueError) as exc:
+        return error_response("jobs.retry", exc, start_response)
     return json_response(
         start_response,
         "200 OK" if result.deduplicated else "201 Created",
@@ -231,17 +210,10 @@ def _cancel(ctx: RequestContext, deps: AppDependencies, start_response: Callable
 
     try:
         record = deps.run_db(_run)
-    except JobNotFoundError:
-        return json_response(
-            start_response, "404 Not Found", {"error": "job_not_found"}, method=ctx.method
-        )
+    except JobNotFoundError as exc:
+        return error_response("jobs.cancel", exc, start_response, method=ctx.method)
     except JobQueueError as exc:
-        return json_response(
-            start_response,
-            "409 Conflict",
-            {"error": "job_not_cancellable", "detail": str(exc)},
-            method=ctx.method,
-        )
+        return error_response("jobs.cancel", exc, start_response, method=ctx.method)
     return json_response(
         start_response, "200 OK", {"job": job_payload(record)}, method=ctx.method
     )

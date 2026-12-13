@@ -10,6 +10,7 @@ the billing-then-generation discipline in ``bot.py`` easy to follow.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 from collections import Counter
 import json
@@ -450,7 +451,7 @@ def anchor_items(
     return anchored
 
 
-class GenerationShortfallError(RuntimeError):
+class GenerationShortfallError(GamasError, RuntimeError):
     """A model answered, but with too few valid items to save (B4 minimums).
 
     Carries the counts so the caller can tell the user *why* the generation was

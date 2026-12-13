@@ -13,6 +13,7 @@ directory instead of pretending the worker disappeared with the parent.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import asyncio
 import json
@@ -47,7 +48,7 @@ WORKER_MODULE = "gamas.media_worker"
 CHECK_TIMEOUT_SECONDS = 60
 
 
-class MediaToolError(RuntimeError):
+class MediaToolError(GamasError, RuntimeError):
     pass
 
 

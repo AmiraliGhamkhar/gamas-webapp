@@ -8,6 +8,7 @@ uses python-pptx only for the slide/notes text.
 """
 
 from __future__ import annotations
+from .errors import GamasError
 
 import asyncio
 import logging
@@ -88,7 +89,7 @@ MAX_ZIP_MEMBER_NAME_BYTES = 4096
 MAX_ZIP_CENTRAL_DIRECTORY_BYTES = 32 * 1024 * 1024
 
 
-class PresentationError(RuntimeError):
+class PresentationError(GamasError, RuntimeError):
     """Raised for decks the bot cannot or should not process."""
 
 
