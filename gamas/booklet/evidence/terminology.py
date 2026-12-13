@@ -52,6 +52,47 @@ def _term_is_in_notes(
         return True
     return signal.kind == "term" and _term_matches_text(signal.value, notes_text)
 
+def _payload_equivalent_fields(payload: dict) -> set[str]:
+    """Collect the Latin tokens placed in equivalence positions of a payload."""
+    allowed: set[str] = set()
+    for section in payload.get("sections") or ():
+        if not isinstance(section, dict):
+            continue
+        for definition in section.get("definitions") or ():
+            if isinstance(definition, dict):
+                _collect_tokens(definition.get("term_en"), allowed)
+                _collect_tokens(definition.get("term"), allowed)
+        for table in section.get("tables") or ():
+            _collect_table(table, allowed)
+        _collect_table(section.get("table"), allowed)
+        for field_name in ("examples", "formulas"):
+            for item in section.get(field_name) or ():
+                _collect_tokens(item, allowed)
+    for entry in payload.get("glossary") or ():
+        if isinstance(entry, dict):
+            _collect_tokens(entry.get("term"), allowed)
+    return allowed
+
+
+def _paren_equivalent_tokens(payload: object, allowed: set[str]) -> None:
+    """Collect short parenthetical expansions from every payload string."""
+    for text in _payload_strings(payload):
+        for match in _EQUIVALENCE_PAREN.finditer(text):
+            if _is_equivalence_paren(match.group(1)):
+                _collect_tokens(match.group(1), allowed)
+
+
+def _source_equivalent_tokens(
+    source: str, source_index: SourceEvidenceIndex | None
+) -> frozenset[str]:
+    """Tokens the source itself allows as standard equivalents."""
+    if source_index is not None:
+        return frozenset(source_index.standard_equivalent_tokens)
+    if source:
+        return frozenset(build_source_index(source).standard_equivalent_tokens)
+    return frozenset()
+
+
 def _equivalent_additions(
     notes: object,
     source: str = "",
@@ -70,35 +111,8 @@ def _equivalent_additions(
     """
     allowed: set[str] = set()
     payload = _payload_of(notes)
-    if not isinstance(payload, dict):
-        for text in _payload_strings(payload):
-            for match in _EQUIVALENCE_PAREN.finditer(text):
-                if _is_equivalence_paren(match.group(1)):
-                    _collect_tokens(match.group(1), allowed)
-        return frozenset(allowed)
-
-    for section in payload.get("sections") or ():
-        if not isinstance(section, dict):
-            continue
-        for definition in section.get("definitions") or ():
-            if isinstance(definition, dict):
-                _collect_tokens(definition.get("term_en"), allowed)
-                _collect_tokens(definition.get("term"), allowed)
-        for table in section.get("tables") or ():
-            _collect_table(table, allowed)
-        _collect_table(section.get("table"), allowed)
-        for field_name in ("examples", "formulas"):
-            for item in section.get(field_name) or ():
-                _collect_tokens(item, allowed)
-    for entry in payload.get("glossary") or ():
-        if isinstance(entry, dict):
-            _collect_tokens(entry.get("term"), allowed)
-    for text in _payload_strings(payload):
-        for match in _EQUIVALENCE_PAREN.finditer(text):
-            if _is_equivalence_paren(match.group(1)):
-                _collect_tokens(match.group(1), allowed)
-    if source_index is not None:
-        allowed.update(source_index.standard_equivalent_tokens)
-    elif source:
-        allowed.update(build_source_index(source).standard_equivalent_tokens)
+    if isinstance(payload, dict):
+        allowed.update(_payload_equivalent_fields(payload))
+    _paren_equivalent_tokens(payload, allowed)
+    allowed.update(_source_equivalent_tokens(source, source_index))
     return frozenset(allowed)

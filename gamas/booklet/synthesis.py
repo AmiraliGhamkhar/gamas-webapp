@@ -126,10 +126,13 @@ def _pair_conflicts(notes: n.StructuredNotes, entries: Sequence[_Entry]) -> set[
             for left, right in [conflict.identifiers] if left in handles and right in handles and handles[left] != handles[right]}
 
 
-def _apply(
-    payload: object, basis: n.StructuredNotes, entries: list[_Entry], plan: ContentPlan,
-    *, level: str, chapter_highlights: bool, conflicts: set[tuple[str, str]],
-) -> tuple[list[_Entry], str]:
+_ALLOWED_EDIT_KEYS = frozenset(
+    {"title", "order", "headings", "links", "summaries", "comparisons", "deduplicate"}
+)
+
+
+def _allowed_edits(level: str, chapter_highlights: bool) -> set[str]:
+    """Return the edit kinds permitted at ``level``."""
     allowed = {"order", "headings", "links"}
     if level in {"whole", "final"}:
         allowed.add("title")
@@ -137,78 +140,141 @@ def _apply(
         allowed.update(("summaries", "comparisons", "deduplicate"))
     if chapter_highlights:
         allowed.add("summaries")
+    return allowed
+
+
+def _normalize_payload(payload: object, allowed: set[str]) -> dict:
+    """Validate the response envelope and drop wire-level ``None`` properties."""
     # Strict OpenAI-compatible schema normalization requires the optional
     # properties on the wire with null for omitted edits.
-    if not isinstance(payload, dict) or set(payload) - {"title", "order", "headings", "links", "summaries", "comparisons", "deduplicate"}:
+    if not isinstance(payload, dict) or set(payload) - _ALLOWED_EDIT_KEYS:
         raise ValueError("synthesis must return edits, not a replacement booklet")
     payload = {key: value for key, value in payload.items() if value is not None}
     if set(payload) - allowed:
         raise ValueError("edit is not supported at this stage")
-    by_id = {entry.id: entry for entry in entries}
+    return payload
 
-    def target(value: object) -> str:
-        if not isinstance(value, str) or value not in by_id:
-            raise ValueError("unknown synthesis section ID")
-        return value
 
+def _target(by_id: dict[str, _Entry], value: object) -> str:
+    """Resolve an edit reference to a known section handle."""
+    if not isinstance(value, str) or value not in by_id:
+        raise ValueError("unknown synthesis section ID")
+    return value
+
+
+def _resolve_order(
+    payload: dict, by_id: dict[str, _Entry], plan: ContentPlan
+) -> list[_Entry]:
+    """Resolve the requested section order, or the current one."""
     order = list(by_id)
-    if "order" in payload:
-        raw = payload["order"]
-        if not isinstance(raw, list) or len(raw) != len(by_id):
-            raise ValueError("order must be a complete permutation")
-        order = [target(value) for value in raw]
-        if (len(set(order)) != len(by_id) or not _order_ok([by_id[key] for key in order], plan)
-                or not _preserves_topic_sequence(entries, [by_id[key] for key in order])):
-            raise ValueError("invalid order or plan dependency")
-    originals = dict(by_id)
-    title = basis.title
-    if "title" in payload:
-        titles = [basis.title, n._literal_continuation_title(basis.title)] if basis.title else [entry.section.heading for entry in entries]
-        title = _label(payload["title"], titles)
+    if "order" not in payload:
+        return [by_id[key] for key in order]
+    raw = payload["order"]
+    if not isinstance(raw, list) or len(raw) != len(by_id):
+        raise ValueError("order must be a complete permutation")
+    order = [_target(by_id, value) for value in raw]
+    if (
+        len(set(order)) != len(by_id)
+        or not _order_ok([by_id[key] for key in order], plan)
+        or not _preserves_topic_sequence(list(by_id.values()), [by_id[key] for key in order])
+    ):
+        raise ValueError("invalid order or plan dependency")
+    return [by_id[key] for key in order]
+
+
+def _apply_title(payload: dict, basis: n.StructuredNotes, entries: list[_Entry]) -> str:
+    """Resolve the booklet title edit, if any."""
+    if "title" not in payload:
+        return basis.title
+    titles = (
+        [basis.title, n._literal_continuation_title(basis.title)]
+        if basis.title
+        else [entry.section.heading for entry in entries]
+    )
+    return _label(payload["title"], titles)
+
+
+def _apply_headings(payload: dict, by_id: dict[str, _Entry]) -> None:
+    """Apply heading relabels in place."""
     seen: set[str] = set()
     for row in _list(payload, "headings"):
         if not isinstance(row, dict) or set(row) != {"id", "heading"}:
             raise ValueError("invalid heading edit")
-        key = target(row["id"])
+        key = _target(by_id, row["id"])
         entry = by_id[key]
         if key in seen:
             raise ValueError("duplicate heading edit")
         seen.add(key)
-        label = _label(row["heading"], [entry.section.heading, n._literal_continuation_title(entry.section.heading)])
+        label = _label(
+            row["heading"],
+            [entry.section.heading, n._literal_continuation_title(entry.section.heading)],
+        )
         by_id[key] = replace(entry, section=replace(entry.section, heading=label))
 
+
+def _apply_deduplicate(payload: dict, by_id: dict[str, _Entry]) -> None:
+    """Drop exact repetitions from the requested fields."""
     for row in _list(payload, "deduplicate"):
-        if not isinstance(row, dict) or set(row) != {"id", "field"} or row["field"] not in ("paragraphs", "bullets"):
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"id", "field"}
+            or row["field"] not in ("paragraphs", "bullets")
+        ):
             raise ValueError("exact repetition edit only supports paragraphs and bullets")
-        key = target(row["id"])
+        key = _target(by_id, row["id"])
         entry = by_id[key]
         section = entry.section
-        edited = (replace(section, paragraphs=tuple(dict.fromkeys(section.paragraphs)))
-                  if row["field"] == "paragraphs" else replace(section, bullets=tuple(dict.fromkeys(section.bullets))))
+        edited = (
+            replace(section, paragraphs=tuple(dict.fromkeys(section.paragraphs)))
+            if row["field"] == "paragraphs"
+            else replace(section, bullets=tuple(dict.fromkeys(section.bullets)))
+        )
         by_id[key] = replace(entry, section=edited)
 
-    def quote(key: str, value: object) -> str:
-        section = originals[key].section
-        permitted = {_chapter_highlight(section)} if chapter_highlights else _quotes(section)
-        if not isinstance(value, str) or not 1 <= len(value) <= _MAX_QUOTE_CHARS or value not in permitted:
+
+@dataclass(slots=True)
+class _QuoteScope:
+    """Quoting rules shared by summary and comparison edits."""
+
+    originals: dict[str, _Entry]
+    chapter_highlights: bool
+
+    def quote(self, key: str, value: object) -> str:
+        section = self.originals[key].section
+        permitted = {_chapter_highlight(section)} if self.chapter_highlights else _quotes(section)
+        if (
+            not isinstance(value, str)
+            or not 1 <= len(value) <= _MAX_QUOTE_CHARS
+            or value not in permitted
+        ):
             raise ValueError("summary or comparison must quote a complete input item")
         return value
 
+
+def _apply_summaries(payload: dict, by_id: dict[str, _Entry], quotes: _QuoteScope) -> None:
+    """Append quoted highlights to the section's key points."""
     for row in _list(payload, "summaries"):
         if not isinstance(row, dict) or set(row) != {"id", "quotes"}:
             raise ValueError("invalid summary edit")
-        key = target(row["id"])
+        key = _target(by_id, row["id"])
         raw = row["quotes"]
         if not isinstance(raw, list) or not 1 <= len(raw) <= 3:
             raise ValueError("invalid summary excerpt count")
         entry = by_id[key]
-        points = tuple(dict.fromkeys((*entry.section.key_points, *(quote(key, text) for text in raw))))
+        points = tuple(
+            dict.fromkeys((*entry.section.key_points, *(quotes.quote(key, text) for text in raw)))
+        )
         by_id[key] = replace(entry, section=replace(entry.section, key_points=points))
 
+
+def _apply_links(
+    payload: dict, by_id: dict[str, _Entry], conflicts: set[tuple[str, str]]
+) -> None:
+    """Apply structural links between sections."""
     for row in _list(payload, "links"):
         if not isinstance(row, dict) or set(row) != {"from_id", "to_id", "kind"}:
             raise ValueError("invalid structural link")
-        start, end = target(row["from_id"]), target(row["to_id"])
+        start, end = _target(by_id, row["from_id"]), _target(by_id, row["to_id"])
         kind = row["kind"]
         if start == end or kind not in ("related", "transition", "potential_conflict"):
             raise ValueError("invalid link relation")
@@ -217,40 +283,84 @@ def _apply(
         entry = by_id[start]
         by_id[start] = replace(entry, links=tuple(dict.fromkeys((*entry.links, (end, kind)))))
 
+
+def _comparison_table(
+    key: str,
+    raw: list,
+    *,
+    by_id: dict[str, _Entry],
+    quotes: _QuoteScope,
+) -> tuple[n.NoteTable, tuple[str, ...], tuple[str, ...]]:
+    """Build the comparison table plus the peer provenance it accumulated."""
+    entry = by_id[key]
+    cells: list[list[str]] = []
+    offsets = list(entry.section.source_block_ids)
+    locators = list(entry.section.source_locators)
+    seen = set()
+    for cell in raw:
+        if not isinstance(cell, dict) or set(cell) != {"id", "quote"}:
+            raise ValueError("invalid comparison row")
+        linked = _target(by_id, cell["id"])
+        if linked in seen:
+            raise ValueError("comparison repeats a section")
+        seen.add(linked)
+        peer = quotes.originals[linked].section
+        # A cross-section quote must not lose its owning source refs.
+        offsets.extend(peer.source_block_ids)
+        locators.extend(peer.source_locators)
+        cells.append([by_id[linked].section.heading, quotes.quote(linked, cell["quote"])])
+    if key not in seen or len(set(locators)) > n.MAX_SOURCE_LOCATORS_PER_SECTION:
+        raise ValueError("comparison provenance exceeds the section contract")
+    table = n.NoteTable(["موضوع", "گزارهٔ موجود"], cells, "مقایسهٔ گزاره‌های جزوه")
+    return table, tuple(dict.fromkeys(offsets)), tuple(dict.fromkeys(locators))
+
+
+def _apply_comparisons(payload: dict, by_id: dict[str, _Entry], quotes: _QuoteScope) -> None:
+    """Attach a comparison table and the peers' provenance to a section."""
     for row in _list(payload, "comparisons"):
         if not isinstance(row, dict) or set(row) != {"id", "rows"}:
             raise ValueError("invalid comparison edit")
-        key = target(row["id"])
+        key = _target(by_id, row["id"])
         raw = row["rows"]
         if not isinstance(raw, list) or not 2 <= len(raw) <= 6:
             raise ValueError("invalid comparison row count")
+        table, offsets, locators = _comparison_table(
+            key, raw, by_id=by_id, quotes=quotes
+        )
         entry = by_id[key]
-        cells: list[list[str]] = []
-        offsets = list(entry.section.source_block_ids)
-        locators = list(entry.section.source_locators)
-        seen = set()
-        for cell in raw:
-            if not isinstance(cell, dict) or set(cell) != {"id", "quote"}:
-                raise ValueError("invalid comparison row")
-            linked = target(cell["id"])
-            if linked in seen:
-                raise ValueError("comparison repeats a section")
-            seen.add(linked)
-            peer = originals[linked].section
-            # A cross-section quote must not lose its owning source refs.
-            offsets.extend(peer.source_block_ids)
-            locators.extend(peer.source_locators)
-            cells.append([by_id[linked].section.heading, quote(linked, cell["quote"])])
-        if key not in seen or len(set(locators)) > n.MAX_SOURCE_LOCATORS_PER_SECTION:
-            raise ValueError("comparison provenance exceeds the section contract")
-        table = n.NoteTable(["موضوع", "گزارهٔ موجود"], cells, "مقایسهٔ گزاره‌های جزوه")
         tables = entry.section.all_tables
         if table not in tables:
             tables = (*tables, table)
         primary, extra = tables[0], tables[1:]
-        by_id[key] = replace(entry, section=replace(entry.section, table=primary, tables=extra,
-            source_block_ids=tuple(dict.fromkeys(offsets)), source_locators=tuple(dict.fromkeys(locators))))
-    return [by_id[key] for key in order], title
+        by_id[key] = replace(
+            entry,
+            section=replace(
+                entry.section,
+                table=primary,
+                tables=extra,
+                source_block_ids=offsets,
+                source_locators=locators,
+            ),
+        )
+
+
+def _apply(
+    payload: object, basis: n.StructuredNotes, entries: list[_Entry], plan: ContentPlan,
+    *, level: str, chapter_highlights: bool, conflicts: set[tuple[str, str]],
+) -> tuple[list[_Entry], str]:
+    allowed = _allowed_edits(level, chapter_highlights)
+    payload = _normalize_payload(payload, allowed)
+    by_id = {entry.id: entry for entry in entries}
+    order = _resolve_order(payload, by_id, plan)
+    originals = dict(by_id)
+    title = _apply_title(payload, basis, entries)
+    _apply_headings(payload, by_id)
+    _apply_deduplicate(payload, by_id)
+    quotes = _QuoteScope(originals, chapter_highlights)
+    _apply_summaries(payload, by_id, quotes)
+    _apply_links(payload, by_id, conflicts)
+    _apply_comparisons(payload, by_id, quotes)
+    return [by_id[entry.id] for entry in order], title
 
 
 def _split_point(entries: list[_Entry]) -> int:
@@ -438,6 +548,79 @@ def _candidate(basis: n.StructuredNotes, entries: list[_Entry], title: str, reco
     return candidate
 
 
+async def _whole_edit(editor: "_Editor", entries: list[_Entry]) -> tuple[str, tuple[list[_Entry], str] | None]:
+    """Attempt the single whole-body edit request.
+
+    Returns ``("whole", edited)`` when the model returned an edit, ``("keep",
+    None)`` when a whole-body request returned nothing (the baseline must stay),
+    ``("groups", None)`` when that request would not fit the budget, and
+    ``("overflow", None)`` when the body has to be edited in groups instead.
+    """
+    if len(editor.message(entries, "whole")) > editor.budget:
+        return "groups", None
+    try:
+        edited = await editor.request(entries, "whole")
+    except (LLMContextOverflowError, LLMOutputBudgetError) as exc:
+        logger.info("synthesis whole overflow reason=%s; falling back to whole-section groups", type(exc).__name__)
+        return "overflow", None
+    return ("keep", None) if edited is None else ("whole", edited)
+
+
+async def _body_edits(editor: "_Editor", entries: list[_Entry], plan: ContentPlan, *, split: bool) -> list[_Entry]:
+    """Apply body edits in groups and restore the deterministic section order."""
+    cut = _split_point(entries) if split and len(entries) > 1 else 0
+    groups = ([entries[:cut], entries[cut:]] if cut else []) if split else editor.groups(entries)
+    original_order = [entry.id for entry in entries]
+    if not groups:
+        # A single overflowed body cannot be cut in the editing stage. A
+        # final outline may still rename it, but the original body stays whole.
+        editor.rejected = True
+        return entries
+    edited_groups = await asyncio.gather(*(editor.group(group) for group in groups))
+    merged = [entry for group in edited_groups for entry in group]
+    if _order_ok(merged, plan):
+        return merged
+    by_id = {entry.id: entry for entry in merged}
+    return [by_id[key] for key in original_order]
+
+
+async def _outline_level(
+    editor: "_Editor", group: list[_Entry], level: str, fallback_title: str
+) -> tuple[list[_Entry], str]:
+    """One outline level; overflow drops the recap menu, then keeps the order."""
+    try:
+        return await editor.request(group, level) or (group, fallback_title)
+    except (LLMContextOverflowError, LLMOutputBudgetError) as exc:
+        if level == "chapter" and len(editor.message(group, level, highlights=True)) <= editor.budget:
+            # Retry on the complete manifest without the optional recap menu.
+            try:
+                return await editor.request(group, level, include_highlights=False) or (group, fallback_title)
+            except (LLMContextOverflowError, LLMOutputBudgetError):
+                pass
+        editor.rejected = True
+        logger.info("synthesis kept outline level=%s reason=%s sections=%d", level, type(exc).__name__, len(group))
+        return group, fallback_title
+
+
+async def _outline_entries(
+    editor: "_Editor", entries: list[_Entry], basis: n.StructuredNotes
+) -> tuple[list[_Entry], str]:
+    """Chapter/global levels see an explicit, complete ID manifest.
+
+    Each chapter is an independent request over its own sections, so they run
+    in one gather, bounded by the shared provider semaphore; ``editor.request``
+    assigns request IDs synchronously before its first await, which keeps the
+    reserved final-outline budget deterministic. Booklet order is restored from
+    the input sequence, never from completion order.
+    """
+    chapter_groups = [list(iterator) for _, iterator in groupby(entries, key=lambda item: item.chapter)]
+    outcomes = await asyncio.gather(
+        *(_outline_level(editor, group, "chapter", basis.title) for group in chapter_groups)
+    )
+    chapters = [entry for group, _ in outcomes for entry in group]
+    return await _outline_level(editor, chapters, "final", basis.title)
+
+
 async def synthesize_booklet(
     sections: n.StructuredNotes | Sequence[n.NoteSection], plan: ContentPlan,
     document: NormalizedDocument, router: n.SectionWriter,
@@ -456,54 +639,12 @@ async def synthesize_booklet(
         return basis  # never lose an unresolved original section
     budget = n.effective_compile_max_chars(router.settings, mode=router.mode)
     editor = _Editor(basis, plan, router, budget)
-    if len(editor.message(entries, "whole")) <= budget:
-        try:
-            edited = await editor.request(entries, "whole")
-        except (LLMContextOverflowError, LLMOutputBudgetError) as exc:
-            logger.info("synthesis whole overflow reason=%s; falling back to whole-section groups", type(exc).__name__)
-        else:
-            if edited is None:
-                return replace(basis, quality_state=n.QUALITY_RECOVERED)
-            return _candidate(basis, *edited, False, document, router)
-        cut = _split_point(entries) if len(entries) > 1 else 0
-        groups = [entries[:cut], entries[cut:]] if cut else []
-    else:
-        groups = editor.groups(entries)
-    original_order = [entry.id for entry in entries]
-    if not groups:
-        # A single overflowed body cannot be cut in the editing stage. A
-        # final outline may still rename it, but the original body stays whole.
-        editor.rejected = True
-    else:
-        edited_groups = await asyncio.gather(*(editor.group(group) for group in groups))
-        entries = [entry for group in edited_groups for entry in group]
-        if not _order_ok(entries, plan):
-            by_id = {entry.id: entry for entry in entries}
-            entries = [by_id[key] for key in original_order]
-
-    async def outline(group: list[_Entry], level: str) -> tuple[list[_Entry], str]:
-        try:
-            return await editor.request(group, level) or (group, basis.title)
-        except (LLMContextOverflowError, LLMOutputBudgetError) as exc:
-            if level == "chapter" and len(editor.message(group, level, highlights=True)) <= editor.budget:
-                # Retry on the complete manifest without the optional recap menu.
-                try:
-                    return await editor.request(group, level, include_highlights=False) or (group, basis.title)
-                except (LLMContextOverflowError, LLMOutputBudgetError):
-                    pass
-            editor.rejected = True
-            logger.info("synthesis kept outline level=%s reason=%s sections=%d", level, type(exc).__name__, len(group))
-            return group, basis.title
-
-    # Chapter/global levels see an explicit, complete ID manifest rather than
-    # a silently shortened version of an over-budget booklet body. Each chapter
-    # is an independent request over its own sections, so they run in one
-    # gather, bounded by the shared provider semaphore; `editor.request`
-    # assigns the request IDs synchronously before its first await, which keeps
-    # the reserved final-outline budget deterministic. Booklet order is restored
-    # from the input sequence, never from completion order.
-    chapter_groups = [list(iterator) for _, iterator in groupby(entries, key=lambda item: item.chapter)]
-    outcomes = await asyncio.gather(*(outline(group, "chapter") for group in chapter_groups))
-    chapters = [entry for group, _ in outcomes for entry in group]
-    entries, title = await outline(chapters, "final")
+    status, edited = await _whole_edit(editor, entries)
+    if status == "keep":
+        return replace(basis, quality_state=n.QUALITY_RECOVERED)
+    if status == "whole":
+        assert edited is not None  # only the "whole" status carries an edit
+        return _candidate(basis, *edited, False, document, router)
+    entries = await _body_edits(editor, entries, plan, split=status == "overflow")
+    entries, title = await _outline_entries(editor, entries, basis)
     return _candidate(basis, entries, title, editor.rejected, document, router)

@@ -25,7 +25,7 @@ import logging
 import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -197,6 +197,62 @@ class VerificationAnswer:
         }
 
 
+def _failed_sections(notes: "StructuredNotes") -> list[dict[str, Any]]:
+    """Q5: describe every section generation failure."""
+    return [
+        {
+            "topic_id": getattr(f, "topic_id", None),
+            "source_range": (
+                getattr(f.source_range, "start_offset", None),
+                getattr(f.source_range, "end_offset", None),
+            ),
+            "error_type": getattr(f, "error_type", None),
+            "recovered": getattr(f, "recovered", None),
+        }
+        for f in (getattr(notes, "failed_sections", ()) or ())
+    ]
+
+
+def _repaired_sections(notes: "StructuredNotes", report: "VerificationReport") -> list[str]:
+    """Q6: which sections were repaired.
+
+    Prefer explicit succeeded repair attempts recorded on the report, falling
+    back to booklet-level REPAIRED state and downgraded repairable issues for
+    legacy reports.
+    """
+    repaired: list[str] = []
+    for target_id in getattr(report, "repaired_targets", ()) or ():
+        if target_id not in repaired:
+            repaired.append(target_id)
+    if not repaired and getattr(notes, "quality_state", None) == "REPAIRED":
+        repaired.append("<booklet>")
+    for issue in report.issues:
+        if issue.code in REPAIRABLE_ISSUE_CODES and issue.severity not in ("critical", "high"):
+            if issue.section_id and issue.section_id not in repaired:
+                repaired.append(issue.section_id)
+    return repaired
+
+
+def _answer_summary(
+    passed: bool, coverage: CoverageSummary, failed: Sequence[dict[str, Any]], repaired: Sequence[str],
+    completeness: BookletCompleteness | None,
+) -> str:
+    """The one-line verdict used for telemetry and logging."""
+    summary = ("PASS" if passed else "FAIL") + (
+        f" coverage={'complete' if coverage.complete else 'incomplete'}"
+        f" missing={coverage.missing_length}"
+        f" failed_sections={len(failed)} repaired_sections={len(repaired)}"
+    )
+    if completeness is not None:
+        summary += (
+            f" semantic={'complete' if completeness.semantic.complete else 'incomplete'}"
+            f" missing_topics={len(completeness.semantic.defects)}"
+            f" detail={'complete' if completeness.detail.complete else 'incomplete'}"
+            f" missing_details={len(completeness.detail.defects)}"
+        )
+    return summary
+
+
 def diagnose(
     notes: "StructuredNotes",
     document: "NormalizedDocument",
@@ -241,39 +297,8 @@ def diagnose(
     generated_topic_ids = {topic_id for topic_id in generated_ids if topic_id}
     all_planned = not missing_topics and planned_ids.issubset(generated_topic_ids)
 
-    # Q3: generated sections cover their assigned ranges -> every section has a
-    # valid, in-bounds source range and the union covers the source.
-    sections_cover = questions1
-
-    # Q5: which sections failed.
-    failures = getattr(notes, "failed_sections", ()) or ()
-    failed = [
-        {
-            "topic_id": getattr(f, "topic_id", None),
-            "source_range": (
-                getattr(f.source_range, "start_offset", None),
-                getattr(f.source_range, "end_offset", None),
-            ),
-            "error_type": getattr(f, "error_type", None),
-            "recovered": getattr(f, "recovered", None),
-        }
-        for f in failures
-    ]
-
-    # Q6: which sections were repaired -> prefer explicit succeeded repair
-    # attempts recorded on the report, falling back to booklet-level REPAIRED
-    # state and downgraded repairable issues for legacy reports.
-    repaired: list[str] = []
-    for target_id in getattr(report, "repaired_targets", ()) or ():
-        if target_id not in repaired:
-            repaired.append(target_id)
-    if not repaired and getattr(notes, "quality_state", None) == "REPAIRED":
-        repaired.append("<booklet>")
-    for issue in report.issues:
-        if issue.code in REPAIRABLE_ISSUE_CODES and issue.severity not in ("critical", "high"):
-            if issue.section_id and issue.section_id not in repaired:
-                repaired.append(issue.section_id)
-
+    failed = _failed_sections(notes)
+    repaired = _repaired_sections(notes, report)
     passed = bool(report.passed) and questions1
 
     # Semantic and detail coverage are measured independently of the range
@@ -287,25 +312,12 @@ def diagnose(
         else None
     )
 
-    summary = (
-        "PASS" if passed else "FAIL"
-    ) + (
-        f" coverage={'complete' if coverage.complete else 'incomplete'}"
-        f" missing={coverage.missing_length}"
-        f" failed_sections={len(failed)} repaired_sections={len(repaired)}"
-    )
-    if completeness is not None:
-        summary += (
-            f" semantic={'complete' if completeness.semantic.complete else 'incomplete'}"
-            f" missing_topics={len(completeness.semantic.defects)}"
-            f" detail={'complete' if completeness.detail.complete else 'incomplete'}"
-            f" missing_details={len(completeness.detail.defects)}"
-        )
-
     return VerificationAnswer(
         source_processed=questions1,
         all_planned_sections_generated=all_planned,
-        sections_cover_assigned_ranges=sections_cover,
+        # Q3: generated sections cover their assigned ranges -> every section has
+        # a valid, in-bounds source range and the union covers the source.
+        sections_cover_assigned_ranges=questions1,
         uncovered_ranges=[(g.start, g.end) for g in questions4],
         failed_sections=failed,
         repaired_sections=repaired,
@@ -313,7 +325,7 @@ def diagnose(
         coverage=coverage,
         report=report,
         completeness=completeness,
-        summary=summary,
+        summary=_answer_summary(passed, coverage, failed, repaired, completeness),
     )
 
 
@@ -687,87 +699,197 @@ def _scope_facts(text: str) -> _ScopeFacts:
     )
 
 
+@dataclass(slots=True)
+class _EvidenceScan:
+    """Shared facts and running tally for one section's evidence scan."""
+
+    section: n.NoteSection
+    index: int
+    scope: _Evidence
+    facts: _ScopeFacts
+    exact_table_fields: set[str]
+    strict: bool
+    result: list[_Finding]
+    checked: int = 0
+    passed: int = 0
+
+
+def _claim_is_direct(claim: str, field: str, scan: _EvidenceScan) -> bool:
+    """True when the claim is a verbatim quote of its own source evidence."""
+    return field in scan.exact_table_fields or _literal(claim) in scan.facts.literal_sentences
+
+
+def _signal_candidates(signal, claim: str, scan: _EvidenceScan) -> list:
+    """Source signals comparable to ``signal``: same template slot, else all."""
+    template, in_order = _number_template(claim)
+    in_order = tuple(in_order)
+    matches = scan.facts.templates.get(template, [])
+    parallel = [
+        sequence[position]
+        for sequence in matches
+        if len(sequence) == len(in_order)
+        for position, ordered in enumerate(in_order)
+        if ordered == signal and position < len(sequence)
+    ]
+    return parallel or sorted(scan.facts.source_signals, key=lambda sig: sig.label)
+
+
+def _has_contextual_support(claim: str, scan: _EvidenceScan) -> bool:
+    """True when some source sequence repeats the claim's value order exactly."""
+    template, in_order = _number_template(claim)
+    in_order = tuple(in_order)
+    return any(
+        len(sequence) == len(in_order)
+        and all(_matches(left, right) for left, right in zip(in_order, sequence, strict=True))
+        for sequence in scan.facts.templates.get(template, [])
+    )
+
+
+def _signal_supported(signal, relevant: list, scan: _EvidenceScan, *, high_risk: bool) -> bool:
+    """True when the evidence backs ``signal`` under strict or direct rules."""
+    if any(_matches(signal, source_signal) for source_signal in relevant):
+        return True
+    # Direct mode tolerates a bare word value that the source spells out.
+    return (
+        not scan.strict
+        and not signal.unit
+        and not _DATE.fullmatch(signal.value)
+        and not high_risk
+        and signal.value in scan.facts.source_word_values
+    )
+
+
+def _mismatch_code(signal, relevant: list) -> str:
+    """Classify an unsupported signal as unit, date or number mismatch."""
+    same_value = [sig for sig in relevant if sig.value == signal.value]
+    if same_value and any(sig.unit != signal.unit for sig in same_value):
+        return "unit_mismatch"
+    if _DATE.fullmatch(signal.value):
+        return "date_mismatch"
+    return "number_mismatch"
+
+
+def _signal_mismatch_finding(
+    signal, claim: str, field: str, scan: _EvidenceScan, relevant: list, *, high_risk: bool
+) -> _Finding:
+    """Build the finding for a stated value that the evidence does not back."""
+    code = _mismatch_code(signal, relevant)
+    is_hard = scan.strict or code == "unit_mismatch" or _is_measurement(signal) or high_risk
+    return _issue(
+        code, "critical" if is_hard else "medium",
+        "A stated measurement or date does not match the local source evidence.",
+        section=scan.section, index=scan.index, evidence=scan.scope, field=field,
+        assertion=claim, excerpt=scan.facts.sentence_index.closest(claim),
+    )
+
+
+def _semantic_finding(
+    claim: str, field: str, scan: _EvidenceScan, *, clinical: bool, numbers: bool
+) -> _Finding | None:
+    """Build the finding for an ambiguous claim that needs interpretation."""
+    closest = scan.facts.sentence_index.closest(claim)
+    if not closest or len(content_words(claim)) < 2:
+        return None
+    return _issue(
+        "semantic_unverified", "high" if clinical or numbers else "medium",
+        "A claim-to-source relationship requires interpretation (not verified by matching words).",
+        section=scan.section, index=scan.index, evidence=scan.scope, field=field,
+        assertion=claim, excerpt=closest,
+    )
+
+
+def _table_findings(scan: _EvidenceScan, text: str) -> list[_Finding]:
+    """Flag tables whose cells the section evidence cannot support."""
+    findings: list[_Finding] = []
+    for position, table in enumerate(scan.section.all_tables):
+        field = f"tables[{position}]"
+        verdict = validate_table(table, text)
+        if verdict.accepted or any(item.field.startswith(field) for item in scan.result):
+            continue
+        findings.append(_issue(
+            "unsupported_table", "critical" if verdict.numeric_failed else "medium",
+            "A table contains values or cells without sufficient source evidence.",
+            section=scan.section, index=scan.index, evidence=scan.scope, field=field,
+        ))
+    return findings
+
+
+def _scan_signals(claim: str, field: str, scan: _EvidenceScan) -> None:
+    """Check every stated number/date in a claim against the evidence."""
+    for signal in sorted(_signals(claim), key=lambda sig: sig.label):
+        high_risk = classify_claim_risk(claim) == "high"
+        scan.checked += 1
+        relevant = _signal_candidates(signal, claim, scan)
+        if _signal_supported(signal, relevant, scan, high_risk=high_risk):
+            scan.passed += 1
+            continue
+        scan.result.append(_signal_mismatch_finding(
+            signal, claim, field, scan, relevant, high_risk=high_risk
+        ))
+
+
+def _needs_semantic(claim: str, field: str) -> tuple[bool, bool]:
+    """Return (clinical, technical) risk flags that route a claim to the model."""
+    numbers = bool(_signals(claim))
+    clinical = classify_claim_risk(claim) == "high" and bool(numbers or _CLINICAL_ACTION.search(claim))
+    technical = (
+        bool(numbers or _SEMANTIC_RELATION.search(claim))
+        or field.startswith(("definitions[", "steps["))
+    )
+    return clinical, technical
+
+
+def _already_flagged(claim: str, field: str, scan: _EvidenceScan) -> bool:
+    """True when this exact claim already produced a finding in this field."""
+    return any(issue.field == field and issue.assertion == claim for issue in scan.result)
+
+
+def _scan_claim(claim: str, field: str, scan: _EvidenceScan, *, semantic: bool) -> None:
+    """Check one claim against the evidence, recording findings and tallies."""
+    numbers = _signals(claim)
+    direct = _claim_is_direct(claim, field, scan)
+    if numbers and not direct:
+        _scan_signals(claim, field, scan)
+    elif direct:
+        scan.checked += 1
+        scan.passed += 1
+        return
+    contextual_support = _has_contextual_support(claim, scan) if numbers else False
+    # Exact text and deterministic failures do not need a provider.
+    clinical, technical = _needs_semantic(claim, field)
+    if not (semantic and not contextual_support and (clinical or technical)):
+        return
+    if _already_flagged(claim, field, scan):
+        return
+    finding = _semantic_finding(claim, field, scan, clinical=clinical, numbers=bool(numbers))
+    if finding is not None:
+        scan.checked += 1
+        scan.result.append(finding)
+
+
 def _section_evidence(section: n.NoteSection, index: int, scope: _Evidence, *, semantic: bool, deep_tables: bool,
                       strict: bool = True, memo: dict[str, _ScopeFacts] | None = None) -> tuple[list[_Finding], int, int]:
     """Hard signal checks are local; only ambiguous claims need reasoning."""
-    result: list[_Finding] = []
     text = n.instructional_source_text(scope.text)
     facts = memo.get(scope.text) if memo is not None else None
     if facts is None:
         facts = _scope_facts(text)
         if memo is not None:
             memo[scope.text] = facts
-    source_signals = facts.source_signals
-    source_word_values = facts.source_word_values
-    sentence_index = facts.sentence_index
-    literal_sentences = facts.literal_sentences
-    exact_table_fields = _verbatim_table_fields(section.all_tables, text)
-    templates = facts.templates
-    checked = passed = 0
+    scan = _EvidenceScan(
+        section=section, index=index, scope=scope, facts=facts,
+        exact_table_fields=_verbatim_table_fields(section.all_tables, text),
+        strict=strict, result=[],
+    )
     for field, item in _text_items(section):
         for claim in _sentences(item):
-            numbers = _signals(claim)
-            direct = field in exact_table_fields or _literal(claim) in literal_sentences
-            contextual_support = False
-            if numbers and not direct:
-                claim_high_risk = classify_claim_risk(claim) == "high"
-                template, in_order = _number_template(claim)
-                matches = templates.get(template, [])
-                contextual_support = any(len(seq) == len(in_order) and all(_matches(left, right)
-                                         for left, right in zip(in_order, seq, strict=True)) for seq in matches)
-                for signal in sorted(numbers, key=lambda sig: sig.label):
-                    checked += 1
-                    parallel = [seq[pos] for seq in matches for pos, sig in enumerate(in_order)
-                                if sig == signal and pos < len(seq)]
-                    relevant = parallel or sorted(source_signals, key=lambda sig: sig.label)
-                    if any(_matches(signal, source_signal) for source_signal in relevant):
-                        passed += 1
-                        continue
-                    if (
-                        not strict
-                        and not signal.unit
-                        and not _DATE.fullmatch(signal.value)
-                        and not claim_high_risk
-                        and signal.value in source_word_values
-                    ):
-                        passed += 1
-                        continue
-                    same_value = [sig for sig in relevant if sig.value == signal.value]
-                    if same_value and any(sig.unit != signal.unit for sig in same_value):
-                        code = "unit_mismatch"
-                    elif _DATE.fullmatch(signal.value):
-                        code = "date_mismatch"
-                    else:
-                        code = "number_mismatch"
-                    is_hard = strict or code == "unit_mismatch" or _is_measurement(signal) or claim_high_risk
-                    severity = "critical" if is_hard else "medium"
-                    result.append(_issue(code, severity, "A stated measurement or date does not match the local source evidence.",
-                                         section=section, index=index, evidence=scope, field=field, assertion=claim,
-                                         excerpt=sentence_index.closest(claim)))
-            elif direct:
-                checked += 1
-                passed += 1
-            # Exact text and deterministic failures do not need a provider.
-            clinical = classify_claim_risk(claim) == "high" and bool(numbers or _CLINICAL_ACTION.search(claim))
-            technical = bool(numbers or _SEMANTIC_RELATION.search(claim)) or field.startswith(("definitions[", "steps["))
-            if (semantic and not direct and not contextual_support and (clinical or technical)
-                    and not any(issue.field == field and issue.assertion == claim for issue in result)):
-                closest = sentence_index.closest(claim)
-                if closest and len(content_words(claim)) >= 2:
-                    checked += 1
-                    result.append(_issue("semantic_unverified", "high" if clinical or numbers else "medium",
-                                         "A claim-to-source relationship requires interpretation (not verified by matching words).",
-                                         section=section, index=index, evidence=scope, field=field, assertion=claim,
-                                         excerpt=closest))
+            _scan_claim(claim, field, scan, semantic=semantic)
     if deep_tables:
-        for i, table in enumerate(section.all_tables):
-            verdict = validate_table(table, text)
-            if not verdict.accepted and not any(f.field.startswith(f"tables[{i}]") for f in result):
-                checked += 1
-                result.append(_issue("unsupported_table", "critical" if verdict.numeric_failed else "medium",
-                                     "A table contains values or cells without sufficient source evidence.", section=section,
-                                     index=index, evidence=scope, field=f"tables[{i}]"))
-    return result, checked, passed
+        table_findings = _table_findings(scan, text)
+        scan.checked += len(table_findings)
+        scan.result.extend(table_findings)
+    return scan.result, scan.checked, scan.passed
+
 
 
 def _present_dimensions(sections: Sequence[n.NoteSection]) -> tuple[set[str], str]:
@@ -787,86 +909,169 @@ def _present_dimensions(sections: Sequence[n.NoteSection]) -> tuple[set[str], st
     return present, text
 
 
-def _inspect(notes: n.StructuredNotes, source: _Source, *, strict: bool = True,
-             semantic: bool = True, measure: bool = True) -> _Check:
-    _, audit = n.gate_notes(notes, source.text, strict=False)
-    findings: list[_Finding] = []
-    structural_total = structural_good = 0
-    evidence_total = evidence_good = 0
-    coverage_total = coverage_good = 0
+@dataclass(slots=True)
+class _AuditState:
+    """Accumulator shared by the verification passes."""
 
-    def structural(ok: bool, finding: _Finding) -> None:
-        nonlocal structural_total, structural_good
-        structural_total += 1
-        structural_good += ok
+    findings: list[_Finding]
+    structural_total: int = 0
+    structural_good: int = 0
+    evidence_total: int = 0
+    evidence_good: int = 0
+    coverage_total: int = 0
+    coverage_good: int = 0
+
+    def structural(self, ok: bool, finding: _Finding) -> None:
+        self.structural_total += 1
+        self.structural_good += ok
         if not ok:
-            findings.append(finding)
+            self.findings.append(finding)
 
-    structural(bool(notes.title.strip()) and normalize_for_compare(notes.title) not in n._GENERIC_BOOKLET_TITLES,
-               _issue("missing_title", "high", "Booklet title is empty or a placeholder."))
-    structural(bool(notes.sections), _issue("empty_booklet", "critical", "Booklet has no sections."))
-    structural(any(item.strip() for item in notes.final_review), _issue("missing_final_review", "medium", "Final review is empty."))
+
+@dataclass(slots=True)
+class _SectionAudit:
+    """Booklet-wide facts collected while auditing individual sections."""
+
+    state: _AuditState
+    topics: dict[str, list[tuple[int, n.NoteSection]]]
+    scope_facts: dict[str, _ScopeFacts]
+    seen_content: set[tuple]
+    section_ids: set[str]
+    aliases: dict[tuple[str, str], str]
+
+
+def _booklet_structure_findings(notes: n.StructuredNotes, state: _AuditState) -> None:
+    """Check booklet-level structural invariants."""
+    state.structural(
+        bool(notes.title.strip()) and normalize_for_compare(notes.title) not in n._GENERIC_BOOKLET_TITLES,
+        _issue("missing_title", "high", "Booklet title is empty or a placeholder."),
+    )
+    state.structural(bool(notes.sections), _issue("empty_booklet", "critical", "Booklet has no sections."))
+    state.structural(any(item.strip() for item in notes.final_review),
+                     _issue("missing_final_review", "medium", "Final review is empty."))
     for violation in n.booklet_output_violations(notes):
-        structural(False, _issue(violation, "high", "Booklet contains source metadata instead of instructional structure."))
-    scope_facts: dict[str, _ScopeFacts] = {}
-    topics: dict[str, list[tuple[int, n.NoteSection]]] = defaultdict(list)
-    seen_content: set[tuple] = set()
-    section_ids: set[str] = set()
-    aliases: dict[tuple[str, str], str] = {}
-    for index, section in enumerate(notes.sections):
-        scope = source.scope(section)
+        state.structural(
+            False,
+            _issue(violation, "high", "Booklet contains source metadata instead of instructional structure."),
+        )
 
-        def here(code: str, severity: str, desc: str, field: str = "", *, section=section, index=index, scope=scope) -> _Finding:
-            return _issue(code, severity, desc, section=section, index=index, field=field, evidence=scope)
 
-        has_content = bool(n.section_plain_text(replace(section, heading="")).strip())
-        structural(bool(section.heading.strip()), here("empty_heading", "medium", "Section heading is empty.", "heading"))
-        structural(has_content, here("empty_section", "high", "Section has no educational content."))
-        structural(not any(not value.strip() for field in _TEXT_FIELDS for value in getattr(section, field)),
-                   here("empty_field", "low", "A supplied content item is blank."))
-        structural(all(len(set(getattr(section, field))) == len(getattr(section, field))
-                       for field in ("paragraphs", "bullets")),
-                   here("duplicate_content", "low", "An educational item is repeated verbatim within a section."))
-        structural(all(all(len(row) == len(table.headers) for row in table.rows) and table.headers and table.rows
-                       for table in section.all_tables), here("invalid_table_shape", "medium", "Table rows do not match their columns."))
-        topic = source.topics.get(section.topic_id)
-        if has_content:
-            if topic:
-                topics[topic.id].append((index, section))
-            if section.source_block_ids:
-                sec_blocks = set(section.source_block_ids)
-                for candidate_topic in source.topics.values():
-                    if candidate_topic.id != section.topic_id and (sec_blocks & set(candidate_topic.unit_ids)):
-                        topics[candidate_topic.id].append((index, section))
-        bad_refs = (any(ref not in source.blocks for ref in section.source_block_ids)
-                    or bool(section.topic_id and (topic is None or not section.source_block_ids))
-                    or bool(topic and section.parent_topic_id != topic.parent_id)
-                    or bool(topic and section.source_block_ids and not (set(section.source_block_ids) & set(topic.unit_ids)))
-                    or any(not source.valid_locator(locator, scope) for locator in section.source_locators))
-        structural(not bad_refs, here("broken_reference", "high", "A source or hierarchy reference cannot be resolved."))
-        structural(not section.section_id or section.section_id not in section_ids,
-                   here("duplicate_identifier", "high", "Section identifier is already in use."))
-        if section.section_id:
-            section_ids.add(section.section_id)
-        if has_content:
-            payload = n.section_payload(section)
-            payload.pop("source_locators", None)
-            key = (section.topic_id, scope.refs, json.dumps(payload, sort_keys=True, ensure_ascii=False))
-            structural(key not in seen_content, here("duplicate_section", "medium", "An identical section with the same evidence already exists."))
-            seen_content.add(key)
-        for definition in section.definitions:
-            if definition.term_en:
-                key_term = (section.topic_id, _literal(definition.term))
-                spelling = _literal(definition.term_en)
-                other = aliases.setdefault(key_term, spelling)
-                if other != spelling:
-                    findings.append(here("terminology_inconsistency", "medium", "The same term has different English equivalents in the same topic."))
-        local, total, good = _section_evidence(section, index, scope, semantic=semantic, deep_tables=strict,
-                                               strict=strict, memo=scope_facts)
-        findings.extend(local)
-        evidence_total += total
-        evidence_good += good
+def _section_shape_ok(section: n.NoteSection) -> bool:
+    """True when every table row has exactly one value per header."""
+    return all(
+        all(len(row) == len(table.headers) for row in table.rows) and table.headers and table.rows
+        for table in section.all_tables
+    )
 
+
+def _has_bad_references(
+    section: n.NoteSection,
+    *,
+    topic: PlannedTopic | None,
+    source: _Source,
+    scope: _Evidence,
+) -> bool:
+    """True when a source/hierarchy reference cannot be resolved."""
+    return (
+        any(ref not in source.blocks for ref in section.source_block_ids)
+        or bool(section.topic_id and (topic is None or not section.source_block_ids))
+        or bool(topic and section.parent_topic_id != topic.parent_id)
+        or bool(topic and section.source_block_ids and not (set(section.source_block_ids) & set(topic.unit_ids)))
+        or any(not source.valid_locator(locator, scope) for locator in section.source_locators)
+    )
+
+
+def _record_terminology_aliases(
+    section: n.NoteSection, aliases: dict[tuple[str, str], str], here: Callable[..., _Finding]
+) -> list[_Finding]:
+    """Flag a term that carries different English equivalents in one topic."""
+    findings: list[_Finding] = []
+    for definition in section.definitions:
+        if not definition.term_en:
+            continue
+        key_term = (section.topic_id, _literal(definition.term))
+        spelling = _literal(definition.term_en)
+        other = aliases.setdefault(key_term, spelling)
+        if other != spelling:
+            findings.append(here(
+                "terminology_inconsistency", "medium",
+                "The same term has different English equivalents in the same topic.",
+            ))
+    return findings
+
+
+def _section_content_key(section: n.NoteSection, scope: _Evidence) -> tuple:
+    """Identity of a section's evidence-bound payload, ignoring locators."""
+    payload = n.section_payload(section)
+    payload.pop("source_locators", None)
+    return (section.topic_id, scope.refs, json.dumps(payload, sort_keys=True, ensure_ascii=False))
+
+
+def _audit_section(
+    index: int,
+    section: n.NoteSection,
+    *,
+    source: _Source,
+    audit: _SectionAudit,
+    semantic: bool,
+    strict: bool,
+) -> None:
+    """Run every per-section structural and evidence check."""
+    state, topics = audit.state, audit.topics
+    scope = source.scope(section)
+
+    def here(code: str, severity: str, desc: str, field: str = "") -> _Finding:
+        return _issue(code, severity, desc, section=section, index=index, field=field, evidence=scope)
+
+    has_content = bool(n.section_plain_text(replace(section, heading="")).strip())
+    state.structural(bool(section.heading.strip()),
+                     here("empty_heading", "medium", "Section heading is empty.", "heading"))
+    state.structural(has_content, here("empty_section", "high", "Section has no educational content."))
+    state.structural(not any(not value.strip() for field in _TEXT_FIELDS for value in getattr(section, field)),
+                     here("empty_field", "low", "A supplied content item is blank."))
+    state.structural(
+        all(len(set(getattr(section, field))) == len(getattr(section, field))
+            for field in ("paragraphs", "bullets")),
+        here("duplicate_content", "low", "An educational item is repeated verbatim within a section."),
+    )
+    state.structural(_section_shape_ok(section),
+                     here("invalid_table_shape", "medium", "Table rows do not match their columns."))
+    topic = source.topics.get(section.topic_id)
+    if has_content:
+        if topic:
+            topics[topic.id].append((index, section))
+        if section.source_block_ids:
+            sec_blocks = set(section.source_block_ids)
+            for candidate_topic in source.topics.values():
+                if candidate_topic.id != section.topic_id and (sec_blocks & set(candidate_topic.unit_ids)):
+                    topics[candidate_topic.id].append((index, section))
+    state.structural(
+        not _has_bad_references(section, topic=topic, source=source, scope=scope),
+        here("broken_reference", "high", "A source or hierarchy reference cannot be resolved."),
+    )
+    state.structural(not section.section_id or section.section_id not in audit.section_ids,
+                     here("duplicate_identifier", "high", "Section identifier is already in use."))
+    if section.section_id:
+        audit.section_ids.add(section.section_id)
+    if has_content:
+        key = _section_content_key(section, scope)
+        state.structural(key not in audit.seen_content,
+                         here("duplicate_section", "medium",
+                              "An identical section with the same evidence already exists."))
+        audit.seen_content.add(key)
+    state.findings.extend(_record_terminology_aliases(section, audit.aliases, here))
+    local, total, good = _section_evidence(
+        section, index, scope, semantic=semantic, deep_tables=strict, strict=strict, memo=audit.scope_facts
+    )
+    state.findings.extend(local)
+    state.evidence_total += total
+    state.evidence_good += good
+
+
+def _topic_order_findings(
+    topics: dict[str, list[tuple[int, n.NoteSection]]], source: _Source, state: _AuditState
+) -> None:
+    """Flag a topic that precedes one of its planned prerequisites."""
     for topic_id, entries in topics.items():
         topic = source.topics[topic_id]
         index, section = entries[0]
@@ -879,74 +1084,146 @@ def _inspect(notes: n.StructuredNotes, source: _Source, *, strict: bool = True,
             and {idx for idx, _ in topics[dep]} != entry_indices
             for dep in dependencies
         ):
-            structural(False, _issue("topic_order", "medium", "A topic precedes its planned prerequisite.",
-                                     section=section, index=index, evidence=source.scope(section)))
+            state.structural(
+                False,
+                _issue("topic_order", "medium", "A topic precedes its planned prerequisite.",
+                       section=section, index=index, evidence=source.scope(section)),
+            )
 
+
+def _merge_conflict_findings(notes: n.StructuredNotes, state: _AuditState) -> None:
+    """Flag structurally conflicting merge identifiers."""
     for conflict in notes.merge_conflicts:
         if conflict.kind in ("section_id", "topic_parent"):
-            structural(False, _issue("identifier_conflict", "high", "The merge detected conflicting structure identifiers."))
+            state.structural(
+                False,
+                _issue("identifier_conflict", "high", "The merge detected conflicting structure identifiers."),
+            )
 
+
+def _missing_dimension_findings(
+    topic: PlannedTopic,
+    present: list[tuple[int, n.NoteSection]],
+    source: _Source,
+    state: _AuditState,
+) -> None:
+    """Flag planned dimensions that the topic's sections do not present."""
+    dimensions, text = _present_dimensions([section for _, section in present])
+    # Topic-level omissions belong to the node with the closest evidence;
+    # choose by block ownership when locating an individual missing fact.
+    for dimension in topic.required_dimensions:
+        state.coverage_total += 1
+        if dimension in dimensions:
+            state.coverage_good += 1
+        else:
+            index, section = present[0]
+            state.findings.append(_issue(
+                "missing_dimension", "medium", f"The planned {dimension} dimension is not present.",
+                topic=topic, section=section, index=index, evidence=source.by_topic[topic.id], field=dimension,
+            ))
+
+
+def _missing_number_findings(
+    topic: PlannedTopic,
+    present: list[tuple[int, n.NoteSection]],
+    text: str,
+    source: _Source,
+    state: _AuditState,
+) -> None:
+    """Flag explicitly planned values that are absent from their topic."""
+    scope = source.by_topic[topic.id]
+    note_signals = _signals(text)
+    for label in topic.important_numbers:
+        signals = _signals(label)
+        if not signals:
+            continue  # a planner-only literal the evidence parser cannot classify
+        state.coverage_total += 1
+        if all(any(_matches(check, candidate) for candidate in note_signals) for check in signals):
+            state.coverage_good += 1
+            continue
+        relevant = [ref for ref in scope.refs if signals & _signals(source.blocks[ref].text)]
+        index, section = next(
+            ((idx, sec) for idx, sec in present if signals & _signals(source.scope(sec).text)), present[0]
+        )
+        state.findings.append(_issue(
+            "missing_date" if any(_DATE.fullmatch(s.value) for s in signals) else "missing_number",
+            "high", "An explicitly planned value is absent from its topic.", topic=topic,
+            section=section, index=index,
+            evidence=source.evidence(relevant) if relevant else scope, excerpt=label,
+        ))
+
+
+def _missing_term_findings(
+    topic: PlannedTopic,
+    present: list[tuple[int, n.NoteSection]],
+    text: str,
+    source: _Source,
+    state: _AuditState,
+) -> None:
+    """Flag planned terms that are absent by their source spelling."""
+    folded = _literal(text)
+    scope = source.by_topic[topic.id]
+    for term in topic.critical_terms:
+        state.coverage_total += 1
+        if _has_literal(folded, _literal(term)):
+            state.coverage_good += 1
+            continue
+        index, section = present[0]
+        state.findings.append(_issue(
+            "missing_term", "medium", "A planned term is not present by its source spelling.",
+            topic=topic, section=section, index=index, evidence=scope, excerpt=term,
+        ))
+
+
+def _topic_coverage_findings(
+    topics: dict[str, list[tuple[int, n.NoteSection]]], source: _Source, state: _AuditState
+) -> None:
+    """Check every planned topic for presence, dimensions, values and terms."""
     for topic in source.topics.values():
         scope = source.by_topic[topic.id]
         present = topics.get(topic.id, [])
-        coverage_total += 1
+        state.coverage_total += 1
         if not present:
-            findings.append(_issue("missing_topic", "high", "A planned topic has no educational section.", topic=topic, evidence=scope))
+            state.findings.append(_issue(
+                "missing_topic", "high", "A planned topic has no educational section.",
+                topic=topic, evidence=scope,
+            ))
             continue
-        coverage_good += 1
-        dimensions, text = _present_dimensions([section for _, section in present])
-        # Topic-level omissions belong to the node with the closest evidence;
-        # choose by block ownership when locating an individual missing fact.
-        for dimension in topic.required_dimensions:
-            coverage_total += 1
-            if dimension in dimensions:
-                coverage_good += 1
-            else:
-                index, section = present[0]
-                findings.append(_issue("missing_dimension", "medium", f"The planned {dimension} dimension is not present.",
-                                       topic=topic, section=section, index=index, evidence=scope, field=dimension))
-        note_signals = _signals(text)
-        for label in topic.important_numbers:
-            signals = _signals(label)
-            if not signals:
-                continue  # a planner-only literal the evidence parser cannot classify
-            coverage_total += 1
-            if all(any(_matches(check, candidate) for candidate in note_signals) for check in signals):
-                coverage_good += 1
-            else:
-                relevant = [ref for ref in scope.refs if signals & _signals(source.blocks[ref].text)]
-                index, section = next(((idx, sec) for idx, sec in present
-                                       if signals & _signals(source.scope(sec).text)), present[0])
-                findings.append(_issue("missing_date" if any(_DATE.fullmatch(s.value) for s in signals) else "missing_number",
-                                       "high", "An explicitly planned value is absent from its topic.", topic=topic,
-                                       section=section, index=index, evidence=source.evidence(relevant) if relevant else scope,
-                                       excerpt=label))
-        folded = _literal(text)
-        for term in topic.critical_terms:
-            coverage_total += 1
-            if _has_literal(folded, _literal(term)):
-                coverage_good += 1
-            else:
-                index, section = present[0]
-                findings.append(_issue("missing_term", "medium", "A planned term is not present by its source spelling.",
-                                       topic=topic, section=section, index=index, evidence=scope, excerpt=term))
+        state.coverage_good += 1
+        _missing_dimension_findings(topic, present, source, state)
+        _, text = _present_dimensions([section for _, section in present])
+        _missing_number_findings(topic, present, text, source, state)
+        _missing_term_findings(topic, present, text, source, state)
+
+
+def _source_block_findings(notes: n.StructuredNotes, source: _Source, state: _AuditState) -> None:
+    """Flag source blocks that no section references."""
     # A topic can span several source blocks. Merely finding a section with
     # its topic ID does not establish that every block is even referenced.
     # This is a provenance check, not proof that every fact was retained.
-    referenced = {ref for section in notes.sections
-                  if n.section_plain_text(replace(section, heading="")).strip()
-                  for ref in section.source_block_ids if ref in source.blocks}
+    referenced = {
+        ref for section in notes.sections
+        if n.section_plain_text(replace(section, heading="")).strip()
+        for ref in section.source_block_ids if ref in source.blocks
+    }
     owners = {ref: topic for topic in reversed(tuple(source.topics.values())) for ref in topic.unit_ids}
     for ref, block in source.blocks.items():
         if not block.text.strip():
             continue
-        coverage_total += 1
+        state.coverage_total += 1
         if ref in referenced:
-            coverage_good += 1
+            state.coverage_good += 1
             continue
-        findings.append(_issue("missing_source_block", "high", "A source block has no educational section reference.",
-                               topic=owners.get(ref), evidence=source.evidence((ref,))))
+        state.findings.append(_issue(
+            "missing_source_block", "high", "A source block has no educational section reference.",
+            topic=owners.get(ref), evidence=source.evidence((ref,)),
+        ))
 
+
+def _fabrication_findings(
+    notes: n.StructuredNotes, audit: NoteQualityReport, source: _Source, state: _AuditState, *, strict: bool
+) -> None:
+    """Surface global non-lexical facts that no section supports."""
     # Keep global non-lexical facts outside sections visible too; do not use
     # lexical-recall percentages as pass/fail cutoffs.
     for signal in audit.audit.fabricated:
@@ -954,38 +1231,83 @@ def _inspect(notes: n.StructuredNotes, source: _Source, *, strict: bool = True,
             continue
         section_index, field, current = n._signal_occurrence(notes, signal)
         if signal.kind == "number" and section_index >= 0 and any(
-                f.index == section_index and f.issue.code in ("number_mismatch", "unit_mismatch", "date_mismatch")
-                for f in findings):
+            f.index == section_index
+            and f.issue.code in ("number_mismatch", "unit_mismatch", "date_mismatch")
+            for f in state.findings
+        ):
             continue
         located = notes.sections[section_index] if section_index >= 0 else None
-        findings.append(_issue("unsupported_term" if signal.kind != "number" else
-                               "date_mismatch" if _DATE.fullmatch(signal.value) else "number_mismatch", "critical",
-                               "A stated fact does not occur in the source.", section=located,
-                               index=section_index if located is not None else None,
-                               evidence=source.scope(located) if located is not None else None, field=field,
-                               assertion=current or signal.label))
-        evidence_total += 1
+        state.findings.append(_issue(
+            "unsupported_term" if signal.kind != "number" else
+            "date_mismatch" if _DATE.fullmatch(signal.value) else "number_mismatch",
+            "critical", "A stated fact does not occur in the source.", section=located,
+            index=section_index if located is not None else None,
+            evidence=source.scope(located) if located is not None else None, field=field,
+            assertion=current or signal.label,
+        ))
+        state.evidence_total += 1
+
+
+def _claim_findings(
+    notes: n.StructuredNotes, audit: NoteQualityReport, source: _Source, state: _AuditState, *, strict: bool
+) -> None:
+    """Surface asserted statements without a sufficient source anchor."""
     for claim in audit.unsupported_claims:
         located = notes.sections[claim.section_index] if claim.section_index >= 0 else None
         high_risk = claim.risk == "high" and bool(_CLINICAL_ACTION.search(claim.claim))
         severity = "critical" if strict or high_risk else "medium"
-        findings.append(_issue("unsupported_claim", severity, "An asserted statement has no sufficient source anchor.",
-                               section=located, index=claim.section_index if located is not None else None,
-                               evidence=source.scope(located) if located is not None else None,
-                               field=re.sub(r"^sections\[\d+\]\.", "", claim.field), assertion=claim.claim))
-        evidence_total += 1
-    findings.sort(key=lambda finding: _SEVERITY[finding.issue.severity])
+        state.findings.append(_issue(
+            "unsupported_claim", severity, "An asserted statement has no sufficient source anchor.",
+            section=located, index=claim.section_index if located is not None else None,
+            evidence=source.scope(located) if located is not None else None,
+            field=re.sub(r"^sections\[\d+\]\.", "", claim.field), assertion=claim.claim,
+        ))
+        state.evidence_total += 1
+
+
+def _inspect(notes: n.StructuredNotes, source: _Source, *, strict: bool = True,
+             semantic: bool = True, measure: bool = True) -> _Check:
+    _, audit = n.gate_notes(notes, source.text, strict=False)
+    state = _AuditState(findings=[])
+    _booklet_structure_findings(notes, state)
+
+    shared = _SectionAudit(
+        state=state,
+        topics=defaultdict(list),
+        scope_facts={},
+        seen_content=set(),
+        section_ids=set(),
+        aliases={},
+    )
+    for index, section in enumerate(notes.sections):
+        _audit_section(index, section, source=source, audit=shared, semantic=semantic, strict=strict)
+
+    _topic_order_findings(shared.topics, source, state)
+    _merge_conflict_findings(notes, state)
+    _topic_coverage_findings(shared.topics, source, state)
+    _source_block_findings(notes, source, state)
+    _fabrication_findings(notes, audit, source, state, strict=strict)
+    _claim_findings(notes, audit, source, state, strict=strict)
+    state.findings.sort(key=lambda finding: _SEVERITY[finding.issue.severity])
+
     # Scores are ratios of explicit checks. With no plan, the existing
     # sentence-coverage estimate remains diagnostic only (not a cutoff).
     def ratio(good: int, total: int) -> float:
         return good / total if total else 1.0
 
-    coverage = ratio(coverage_good, coverage_total)
-    if measure and not coverage_total:
+    coverage = ratio(state.coverage_good, state.coverage_total)
+    if measure and not state.coverage_total:
         coverage = n.assess_completeness(source.text, notes).coverage
-    issues = [finding.issue for finding in findings]
-    return _Check(VerificationReport(not issues, issues, coverage, ratio(structural_good, structural_total),
-                                     ratio(evidence_good, evidence_total)), findings, audit, evidence_total, evidence_good)
+    issues = [finding.issue for finding in state.findings]
+    return _Check(
+        VerificationReport(
+            not issues, issues, coverage,
+            ratio(state.structural_good, state.structural_total),
+            ratio(state.evidence_good, state.evidence_total),
+        ),
+        state.findings, audit, state.evidence_total, state.evidence_good,
+    )
+
 
 
 def verify_booklet(notes: n.StructuredNotes, document: NormalizedDocument, plan: ContentPlan,
@@ -1025,6 +1347,50 @@ def _finding_key(finding: _Finding) -> tuple:
 
 def _semantic_key(finding: _Finding) -> tuple:
     return finding.issue.section_id, _literal(finding.assertion), _literal(finding.evidence)
+
+
+def _accepted_verdicts(payload: object, ids: dict[str, _Finding]) -> dict[str, str] | None:
+    """Parse a BOOKLET_VERIFY reply into {claim id: verdict}, or None."""
+    verdicts = payload.get("verdicts") if isinstance(payload, dict) else None
+    if not isinstance(verdicts, list) or len(verdicts) != len(ids):
+        return None
+    accepted: dict[str, str] = {}
+    for row in verdicts:
+        if (not isinstance(row, dict) or not isinstance(row.get("id"), str) or row["id"] not in ids
+                or row["id"] in accepted
+                or row.get("verdict") not in ("supported", "unsupported", "unclear")):
+            return None
+        accepted[row["id"]] = row["verdict"]
+    return accepted
+
+
+def _merge_verdicts(check: _Check, cache: dict[tuple, str]) -> _Check:
+    """Apply cached verdicts to the semantic findings of a check."""
+    remaining: list[_Finding] = []
+    supported = 0
+    for finding in check.findings:
+        if finding.issue.code != "semantic_unverified":
+            remaining.append(finding)
+            continue
+        verdict = cache.get(_semantic_key(finding))
+        if verdict == "supported":
+            supported += 1
+            continue
+        if verdict == "unsupported":
+            issue = replace(
+                finding.issue,
+                severity="critical" if finding.issue.severity == "high" else "high",
+                code="semantic_contradiction",
+                description="The selected source evidence contradicts or does not support the claim.",
+            )
+            finding = replace(finding, issue=issue)
+        remaining.append(finding)
+    issues = [f.issue for f in remaining]
+    score = (check.evidence_good + supported) / check.evidence_total if check.evidence_total else 1.0
+    return replace(
+        check, findings=remaining,
+        report=replace(check.report, passed=not issues, issues=issues, evidence_score=score),
+    )
 
 
 class _VerificationRun:
@@ -1107,56 +1473,51 @@ class _VerificationRun:
             logger.info("booklet verification request retained baseline task=%s reason=%s", task, type(exc).__name__)
             return None
 
+    async def _semantic_batch(self, ids: dict[str, _Finding]) -> dict[str, str] | None:
+        """Ask the model about one batch of claims; None when it is skipped."""
+        if any(len(f.assertion) + len(f.evidence) > _MAX_EVIDENCE_CHARS for f in ids.values()):
+            return None
+        message = json.dumps(
+            {"claims": [{"id": key, "assertion": f.assertion, "evidence": f.evidence}
+                        for key, f in ids.items()]},
+            ensure_ascii=False,
+        )
+        if len(message) > self.semantic_budget:
+            return None
+        payload = await self.request(
+            _SEMANTIC_PROMPT, message, task="BOOKLET_VERIFY", schema=None
+        )
+        return _accepted_verdicts(payload, ids)
+
+    async def _reason_semantics(self, check: _Check) -> None:
+        """Resolve uncached semantic findings node by node, within the budget."""
+        pending: dict[int | None, dict[tuple, _Finding]] = defaultdict(dict)
+        for finding in check.findings:
+            if finding.issue.code == "semantic_unverified" and _semantic_key(finding) not in self.semantic_cache:
+                pending[finding.index].setdefault(_semantic_key(finding), finding)
+        ordered = sorted(
+            pending.values(),
+            key=lambda node: min(_SEVERITY[f.issue.severity] for f in node.values()),
+        )
+        for node in ordered:
+            if self.verification_calls >= _MAX_SEMANTIC_CALLS:
+                break
+            subset = list(node.values())[:_MAX_CLAIMS_PER_CHECK]
+            ids = {f"q{i}": finding for i, finding in enumerate(subset, 1)}
+            accepted = await self._semantic_batch(ids)
+            for key, finding in ids.items():
+                self.semantic_cache[_semantic_key(finding)] = (
+                    accepted.get(key, "unclear") if accepted is not None and set(accepted) == set(ids) else "unclear"
+                )
+
     async def check(self, notes: n.StructuredNotes, *, reason: bool = True) -> _Check:
         check = await asyncio.to_thread(_inspect, notes, self.source, strict=self.strict, semantic=True)
         candidates = [f for f in check.findings if f.issue.code == "semantic_unverified"]
         if not candidates:
             return check
         if self.allow_reasoning and reason:
-            pending: dict[int | None, dict[tuple, _Finding]] = defaultdict(dict)
-            for f in candidates:
-                if _semantic_key(f) not in self.semantic_cache:
-                    pending[f.index].setdefault(_semantic_key(f), f)
-            for node in sorted(pending.values(), key=lambda node: min(_SEVERITY[f.issue.severity] for f in node.values())):
-                if self.verification_calls >= _MAX_SEMANTIC_CALLS:
-                    break
-                subset = list(node.values())[:_MAX_CLAIMS_PER_CHECK]
-                ids = {f"q{i}": finding for i, finding in enumerate(subset, 1)}
-                if any(len(f.assertion) + len(f.evidence) > _MAX_EVIDENCE_CHARS for f in ids.values()):
-                    continue
-                message = json.dumps({"claims": [{"id": key, "assertion": f.assertion, "evidence": f.evidence}
-                                                  for key, f in ids.items()]}, ensure_ascii=False)
-                if len(message) > self.semantic_budget:
-                    continue
-                payload = await self.request(_SEMANTIC_PROMPT, message, task="BOOKLET_VERIFY", schema=None)
-                verdicts = payload.get("verdicts") if isinstance(payload, dict) else None
-                accepted: dict[str, str] = {}
-                if isinstance(verdicts, list) and len(verdicts) == len(ids):
-                    for row in verdicts:
-                        if (not isinstance(row, dict) or not isinstance(row.get("id"), str) or row["id"] not in ids
-                                or row["id"] in accepted or row.get("verdict") not in ("supported", "unsupported", "unclear")):
-                            break
-                        accepted[row["id"]] = row["verdict"]
-                for key, finding in ids.items():
-                    self.semantic_cache[_semantic_key(finding)] = accepted.get(key, "unclear") if set(accepted) == set(ids) else "unclear"
-        remaining = []
-        supported = 0
-        for finding in check.findings:
-            if finding.issue.code != "semantic_unverified":
-                remaining.append(finding)
-                continue
-            verdict = self.semantic_cache.get(_semantic_key(finding))
-            if verdict == "supported":
-                supported += 1
-                continue
-            if verdict == "unsupported":
-                issue = replace(finding.issue, severity="critical" if finding.issue.severity == "high" else "high",
-                                code="semantic_contradiction", description="The selected source evidence contradicts or does not support the claim.")
-                finding = replace(finding, issue=issue)
-            remaining.append(finding)
-        issues = [f.issue for f in remaining]
-        score = (check.evidence_good + supported) / check.evidence_total if check.evidence_total else 1.0
-        return replace(check, findings=remaining, report=replace(check.report, passed=not issues, issues=issues, evidence_score=score))
+            await self._reason_semantics(check)
+        return _merge_verdicts(check, self.semantic_cache)
 
     def repair_targets(self, check: _Check) -> list[list[_Finding]]:
         nodes: dict[tuple[str, int | str], list[_Finding]] = defaultdict(list)
@@ -1189,21 +1550,10 @@ class _VerificationRun:
         if self.settings.note_quality_gate != "repair" or not (self.strict or self.settings.note_completeness_fill):
             return draft, False
         initial_sections = list(draft.sections)
-        pending: list[tuple[list[_Finding], n.NoteSection | None, int | None, str, str]] = []
-        for findings in self.repair_targets(check):
-            anchor = findings[0]
-            if not self.strict and not anchor.issue.code.startswith("missing_"):
-                continue
-            index = anchor.index
-            original = initial_sections[index] if index is not None else None
-            target_kind = "section" if original is not None else "topic"
-            target_id = (
-                (original.section_id or original.topic_id or f"section[{index}]")
-                if original is not None
-                else (anchor.issue.topic_id or anchor.issue.section_id or "unknown")
-            )
-            if (target_kind, target_id) not in self.attempted_targets:
-                pending.append((findings, original, index, target_kind, target_id))
+        pending = _eligible_targets(
+            self.repair_targets(check), initial_sections, strict=self.strict,
+            attempted=self.attempted_targets,
+        )
         max_attempts = max(0, self.repair_call_budget - self.repair_calls)
         if not pending:
             return draft, False
@@ -1213,146 +1563,247 @@ class _VerificationRun:
         attempts = 0
         result = list(draft.sections)
         changed = False
-        for findings, original, index, target_kind, target_id in pending:
+        for target in pending:
             if attempts >= max_attempts:
                 self.repair_budget_exhausted = True
                 break
-            anchor = findings[0]
-            self.attempted_targets.add((target_kind, target_id))
-            issue_codes = tuple(sorted({f.issue.code for f in findings}))
-            topic = self.source.topics.get(anchor.issue.topic_id or "")
-            scope = self.source.scope(original) if original is not None else self.source.by_topic.get(anchor.issue.topic_id or "", _Evidence((), ""))
-            if original is None and all(f.issue.code == "missing_source_block" for f in findings):
-                scope = self.source.evidence([ref for finding in findings for ref in finding.issue.source_references])
-            if not scope.text.strip():
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="no_evidence",
-                )
-                continue
-            sentences = tuple(_sentences(scope.text))
-            evidence = scope.text if len(scope.text) <= _MAX_EVIDENCE_CHARS else "\n".join(dict.fromkeys(
-                exact for finding in findings[:_MAX_REPAIR_ISSUES_PER_NODE]
-                if (exact := _closest(finding.assertion or finding.evidence, sentences))))
-            if not evidence.strip() or len(evidence) > _MAX_EVIDENCE_CHARS:
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="evidence_budget_exceeded",
-                )
-                continue
-            request = json.dumps({
-                "target": {"topic_id": anchor.issue.topic_id, "section_id": anchor.issue.section_id,
-                           "heading": topic.title if topic else (original.heading if original else "")},
-                "section": n.section_payload(original) if original else None,
-                "source_references": list(scope.refs), "source_evidence": evidence,
-                "issues": [{"code": f.issue.code, "field": f.field, "current": f.assertion,
-                            "evidence_hint": f.evidence, "expected_correction": _correction(f.issue.code, f.issue.description)}
-                           for f in findings[:_MAX_REPAIR_ISSUES_PER_NODE]],
-                "preserve": "Preserve all unaffected content, heading, order and provenance. Do not edit other sections.",
-            }, ensure_ascii=False)
-            if len(request) > self.repair_request_budget_chars:
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="request_budget_exceeded",
-                )
-                continue
-            linked_topic = anchor.issue.topic_id or (original.topic_id if original is not None else "")
-            source_range: tuple[int, int] | None = None
-            if original is not None:
-                identity = _GENERATED_RANGE.fullmatch(original.section_id)
-                if identity is not None:
-                    source_range = (int(identity[2]), int(identity[3]))
-            if source_range is None and scope.refs:
-                blocks = [self.source.blocks[ref] for ref in scope.refs if ref in self.source.blocks]
-                if blocks:
-                    source_range = (min(block.start_offset for block in blocks),
-                                    max(block.end_offset for block in blocks))
+            self.attempted_targets.add((target.target_kind, target.target_id))
             attempts += 1
-            payload = await self.request(
-                _REPAIR_PROMPT, request, task="BOOKLET_REPAIR", schema=self.schema,
-                unit_id=target_id, topic_ids=(linked_topic,) if linked_topic else (),
-                source_range=source_range, source_block_ids=scope.refs,
-                section_ids=(original.section_id,) if original is not None and original.section_id else (),
-            )
-            if not isinstance(payload, dict) or not isinstance(payload.get("sections"), list) or len(payload["sections"]) != 1:
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="invalid_payload",
-                )
-                continue
-            raw = payload["sections"][0]
-            if n._contains_forbidden_booklet_metadata(raw) or not isinstance(raw, dict) or not isinstance(raw.get("heading"), str) or not raw["heading"].strip():
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="forbidden_or_invalid_section",
-                )
-                continue
-            candidate = n.NoteSection.from_payload(raw, 1)
+            candidate, reason = await _repair_one(self, target)
             if candidate is None:
                 self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="parse_failed",
+                    target_kind=target.target_kind, target_id=target.target_id,
+                    issue_codes=target.issue_codes, status="failed", reason=reason,
                 )
                 continue
-            if original is not None:
-                candidate = replace(candidate, section_id=original.section_id, topic_id=original.topic_id,
-                                    parent_topic_id=original.parent_topic_id, source_block_ids=original.source_block_ids,
-                                    source_locators=original.source_locators)
-                if not _preserves_node(original, candidate, findings):
-                    self._record_repair(
-                        target_kind=target_kind, target_id=target_id,
-                        issue_codes=issue_codes, status="failed", reason="preservation_failed",
-                    )
-                    continue
-            elif topic is not None:
-                candidate = replace(candidate, heading=topic.title, section_id=f"repair:{topic.id}",
-                                    topic_id=topic.id, parent_topic_id=topic.parent_id, source_block_ids=scope.refs,
-                                    source_locators=tuple(locator for locator in topic.locators
-                                                          if self.source.valid_locator(locator, scope)))
-            else:
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="unknown_topic",
-                )
-                continue
-            local = _local_check(candidate, scope, strict=True)
-            before = _local_check(original, scope, strict=True) if original else []
-            known = {_finding_key(f) for f in before if f.issue.severity == "critical"}
-            if any(f.issue.severity == "critical" and _finding_key(f) not in known for f in local):
-                self._record_repair(
-                    target_kind=target_kind, target_id=target_id,
-                    issue_codes=issue_codes, status="failed", reason="new_critical_issue",
-                )
-                continue
-            if original is not None:
-                if candidate == original or not _improves_node(original, candidate, findings, before, local):
-                    self._record_repair(
-                        target_kind=target_kind, target_id=target_id,
-                        issue_codes=issue_codes, status="failed", reason="no_improvement",
-                    )
-                    continue
-                assert index is not None
-                result[index] = candidate
+            if target.original is not None:
+                assert target.index is not None
+                result[target.index] = candidate
             else:
                 result.append(candidate)
             changed = True
             self._record_repair(
-                target_kind=target_kind, target_id=target_id,
-                issue_codes=issue_codes, status="succeeded",
+                target_kind=target.target_kind, target_id=target.target_id,
+                issue_codes=target.issue_codes, status="succeeded",
             )
         logger.info("booklet node repair calls=%d budget=%d changed=%s", attempts, max_attempts, changed)
         if not changed:
             return draft, False
         # Missing nodes are inserted into plan order without moving baseline
         # sections relative to each other. A repair can never reschedule a node.
-        if len(result) > len(initial_sections):
-            restored = result[len(initial_sections):]
-            result = result[:len(initial_sections)]
-            ranks = {key: i for i, key in enumerate(self.source.topics)}
-            for section in restored:
-                position = next((i for i, item in enumerate(result) if ranks.get(item.topic_id, -1) > ranks[section.topic_id]), len(result))
-                result.insert(position, section)
+        result = _insert_restored(result, len(initial_sections), self.source)
         return replace(draft, sections=tuple(result)), True
+
+
+@dataclass(slots=True)
+class _RepairTarget:
+    """One eligible repair target with everything the loop needs to act."""
+
+    findings: list[_Finding]
+    original: n.NoteSection | None
+    index: int | None
+    target_kind: str
+    target_id: str
+
+    @property
+    def anchor(self) -> _Finding:
+        return self.findings[0]
+
+    @property
+    def issue_codes(self) -> tuple[str, ...]:
+        return tuple(sorted({finding.issue.code for finding in self.findings}))
+
+
+def _repair_target_id(
+    original: n.NoteSection | None, index: int | None, anchor: _Finding
+) -> tuple[str, str]:
+    """Return the (kind, id) pair a repair attempt is recorded against."""
+    if original is not None:
+        return "section", original.section_id or original.topic_id or f"section[{index}]"
+    return "topic", anchor.issue.topic_id or anchor.issue.section_id or "unknown"
+
+
+def _eligible_targets(
+    nodes: list[list[_Finding]], sections: Sequence[n.NoteSection], *, strict: bool,
+    attempted: set[tuple[str, str]],
+) -> list[_RepairTarget]:
+    """Collect the nodes worth repairing, each at most once per booklet."""
+    targets: list[_RepairTarget] = []
+    for findings in nodes:
+        anchor = findings[0]
+        if not strict and not anchor.issue.code.startswith("missing_"):
+            continue
+        index = anchor.index
+        original = sections[index] if index is not None else None
+        target_kind, target_id = _repair_target_id(original, index, anchor)
+        if (target_kind, target_id) not in attempted:
+            targets.append(_RepairTarget(findings, original, index, target_kind, target_id))
+    return targets
+
+
+def _repair_scope(source: _Source, target: _RepairTarget) -> _Evidence:
+    """Evidence the repaired node is allowed to draw on."""
+    if target.original is not None:
+        return source.scope(target.original)
+    if all(f.issue.code == "missing_source_block" for f in target.findings):
+        return source.evidence([ref for f in target.findings for ref in f.issue.source_references])
+    return source.by_topic.get(target.anchor.issue.topic_id or "", _Evidence((), ""))
+
+
+def _repair_evidence(findings: list[_Finding], scope: _Evidence) -> str:
+    """Pack the closest sentences under the per-request evidence budget."""
+    if len(scope.text) <= _MAX_EVIDENCE_CHARS:
+        return scope.text
+    sentences = tuple(_sentences(scope.text))
+    return "\n".join(dict.fromkeys(
+        exact for finding in findings[:_MAX_REPAIR_ISSUES_PER_NODE]
+        if (exact := _closest(finding.assertion or finding.evidence, sentences))
+    ))
+
+
+def _repair_request_body(
+    target: _RepairTarget, scope: _Evidence, evidence: str, topic: PlannedTopic | None
+) -> dict:
+    """Build the JSON body sent to the repair model."""
+    anchor = target.anchor
+    original = target.original
+    return {
+        "target": {
+            "topic_id": anchor.issue.topic_id,
+            "section_id": anchor.issue.section_id,
+            "heading": topic.title if topic else (original.heading if original else ""),
+        },
+        "section": n.section_payload(original) if original else None,
+        "source_references": list(scope.refs), "source_evidence": evidence,
+        "issues": [
+            {
+                "code": f.issue.code, "field": f.field, "current": f.assertion,
+                "evidence_hint": f.evidence, "expected_correction": _correction(f.issue.code, f.issue.description),
+            }
+            for f in target.findings[:_MAX_REPAIR_ISSUES_PER_NODE]
+        ],
+        "preserve": "Preserve all unaffected content, heading, order and provenance. Do not edit other sections.",
+    }
+
+
+def _repair_source_range(
+    original: n.NoteSection | None, scope: _Evidence, source: _Source
+) -> tuple[int, int] | None:
+    """Locate the source span a repair request covers, when it is known."""
+    if original is not None:
+        identity = _GENERATED_RANGE.fullmatch(original.section_id)
+        if identity is not None:
+            return (int(identity[2]), int(identity[3]))
+    if not scope.refs:
+        return None
+    blocks = [source.blocks[ref] for ref in scope.refs if ref in source.blocks]
+    if not blocks:
+        return None
+    return (min(block.start_offset for block in blocks), max(block.end_offset for block in blocks))
+
+
+def _candidate_section(
+    payload: object, target: _RepairTarget, topic: PlannedTopic | None, scope: _Evidence, source: _Source
+) -> tuple[n.NoteSection | None, str]:
+    """Validate a repair reply and rebuild the candidate section.
+
+    Returns ``(candidate, "")`` on success or ``(None, reason)`` on rejection.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("sections"), list) or len(payload["sections"]) != 1:
+        return None, "invalid_payload"
+    raw = payload["sections"][0]
+    if (n._contains_forbidden_booklet_metadata(raw) or not isinstance(raw, dict)
+            or not isinstance(raw.get("heading"), str) or not raw["heading"].strip()):
+        return None, "forbidden_or_invalid_section"
+    candidate = n.NoteSection.from_payload(raw, 1)
+    if candidate is None:
+        return None, "parse_failed"
+    original = target.original
+    if original is not None:
+        candidate = replace(
+            candidate, section_id=original.section_id, topic_id=original.topic_id,
+            parent_topic_id=original.parent_topic_id, source_block_ids=original.source_block_ids,
+            source_locators=original.source_locators,
+        )
+        if not _preserves_node(original, candidate, target.findings):
+            return None, "preservation_failed"
+        return candidate, ""
+    if topic is None:
+        return None, "unknown_topic"
+    candidate = replace(
+        candidate, heading=topic.title, section_id=f"repair:{topic.id}",
+        topic_id=topic.id, parent_topic_id=topic.parent_id, source_block_ids=scope.refs,
+        source_locators=tuple(locator for locator in topic.locators
+                              if source.valid_locator(locator, scope)),
+    )
+    return candidate, ""
+
+
+def _accept_candidate(
+    original: n.NoteSection | None, candidate: n.NoteSection, findings: list[_Finding], scope: _Evidence
+) -> str:
+    """Return "" when the candidate is acceptable, else the rejection reason."""
+    local = _local_check(candidate, scope, strict=True)
+    before = _local_check(original, scope, strict=True) if original else []
+    known = {_finding_key(f) for f in before if f.issue.severity == "critical"}
+    if any(f.issue.severity == "critical" and _finding_key(f) not in known for f in local):
+        return "new_critical_issue"
+    if original is not None and (candidate == original or not _improves_node(original, candidate, findings, before, local)):
+        return "no_improvement"
+    return ""
+
+
+def _insert_restored(
+    result: list[n.NoteSection], initial_count: int, source: _Source
+) -> list[n.NoteSection]:
+    """Insert restored nodes into plan order without moving baseline sections."""
+    if len(result) <= initial_count:
+        return result
+    restored = result[initial_count:]
+    result = result[:initial_count]
+    ranks = {key: i for i, key in enumerate(source.topics)}
+    for section in restored:
+        position = next(
+            (i for i, item in enumerate(result) if ranks.get(item.topic_id, -1) > ranks[section.topic_id]),
+            len(result),
+        )
+        result.insert(position, section)
+    return result
+
+
+async def _repair_one(run: "Any", target: _RepairTarget) -> tuple[n.NoteSection | None, str]:
+    """Ask the model to repair one node; return (candidate, rejection reason)."""
+    topic = run.source.topics.get(target.anchor.issue.topic_id or "")
+    scope = _repair_scope(run.source, target)
+    if not scope.text.strip():
+        return None, "no_evidence"
+    evidence = _repair_evidence(target.findings, scope)
+    if not evidence.strip() or len(evidence) > _MAX_EVIDENCE_CHARS:
+        return None, "evidence_budget_exceeded"
+    request = json.dumps(
+        _repair_request_body(target, scope, evidence, topic), ensure_ascii=False
+    )
+    if len(request) > run.repair_request_budget_chars:
+        return None, "request_budget_exceeded"
+    linked_topic = target.anchor.issue.topic_id or (
+        target.original.topic_id if target.original is not None else ""
+    )
+    payload = await run.request(
+        _REPAIR_PROMPT, request, task="BOOKLET_REPAIR", schema=run.schema,
+        unit_id=target.target_id, topic_ids=(linked_topic,) if linked_topic else (),
+        source_range=_repair_source_range(target.original, scope, run.source),
+        source_block_ids=scope.refs,
+        section_ids=(target.original.section_id,)
+        if target.original is not None and target.original.section_id else (),
+    )
+    candidate, reason = _candidate_section(payload, target, topic, scope, run.source)
+    if candidate is None:
+        return None, reason
+    reason = _accept_candidate(target.original, candidate, target.findings, scope)
+    if reason:
+        return None, reason
+    return candidate, ""
+
 
 
 def _correction(code: str, description: str) -> str:
@@ -1410,7 +1861,8 @@ def _subsequence(before: Sequence, after: Sequence) -> bool:
     return all(any(item == candidate for candidate in remaining) for item in before)
 
 
-def _preserves_node(before: n.NoteSection, after: n.NoteSection, findings: Sequence[_Finding]) -> bool:
+def _excisable_items(findings: Sequence[_Finding]) -> dict[tuple[str, int], set[str]]:
+    """Map (field, index) to the literals a finding allows repairing there."""
     bad: dict[tuple[str, int], set[str]] = defaultdict(set)
     for finding in findings:
         field = re.sub(r"^sections\[\d+\]\.", "", finding.field)
@@ -1420,7 +1872,39 @@ def _preserves_node(before: n.NoteSection, after: n.NoteSection, findings: Seque
             match = _ROOT_FIELD.match(field)
             if match:
                 bad[(match[1], int(match[2]))].add(_literal(finding.assertion))
-    if before.heading != after.heading and not any(f.field.endswith("heading") and f.issue.severity == "critical" for f in findings):
+    return bad
+
+
+def _preserved_heading(before: n.NoteSection, after: n.NoteSection, findings: Sequence[_Finding]) -> bool:
+    """A heading may change only for a critical heading finding."""
+    return before.heading == after.heading or any(
+        finding.field.endswith("heading") and finding.issue.severity == "critical" for finding in findings
+    )
+
+
+def _preserved_table(item: n.NoteTable, retained: Iterator[Any], findings: Sequence[_Finding], index: int) -> bool:
+    """A flagged table must keep every row that was not itself flagged."""
+    rows = _affected_table_rows(findings, index)
+    required_rows = [row for i, row in enumerate(item.rows) if i not in rows] if rows is not None else []
+    if not required_rows:
+        return True
+    return any(
+        isinstance(value, n.NoteTable) and value.headers == item.headers and value.caption == item.caption
+        and _subsequence(required_rows, value.rows)
+        for value in retained
+    )
+
+
+def _preserved_prose(item: str, current: Sequence[Any], bad: set[str]) -> bool:
+    """A flagged prose entry keeps every unflagged sentence somewhere in the field."""
+    required = [_literal(sentence) for sentence in _sentences(item) if _literal(sentence) not in bad]
+    haystack = {_literal(sentence) for value in current if isinstance(value, str) for sentence in _sentences(value)}
+    return set(required) <= haystack
+
+
+def _preserves_node(before: n.NoteSection, after: n.NoteSection, findings: Sequence[_Finding]) -> bool:
+    bad = _excisable_items(findings)
+    if not _preserved_heading(before, after, findings):
         return False
     # Preserve exact independent entries and unflagged sentences in the
     # affected prose entry. Existing ordered steps cannot be permuted.
@@ -1431,50 +1915,54 @@ def _preserves_node(before: n.NoteSection, after: n.NoteSection, findings: Seque
         for index, item in enumerate(original):
             key = (field, index)
             if key in bad:
-                if isinstance(item, n.NoteTable):
-                    rows = _affected_table_rows(findings, index)
-                    required_rows = [row for i, row in enumerate(item.rows) if i not in rows] if rows is not None else []
-                    if required_rows and not any(isinstance(value, n.NoteTable) and value.headers == item.headers
-                                                 and value.caption == item.caption and _subsequence(required_rows, value.rows)
-                                                 for value in retained):
-                        return False
-                if isinstance(item, str):
-                    required = [_literal(sentence) for sentence in _sentences(item) if _literal(sentence) not in bad[key]]
-                    haystack = {_literal(sentence) for value in current if isinstance(value, str) for sentence in _sentences(value)}
-                    if not set(required) <= haystack:
-                        return False
+                if isinstance(item, n.NoteTable) and not _preserved_table(item, retained, findings, index):
+                    return False
+                if isinstance(item, str) and not _preserved_prose(item, current, bad[key]):
+                    return False
                 continue
             if not any(value == item for value in retained):
                 return False
     return True
 
 
+def _improved_numbers(targets: Sequence[_Finding], before: n.NoteSection, after: n.NoteSection) -> bool:
+    """True when a missing number/date target is now present but was not before."""
+    after_text, before_text = n.section_plain_text(after), n.section_plain_text(before)
+    now, prior = _signals(after_text), _signals(before_text)
+    for target in targets:
+        if target.issue.code not in ("missing_number", "missing_date"):
+            continue
+        expected = _signals(target.evidence)
+        if expected and all(any(_matches(s, other) for other in now) for s in expected) and not all(
+                any(_matches(s, other) for other in prior) for s in expected):
+            return True
+    return False
+
+
+def _improved_signals(targets: Sequence[_Finding], before: n.NoteSection, after: n.NoteSection) -> bool:
+    """True when a target term, dimension or contradiction is now addressed."""
+    after_text = n.section_plain_text(after)
+    for target in targets:
+        code = target.issue.code
+        if code == "missing_term" and _has_literal(_literal(after_text), _literal(target.evidence)):
+            return True
+        if code == "missing_dimension":
+            if target.field in _present_dimensions([after])[0] and target.field not in _present_dimensions([before])[0]:
+                return True
+        if code == "semantic_contradiction" and _literal(target.assertion) not in _literal(after_text):
+            return True
+    return False
+
+
 def _improves_node(before: n.NoteSection, after: n.NoteSection, targets: Sequence[_Finding],
                    old: Sequence[_Finding], new: Sequence[_Finding]) -> bool:
     if len([f for f in new if f.issue.severity == "critical"]) < len([f for f in old if f.issue.severity == "critical"]):
         return True
-    after_text = n.section_plain_text(after)
-    before_text = n.section_plain_text(before)
-    for target in targets:
-        code = target.issue.code
-        if code == "invalid_table_shape" and not any(
-            finding.issue.code == code for finding in new
-        ):
-            return True
-        if code in ("missing_number", "missing_date"):
-            expected = _signals(target.evidence)
-            now, prior = _signals(after_text), _signals(before_text)
-            if expected and all(any(_matches(s, other) for other in now) for s in expected) and not all(
-                    any(_matches(s, other) for other in prior) for s in expected):
-                return True
-        elif code == "missing_term" and _has_literal(_literal(after_text), _literal(target.evidence)):
-            return True
-        elif code == "missing_dimension":
-            if target.field in _present_dimensions([after])[0] and target.field not in _present_dimensions([before])[0]:
-                return True
-        elif code == "semantic_contradiction" and _literal(target.assertion) not in _literal(after_text):
-            return True
-    return False
+    if any(target.issue.code == "invalid_table_shape" for target in targets) and not any(
+        finding.issue.code == "invalid_table_shape" for finding in new
+    ):
+        return True
+    return _improved_numbers(targets, before, after) or _improved_signals(targets, before, after)
 
 
 def _remove_bad_items(section: n.NoteSection, findings: Sequence[_Finding]) -> n.NoteSection:
@@ -1520,67 +2008,166 @@ def _keep_table(table: n.NoteTable, position: int, findings: Sequence[_Finding],
     return replace(table, rows=remaining) if remaining else None
 
 
-def _localize_unsafe(notes: n.StructuredNotes, check: _Check, source: _Source, *, strict: bool, fallback: bool
-                     ) -> tuple[n.StructuredNotes, list[VerificationIssue]]:
+def _removed_issue(issue: VerificationIssue, code: str, severity: str, description: str) -> VerificationIssue:
+    """Describe content withheld by localization, reusing the finding identity."""
+    return replace(issue, code=code, severity=severity, description=description)
+
+
+def _critical_by_index(check: _Check) -> dict[int, list[_Finding]]:
+    """Findings that block delivery, grouped by section index."""
     by_index: dict[int, list[_Finding]] = defaultdict(list)
     for finding in check.findings:
-        if finding.index is not None and (finding.issue.severity == "critical" or finding.issue.code == "semantic_contradiction"):
+        if finding.index is not None and (
+            finding.issue.severity == "critical" or finding.issue.code == "semantic_contradiction"
+        ):
             by_index[finding.index].append(finding)
-    broken_refs = {f.index: f.issue for f in check.findings if f.index is not None and f.issue.code == "broken_reference"}
-    sections = []
+    return by_index
+
+
+def _repair_references(section: n.NoteSection, source: _Source) -> tuple[n.NoteSection, bool]:
+    """Drop source references the verifier cannot resolve."""
+    scope = source.scope(section)
+    refs = tuple(ref for ref in section.source_block_ids if ref in source.blocks)
+    locators = tuple(
+        label for label in section.source_locators if source.valid_locator(label, scope)
+    )
+    if refs == section.source_block_ids and locators == section.source_locators:
+        return section, False
+    return replace(section, source_block_ids=refs, source_locators=locators), True
+
+
+def _local_source_recovery(section: n.NoteSection, source: _Source) -> n.NoteSection | None:
+    """Rebuild an emptied section from its own source, without touching siblings."""
+    scope = source.scope(section)
+    if not scope.refs or not n.instructional_source_text(scope.text).strip():
+        return None
+    try:
+        extract = n.deterministic_fallback_notes(scope.text)
+    except n.StructuringError:
+        return None
+    return replace(
+        section,
+        heading=section.heading or extract.sections[0].heading,
+        paragraphs=tuple(p for item in extract.sections for p in item.paragraphs),
+    )
+
+
+def _localize_section(
+    index: int,
+    section: n.NoteSection,
+    *,
+    by_index: dict[int, list[_Finding]],
+    broken_refs: dict[int, VerificationIssue],
+    source: _Source,
+    fallback: bool,
+) -> tuple[n.NoteSection | None, list[VerificationIssue]]:
+    """Withhold one section's unsafe content and record what was withheld."""
+    removed: list[VerificationIssue] = []
+    candidate = _remove_bad_items(section, by_index[index]) if index in by_index else section
+    if candidate != section:
+        removed.append(_removed_issue(
+            by_index[index][0].issue, "removed_unverified_content", "high",
+            "Uncorrected content was withheld from this section; surrounding sections were retained.",
+        ))
+    if index in broken_refs:
+        candidate, changed = _repair_references(candidate, source)
+        if changed:
+            removed.append(_removed_issue(
+                broken_refs[index], "removed_broken_reference",
+                broken_refs[index].severity,
+                "An invalid source reference was withheld; the section was retained.",
+            ))
+    if not candidate.has_content and index in by_index and fallback:
+        recovered = _local_source_recovery(candidate, source)
+        if recovered is not None:
+            candidate = recovered
+            removed.append(_removed_issue(
+                by_index[index][0].issue, "source_node_fallback", "high",
+                "The affected section was recovered from its local source, without changing siblings.",
+            ))
+    return (candidate if candidate.has_content else None), removed
+
+
+def _strict_localization(
+    result: n.StructuredNotes, source: _Source
+) -> tuple[n.StructuredNotes, list[VerificationIssue]]:
+    """Apply the strict source gate and the established scrubber."""
+    removed: list[VerificationIssue] = []
+    gated, audit = n.gate_notes(result, source.text, strict=True)
+    if gated != result:
+        removed.append(_issue(
+            "removed_unverified_content", "medium",
+            "The source gate removed unsupported optional content.",
+        ).issue)
+    # Residual global metadata and signals use the established scrubber.
+    if n.safety_failure(audit):
+        gated, count = n.scrub_unsupported_content(
+            gated, audit, source=n.instructional_source_text(source.text)
+        )
+        if count:
+            removed.append(_issue(
+                "removed_unverified_content", "high",
+                "Uncorrected unsupported statements were withheld.",
+            ).issue)
+    return gated, removed
+
+
+def _direct_localization(
+    result: n.StructuredNotes, check: _Check, source: _Source
+) -> tuple[n.StructuredNotes, list[VerificationIssue]]:
+    """Scrub the hard global findings direct mode refuses to deliver."""
+    # Direct mode still forbids unsupported measurements/dates and clear
+    # unsafe instructions in global metadata, not just in node bodies.
+    audit = check.audit
+    hard_numbers = tuple(signal for signal in audit.audit.fabricated if _is_measurement(signal))
+    clinical_claims = tuple(
+        claim for claim in audit.unsupported_claims
+        if claim.section_index < 0 and claim.risk == "high" and _CLINICAL_ACTION.search(claim.claim)
+    )
+    result, count = n.scrub_unsupported_content(
+        result,
+        replace(
+            audit, audit=replace(audit.audit, fabricated=hard_numbers),
+            unsupported_claims=clinical_claims,
+        ),
+        source=n.instructional_source_text(source.text),
+    )
+    removed: list[VerificationIssue] = []
+    if count:
+        removed.append(_issue(
+            "removed_unverified_content", "high", "Unverified booklet metadata was withheld.",
+        ).issue)
+    return result, removed
+
+
+def _localize_unsafe(notes: n.StructuredNotes, check: _Check, source: _Source, *, strict: bool, fallback: bool
+                     ) -> tuple[n.StructuredNotes, list[VerificationIssue]]:
+    by_index = _critical_by_index(check)
+    broken_refs = {
+        f.index: f.issue for f in check.findings
+        if f.index is not None and f.issue.code == "broken_reference"
+    }
+    sections: list[n.NoteSection] = []
     removed: list[VerificationIssue] = []
     for index, section in enumerate(notes.sections):
-        candidate = _remove_bad_items(section, by_index[index]) if index in by_index else section
-        if candidate != section:
-            issue = by_index[index][0].issue
-            removed.append(replace(issue, code="removed_unverified_content", severity="high",
-                                   description="Uncorrected content was withheld from this section; surrounding sections were retained."))
-        if index in broken_refs:
-            scope = source.scope(candidate)
-            refs = tuple(ref for ref in candidate.source_block_ids if ref in source.blocks)
-            locators = tuple(label for label in candidate.source_locators if source.valid_locator(label, scope))
-            if refs != candidate.source_block_ids or locators != candidate.source_locators:
-                candidate = replace(candidate, source_block_ids=refs, source_locators=locators)
-                removed.append(replace(broken_refs[index], code="removed_broken_reference",
-                                       description="An invalid source reference was withheld; the section was retained."))
-        if not candidate.has_content and index in by_index and fallback:
-            scope = source.scope(candidate)
-            if scope.refs and n.instructional_source_text(scope.text).strip():
-                try:
-                    extract = n.deterministic_fallback_notes(scope.text)
-                except n.StructuringError:
-                    pass
-                else:
-                    candidate = replace(candidate, heading=candidate.heading or extract.sections[0].heading,
-                                        paragraphs=tuple(p for item in extract.sections for p in item.paragraphs))
-                    removed.append(replace(by_index[index][0].issue, code="source_node_fallback", severity="high",
-                                           description="The affected section was recovered from its local source, without changing siblings."))
-        if candidate.has_content:
+        candidate, section_removed = _localize_section(
+            index, section, by_index=by_index, broken_refs=broken_refs,
+            source=source, fallback=fallback,
+        )
+        removed.extend(section_removed)
+        if candidate is not None:
             sections.append(candidate)
-    result = replace(notes, sections=tuple(sections), quality_state=(n.QUALITY_RECOVERED
-                     if any(issue.code == "source_node_fallback" for issue in removed) else notes.quality_state))
+    result = replace(notes, sections=tuple(sections), quality_state=(
+        n.QUALITY_RECOVERED
+        if any(issue.code == "source_node_fallback" for issue in removed)
+        else notes.quality_state
+    ))
     if strict:
-        gated, audit = n.gate_notes(result, source.text, strict=True)
-        if gated != result:
-            removed.append(_issue("removed_unverified_content", "medium", "The source gate removed unsupported optional content.").issue)
-        # Residual global metadata and signals use the established scrubber.
-        if n.safety_failure(audit):
-            gated, count = n.scrub_unsupported_content(gated, audit, source=n.instructional_source_text(source.text))
-            if count:
-                removed.append(_issue("removed_unverified_content", "high", "Uncorrected unsupported statements were withheld.").issue)
-        result = gated
+        result, strict_removed = _strict_localization(result, source)
+        removed.extend(strict_removed)
     elif any(f.index is None and f.issue.severity == "critical" for f in check.findings):
-        # Direct mode still forbids unsupported measurements/dates and clear
-        # unsafe instructions in global metadata, not just in node bodies.
-        audit = check.audit
-        hard_numbers = tuple(signal for signal in audit.audit.fabricated if _is_measurement(signal))
-        clinical_claims = tuple(claim for claim in audit.unsupported_claims if claim.section_index < 0
-                                and claim.risk == "high" and _CLINICAL_ACTION.search(claim.claim))
-        result, count = n.scrub_unsupported_content(result, replace(
-            audit, audit=replace(audit.audit, fabricated=hard_numbers), unsupported_claims=clinical_claims,
-        ), source=n.instructional_source_text(source.text))
-        if count:
-            removed.append(_issue("removed_unverified_content", "high", "Unverified booklet metadata was withheld.").issue)
+        result, direct_removed = _direct_localization(result, check, source)
+        removed.extend(direct_removed)
     return result, removed
 
 
@@ -1596,6 +2183,75 @@ def with_report(notes: n.StructuredNotes, report: VerificationReport, *, strict:
     return replace(notes, verification_report=report, quality_state=state)
 
 
+async def _apply_editorial_proposal(
+    notes: n.StructuredNotes, run: "_VerificationRun", before_verify: Callable[[n.StructuredNotes], Awaitable[n.StructuredNotes]],
+) -> n.StructuredNotes:
+    """Offer the deterministic preflight report to an editorial callback.
+
+    Progressive delivery and editorial input get a deterministic preflight.
+    Paid semantic verification and the single repair pass only run on the
+    chosen artifact, not on both the draft and the editorial proposal.
+    """
+    baseline = await asyncio.to_thread(_inspect, notes, run.source, strict=run.strict, semantic=False)
+    if not any(f.issue.severity == "critical" for f in baseline.findings):
+        proposal = await before_verify(with_report(notes, baseline.report, strict=run.strict))
+        if proposal != notes:
+            proposed = await asyncio.to_thread(_inspect, proposal, run.source, strict=run.strict, semantic=False)
+            known = {(f.issue.code, f.issue.section_id, _finding_key(f)) for f in baseline.findings}
+            if any(f.issue.severity in ("critical", "high") and
+                   (f.issue.code, f.issue.section_id, _finding_key(f)) not in known for f in proposed.findings):
+                return replace(notes, quality_state=n.QUALITY_RECOVERED)
+            # The draft's preflight report is not the final verdict.
+            return replace(proposal, verification_report=None)
+    return notes
+
+
+async def _apply_repair(
+    run: "_VerificationRun", draft: n.StructuredNotes, current: "_Check", *, allow_semantic: bool,
+) -> tuple[n.StructuredNotes, "_Check"]:
+    """Run the single bounded repair pass, then re-verify any accepted edit."""
+    edited = draft
+    if not _repair_needed(current.report):
+        return edited, current
+    candidate, changed = await run.repair(edited, current)
+    if not changed:
+        return edited, current
+    edited = replace(
+        candidate,
+        quality_state=n.QUALITY_REPAIRED if candidate.quality_state == n.QUALITY_VERIFIED else candidate.quality_state,
+    )
+    # Accept no edit before a full local and semantic re-verification.
+    return edited, await run.check(edited, reason=allow_semantic)
+
+
+def _whole_source_fallback(run: "_VerificationRun", router: n.SectionWriter) -> n.StructuredNotes:
+    """Last-resort whole-source fallback for an unrenderable or unsafe artifact.
+
+    Whole-source fallback is a reaction to an unrenderable or still unsafe
+    artifact, not to a local omission or low score.
+    """
+    fallback = n.deterministic_fallback_notes(run.source.text)
+    fallback, audit = n.gate_notes(fallback, run.source.text, strict=run.strict)
+    n.enforce_final_acceptance(fallback, audit, mode=router.mode, stage="verification_fallback",
+                               allow_incomplete=True, check_grounding=run.strict)
+    return replace(fallback, quality_state=n.QUALITY_RECOVERED)
+
+
+def _record_repair_exhaustion(run: "_VerificationRun", router: n.SectionWriter, final: "_Check") -> None:
+    """Mark the repair budget exhausted when it blocked or depleted repairs."""
+    repair_enabled = router.settings.note_quality_gate == "repair" and (
+        run.strict or router.settings.note_completeness_fill
+    )
+    if repair_enabled and (
+        (run.repair_calls > 0 and run.repair_calls >= run.repair_call_budget)
+        or (run.repair_call_budget == 0 and _repair_needed(final.report))
+    ):
+        # Exhaustion means the call allowance is depleted, or a zero budget
+        # blocked an actionable repair. This remains true if local safety
+        # cleanup subsequently removes the problematic assertion.
+        run.repair_budget_exhausted = True
+
+
 async def verify_and_repair(notes: n.StructuredNotes, document: NormalizedDocument, plan: ContentPlan,
                             router: n.SectionWriter, *, allow_repair: bool = True,
                             before_verify: Callable[[n.StructuredNotes], Awaitable[n.StructuredNotes]] | None = None
@@ -1609,21 +2265,7 @@ async def verify_and_repair(notes: n.StructuredNotes, document: NormalizedDocume
     """
     run = _VerificationRun(_Source(document, plan), router, notes)
     if before_verify is not None:
-        # Progressive delivery and editorial input get a deterministic preflight.
-        # Paid semantic verification and the single repair pass only run on the
-        # chosen artifact, not on both the draft and the editorial proposal.
-        baseline = await asyncio.to_thread(_inspect, notes, run.source, strict=run.strict, semantic=False)
-        if not any(f.issue.severity == "critical" for f in baseline.findings):
-            proposal = await before_verify(with_report(notes, baseline.report, strict=run.strict))
-            if proposal != notes:
-                proposed = await asyncio.to_thread(_inspect, proposal, run.source, strict=run.strict, semantic=False)
-                known = {(f.issue.code, f.issue.section_id, _finding_key(f)) for f in baseline.findings}
-                if any(f.issue.severity in ("critical", "high") and
-                       (f.issue.code, f.issue.section_id, _finding_key(f)) not in known for f in proposed.findings):
-                    notes = replace(notes, quality_state=n.QUALITY_RECOVERED)
-                else:
-                    # The draft's preflight report is not the final verdict.
-                    notes = replace(proposal, verification_report=None)
+        notes = await _apply_editorial_proposal(notes, run, before_verify)
     pre_gate = _deterministic_pre_gate(notes)
     allow_semantic = allow_repair and not pre_gate
     if pre_gate:
@@ -1634,49 +2276,27 @@ async def verify_and_repair(notes: n.StructuredNotes, document: NormalizedDocume
     draft = notes
     current = await run.check(draft, reason=allow_semantic)
     edited = draft
-    if allow_repair and _repair_needed(current.report):
-        candidate, changed = await run.repair(edited, current)
-        if changed:
-            edited = replace(
-                candidate,
-                quality_state=n.QUALITY_REPAIRED if candidate.quality_state == n.QUALITY_VERIFIED else candidate.quality_state,
-            )
-            # Accept no edit before a full local and semantic re-verification.
-            current = await run.check(edited, reason=allow_semantic)
+    if allow_repair:
+        edited, current = await _apply_repair(run, draft, current, allow_semantic=allow_semantic)
     safe, withheld = _localize_unsafe(edited, current, run.source, strict=run.strict,
                                       fallback=router.settings.note_enable_deterministic_fallback)
+    finalized = n.ensure_structured_booklet(safe, run.source.text)
     if not safe.sections:
         if not router.settings.note_enable_deterministic_fallback:
             raise n.StructuringError("ساختار جزوه برای رندر معتبر نبود.")
         withheld.append(_issue("source_only_fallback", "high", "No safe renderable draft remained; source text was retained.").issue)
-    finalized = n.ensure_structured_booklet(safe, run.source.text)
     final = await run.check(finalized, reason=allow_semantic) if finalized != edited or finalized != safe else current
     try:
         n.enforce_final_acceptance(finalized, final.audit, mode=router.mode, stage="verification",
                                    allow_incomplete=True, check_grounding=run.strict)
     except n.NoteQualityError:
-        # Whole-source fallback is a last resort for an unrenderable or still
-        # unsafe artifact, not a reaction to a local omission or low score.
         if not router.settings.note_enable_deterministic_fallback:
             raise
-        fallback = n.deterministic_fallback_notes(run.source.text)
-        fallback, audit = n.gate_notes(fallback, run.source.text, strict=run.strict)
-        n.enforce_final_acceptance(fallback, audit, mode=router.mode, stage="verification_fallback",
-                                   allow_incomplete=True, check_grounding=run.strict)
-        finalized = replace(fallback, quality_state=n.QUALITY_RECOVERED)
+        finalized = _whole_source_fallback(run, router)
         final = await run.check(finalized, reason=False)
         withheld.append(_issue("source_only_fallback", "high", "No safe renderable draft remained; source text was retained.").issue)
-    repair_enabled = router.settings.note_quality_gate == "repair" and (
-        run.strict or router.settings.note_completeness_fill
-    )
-    if allow_repair and repair_enabled and (
-        (run.repair_calls > 0 and run.repair_calls >= run.repair_call_budget)
-        or (run.repair_call_budget == 0 and _repair_needed(final.report))
-    ):
-        # Exhaustion means the call allowance is depleted, or a zero budget
-        # blocked an actionable repair. This remains true if local safety
-        # cleanup subsequently removes the problematic assertion.
-        run.repair_budget_exhausted = True
+    if allow_repair:
+        _record_repair_exhaustion(run, router, final)
     final_report = replace(
         final.report,
         repair_attempts=tuple(run.repair_history),

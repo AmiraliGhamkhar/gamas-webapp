@@ -828,3 +828,156 @@ accounting) on `read_db`, the `query_only` connection.
 * `UsersRepository` keeps the `FREE_USE_COLUMNS` / `FREE_CLAIM_COLUMNS` dicts as
   *class* attributes (the facade aliases them). They are read-only maps, but a
   future mutation would now be visible through two names.
+
+---
+
+# PHASE 6 — Booklet pipeline complexity (the D-or-worse 76 → 15 bar)
+
+Phase 6 target: no function above cyclomatic complexity 15 in `gamas/booklet`
+(the module group with the ten worst scores after Phase 5), plus a follow-up
+queue of non-booklet C901 outliers. Method was identical for every function and
+is the reason the commits are reviewable one at a time:
+
+1. **Characterize first.** A probe script under `/tmp` exercises the function
+   over a matrix of inputs (accepted paths, every rejection branch, tie-breaks)
+   and dumps a JSON snapshot; the snapshot is committed as a test with the same
+   input constructors. Nothing is refactored before the matrix is green.
+2. **Splice the decomposition** into the module, keeping every comment that
+   explains *why* a branch exists, and give each extracted helper a docstring
+   that states its contract.
+3. **Verify with the matrix plus the domain suites** (`-k "booklet or ..."`),
+   then radon/ruff/mypy, then one commit per function (or a small cluster when
+   the helpers are shared).
+
+The characterization matrices are ordinary tests: they pin observable
+behaviour, not structure, so they keep guarding the code after the split.
+
+## Radon before → after (radon 6.0.1)
+
+| Function | Before | After |
+| --- | --- | --- |
+| `notes_typst.render_typst_source` | D (22) | A (4) |
+| `notes_typst._preamble` | C (13) | A (3) |
+| `pipeline.generate` | F (97) | A (3) |
+| `synthesis._apply` | F (57) | A (3) |
+| `verification._inspect` | F (97) | A (5) |
+| `verification._section_evidence` | F (58) | B (7) |
+| `verification.repair` | F (83) | C (12) |
+| `verification.check` | E (34) | B (6) |
+| `planning._content_plan_from_outline` | F (50) | C (11) |
+| `outline.generate_global_outline` | C (19) | A (4) |
+| `planning._signals` | E (40) | B (9) |
+| `evidence.semantic._claim_sentences` | E (33) | A (5) |
+| `evidence.semantic.prose_claim_evidence` | C (17) | B (6) |
+| `evidence.terminology._equivalent_additions` | D (24) | A (5) |
+| `verification._localize_unsafe` | F (45) | C (12) |
+| `merge.merge_structured_notes` | E (40) | B (10) |
+| `merge._merge_sections` | D (24) | B (10) |
+| `planning._boundaries` | D (29) | C (13) |
+| `planning._assemble` | E (37) | C (14) |
+| `planning._parse_window` | D (21) | B (7) |
+| `planning.maybe_refine_plan` | C (18) | B (9) |
+| `outline.validate_outline` | E (32) | A (4) |
+| `verification._preserves_node` | E (33) | C (13) |
+| `verification._improves_node` | D (25) | C (11) |
+| `verification.diagnose` | E (32) | C (15) |
+| `verification.verify_and_repair` | E (31) | C (14) |
+| `evidence.quality.validate_table` | E (31) | C (11) |
+| `synthesis.synthesize_booklet` | D (24) | B (8) |
+| `gate.gate_notes` | D (22) | A (3) |
+| `fallback.deterministic_fallback_notes` | C (20) | B (7) |
+| `merge._same_logical_section` | C (18) | A (5) |
+| `completeness._build_nodes` | C (17) | A (5) |
+| `evidence.signals.extract_signals` | C (16) | A (3) |
+
+Every `gamas/booklet` module is now at B or better; no booklet function appears
+in `docs/quality/complexity-baseline.txt` any more.
+
+## What the decompositions actually were
+
+* **`_inspect` / `_section_evidence` / `repair` / `check`** — the verifier's four
+  passes. `_inspect` became a small driver over per-section structural, evidence
+  and coverage collectors; `repair` a bounded attempt loop over
+  `_candidate_section` / `_accept_candidate`; `check` a cache-aware wrapper.
+* **`_localize_unsafe`** — the F(45) fallback ladder: strict local repair, then
+  direct localization, then source-node recovery. Each rung is now a function
+  with its own contract (`_strict_localization` A(4), `_direct_localization`
+  B(8), `_local_source_recovery` B(7)) and the ladder itself is C(12).
+* **`merge_structured_notes` / `_merge_sections`** — global-field merge, section
+  grouping (identity, parent conflicts, alias allocation) and learning-material
+  dedupe became separate steps; the merge decision matrix is unchanged.
+* **`_boundaries` / `_assemble`** — boundary *classification* (outline heading,
+  label, physical locator, standalone title) is now separate from boundary
+  *selection* (outline vs. fine-grained vs. soft-size start), and per-topic
+  plan materialization (nesting stack, chapter tracking, signals, description
+  fallback, digest dedupe, vocabulary) is a function of its own.
+* **`validate_outline` / `validate_table` / `gate_notes`** — validators read as
+  "envelope → item → cross-item invariant": chapter/topic validation, table
+  dimension/row/cell checks, and section/table/tip/objective gating respectively.
+* **`diagnose` / `verify_and_repair` / `synthesize_booklet`** — three long
+  orchestrators became explicit phase functions (failed/repaired answers and the
+  verdict summary; editorial preflight, single repair pass, fallback and budget
+  bookkeeping; whole-body edit status, grouped edits, outline levels).
+
+## New characterization matrices (committed with the refactors)
+
+| Test | Cases | Pins |
+| --- | --- | --- |
+| `test_notes_typst_characterization.py` | golden matrix | rendered Typst |
+| `test_pipeline_generate_characterization.py` | pipeline order | stage sequence |
+| `test_booklet_synthesis_apply.py` | apply paths | applied edits |
+| `test_booklet_verification_characterization.py` | 25 | verdict, scores, issues |
+| `test_booklet_repair_characterization.py` | 9 | attempt ledger, calls, budget |
+| `test_outline_plan_characterization.py` | 20 | plan topics + payload hashes |
+| `test_outline_protocol_characterization.py` | 7 | requests, lineage, errors |
+| `test_planning_signals_characterization.py` | 13 | signal sets |
+| `test_evidence_claims_characterization.py` | 12 | claim extraction |
+| `test_prose_claim_characterization.py` | 11 | unsupported claims |
+| `test_localize_unsafe_characterization.py` | 8 | localized sections + issues |
+| `test_booklet_merge_characterization.py` | 14 | merged sections + conflicts |
+| `test_plan_assembly_characterization.py` | 21 | plans, window parser, refinement |
+| `test_outline_validation_characterization.py` | 31 | validation messages |
+| `test_repair_gatekeeping_characterization.py` | 31 | preserve/improve predicates |
+| `test_diagnostics_characterization.py` | 10 | seven-question answers |
+| `test_table_validation_characterization.py` | 20 | table verdicts |
+| `test_gate_notes_characterization.py` | 19 | gated artifact + report |
+| `test_fallback_and_identity_characterization.py` | 32 | fallback + identity |
+
+## Verification
+
+* `pytest tests/ -q` — **3078 passed, 2 skipped, 675 subtests** (Phase 5 exit was
+  2728 passed / 652 subtests; the delta is the new matrices plus the 2 skipped
+  error cases pinned by their own test).
+* `ruff check .` clean; `mypy` clean (173 files).
+* radon `gamas/`: 3121 blocks, average A (4.52). D-or-worse **76 → 50**.
+* ruff C901 (max 15): **48 → 35**.
+* `docs/quality/complexity-baseline.txt` regenerated in the same pass.
+
+## Remaining (Phase 6b queue, unchanged bar)
+
+Non-booklet C901 outliers, in descending score:
+`notes._structure_booklet` (40), `scripts/import_v2.import_v2` (36),
+`notes._structure_piece` (28), `document_model.issues` (28),
+`presentations.read_presentation` (27), `review_sheet.parse_review_plan` (26),
+`media_worker._transcode` (26),
+`artifact_validation.validate_learning_html_artifact` (24),
+`booklet.models.to_markdown` (23), `presentations._extract_slide_text_with_pptx`
+(22), `notes._section_prompt_metadata` (21),
+`artifact_validation.inspect_review_html` (21). Below ruff's 21: 23 more.
+
+## Risks
+
+1. **The matrices pin behaviour, including behaviour a future change may want to
+   alter** (e.g. `fabricated_term` passing verification, same-topic section
+   swaps being rejected at every repair level). That is deliberate: changing a
+   pinned verdict is now a conscious, reviewable act, not an accident of a split.
+2. **`_preserves_node` now consumes `retained` through an iterator for tables
+   and prose while the prose haystack scans the whole field.** The distinction
+   is required (a table may consume forward, prose needs the full field) and is
+   covered by the 31-case gatekeeping matrix.
+3. **`_assemble` still carries C(14)** — the remaining branching is the nesting
+   stack plus chapter tracking, which is genuinely one decision unit; splitting
+   it further would separate a topic from the state it updates.
+4. **`diagnose` C(15) and `verify_and_repair` C(14)** are close to the bar. Their
+   phases are separated, but the driver still enumerates the seven questions and
+   the four verification phases respectively; a further split would be cosmetic.

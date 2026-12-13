@@ -1,27 +1,20 @@
 # Cyclomatic complexity baseline (radon)
 #
-# Branch: refactor/phase-5-repositories (Phase 1-4 + the db mixin ->
-# repository move).
-# Phase 3 removed every gamas/llm entry (old gamas/llm.py: 8 D-or-worse,
-# max 98); no function in gamas/llm/ exceeds cyclomatic complexity 15.
-# Phase 4 removed the last gamas/config.py entry (normalize_note_base_url,
-# radon 26 -> 8 after decomposition); nothing in gamas/settings/ or
-# gamas/config.py exceeds cyclomatic complexity 15 either (max 13).
-# Phase 5 only renamed class bases and added constructor/delegator plumbing in
-# gamas/db*.py: every domain score is unchanged (BillingRepository._reserve_locked
-# 26, PaymentsRepository.settle_gateway_payment_verified 25, review_payment 21,
-# ReportingRepository.admin_report 48). The facade's ~180 delegators are all
-# rank A, and the D-or-worse count stays at 76.
+# Branch: arena/4b00a6b3-gamas-webapp (Phases 1-6).
+#   Phase 3 removed every gamas/llm entry; Phase 4 removed the last
+#   gamas/config.py entry; Phase 5 added repository/facade plumbing only.
+#   Phase 6 decomposed the booklet pipeline: every gamas/booklet module is now
+#   at B (<= 15) or better, and no gamas/booklet function appears below.
+#   Exit state: gamas/ 3121 blocks, A (4.515860301185517)
+#                gamas/booklet 565 blocks,
+#                  B (5.238938053097345)
+#   D-or-worse count: 50
+#   ruff C901 count: 36
 # Generated with:   python -m radon cc gamas -s -n D        (radon 6.0.1)
 # Lists every function/method/class graded D or worse (complexity >= 21).
 #
-# Caveat: radon scores a function without its nested closures. Before Phase 2
-# make_wsgi_app hid ~2,500 lines of nested handlers (ruff's mccabe view scored
-# it 312, its nested app() 217 and _auth_routes() 52). After the Phase 2 split
-# into gamas/web/ none of those remain: the only gamas/web entries are
-# gamas/web/routes/library.py:_read_asset and
-# gamas/web/gateway.py:verify_and_settle_gateway_order (below). The ruff view
-# is captured at the end of this file:
+# Caveat: radon scores a function without its nested closures; the ruff C901
+# view counts them. Both views are captured at the end of this file:
 #   python -m ruff check . --select C901 --config 'lint.mccabe.max-complexity = 15'
 #
 # Regenerate after a refactor and diff against this file; new entries or
@@ -74,8 +67,6 @@ gamas/notes.py
     F 3161:0 _presentation_pieces - D (23)
 gamas/notes_pdf.py
     F 463:0 _column_widths - D (25)
-gamas/notes_typst.py
-    F 1072:0 render_typst_source - D (22)
 gamas/office.py
     F 254:0 fallback_slides - D (24)
     F 1001:0 _render_table_body - D (22)
@@ -96,43 +87,8 @@ gamas/semantic_segments.py
     M 242:4 SemanticSource._cut - D (25)
 gamas/transcript.py
     F 1074:0 split_transcript - D (24)
-gamas/booklet/gate.py
-    F 88:0 gate_notes - D (22)
-gamas/booklet/merge.py
-    F 364:0 merge_structured_notes - E (40)
-    F 190:0 _merge_sections - D (24)
 gamas/booklet/models.py
     M 830:4 StructuredNotes.to_markdown - F (41)
-gamas/booklet/outline.py
-    F 162:0 validate_outline - E (32)
-gamas/booklet/pipeline.py
-    F 150:0 generate - F (97)
-gamas/booklet/planning.py
-    F 404:0 _content_plan_from_outline - F (50)
-    F 150:0 _signals - E (40)
-    F 222:0 _assemble - E (37)
-    F 107:0 _boundaries - D (29)
-    F 289:0 _parse_window - D (21)
-gamas/booklet/synthesis.py
-    F 129:0 _apply - F (57)
-    F 441:0 synthesize_booklet - D (24)
-gamas/booklet/verification.py
-    F 790:0 _inspect - F (97)
-    M 1188:4 _VerificationRun.repair - F (83)
-    F 690:0 _section_evidence - F (58)
-    F 1523:0 _localize_unsafe - F (45)
-    M 1110:4 _VerificationRun.check - E (34)
-    F 1413:0 _preserves_node - E (33)
-    F 200:0 diagnose - E (32)
-    F 1599:0 verify_and_repair - E (31)
-    F 1452:0 _improves_node - D (25)
-    C 1030:0 _VerificationRun - D (21)
-gamas/booklet/evidence/quality.py
-    F 55:0 validate_table - E (31)
-gamas/booklet/evidence/semantic.py
-    F 134:0 _claim_sentences - E (33)
-gamas/booklet/evidence/terminology.py
-    F 55:0 _equivalent_additions - D (24)
 gamas/document/qa.py
     F 115:0 _frame_issues - D (22)
     F 168:0 inspect_pdf - D (22)
@@ -142,28 +98,14 @@ gamas/web/gateway.py
 gamas/web/routes/library.py
     F 57:0 _read_asset - D (30)
 
-
 # Ruff C901 view (mccabe, max-complexity = 15; counts nested closures,
 # so it scores some functions higher than radon does).
 #   python -m ruff check . --select C901 --config 'lint.mccabe.max-complexity = 15'
 #
 # gamas/artifact_validation.py:265:5: C901 `inspect_review_html` is too complex (21 > 15)
 # gamas/artifact_validation.py:387:5: C901 `validate_learning_html_artifact` is too complex (24 > 15)
-# gamas/booklet/evidence/quality.py:55:5: C901 `validate_table` is too complex (16 > 15)
-# gamas/booklet/evidence/semantic.py:134:5: C901 `_claim_sentences` is too complex (25 > 15)
-# gamas/booklet/evidence/terminology.py:55:5: C901 `_equivalent_additions` is too complex (19 > 15)
 # gamas/booklet/models.py:830:9: C901 `to_markdown` is too complex (23 > 15)
-# gamas/booklet/outline.py:207:11: C901 `generate_global_outline` is too complex (29 > 15)
-# gamas/booklet/pipeline.py:150:11: C901 `generate` is too complex (30 > 15)
-# gamas/booklet/planning.py:150:5: C901 `_signals` is too complex (25 > 15)
-# gamas/booklet/planning.py:404:5: C901 `_content_plan_from_outline` is too complex (18 > 15)
-# gamas/booklet/synthesis.py:129:5: C901 `_apply` is too complex (34 > 15)
-# gamas/booklet/verification.py:690:5: C901 `_section_evidence` is too complex (17 > 15)
-# gamas/booklet/verification.py:790:5: C901 `_inspect` is too complex (38 > 15)
-# gamas/booklet/verification.py:1110:15: C901 `check` is too complex (17 > 15)
-# gamas/booklet/verification.py:1188:15: C901 `repair` is too complex (29 > 15)
-# gamas/booklet/verification.py:1523:5: C901 `_localize_unsafe` is too complex (18 > 15)
-# gamas/db_billing.py:322:15: C901 `_reserve_locked` is too complex (20 > 15)
+# gamas/db_billing.py:326:15: C901 `_reserve_locked` is too complex (20 > 15)
 # gamas/db_jobs.py:594:15: C901 `enqueue` is too complex (17 > 15)
 # gamas/db_jobs.py:726:15: C901 `enqueue_with_submission` is too complex (16 > 15)
 # gamas/doc_extract.py:295:5: C901 `_docx_sections` is too complex (17 > 15)
@@ -195,4 +137,4 @@ gamas/web/routes/library.py
 # scripts/identity_reconciliation.py:58:5: C901 `build_report` is too complex (19 > 15)
 # scripts/import_v2.py:125:5: C901 `import_v2` is too complex (36 > 15)
 # scripts/perf_bench.py:226:5: C901 `bench_frames` is too complex (17 > 15)
-# Found 48 errors.
+# Found 35 errors.

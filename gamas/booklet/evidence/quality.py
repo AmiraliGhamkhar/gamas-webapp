@@ -52,6 +52,65 @@ def _cell_grounded(cell: str, source_words: frozenset[str], source_text: str) ->
         return shared / len(words) >= 0.75
     return shared / len(words) >= 0.6
 
+def _table_dimensions(headers: list[str], rows: list[list[str]]) -> TableVerdict | None:
+    """Reject empty, under-sized and oversized tables before any cell check."""
+    if not headers or not rows:
+        return TableVerdict(False, reason="empty")
+    if len(headers) > 8 or len(rows) > 40:
+        return TableVerdict(False, reason="size")
+    if len(headers) < 2 or len(rows) < 2:
+        return TableVerdict(False, reason="size")
+    return None
+
+
+def _row_anchored(row: list[str], source_words: frozenset[str], source_text: str) -> bool:
+    """True when some cell of the row traces a content word to the source."""
+    return any(
+        _cell_grounded(str(cell or ""), source_words, source_text) and bool(content_words(str(cell or "")))
+        for cell in row
+    )
+
+
+def _cell_numbers(cell: str, source_number_lookup: object) -> list[str]:
+    """The labels of numeric signals in one cell that the source does not carry."""
+    failed: list[str] = []
+    for signal in _numbers(extract_signals(cell, mask=False)):
+        if not _covers_lookup(signal, source_number_lookup):  # type: ignore[arg-type]
+            failed.append(signal.label)
+    return failed
+
+
+def _table_cells(
+    headers: list[str], rows: list[list[str]], idx: SourceEvidenceIndex,
+) -> tuple[int, list[str], int, list[str]]:
+    """Check every header and body cell: numbers hard, text soft."""
+    numeric_total = 0
+    numeric_failed: list[str] = []
+    text_total = 0
+    text_failed: list[str] = []
+    for row in rows:
+        # A row anchored in the source may gloss its own term: ``INSERT`` with
+        # the Persian meaning «درج» is an equivalence, not new knowledge. The
+        # gloss must be short and the row must contain a grounded cell.
+        anchored = _row_anchored(row, idx.masked_words, idx.compare_masked)
+        for cell in row:
+            numbers = _numbers(extract_signals(cell, mask=False))
+            if numbers:
+                numeric_total += len(numbers)
+                numeric_failed.extend(_cell_numbers(cell, idx.number_lookup))
+                continue
+            text_total += 1
+            if _cell_grounded(cell, idx.masked_words, idx.compare_masked):
+                continue
+            if anchored and len(content_words(cell)) <= _MAX_GLOSS_WORDS:
+                continue
+            text_failed.append(cell)
+    for header in headers:
+        numeric_total += len(_numbers(extract_signals(header, mask=False)))
+        numeric_failed.extend(_cell_numbers(header, idx.number_lookup))
+    return numeric_total, numeric_failed, text_total, text_failed
+
+
 def validate_table(
     table: object,
     source: str,
@@ -71,51 +130,10 @@ def validate_table(
     """
     headers = [str(header) for header in getattr(table, "headers", ()) or ()]
     rows = [[str(cell) for cell in row] for row in getattr(table, "rows", ()) or ()]
-    if not headers or not rows:
-        return TableVerdict(False, reason="empty")
-    if len(headers) > 8 or len(rows) > 40:
-        return TableVerdict(False, reason="size")
-    if len(headers) < 2 or len(rows) < 2:
-        return TableVerdict(False, reason="size")
-
+    if (verdict := _table_dimensions(headers, rows)) is not None:
+        return verdict
     idx = source_index if source_index is not None else build_source_index(source)
-    source_number_lookup = idx.number_lookup
-    source_words = idx.masked_words
-    source_text = idx.compare_masked
-
-    numeric_total = 0
-    numeric_failed: list[str] = []
-    text_total = 0
-    text_failed: list[str] = []
-    for row in rows:
-        # A row anchored in the source may gloss its own term: ``INSERT`` with
-        # the Persian meaning «درج» is an equivalence, not new knowledge. The
-        # gloss must be short and the row must contain a grounded cell.
-        row_anchored = any(
-            _cell_grounded(str(cell or ""), source_words, source_text)
-            and bool(content_words(str(cell or "")))
-            for cell in row
-        )
-        for cell in row:
-            numbers = _numbers(extract_signals(cell, mask=False))
-            if numbers:
-                numeric_total += len(numbers)
-                for signal in numbers:
-                    if not _covers_lookup(signal, source_number_lookup):
-                        numeric_failed.append(signal.label)
-                continue
-            text_total += 1
-            if _cell_grounded(cell, source_words, source_text):
-                continue
-            if row_anchored and len(content_words(cell)) <= _MAX_GLOSS_WORDS:
-                continue
-            text_failed.append(cell)
-    for header in headers:
-        for signal in _numbers(extract_signals(header, mask=False)):
-            numeric_total += 1
-            if not _covers_lookup(signal, source_number_lookup):
-                numeric_failed.append(signal.label)
-
+    numeric_total, numeric_failed, text_total, text_failed = _table_cells(headers, rows, idx)
     if numeric_failed:
         return TableVerdict(
             False, numeric_total, tuple(numeric_failed), text_total, tuple(text_failed), "number"

@@ -387,6 +387,73 @@ def _blanked(source: str, ranges: Sequence[tuple[int, int]]) -> str:
                 chars[index] = " "
     return "".join(chars)
 
+def _url_signals(text: str) -> tuple[set[Signal], str]:
+    """Step 1: URLs are atomic; return their signals and the URL-free text."""
+    signals: set[Signal] = set()
+    spans: list[tuple[int, int]] = []
+    for start, end, raw in _iter_urls(text):
+        signals.add(Signal("url", raw.casefold()))
+        spans.append((start, end))
+    return signals, _blanked(text, spans)
+
+
+def _date_signals(text: str) -> tuple[set[Signal], str]:
+    """Step 2: dates, before the number scanner can split them into components."""
+    signals: set[Signal] = set()
+    spans: list[tuple[int, int]] = []
+    for match in _DATE.finditer(text):
+        signals.add(Signal("number", _canonical_date(match.group("date"))))
+        spans.append((match.start(), match.end()))
+    return signals, _blanked(text, spans)
+
+
+def _term_signals(text: str) -> tuple[set[Signal], str]:
+    """Step 3: Latin terms, including the ones that carry a digit."""
+    signals: set[Signal] = set()
+    spans: list[tuple[int, int]] = []
+    for match in _LATIN_TOKEN.finditer(text):
+        token = match.group(0).strip(".-+")
+        if not token:
+            continue
+        folded = token.casefold()
+        if folded in _UNIT_TOKENS or folded in _LATIN_STOPWORDS:
+            continue
+        if len(folded) < 2:
+            continue
+        signals.add(Signal("term", folded))
+        spans.append((match.start(), match.start() + len(token)))
+    return signals, _blanked(text, spans)
+
+
+def _digit_signals(text: str) -> set[Signal]:
+    """Step 4: numeric digits with their optional unit."""
+    signals: set[Signal] = set()
+    for match in _NUMBER_UNIT.finditer(text):
+        value = _canonical_value(normalize_digits(match.group("num")))
+        if not value:
+            continue
+        unit = _canonical_unit(match.group("unit") or "")
+        signals.add(Signal("number", value, unit))
+    return signals
+
+
+def _number_word_signals(text: str) -> set[Signal]:
+    """Step 5: Persian number words that immediately qualify a known unit.
+
+    ``پنجاه میلی‌گرم`` or ``سه روز`` are hard facts; the exact value is
+    normalized, so an unsupported value is still detected even when the two
+    sides use different number representations.
+    """
+    signals: set[Signal] = set()
+    for match in _NUMBER_WORD_UNIT.finditer(text):
+        number_value = _parse_number_words(match.group("num"))
+        if number_value is None:
+            continue
+        unit = _canonical_unit(match.group("unit") or "")
+        signals.add(Signal("number", str(number_value), unit))
+    return signals
+
+
 def extract_signals(text: str, *, mask: bool = True) -> frozenset[Signal]:
     """Every hard fact in ``text``, as a set.
 
@@ -398,57 +465,14 @@ def extract_signals(text: str, *, mask: bool = True) -> frozenset[Signal]:
         return frozenset()
     # Fold digits and decimal separators *before* the structural masks and the
     # number regex: ``۱۲٫۵`` is one number, and ``۱٬۰۰۰`` is a thousand.
-    folded = _fold(text)
-    working = mask_structural(folded) if mask else folded
-    signals: set[Signal] = set()
-
-    # 1. URLs are atomic.
-    url_spans: list[tuple[int, int]] = []
-    for start, end, raw in _iter_urls(working):
-        signals.add(Signal("url", raw.casefold()))
-        url_spans.append((start, end))
-    without_urls = _blanked(working, url_spans)
-
-    # 2. Dates, before the number scanner can split them into components.
-    date_spans: list[tuple[int, int]] = []
-    for match in _DATE.finditer(without_urls):
-        signals.add(Signal("number", _canonical_date(match.group("date"))))
-        date_spans.append((match.start(), match.end()))
-    without_dates = _blanked(without_urls, date_spans)
-
-    # 3. Latin terms, including the ones that carry a digit.
-    term_spans: list[tuple[int, int]] = []
-    for match in _LATIN_TOKEN.finditer(without_dates):
-        token = match.group(0).strip(".-+")
-        if not token:
-            continue
-        folded = token.casefold()
-        if folded in _UNIT_TOKENS or folded in _LATIN_STOPWORDS:
-            continue
-        if len(folded) < 2:
-            continue
-        signals.add(Signal("term", folded))
-        term_spans.append((match.start(), match.start() + len(token)))
-    without_terms = _blanked(without_dates, term_spans)
-
-    # 4. Numeric digits with their optional unit.
-    for match in _NUMBER_UNIT.finditer(without_terms):
-        value = _canonical_value(normalize_digits(match.group("num")))
-        if not value:
-            continue
-        unit = _canonical_unit(match.group("unit") or "")
-        signals.add(Signal("number", value, unit))
-
-    # 5. Persian number words only when they immediately qualify a known unit
-    # or quantity marker (e.g. «پنجاه میلی‌گرم», «سه روز»). The exact value is
-    # normalized, so it remains a hard signal and an unsupported value is still
-    # detected even when the two sides use different number representations.
-    for match in _NUMBER_WORD_UNIT.finditer(without_terms):
-        number_value = _parse_number_words(match.group("num"))
-        if number_value is None:
-            continue
-        unit = _canonical_unit(match.group("unit") or "")
-        signals.add(Signal("number", str(number_value), unit))
+    working = mask_structural(_fold(text)) if mask else _fold(text)
+    signals, text = _url_signals(working)
+    date_set, without_dates = _date_signals(text)
+    signals |= date_set
+    term_set, without_terms = _term_signals(without_dates)
+    signals |= term_set
+    signals |= _digit_signals(without_terms)
+    signals |= _number_word_signals(without_terms)
     return frozenset(signals)
 
 def _offset_preserving_structural_mask(text: str) -> str:

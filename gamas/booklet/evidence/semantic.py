@@ -8,6 +8,7 @@ the (paid) semantic verification route first.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Collection
 from typing import Iterator, Sequence
 
 from ...textnorm import normalize_for_compare
@@ -131,6 +132,100 @@ class ClaimEvidence:
     field: str = ""
     risk: str = "medium"
 
+def _split_sentences_field(value: object, section_index: int, field: str) -> Iterator[tuple[str, int, str]]:
+    """Yield each sentence of one payload field with its origin path."""
+    for sentence in split_sentences(str(value or "")):
+        yield sentence, section_index, field
+
+
+def _section_list_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of a section's prose-list fields."""
+    for field_name in ("paragraphs", "bullets", "examples", "steps", "formulas", "key_points"):
+        for item_index, item in enumerate(section.get(field_name) or ()):
+            yield from _split_sentences_field(
+                item, section_index, f"sections[{section_index}].{field_name}[{item_index}]"
+            )
+
+
+def _section_definition_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of a section's definitions."""
+    for item_index, item in enumerate(section.get("definitions") or ()):
+        if not isinstance(item, dict):
+            continue
+        yield from _split_sentences_field(
+            item.get("term"), section_index,
+            f"sections[{section_index}].definitions[{item_index}].term",
+        )
+        yield from _split_sentences_field(
+            item.get("definition"), section_index,
+            f"sections[{section_index}].definitions[{item_index}].definition",
+        )
+
+
+def _section_callout_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of a section's callouts."""
+    for item_index, item in enumerate(section.get("callouts") or ()):
+        if isinstance(item, dict):
+            yield from _split_sentences_field(
+                item.get("text"), section_index,
+                f"sections[{section_index}].callouts[{item_index}].text",
+            )
+
+
+def _table_claims(table: dict, section_index: int, table_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of one table: caption, headers and every cell."""
+    prefix = f"sections[{section_index}].tables[{table_index}]"
+    yield from _split_sentences_field(table.get("caption"), section_index, f"{prefix}.caption")
+    for header_index, header in enumerate(table.get("headers") or ()):
+        yield from _split_sentences_field(
+            header, section_index, f"{prefix}.headers[{header_index}]"
+        )
+    for row_index, row in enumerate(table.get("rows") or ()):
+        if not isinstance(row, (list, tuple)):
+            continue
+        for cell_index, cell in enumerate(row):
+            yield from _split_sentences_field(
+                cell, section_index, f"{prefix}.rows[{row_index}][{cell_index}]"
+            )
+
+
+def _section_table_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of every table of one section."""
+    for table_index, table in enumerate(section.get("tables") or ()):
+        if isinstance(table, dict):
+            yield from _table_claims(table, section_index, table_index)
+
+
+def _section_claims(section: dict, section_index: int) -> Iterator[tuple[str, int, str]]:
+    """Yield every claim of one section payload."""
+    yield from _split_sentences_field(
+        section.get("heading"), section_index, f"sections[{section_index}].heading"
+    )
+    yield from _section_list_claims(section, section_index)
+    yield from _section_definition_claims(section, section_index)
+    yield from _section_callout_claims(section, section_index)
+    yield from _section_table_claims(section, section_index)
+
+
+def _global_claims(payload: dict) -> Iterator[tuple[str, int, str]]:
+    """Yield the claims of the booklet-level fields."""
+    for field_name in ("title", "summary"):
+        yield from _split_sentences_field(payload.get(field_name), -1, field_name)
+    for field_name in ("key_points", "learning_objectives", "review_questions"):
+        for item_index, item in enumerate(payload.get(field_name) or ()):
+            yield from _split_sentences_field(item, -1, f"{field_name}[{item_index}]")
+    for item_index, item in enumerate(payload.get("glossary") or ()):
+        if isinstance(item, dict):
+            yield from _split_sentences_field(
+                item.get("definition"), -1, f"glossary[{item_index}].definition"
+            )
+    for item_index, item in enumerate(payload.get("practical_tips") or ()):
+        if isinstance(item, dict):
+            yield from _split_sentences_field(
+                item.get("text"), -1, f"practical_tips[{item_index}].text"
+            )
+
+
 def _claim_sentences(notes: object) -> Iterator[tuple[str, int, str]]:
     """Assertive prose plus exact artifact paths for claim-level repair.
 
@@ -143,64 +238,11 @@ def _claim_sentences(notes: object) -> Iterator[tuple[str, int, str]]:
     payload = _payload_of(notes)
     if not isinstance(payload, dict):
         return
-
-    def sentences(value: object, section_index: int, field: str):
-        for sentence in split_sentences(str(value or "")):
-            yield sentence, section_index, field
-
-    for field_name in ("title", "summary"):
-        yield from sentences(payload.get(field_name), -1, field_name)
-    for field_name in ("key_points", "learning_objectives", "review_questions"):
-        for item_index, item in enumerate(payload.get(field_name) or ()):
-            yield from sentences(item, -1, f"{field_name}[{item_index}]")
-    for item_index, item in enumerate(payload.get("glossary") or ()):
-        if isinstance(item, dict):
-            yield from sentences(item.get("definition"), -1, f"glossary[{item_index}].definition")
-    for item_index, item in enumerate(payload.get("practical_tips") or ()):
-        if isinstance(item, dict):
-            yield from sentences(item.get("text"), -1, f"practical_tips[{item_index}].text")
+    yield from _global_claims(payload)
     for section_index, section in enumerate(payload.get("sections") or ()):
-        if not isinstance(section, dict):
-            continue
-        yield from sentences(section.get("heading"), section_index, f"sections[{section_index}].heading")
-        for field_name in ("paragraphs", "bullets", "examples", "steps", "formulas", "key_points"):
-            for item_index, item in enumerate(section.get(field_name) or ()):
-                yield from sentences(item, section_index, f"sections[{section_index}].{field_name}[{item_index}]")
-        for item_index, item in enumerate(section.get("definitions") or ()):
-            if isinstance(item, dict):
-                yield from sentences(
-                    item.get("term"), section_index,
-                    f"sections[{section_index}].definitions[{item_index}].term",
-                )
-                yield from sentences(
-                    item.get("definition"), section_index,
-                    f"sections[{section_index}].definitions[{item_index}].definition",
-                )
-        for item_index, item in enumerate(section.get("callouts") or ()):
-            if isinstance(item, dict):
-                yield from sentences(
-                    item.get("text"), section_index,
-                    f"sections[{section_index}].callouts[{item_index}].text",
-                )
-        for table_index, table in enumerate(section.get("tables") or ()):
-            if not isinstance(table, dict):
-                continue
-            yield from sentences(
-                table.get("caption"), section_index,
-                f"sections[{section_index}].tables[{table_index}].caption",
-            )
-            for header_index, header in enumerate(table.get("headers") or ()):
-                yield from sentences(
-                    header, section_index,
-                    f"sections[{section_index}].tables[{table_index}].headers[{header_index}]",
-                )
-            for row_index, row in enumerate(table.get("rows") or ()):
-                if isinstance(row, (list, tuple)):
-                    for cell_index, cell in enumerate(row):
-                        yield from sentences(
-                            cell, section_index,
-                            f"sections[{section_index}].tables[{table_index}].rows[{row_index}][{cell_index}]",
-                        )
+        if isinstance(section, dict):
+            yield from _section_claims(section, section_index)
+
 
 def _is_meta_sentence(sentence: str) -> bool:
     folded = normalize_for_compare(sentence)
@@ -220,6 +262,53 @@ def _source_sentence_spans(source: str) -> tuple[tuple[str, tuple[int, int]], ..
         spans.append((sentence, (position, position + len(sentence))))
         cursor = position + len(sentence)
     return tuple(spans)
+
+class _SourceSentences:
+    """Source sentences prepared for lexical overlap scoring."""
+
+    def __init__(self, source: str) -> None:
+        prepared = [(content_words(sentence), span) for sentence, span in _source_sentence_spans(source)]
+        self.prepared = [(words, span) for words, span in prepared if words]
+        self.postings: dict[str, list[int]] = {}
+        for index, (words, _span) in enumerate(self.prepared):
+            for word in words:
+                self.postings.setdefault(word, []).append(index)
+
+    def best_match(self, words: Collection[str]) -> tuple[float, tuple[int, int]]:
+        """Return the best shared-word ratio and the span that produced it."""
+        counts: dict[int, int] = {}
+        for word in words:
+            for index in self.postings.get(word, ()):
+                counts[index] = counts.get(index, 0) + 1
+        if not counts:
+            return 0.0, (0, 0)
+        best_index, count = min(counts.items(), key=lambda item: (-item[1], item[0]))
+        return count / len(words), self.prepared[best_index][1]
+
+
+def _unsupported_claim(
+    claim: str,
+    section_index: int,
+    field_path: str,
+    prepared: _SourceSentences,
+    minimum_ratio: float,
+) -> ClaimEvidence | None:
+    """Return the claim record when its vocabulary is absent from the source."""
+    words = content_words(claim)
+    if len(words) < MIN_CLAIM_WORDS or _is_meta_sentence(claim):
+        return None
+    best_ratio, best_span = prepared.best_match(words)
+    if best_ratio >= minimum_ratio:
+        return None
+    return ClaimEvidence(
+        span=best_span,
+        shared_ratio=best_ratio,
+        claim=claim,
+        section_index=section_index,
+        field=field_path,
+        risk=classify_claim_risk(claim),
+    )
+
 
 def prose_claim_evidence(
     source: str,
@@ -247,43 +336,12 @@ def prose_claim_evidence(
     claims = tuple(_claim_sentences(notes))
     if not claims:
         return ()
-    spans = _source_sentence_spans(source)
-    if not spans:
+    prepared = _SourceSentences(source)
+    if not prepared.prepared:
         return ()
-    prepared = [
-        (content_words(sentence), span) for sentence, span in spans
-    ]
-    prepared = [(words, span) for words, span in prepared if words]
-    if not prepared:
-        return ()
-    postings: dict[str, list[int]] = {}
-    for index, (words, _span) in enumerate(prepared):
-        for word in words:
-            postings.setdefault(word, []).append(index)
     unsupported: list[ClaimEvidence] = []
     for claim, section_index, field_path in claims:
-        words = content_words(claim)
-        if len(words) < MIN_CLAIM_WORDS or _is_meta_sentence(claim):
-            continue
-        counts: dict[int, int] = {}
-        for word in words:
-            for index in postings.get(word, ()):
-                counts[index] = counts.get(index, 0) + 1
-        best_ratio = 0.0
-        best_span = (0, 0)
-        if counts:
-            best_index, count = min(counts.items(), key=lambda item: (-item[1], item[0]))
-            best_ratio = count / len(words)
-            best_span = prepared[best_index][1]
-        if best_ratio < minimum_ratio:
-            unsupported.append(
-                ClaimEvidence(
-                    span=best_span,
-                    shared_ratio=best_ratio,
-                    claim=claim,
-                    section_index=section_index,
-                    field=field_path,
-                    risk=classify_claim_risk(claim),
-                )
-            )
+        finding = _unsupported_claim(claim, section_index, field_path, prepared, minimum_ratio)
+        if finding is not None:
+            unsupported.append(finding)
     return tuple(unsupported)
