@@ -7,6 +7,19 @@ that a fresh database has exactly this set after applying every migration. The
 separate `schema_migrations` table is migration bookkeeping and is not in that
 inventory.
 
+### Migration ordering and the duplicate 016
+
+Migrations apply in ascending filename order (`sorted(glob("*.sql"))`), so the
+order is deterministic and the same on every run. Two files share the `016`
+prefix — `016_office_library_kind.sql` and `016_subscription_enforcement.sql` —
+which already shipped with identical meaning when they were added; both are
+kept under their original names, never renamed, because ledger history and
+downstream workflows refer to those exact file names. The prefix sequence runs
+001–053 with exactly one duplicate (016) and no gaps. Duplicate-ness is also
+locked by `tests/test_migration_ordering.py`, which asserts the deterministic
+order, prefix uniqueness (with the documented 016 pair), gap-less numbering,
+and idempotent re-apply.
+
 ## 1. Application table inventory
 
 The table groups below cover `APPLICATION_TABLES` (historical compatibility

@@ -51,9 +51,9 @@ OPUS_BIT_RATE = 32000
 # docs/OPERATIONS.md.
 OPUS_CODEC_OPTIONS = {"application": "audio", "compression_level": "0"}
 
-#: The STT preprocessing chain, in the order it is applied. Every stage is a
+#: The audio-cleanup chain, in the order it is applied. Every stage is a
 #: well-documented, measurement-friendly step and every one of them can be
-#: switched off per deployment (``STT_PREPROCESS=0`` restores the plain
+#: switched off per deployment (``AUDIO_PREPROCESS=0`` restores the plain
 #: resample this worker did before).
 #:
 #: ``highpass``  removes room rumble, desk thumps and handling noise below the
@@ -66,7 +66,7 @@ OPUS_CODEC_OPTIONS = {"application": "audio", "compression_level": "0"}
 #:               window) rather than a single gain, so it does not make the
 #:               noise floor loud during silence.
 #: ``alimiter``  a final brick-wall guard so the chain cannot clip.
-STT_PREPROCESS_FILTERS: tuple[str, ...] = (
+AUDIO_PREPROCESS_FILTERS: tuple[str, ...] = (
     "highpass=f=70:poles=2",
     "afftdn=nr=12:nf=-35:tn=1",
     "dynaudnorm=f=250:g=11:p=0.85:m=4",
@@ -116,7 +116,7 @@ def adaptive_filters(paths: list[Path]) -> list[str]:
     stages (rumble highpass, anti-clip limiter) unconditionally, and only adds
     spectral denoising when the measured noise floor is audible and level
     evening when the loudness swings are wide. Every stage still comes from
-    :data:`STT_PREPROCESS_FILTERS`, so no undocumented parameters are used.
+    :data:`AUDIO_PREPROCESS_FILTERS`, so no undocumented parameters are used.
     """
     av = _require_av()
     levels: list[float] = []
@@ -150,7 +150,7 @@ def adaptive_filters(paths: list[Path]) -> list[str]:
             chain.append("dynaudnorm=f=250:g=11:p=0.85:m=4")
     else:
         # No usable measurement: apply the documented full chain.
-        chain.extend(STT_PREPROCESS_FILTERS[1:-1])
+        chain.extend(AUDIO_PREPROCESS_FILTERS[1:-1])
     chain.append("alimiter=limit=0.95:level=false")
     return chain
 
@@ -332,17 +332,16 @@ def _transcode(
     Each input gets its own resampler because PyAV locks a resampler to the
     format of the first frame it sees, while inputs can differ in rate/layout.
     The source sample count excludes synthetic inter-clip silence; clip spans
-    are measured on the exact output sample clock used by the STT file.
+    are measured on the exact output sample clock.
 
-    ``filters`` is a per-input speech-cleanup chain (see
-    :data:`STT_PREPROCESS_FILTERS`). It runs after the resampler so every stage
-    sees the same documented format, and it is rebuilt per input exactly like
-    the resampler because a filter graph carries state between frames.
+    ``filters`` is a per-input audio-cleanup chain (see
+    :data:`AUDIO_PREPROCESS_FILTERS`). It runs after the resampler so every
+    stage sees the same documented format, and it is rebuilt per input exactly
+    like the resampler because a filter graph carries state between frames.
 
-    ``layout`` is ``mono`` (default, the historic STT upload) or ``stereo``
-    (preserves channel separation for diarization when
-    ``STT_PRESERVE_STEREO`` is on). Stereo doubles the WAV payload, so it is
-    opt-in and bounded by the provider upload ceilings in the parent.
+    ``layout`` is ``mono`` (default) or ``stereo`` (preserves channel
+    separation when the caller keeps stereo). Stereo doubles the WAV payload,
+    so it is opt-in.
     """
     if not math.isfinite(silence_seconds) or not 0 <= silence_seconds <= 60:
         raise WorkerError("silence duration must be between 0 and 60 seconds")
@@ -565,8 +564,8 @@ def _build_parser() -> argparse.ArgumentParser:
     extract = commands.add_parser("extract", help="extract one audio track")
     extract.add_argument("--output", required=True)
     extract.add_argument("--format", choices=("wav", "opus"), default="wav")
-    # ``--preprocess`` turns on the documented speech-cleanup chain; the
-    # parent decides per deployment (STT_PREPROCESS) so the worker stays a
+    # ``--preprocess`` turns on the documented audio-cleanup chain; the
+    # parent decides per deployment (AUDIO_PREPROCESS) so the worker stays a
     # pure, deterministic tool. ``--adaptive`` measures a bounded prefix of
     # the recording first and keeps only the stages it actually needs.
     extract.add_argument("--preprocess", action="store_true")
@@ -645,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.adaptive and args.preprocess:
                 filters = adaptive_filters(sources)
             elif args.preprocess:
-                filters = STT_PREPROCESS_FILTERS
+                filters = AUDIO_PREPROCESS_FILTERS
             summary = _transcode(
                 sources,
                 Path(args.output),
@@ -667,7 +666,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.adaptive and args.preprocess:
                 filters = adaptive_filters(sources)
             elif args.preprocess:
-                filters = STT_PREPROCESS_FILTERS
+                filters = AUDIO_PREPROCESS_FILTERS
             summary = _transcode(
                 sources,
                 Path(args.output),

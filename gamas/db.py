@@ -45,6 +45,7 @@ from .db_core import (
     utc_now,
 )
 from .db_documents import DocumentsRepositoryMixin
+from .db_explore import ExploreRepository
 from .db_jobs import (
     DuplicateJobError,
     EnqueueResult,
@@ -146,6 +147,11 @@ class Database(
     def review(self) -> ReviewRepository:
         """Study Pack-owned questions, answers, and publication state."""
         return ReviewRepository(self)
+
+    @property
+    def explore(self) -> ExploreRepository:
+        """Explore-feed persistence slice (impressions and answer points)."""
+        return ExploreRepository(self)
 
     @property
     def blog(self) -> BlogRepository:

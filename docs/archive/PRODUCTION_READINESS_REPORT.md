@@ -3,8 +3,8 @@
 > **Historical audit snapshot (2026-12-07, earlier checkout/branch).** Its
 > readiness decision and findings are not current deployment evidence; source
 > entry points, migration state and test coverage have since changed. Consult
-> [current architecture](ARCHITECTURE.md), [deployment](docs/DEPLOYMENT.md),
-> [web migration audit](docs/WEB_MIGRATION_AUDIT.md) and [testing](docs/TESTING.md).
+> [current architecture](../../ARCHITECTURE.md), [deployment](../DEPLOYMENT.md),
+> [web migration audit](../WEB_MIGRATION_AUDIT.md) and [testing](../TESTING.md).
 > Do not use this report as a current release gate.
 
 - **Repository:** `AmiraliGhamkhar/gamas-webapp`

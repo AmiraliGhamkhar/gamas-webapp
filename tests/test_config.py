@@ -7,22 +7,18 @@ import unittest
 from unittest import mock
 
 from gamas.config import (
-    DEEPGRAM_PERSIAN_MODELS,
-    DEFAULT_DEEPGRAM_MODEL,
     DEFAULT_GEMINI_MODEL,
     DEFAULT_GEMINI_THINKING_LEVEL,
     DEFAULT_NOTE_CHUNK_CHARS,
     DEFAULT_NOTE_CONTEXT_TOKENS,
     DEFAULT_NOTE_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_OPENROUTER_MODEL,
-    DEFAULT_STT_PROVIDERS,
     NOTE_JSON_OBJECT_PROVIDERS,
     NOTE_PROVIDER_LABELS,
     NOTE_REQUEST_STYLE,
     PLAN_ENV_FIELDS,
     Settings,
     check,
-    first_configured_stt_provider,
     format_payment_card,
     from_env,
     is_advisory,
@@ -38,7 +34,6 @@ from gamas.config import (
 def env(**values):
     base = {
         "ADMIN_IDS": "111, 222",
-        "SPEECHMATICS_API_KEY": "sm",
         "AVALAI_API_KEY": "k",
     }
     base.update({key: value for key, value in values.items() if value is not None})
@@ -53,28 +48,18 @@ class FromEnvTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env(), clear=False):
             settings = from_env(env_file="/nonexistent")
         self.assertEqual(settings.admin_ids, frozenset({111, 222}))
-        self.assertTrue(settings.speechmatics_configured)
         self.assertTrue(settings.note_configured)
         self.assertEqual(note_routes(settings)[0].model, "deepseek-v4.1-flash")
-        self.assertEqual(settings.stt_openai_max_upload, 25_000_000)
         self.assertEqual(settings.max_file_size, 1024**3)
         self.assertEqual(settings.doc_max_bytes, 1024**3)
         self.assertEqual(settings.doc_unpacked_max_bytes, 1024**3)
         self.assertEqual(settings.presentation_max_unpacked_bytes, 1024**3)
         self.assertEqual(settings.presentation_max_temp_bytes, 2 * 1024**3)
-        self.assertEqual(settings.stt_providers, tuple(DEFAULT_STT_PROVIDERS.split(",")))
-        # No *fatal* problems: a Speechmatics-only env legitimately earns
-        # the capacity-coherence advisory (2 slots < 3 active jobs).
+        self.assertTrue(settings.audio_preprocess)
+        self.assertFalse(settings.audio_stereo)
         self.assertEqual(
             [p for p in check(settings) if not is_advisory(p)], []
         )
-
-    def test_provider_order_parsed_and_deduplicated(self):
-        with mock.patch.dict(
-            os.environ, env(STT_PROVIDERS="deepgram, speechmatics, deepgram, bogus"), clear=False
-        ):
-            settings = from_env(env_file="/nonexistent")
-        self.assertEqual(settings.stt_providers, ("deepgram", "speechmatics"))
 
     def test_dedicated_gemini_key_selects_gemini_and_its_default_model(self):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-key"}, clear=True):
@@ -95,26 +80,6 @@ class FromEnvTests(unittest.TestCase):
         self.assertEqual(route.slug, "gemini")
         self.assertEqual(route.api_key, "gemini-key")
         self.assertEqual(route.base_url, "https://generativelanguage.googleapis.com/v1beta")
-
-    def test_default_deepgram_model_can_transcribe_persian(self):
-        """Persian is a Nova-3 language; Nova-2 has no Persian pack."""
-        with mock.patch.dict(os.environ, env(), clear=False):
-            settings = from_env(env_file="/nonexistent")
-        self.assertEqual(settings.deepgram_model, DEFAULT_DEEPGRAM_MODEL)
-        self.assertIn(settings.deepgram_model, DEEPGRAM_PERSIAN_MODELS)
-
-    def test_selected_but_unconfigured_stt_provider_is_not_ready(self):
-        with mock.patch.dict(os.environ, env(STT_PROVIDERS="deepgram"), clear=False):
-            settings = from_env(env_file="/nonexistent")
-        self.assertFalse(settings.stt_configured)
-        self.assertTrue(any("speech-to-text" in problem for problem in check(settings)))
-
-    def test_openai_stt_upload_limit_is_configurable(self):
-        with mock.patch.dict(
-            os.environ, env(STT_OPENAI_MAX_UPLOAD_BYTES="100000000"), clear=False
-        ):
-            settings = from_env(env_file="/nonexistent")
-        self.assertEqual(settings.stt_openai_max_upload, 100_000_000)
 
     def test_relative_paths_anchored_to_project(self):
         with mock.patch.dict(os.environ, env(DB_PATH="data/x.db", TEMP_DIR="t"), clear=False):
@@ -200,9 +165,6 @@ def note_env(**values):
     """Exactly the note-provider settings a test gives; no transport secrets."""
     base = {
         "ADMIN_IDS": "111",
-        # The current config checker still treats the dormant legacy STT adapter
-        # as required; the audit records this as a cleanup blocker.
-        "SPEECHMATICS_API_KEY": "synthetic-stt-key",
     }
     base.update(values)
     return base
@@ -563,25 +525,6 @@ class CheckTests(unittest.TestCase):
             settings = from_env(env_file="/nonexistent")
         self.assertFalse(any("TELEGRAM" in problem for problem in check(settings)))
 
-    def test_missing_stt_reported(self):
-        settings = self.make(
-            SPEECHMATICS_API_KEY="", DEEPGRAM_API_KEY=None, STT_OPENAI_BASE_URL=""
-        )
-        problems = check(settings)
-        self.assertTrue(any("speech-to-text" in p for p in problems))
-
-    def test_unknown_stt_provider_list_is_reported_as_such(self):
-        """A typo that empties STT_PROVIDERS must not read as 'no key set'."""
-        settings = self.make(STT_PROVIDERS="bogus")
-        problems = check(settings)
-        named = [p for p in problems if "STT_PROVIDERS" in p]
-        self.assertEqual(len(named), 1, problems)
-        self.assertIn("deepgram", named[0])
-        self.assertFalse(
-            any("No speech-to-text provider is configured" in p for p in problems),
-            problems,
-        )
-
     def test_note_not_configured_is_a_warning_only(self):
         settings = self.make(
             AVALAI_API_KEY="", GEMINI_API_KEY="", OPENROUTER_API_KEY="", NOTE_API_KEY="",
@@ -602,81 +545,20 @@ class CheckTests(unittest.TestCase):
         settings = self.make(ADMIN_IDS="")
         self.assertFalse(any("ADMIN_IDS" in problem for problem in check(settings)))
 
-    def test_persian_with_a_non_persian_deepgram_model_is_reported(self):
-        """nova-2 + language=fa is rejected by Deepgram: catch it at startup."""
-        settings = self.make(
-            STT_PROVIDERS="deepgram",
-            SPEECHMATICS_API_KEY="",
-            DEEPGRAM_API_KEY="dg",
-            DEEPGRAM_MODEL="nova-2",
-        )
-        problems = check(settings)
-        persian = [p for p in problems if "Persian" in p]
-        self.assertEqual(len(persian), 1, problems)
-        self.assertIn("nova-3", persian[0])
-        # Advisory: another provider may still transcribe, so the bot runs.
-        self.assertTrue(is_advisory(persian[0]))
-
-    def test_persian_with_nova_3_is_not_reported(self):
-        settings = self.make(
-            STT_PROVIDERS="deepgram",
-            SPEECHMATICS_API_KEY="",
-            DEEPGRAM_API_KEY="dg",
-            DEEPGRAM_MODEL="nova-3",
-        )
-        self.assertFalse(any("Persian" in p for p in check(settings)))
-
-    def test_non_persian_language_does_not_flag_the_deepgram_model(self):
-        settings = self.make(
-            STT_PROVIDERS="deepgram",
-            SPEECHMATICS_API_KEY="",
-            DEEPGRAM_API_KEY="dg",
-            DEEPGRAM_MODEL="nova-2",
-            STT_LANGUAGE="en",
-        )
-        self.assertFalse(any("Persian" in p for p in check(settings)))
-
-    def test_inactive_deepgram_model_is_not_reported(self):
-        """Only the configured failover order counts, like stt_configured."""
-        settings = self.make(
-            STT_PROVIDERS="speechmatics",
-            DEEPGRAM_API_KEY="dg",
-            DEEPGRAM_MODEL="nova-2",
-        )
-        # The slow-order advisory *is* expected here (speechmatics is first);
-        # what must not be reported is a problem with the inactive model.
-        self.assertFalse(any("does not support Persian" in p for p in check(settings)))
-
-    def test_speechmatics_primary_deepgram_overflow_is_valid_without_warning(self):
-        """Speechmatics primary + Deepgram overflow is the shipped policy."""
-        settings = self.make(
-            STT_PROVIDERS="speechmatics,deepgram",
-            SPEECHMATICS_API_KEY="sm",
-            DEEPGRAM_API_KEY="dg",
-            SPEECHMATICS_MODEL="enhanced",
-        )
-        self.assertEqual(check(settings), [])
-
     def test_stage_and_provider_concurrency_bounds_clamp_safely(self):
         with mock.patch.dict(
             os.environ,
             env(
-                SPEECHMATICS_MAX_IN_FLIGHT="0",
-                DEEPGRAM_MAX_IN_FLIGHT="99",
                 MAX_CONCURRENT_DOWNLOADS="0",
                 MAX_CONCURRENT_UPLOADS="99",
                 LLM_PRIMARY_MAX_IN_FLIGHT="0",
-                STT_PROVIDER_TIMEOUT_SECONDS="1",
             ),
             clear=False,
         ):
             clamped = from_env(env_file="/nonexistent")
-        self.assertEqual(clamped.speechmatics_max_in_flight, 1)
-        self.assertEqual(clamped.deepgram_max_in_flight, 32)
         self.assertEqual(clamped.max_concurrent_downloads, 1)
         self.assertEqual(clamped.max_concurrent_uploads, 8)
         self.assertEqual(clamped.llm_primary_max_in_flight, 1)
-        self.assertEqual(clamped.stt_provider_timeout, 5.0)
 
 
 class ShippedDefaultTests(unittest.TestCase):
@@ -686,16 +568,9 @@ class ShippedDefaultTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env(), clear=False):
             self.settings = from_env(env_file="/nonexistent")
 
-    def test_speechmatics_leads_with_deepgram_overflow(self):
-        """Speechmatics is primary; Deepgram is non-blocking overflow/backup."""
-        self.assertEqual(
-            self.settings.stt_providers,
-            ("speechmatics", "deepgram", "openai_compatible"),
-        )
-        self.assertEqual(first_configured_stt_provider(self.settings), "speechmatics")
-        self.assertTrue(self.settings.stt_fallback_enabled)
-        self.assertEqual(self.settings.speechmatics_max_in_flight, 2)
-        self.assertEqual(self.settings.deepgram_max_in_flight, 4)
+    def test_audio_extraction_defaults(self):
+        self.assertTrue(self.settings.audio_preprocess)
+        self.assertFalse(self.settings.audio_stereo)
         self.assertEqual(self.settings.max_concurrent_downloads, 2)
         self.assertEqual(self.settings.max_concurrent_uploads, 2)
         self.assertEqual(self.settings.llm_primary_max_in_flight, 3)
@@ -731,15 +606,6 @@ class ShippedDefaultTests(unittest.TestCase):
         self.assertFalse(settings.note_progressive_booklet)
         self.assertFalse(settings.note_openrouter_throughput)
 
-    def test_first_configured_provider_skips_keyless_slugs(self):
-        """A listed-but-unconfigured provider never serves a job."""
-        with mock.patch.dict(
-            os.environ, env(STT_PROVIDERS="deepgram,speechmatics", SPEECHMATICS_API_KEY="sm"),
-            clear=False,
-        ):
-            settings = from_env(env_file="/nonexistent")
-        self.assertEqual(first_configured_stt_provider(settings), "speechmatics")
-
 
 class SettingsSurfaceTests(unittest.TestCase):
     def test_frozen(self):
@@ -762,34 +628,25 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class DiarizationAndPreprocessSettingsTests(unittest.TestCase):
-    """The two STT quality switches: on by default, off by explicit choice."""
+class AudioPreprocessSettingsTests(unittest.TestCase):
+    """The two audio-extraction switches: preprocess on, stereo off by default."""
 
     def test_preprocess_is_on_by_default(self):
         with mock.patch.dict(os.environ, env(), clear=False):
             settings = from_env(env_file="/nonexistent")
-        self.assertTrue(settings.stt_preprocess)
+        self.assertTrue(settings.audio_preprocess)
 
     def test_preprocess_can_be_switched_off(self):
-        with mock.patch.dict(os.environ, env(STT_PREPROCESS="0"), clear=False):
+        with mock.patch.dict(os.environ, env(AUDIO_PREPROCESS="0"), clear=False):
             settings = from_env(env_file="/nonexistent")
-        self.assertFalse(settings.stt_preprocess)
+        self.assertFalse(settings.audio_preprocess)
 
-    def test_diarization_is_on_by_default(self):
+    def test_stereo_is_off_by_default(self):
         with mock.patch.dict(os.environ, env(), clear=False):
             settings = from_env(env_file="/nonexistent")
-        self.assertTrue(settings.stt_diarize)
-        self.assertEqual(settings.stt_speaker_sensitivity, 0.5)
+        self.assertFalse(settings.audio_stereo)
 
-    def test_diarization_can_be_switched_off(self):
-        with mock.patch.dict(os.environ, env(STT_DIARIZE="0"), clear=False):
+    def test_stereo_can_be_switched_on(self):
+        with mock.patch.dict(os.environ, env(AUDIO_STEREO="1"), clear=False):
             settings = from_env(env_file="/nonexistent")
-        self.assertFalse(settings.stt_diarize)
-
-    def test_speaker_sensitivity_is_clamped(self):
-        for raw, expected in (("9", 1.0), ("-3", 0.0), ("maybe", 0.5), ("0.8", 0.8)):
-            with mock.patch.dict(
-                os.environ, env(STT_SPEAKER_SENSITIVITY=raw), clear=False
-            ):
-                settings = from_env(env_file="/nonexistent")
-            self.assertEqual(settings.stt_speaker_sensitivity, expected, raw)
+        self.assertTrue(settings.audio_stereo)

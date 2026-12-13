@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 #: Lazily resolved LLM collaborators. Keeping them out of module scope means
 #: ``import gamas.booklet`` never imports the provider client, while the
-#: historical monkeypatch seams (``patch("gamas.booklet_outline.complete_json")``)
+#: monkeypatch seams: patch ``gamas.booklet.outline.complete_json`` to stub the provider
 #: keep working because the generator resolves these names from this module's
 #: globals at call time.
 _LAZY_LLM: dict[str, tuple[str, str]] = {

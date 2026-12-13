@@ -39,8 +39,8 @@ from gamas._prompt_block import (
     COMPILE_SYSTEM_PROMPT,
     section_writer_system_prompt,
 )
-from gamas.booklet_outline import _OUTLINE_SYSTEM
-from gamas.booklet_verification import _REPAIR_PROMPT, _correction
+from gamas.booklet.outline import _OUTLINE_SYSTEM
+from gamas.booklet.verification import _REPAIR_PROMPT, _correction
 from gamas.document_model import NormalizedDocument, plan_from_document
 from gamas.semantic_segments import SemanticSource, build_semantic_topics
 from tests.support import make_settings

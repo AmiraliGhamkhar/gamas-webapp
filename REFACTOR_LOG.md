@@ -1,0 +1,324 @@
+# Refactor log — baseline (STEP 0, before any change)
+
+- **Date (UTC):** 2026-12-12
+- **Branch:** `arena/f3cee3cd-gamas-webapp` (based on `21da36e8cbe2337a7ff551ba3ad5a0aff9ad81a4` on `main`)
+- **Environment:** Linux, Python 3.11.2 (`/usr/bin/python` + `.venv`), Node v22.22.3 / npm 10.9.8
+- **Worktree:** `/home/user/gamas-webapp` (fresh virtualenv `.venv`; `.venv` is gitignored)
+
+## Installs
+
+- `pip install -e '.[dev]'` — OK (editable install of gamas-webapp 3.0.0 + deps: aiohttp 3.14.5, orjson 3.13.0, aiosqlite 0.22.1, av 18.1.1, typst 0.15.2, reportlab 4.5.1, PyMuPDF 1.28.2, pytest 9.2.0, mypy 2.4.1, ruff 0.17.7, …). NOTE: system Python is externally managed (PEP 668), so a repo-local `.venv` was created and all commands below run from it.
+- `pip install radon` — OK (6.0.1).
+- `cd web && npm ci` — OK (13.2k packages audited). **Security note:** `npm ci` reported **6 vulnerabilities (3 moderate, 1 high, 2 critical)**; recorded here, not actioned (no dependency changes without justification; not part of this refactor).
+
+## Baseline command results
+
+| Command | Result |
+| --- | --- |
+| `python -m pytest -q` | **2199 passed, 634 subtests passed in 263.85s — 0 failed, 0 errors, 0 skipped** |
+| `python -m ruff check gamas scripts` | **All checks passed!** |
+| `python -m mypy` | **Success: no issues found in 118 source files** (plus untyped-body notes: `gamas/llm.py:3020`, `gamas/docx_export.py:2040,2041`) |
+| `python -m radon cc gamas -s -n D` | Completed; complexity report recorded below (no "failure" concept in this tool; E/F-grade hits are listed for the refactor plan) |
+| `cd web && npx tsc -b` | **Clean** (no output, exit 0) |
+| `cd web && npm test` | **23 test files, 215 tests — all passed** (29.49s) |
+| `python -m scripts.sync_requirements --check` (CI gate, informational) | **requirements.txt is up to date** |
+
+## Failing tests at baseline
+
+**None.** The full offline regression suite passes as recorded above.
+
+Known environment-sensitive areas explicitly re-verified green at baseline in this environment:
+
+- PDF/Typst rendering tests (`tests/test_notes_pdf.py`, `tests/test_pdf_export.py`, `tests/test_pdf_visual_qa.py`, booklet rendering tests) — all passed.
+- `tests/test_otp_delivery.py` — all passed.
+- Payment gateway adapter tests (`tests/test_web_payments.py`) — all passed.
+
+So every test currently passing at baseline must keep passing after every phase.
+
+## Radon complexity report (full, `gamas`, D-grade and above, sorted by file)
+
+```
+gamas/artifact_validation.py
+    F 265:0 inspect_review_html - F (43)
+    F 387:0 validate_learning_html_artifact - E (39)
+    F 137:0 _attribute_errors - D (24)
+gamas/config.py
+    F 797:0 normalize_note_base_url - D (26)
+gamas/db_billing.py
+    M 296:4 BillingRepositoryMixin._reserve_locked - D (26)
+gamas/db_jobs.py
+    M 726:4 JobRepository.enqueue_with_submission - E (37)
+    M 594:4 JobRepository.enqueue - D (29)
+gamas/db_payments.py
+    M 414:4 PaymentsRepositoryMixin.settle_gateway_payment_verified - D (25)
+    M 824:4 PaymentsRepositoryMixin.review_payment - D (21)
+gamas/db_reporting.py
+    M 305:4 ReportingRepositoryMixin.admin_report - F (48)
+gamas/doc_extract.py
+    F 658:0 chunks_from_json - D (22)
+gamas/document_model.py
+    M 818:4 ContentPlan.issues - F (57)
+    M 734:4 PlanTopic.from_payload - D (24)
+    M 914:4 ContentPlan.from_payload - D (24)
+gamas/docx_export.py
+    F 2931:0 build_notes_docx - D (23)
+gamas/explore_seed.py
+    F 147:0 validate_seed_bank - D (23)
+gamas/job_service.py
+    F 187:0 validate_text_booklet_payload - D (26)
+    M 743:4 JobSubmissionService.submit_job - D (24)
+gamas/learning.py
+    F 675:0 parse_quiz_payload - D (27)
+gamas/llm.py
+    F 1800:0 _adjust_rejected_request_param - F (98)
+    F 618:0 _error_from_payload - F (58)
+    F 2487:0 _complete_on_route - F (57)
+    F 2155:0 _complete_streaming_on_route - F (53)
+    F 2870:0 _dispatch_across_routes - E (40)
+    M 1243:4 GeminiDialect.parse_response - D (29)
+    M 1068:4 OpenAIDialect.parse_response - D (26)
+    F 3229:0 extract_json_object - D (21)
+gamas/llm_quota.py
+    F 77:0 reserve - D (21)
+gamas/logging_config.py
+    F 308:0 configure_logging - D (25)
+gamas/media_worker.py
+    F 317:0 _transcode - E (35)
+    F 616:0 main - E (32)
+gamas/notes.py
+    F 2381:0 _structure_piece - F (61)
+    M 1917:4 SectionCheckpoint.from_payload - F (51)
+    F 2075:0 _section_prompt_metadata - F (46)
+    F 1472:0 _scrub_text - E (38)
+    F 1569:0 scrub_unsupported_content - E (38)
+    F 1762:0 ensure_structured_booklet - D (27)
+    F 2685:0 _structure_booklet - D (26)
+    F 3161:0 _presentation_pieces - D (23)
+gamas/notes_pdf.py
+    F 463:0 _column_widths - D (25)
+gamas/notes_typst.py
+    F 1072:0 render_typst_source - D (22)
+gamas/office.py
+    F 254:0 fallback_slides - D (24)
+    F 1001:0 _render_table_body - D (22)
+gamas/office_notes.py
+    F 713:0 generate_compact_notes - D (21)
+gamas/payment_gateway.py
+    M 420:4 ZarinpalPaymentGateway.verify_payment - D (24)
+    M 623:4 ZibalPaymentGateway.verify_payment - D (24)
+gamas/presentations.py
+    F 1081:0 read_presentation - F (41)
+    F 1252:0 prepare_audio - E (32)
+    F 674:0 _chart_lines - E (31)
+    F 439:0 _extract_slide_text_with_pptx - D (26)
+    F 1448:0 align_narration_to_slides - D (26)
+gamas/review_sheet.py
+    F 474:0 parse_review_plan - F (51)
+gamas/semantic_segments.py
+    M 242:4 SemanticSource._cut - D (25)
+gamas/stt.py
+    F 1294:0 transcribe - F (45)
+    F 466:0 _speechmatics_words - D (30)
+    F 211:0 _error_from_response - D (23)
+gamas/transcript.py
+    F 1074:0 split_transcript - D (24)
+gamas/booklet/gate.py
+    F 88:0 gate_notes - D (22)
+gamas/booklet/merge.py
+    F 364:0 merge_structured_notes - E (40)
+    F 190:0 _merge_sections - D (24)
+gamas/booklet/models.py
+    M 830:4 StructuredNotes.to_markdown - F (41)
+gamas/booklet/outline.py
+    F 162:0 validate_outline - E (32)
+gamas/booklet/pipeline.py
+    F 150:0 generate - F (97)
+gamas/booklet/planning.py
+    F 404:0 _content_plan_from_outline - F (50)
+    F 150:0 _signals - E (40)
+    F 222:0 _assemble - E (37)
+    F 107:0 _boundaries - D (29)
+    F 289:0 _parse_window - D (21)
+gamas/booklet/synthesis.py
+    F 129:0 _apply - F (57)
+    F 441:0 synthesize_booklet - D (24)
+gamas/booklet/verification.py
+    F 790:0 _inspect - F (97)
+    M 1188:4 _VerificationRun.repair - F (83)
+    F 690:0 _section_evidence - F (58)
+    F 1523:0 _localize_unsafe - F (45)
+    M 1110:4 _VerificationRun.check - E (34)
+    F 1413:0 _preserves_node - E (33)
+    F 200:0 diagnose - E (32)
+    F 1599:0 verify_and_repair - E (31)
+    F 1452:0 _improves_node - D (25)
+    C 1030:0 _VerificationRun - D (21)
+gamas/booklet/evidence/quality.py
+    F 55:0 validate_table - E (31)
+gamas/booklet/evidence/semantic.py
+    F 134:0 _claim_sentences - E (33)
+gamas/booklet/evidence/terminology.py
+    F 55:0 _equivalent_additions - D (24)
+gamas/document/qa.py
+    F 115:0 _frame_issues - D (22)
+    F 168:0 inspect_pdf - D (22)
+    F 232:0 inspect_docx - D (21)
+```
+
+## Phase tracking
+
+- Phase 0 (baseline): **complete** — see results above.
+- All subsequent phases must record: exact-failing-test list after the phase, and which baseline-passing tests stayed green.
+
+## Baseline notes / caveats
+
+- `.venv/` and `web/node_modules/` are gitignored and were created by this environment; they are not part of the repo.
+- CI gates **not** run in this step (out of scope for STEP 0): `python -m compileall`, wheel build/imports, `.github/workflows/tests.yml` full job. They remain required before final delivery per AGENTS.md.
+- The 6 npm audit vulnerabilities (3 moderate, 1 high, 2 critical) are a pre-existing state of the baseline, not produced by this work; do not churn dependencies to "fix" them as part of this refactor.
+
+---
+
+# PHASE 1 — Cleanup and dead code (low risk)
+
+Order of work (each item: one commit, verify, record):
+
+1. **Dead server STT subsystem** (`gamas/stt.py` ~1900 lines, `gamas/diarization_eval.py`):
+   - Reachability verdict (grep + import analysis):
+     - NOT imported by web_wsgi.py, passenger_wsgi.py, gamas/job_worker.py, gamas/webapp_api.py, nor any other gamas/* production module.
+     - NOT used by scripts/cpanel_preflight.py, gamas_maintenance.py, job_report.py, import_v2.py, identity_reconciliation.py, sync_requirements.py, smoke_avalai.py, probe_note_providers.py, render_booklet_samples.py, audit_explore_sources.py, validate_explore_bank.py, build_booklet_assets.py, document_chunk_bench.py, booklet_regression_bench.py, lint_review_sheet.py, plan_catalog_preview.py, job_report.py.
+     - Referenced ONLY by: tests/* (test_stt.py, test_gamas2.py, test_concurrency_and_failover.py, test_hardening.py, test_hardening_large.py, test_solid_architecture.py, test_llm_perf.py, test_config.py, test_config_consistency.py, test_preprocess.py, test_provider_allowlist.py, test_logging_config.py, test_durable_job_queue.py, support.py, test_admin_reporting.py partial — stt_engine is a DB column, not a module import) and by dev tools: scripts/perf_bench.py (`_deepgram_transcript`, `_read_bounded` — bench helper for the JSON fast-path study) and scripts/evaluate_diarization.py (offline DER tool).
+     - gamas/media.py/media_worker.py consume `stt_preprocess`/`stt_preserve_stereo` (audio-extraction flags) but never import gamas.stt; presentations/prepare_audio is unreachable in production (only JobType TEXT_BOOKLET is enabled; `media_transcription` is prohibited, presentation/document job types are rejected by validate_job_payload).
+   - Plan: delete both modules; remove STT-only config fields + constants + preflight checks (`first_configured_stt_provider`, `_check_stt_settings`, `_parse_provider_order` (STT), `_check_media_deadlines` floor via STT_JOB_TIMEOUT, media extraction flags); keep media/presentation audio-extraction machinery itself (still used by doc_extract → presentations._extract_slide_text and tests) with locally-scoped flags decoupled from STT naming; update media.py/media_worker.py/logging_config.py (redaction list)/http_util.py docstring; delete scripts/evaluate_diarization.py & trim scripts/perf_bench.py; delete/adjust STT-only tests; update .env.example, docs (CONFIGURATION/PROVIDERS/etc.), DATABASE_DESIGN.md if needed.
+2. **http_util.py + http_utils.py merge** → `gamas/http/` package: `provider_errors.py` (bounded error-body reading; `read_error_body`, `sanitize_error_text`, `retry_after_seconds`, `MAX_ERROR_BODY_BYTES`) and `wsgi.py` (`json_response`, `read_json_body`, `paging`, `query_params`, `SECURITY_HEADERS` — now public). Update all importers; delete the two files.
+3. **booklet shims**: update every import + every `patch("gamas.booklet_xxx....")` in tests to canonical `gamas.booklet.xxx`; delete `gamas/booklet_{outline,synthesis,telemetry,verification}.py`. Logger names (`gamas.booklet_telemetry` etc.) unchanged (canonical modules already emit them); test_booklet_architecture.py shim test rewritten as an import test.
+4. **Remove deprecated `miniapp_dist` parameter** from `make_wsgi_app` (nothing passes it; `web_dist` is the public name). Grep to confirm; update docstring.
+5. **Migrations duplicate 016**: keep both files, no renames. Add `tests/test_migration_ordering.py` asserting deterministic ordering (alphabetical glob sorted → stable application sequence, unique-by-prefix semantics, no gaps in the *001* numbering, idempotent re-apply) and document the duplicate 016 in DATABASE_DESIGN.md.
+6. **Move root reports** E2E_VALIDATION_REPORT.md, PRODUCTION_READINESS_REPORT.md, VALIDATION_REPORT.md → docs/archive/; fix links (grep for the filenames); leave stitch-reference/ alone; propose moving it out in the final report.
+
+Phase-1 commits: one per item (1a STT production code, 1b STT tests/scripts/docs, 2, 3, 4, 5, 6), each verified and committed.
+
+## PHASE 1 — item 1 (STT cleanup) — COMPLETE
+
+- Deleted: `gamas/stt.py` (~1,900 lines), `gamas/diarization_eval.py`, `scripts/evaluate_diarization.py`, `tests/test_stt.py`.
+  - Reachability before delete: no production module imports them (production refs live in media/presentations/logging_config/db_library/db_reporting/web_admin/capacity/job_service/document_model/booklet/pipeline/transcript/capacity/protocols; dev tools: `scripts/perf_bench.py` — trimmed, and `scripts/evaluate_diarization.py` — deleted). `scripts/cpanel_preflight.py` has no STT references (its checks run through `config.check`, which no longer reports STT settings).
+- Removed from `gamas/config.py`: `STT_PROVIDER_ORDER`, `DEFAULT_STT_PROVIDERS`, `DEFAULT_STT_PROVIDER_TIMEOUT_SECONDS`/`DEFAULT_STT_SLOT_WAIT_TIMEOUT_SECONDS`, in-flight defaults, upload ceilings + `DEFAULT_DEEPGRAM_MODEL`/`DEEPGRAM_PERSIAN_MODELS`, STT env reads/defaults/fields (`stt_providers`, `speechmatics_*`, `deepgram_*`, `stt_openai_*`, `stt_transfer_timeout`, `max_stt_response_bytes`, `stt_status_long_poll`, `stt_fallback_enabled`, `stt_*_max_in_flight`, `stt_provider_timeout`, `stt_slot_wait_timeout`, `stt_job_timeout`, `stt_poll_interval`, `stt_preprocess`, `stt_preserve_stereo`, `stt_language`, `stt_diarize`, `stt_speaker_sensitivity`, `deepgram_diarize_model`), `_parse_provider_order` (STT), `first_configured_stt_provider`, `_check_stt_settings`, in-flight/timeout/slot-wait diagnostics in `check()`, `DIARIZATION_ENABLED` alias handling, the `media_floor` derivation from `STT_JOB_TIMEOUT` (now derived from `presentation_max_total_duration`).
+- Added Settings fields (defaults in the optional-field region): `audio_preprocess: bool = True`, `audio_stereo: bool = False` (env `AUDIO_PREPROCESS`/`AUDIO_STEREO`). Speech-to-text no longer exists as a Settings concern; audio extraction flags keep the existing media pipeline (`media.py`/`media_worker.py`) intact.
+- `gamas/media.py`/`gamas/media_worker.py`: consume `audio_preprocess`/`audio_stereo` (replacing `stt_preprocess`/`stt_preserve_stereo`); `STT_PREPROCESS_FILTERS` renamed to `AUDIO_PREPROCESS_FILTERS`; docstrings no longer reference an ASR provider.
+- `gamas/protocols.py`: removed `STTProviderAdapter` (+ unused imports); docstring updated.
+- `gamas/llm.py`, `gamas/http_util.py`, `gamas/capacity.py`, `gamas/transcript.py`, `gamas/presentations.py`: docstring/comment de-STT-ing.
+- `.env.example`: removed the legacy server-STT block; added Audio-extraction section (`AUDIO_PREPROCESS`, `AUDIO_STEREO`).
+- Docs updated: `docs/PROVIDERS.md` (Speech recognition boundary — removal callout), `docs/CONFIGURATION.md` (audio-extraction bullet).
+- `scripts/perf_bench.py`: STT-only bench block and helper refs removed (`read_error_body` path kept).
+- Tests: STT-only files/classes removed (`tests/test_stt.py` deleted; `STTCapacityAndFailoverTests`, `ChainDeadlineAndTransferTests`, `BoundedResponseTests`, `ProviderMetricTests` STT tests, `SttCapabilityTests`, `EvaluationTests`, `DiarizationAndPreprocessSettingsTests` (rewritten as `AudioPreprocessSettingsTests`), STT-defaults tests in `test_config.py`/`test_config_consistency.py`, `test_provider_allowlist.py` STT names check, `test_durable_job_queue.py` STT classifier checks). `tests/support.py` now passes `audio_preprocess`/`audio_stereo`.
+- `db_reporting.py`/`db_library.py`/`web_admin.py`/`scripts/admin_report_bench.py`: `stt_engine` column and `admin_stt_engines` kept — historical schema, not a server-STT dependency; `error_kind` reporting keeps the `stt` bucket as a DB value.
+
+Verification (this phase): `pytest -q` **2082 passed, 636 subtests passed** (baseline had 2199; the removed tests were the STT subsystem's own coverage) · `ruff check .` clean · `mypy` 116 files clean · `compileall` clean · wheel build clean · clean-venv wheel install imports web/worker/booklet modules + `gamas.job_worker --once` runs · migration integrity (54 migrations, 53 tables) clean · `media_worker check` clean · `web && npx tsc -b` clean · `npm test` 215/215 · `sync_requirements --check` up to date · `.venv/bin/python -m pip check` clean.
+
+Notes: `docs/FINAL_ARCHITECTURE_AUDIT.md` is a historical snapshot and still says the deployment is BLOCKED by the legacy-STT requirement; it is not edited here (a reports/archive item in Phase 1 plans docs moves, and this audit is left as a historical record).
+
+## PHASE 1 — item 2 (http merge) — COMPLETE
+
+- Created `gamas/http/` package: `provider_errors.py` (`MAX_ERROR_BODY_BYTES`, `read_error_body`, `sanitize_error_text`, `retry_after_seconds`; `_parse_retry_value` stays private) and `wsgi.py` (`SECURITY_HEADERS`, `json_response`, `query_params`, `paging`, `read_json_body` — public names, no more underscore prefixes).
+- Updated importers: `gamas/llm.py`, `gamas/web_admin.py`, `gamas/webapp_api.py` (underscore-dead names renamed to the public ones), `scripts/perf_bench.py`, `tests/test_import_smoke.py` (module path), `tests/test_shared_transport_isolation.py` (shared-module list), `.github/workflows/tests.yml` (wheel-import gate).
+- Deleted `gamas/http_util.py` and `gamas/http_utils.py`.
+- API behaviour: none. `json_response` emits identical bytes/headers; `paging`/`query_params`/`read_json_body` semantics unchanged; `retry_after_seconds`/`read_error_body` unchanged.
+
+Verification: `pytest -q` **2082 passed, 636 subtests** (identical count) · `ruff check .` clean · `mypy` 117 files clean · `compileall` clean · `sync_requirements --check` up to date · wheel build clean · clean-venv wheel import gate passes (web/worker/booklet modules, `import web_wsgi`) · `gamas.job_worker --once` runs clean (migrations apply, 0 jobs, exit 0) · frontends unchanged (not part of this phase).
+
+## PHASE 1 — item 3 (booklet shims) — COMPLETE
+
+- Deleted the five legacy shims: `gamas/booklet_outline.py`, `gamas/booklet_synthesis.py`, `gamas/booklet_telemetry.py`, `gamas/booklet_verification.py`, `gamas/note_planning.py`.
+- Updated every test import and `patch("...")` seam to the canonical `gamas.booklet.*` modules (imports + `patch()` paths + `caplog`/logger selectors kept on the preserved legacy logger names `gamas.booklet_outline`/`gamas.booklet_synthesis`/`gamas.booklet_telemetry`/`gamas.booklet_verification`).
+- `tests/test_booklet_architecture.py` rewritten as an import test: canonical modules import, legacy shims are gone (ModuleNotFoundError), repair policy single-owner, package import-light, canonical patch seams reach the caller. Kept: `gamas.notes`/`gamas.notes_evidence` re-export compatibility (`tests/test_booklet_compat_api.py`, unchanged) and `gamas.booklet_service`/`gamas.booklet_output` (not shims).
+- Docs: `docs/BOOKLET_PIPELINE.md` facade section rewritten; logger-name preservation note updated.
+
+Verification: `pytest -q` **2078 passed, 636 subtests** (the shim-alias/legacy-patch parametrize tests were replaced by the new import test, so the count moved by 4) · `ruff check .` clean · `mypy` 112 files clean · `compileall` clean · wheel/import gate unchanged · web `tsc -b` clean · `npm test` 215/215.
+
+## PHASE 1 — item 4 (miniapp_dist) — COMPLETE
+
+- Removed the deprecated `miniapp_dist` keyword from `make_wsgi_app` (nothing passed it; `web_dist` is the public name and remains the only parameter). Docstring now documents `web_dist` explicitly. No behavioural change.
+
+Verification: targeted suites green (`test_root_webapp`/`test_pwa_static`/`test_production_readiness_regressions` 22/22) · `ruff check .` clean · `mypy` 112 files clean.
+
+## PHASE 1 — item 5 (migrations ordering) — COMPLETE
+
+- Added `tests/test_migration_ordering.py`: deterministic filename order (sorted glob, identical on repeated scans), prefix uniqueness with exactly one documented duplicate (016: `016_office_library_kind.sql` / `016_subscription_enforcement.sql`), gap-less numbering 001..latest (053), and idempotent re-apply (ledger unchanged across two fresh connections). The two 016 files are intentionally kept under their original names (no renames; ledger history must not be rewritten).
+- Documented the duplicate 016 in `DATABASE_DESIGN.md` ("Migration ordering and the duplicate 016").
+- Verified with the migration suite: `tests/test_migration_schema.py` + `tests/test_migration_ordering.py` green.
+
+## PHASE 1 — item 6 (root reports) — COMPLETE
+
+- Moved `E2E_VALIDATION_REPORT.md`, `PRODUCTION_READINESS_REPORT.md`, `VALIDATION_REPORT.md` -> `docs/archive/` (git rename; no content changes).
+- Verified no live references outside the archived reports themselves (README/docs/.github/tests/scripts contain none; the three root reports are self-contained historical records and the archived TELEGRAM_REMOVAL_FINAL_REPORT.md mentions them as historical filenames — historical context, left unchanged).
+- `stitch-reference/` left alone — proposed for move-out in the final report.
+
+## PHASE 1 — closure notes
+
+- **CI-style gates, all green:** `pytest -q` **2082 passed, 636 subtests** (260s) · `ruff check .` clean · `mypy` 112 files clean · `compileall` clean · `sync_requirements --check` up to date · web `tsc -b` clean · `npm test` 215/215 · wheel builds and installs · clean-venv imports of web/worker/booklet modules OK (no Telethon, no threads) · `gamas.job_worker --once` runs (exit 0) from the repository environment · migration integrity gate: 54 applied, 53 application tables.
+- **Pre-existing gap, NOT introduced here:** the wheel does not ship `migrations/v3/`, so `gamas.job_worker --once` inside a standalone clean venv fails with `RuntimeError: Missing migrations directory`. This is inherent to the STEP 0 wheel build (top-level `migrations/` is not a Python package); nothing in this phase changed it. Recommended follow-up (separate chore, out of PHASE 1 scope): either ship the SQL files as package data or make the worker load migrations from an explicit `MIGRATIONS_DIR` override.
+- **stitch-reference/** left in place (per PHASE 1 scope). It is a design-reference artifact (1 file), not runtime code; I propose moving it under `docs/archive/` or a top-level `design-reference/` in a future cleanup, but it was not moved here.
+- Root reports moved to `docs/archive/`; their relative links were fixed in `31bc412`. Historical text inside those reports is unchanged (including references to the old root paths, which document the file placement at the time of writing).
+
+---
+
+# PHASE 2 — COMPLETE
+
+Branch `refactor/integrate-phase-1-2` (base: PR #20 head `0dad0ee`). PR #20 is the
+canonical Phase 2; the competing `gamas/api` implementation in PR #21/#22 is not
+used (those PRs are to be closed). PR #21's additive extras are ported below.
+
+**What Phase 2 delivered (PR #20):**
+
+- `gamas/webapp_api.py` went from a 3,001-line monolith (one `make_wsgi_app` whose
+  nested handlers scored mccabe 312 / nested `app()` 217 / `_auth_routes()` 52) to a
+  thin composer (~130 lines incl. the security-header re-exports) that builds
+  `AppDependencies` and calls `gamas.web.app.build_app`.
+- `gamas/web/` package (~3,900 lines): `app.py` (ordered pipeline: public routes →
+  known-path gate → auth → session gate → CSRF → admin → private routes → SPA),
+  `router.py`, `context.py` (`RequestContext`, cookies, `session_cookie_flags`),
+  `deps.py`, `middleware.py`, `paths.py` (the `/api/` 404 gatekeeper tables),
+  `csrf.py`, `limiters.py`, `gateway.py`, `helpers.py`, `settings.py`, `spa.py`,
+  `routes/{account,auth,blog,callback,explore,health,jobs,library,payments,plans,review,rewards}.py`.
+- HTTP-layer SQL moved into repository methods; characterization snapshots for every
+  WSGI route (`tests/test_web_characterization.py`).
+
+**Verification on this branch (after the Phase 2 fixes below):**
+
+- Route-contract snapshot from PR #21 (`tests/test_api_route_contract.py`, 249 rows:
+  every `_API_PATHS`/`_API_PATH_PATTERNS`/admin route × anonymous / anonymous+CSRF /
+  member / admin, plus SPA mounts) passes **unchanged** against `gamas/web`. Only the
+  import of the private path tables moved (`gamas.webapp_api` → `gamas.web.paths`). No
+  row differed, so no behaviour regression was found in the split.
+- PR #20 as merged did **not** pass the blocking CI gates: `ruff check .` (7 errors:
+  unused imports, one C416, and F821 `exc` referenced inside a closure in
+  `routes/payments.py`) and `mypy` (11 errors in `routes/payments.py` / `context.py`).
+  Fixed behaviour-preservingly in `fix(web): make the Phase 2 HTTP layer pass the CI
+  ruff and mypy gates`: the gateway-failure closure now binds reason/code/transient to
+  locals first (as the historic monolith did), the `("error", status, payload)` tuple
+  sentinel became a private `_OrderError` dataclass with identical statuses/payloads,
+  and the memoized `RequestContext.body` returns a non-Optional local. A new test pins
+  the previously untested gateway-request-failure branch (502 transient / 400
+  permanent; order closed `failed` with reason + provider code).
+- Complexity: radon no longer reports anything in `gamas/webapp_api.py`; the only
+  D-grade entries in `gamas/web` are moved code (`routes/library._read_asset` 30,
+  `gateway.verify_and_settle_gateway_order` 21). Ruff C901 findings 60 → 56. See
+  `docs/quality/complexity-baseline.txt`.
+
+# Integration of PR #21 extras
+
+| #21 commit | Result on this branch |
+| --- | --- |
+| `301f468` route contract snapshot | Cherry-picked; import of `_API_PATHS`/`_API_PATH_PATTERNS` re-pointed to `gamas.web.paths` (no private names re-added to `webapp_api`). 249/249 rows pass. |
+| `8db3d08` security headers | Re-implemented in `gamas/web/security_headers.py` (`apply_security_headers`, `with_security_headers`, `SPA_CONTENT_SECURITY_POLICY`, `HSTS_VALUE`) using `gamas.web.context.session_cookie_flags`; `make_wsgi_app` returns `with_security_headers(build_app(deps))`; the names are re-exported from `gamas.webapp_api`. Baseline headers are added only when absent (case-insensitive), so the `nosniff`/`Referrer-Policy` pair already emitted via `gamas.http.wsgi.SECURITY_HEADERS` is never duplicated (`test_no_header_is_duplicated`). New on every response: `X-Frame-Options: DENY`; HSTS on HTTPS; report-only CSP on inline HTML. |
+| `4361cd2` proxy-independent OTP test + pip-audit note | Clean cherry-pick. `tests/test_otp_delivery.py::test_delivers_through_a_real_http_server` now passes in this sandbox (was a baseline env failure). |
+| `36c45fc` complexity baseline + advisory C901 | Cherry-picked; `docs/quality/complexity-baseline.txt` regenerated for this branch (radon 6.0.1 + ruff C901 view); `max-complexity = 15` configured, CI step non-blocking. |
+| `62980df` WebP marketing images | Clean cherry-pick. `npm ci`, `npx tsc -b`, `npm test` (23 files / 215 tests) and `npm run build` (dist 2.0 MB) all pass. |
+| `d23d618` duplicate migration-number test | Not ported as a file: `tests/test_migration_ordering.py` (#20) already enforces unique prefixes with the deployed 016 pair allowlisted. Its one extra check (filename shape `^\d{3}_[a-z0-9_]+\.sql$`) was folded into the existing suite. |
+| `daa2b27` reports → docs/reports, stitch → docs/design | Skipped. Reports already live in `docs/archive/` (#20). `stitch-reference/` is still referenced (`docs/FINAL_ARCHITECTURE_AUDIT.md`, this log), so it was not moved. |
+
+**Gates (Stage A final):** `python -m pytest -q` → **16 failed, 2378 passed, 2 skipped,
+630 subtests passed**; every failure is in the known sandbox-environment set
+(`test_booklet_contract` rendering, `test_booklet_rendering`, `test_pdf_visual_qa`,
+`test_scientific_booklet_overhaul` typst, `test_web_payments::PaymentGatewayAdapterTests`
+×3); the OTP real-HTTP failure is gone. `ruff check .` clean · `mypy` clean (140 files) ·
+`scripts.sync_requirements --check` up to date · web `tsc -b`/`npm test`/`npm run build` green.

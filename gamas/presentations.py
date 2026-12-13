@@ -68,7 +68,7 @@ MEDIA_REL_TYPES = {
     f"{MS_OFFICE_REL_NS}/media": "media",
 }
 NOTES_SLIDE_REL_TYPE = f"{OFFICE_REL_NS}/notesSlide"
-#: Maximum STT timestamp jitter (seconds) tolerated at a clip boundary when a
+#: Maximum timestamp jitter (seconds) tolerated at a clip boundary when a
 #: word overlaps only that clip and at least half of the word lies inside it.
 ALIGNMENT_BOUNDARY_TOLERANCE_SECONDS = 0.08
 #: Placeholders that carry page furniture (slide number, date, header, footer),
@@ -147,7 +147,7 @@ class MediaClip:
 
 @dataclass(frozen=True, slots=True)
 class ClipSpan:
-    """The interval a source clip occupies in the merged STT audio."""
+    """The interval a source clip occupies in the merged presentation audio."""
 
     clip: MediaClip
     start_seconds: float
@@ -1322,7 +1322,7 @@ async def prepare_audio(
         )
 
     # Audio preparation is retained for media decoding/normalization and is
-    # consumed by the local browser recognition workflow; no server STT upload
+    # consumed by the local browser recognition workflow; no server recognition upload
     # budget or provider configuration applies here.
     upload_budget = settings.max_file_size
 
@@ -1413,7 +1413,7 @@ def _match_clip_span(
 ) -> ClipSpan | None:
     """Return the unique clip span containing ``[start, end]``, with edge jitter tolerance.
 
-    Exact containment wins first. When STT timestamps jitter slightly into the
+    Exact containment wins first. When word timestamps jitter slightly into the
     adjacent synthetic silence gap (up to ``tolerance`` seconds), a word is
     still attributed to its clip only if it overlaps that single clip, touches
     no other clip, and has at least half of its duration inside the clip.

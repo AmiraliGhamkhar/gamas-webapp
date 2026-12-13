@@ -44,7 +44,7 @@ from .capacity import (
     reset_pools,
 )
 from .config import APPROVED_LLM_PROVIDERS, NoteRoute, Settings, note_routes
-from .http_util import (
+from .http.provider_errors import (
     read_error_body,
     retry_after_seconds as _retry_after_seconds,
     sanitize_error_text as _sanitize_error_text,
@@ -143,9 +143,9 @@ logger = logging.getLogger(__name__)
 #: extraction and organisation, not creative writing.
 NOTE_TEMPERATURE = 0.2
 
-#: A hung note-provider request must not inherit the STT job's multi-hour read
-#: timeout. This is the hard fallback for a request whose settings carry no
-#: deadline; the operator's ``NOTE_REQUEST_TIMEOUT_SECONDS`` is the one in use
+#: A hung note-provider request must not inherit an unbounded read timeout.
+#: This is the hard fallback for a request whose settings carry no deadline;
+#: the operator's ``NOTE_REQUEST_TIMEOUT_SECONDS`` is the one in use
 #: (``Settings.note_request_timeout``), because the right deadline depends on
 #: how long the configured output budget takes to produce on the gateway.
 LLM_REQUEST_TIMEOUT_SECONDS = 300.0
@@ -156,7 +156,7 @@ MAX_TRANSIENT_RETRIES = 1
 #: A provider can return an arbitrary ``Retry-After`` (including an HTTP-date
 #: days ahead). Never let that remote hint keep a scarce note-provider lease
 #: occupied indefinitely; the chain either retries within this cap or fails
-#: over. This mirrors the bounded STT retry policy.
+#: over.
 MAX_LLM_RETRY_AFTER_SECONDS = 60.0
 
 #: Connection establishment has a much shorter budget than a valid long-form

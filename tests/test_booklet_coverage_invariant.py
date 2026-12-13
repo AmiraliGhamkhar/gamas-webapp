@@ -387,7 +387,7 @@ class TestEmptyAndFailedSections:
 class TestRepair:
     def test_actionable_missing_codes_are_supported(self):
         """Canonical targeted repair recognizes planned missing-content gaps."""
-        from gamas.booklet_verification import _REPAIRABLE
+        from gamas.booklet.verification import _REPAIRABLE
 
         for code in ("missing_number", "missing_topic", "missing_source_block"):
             assert code in _REPAIRABLE

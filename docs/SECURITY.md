@@ -19,4 +19,14 @@
 | Ledger and payment history | Transactional, idempotent repository operations; preserve append-only history. |
 | Legacy identifiers | Historical `users.telegram_id` primary keys/provider metadata may remain in the schema for ownership continuity; there is no active Telegram authentication or transport runtime. |
 
+## Response headers
+
+`gamas.web.security_headers.with_security_headers` (re-exported from `gamas.webapp_api`) wraps the whole WSGI app, so every response (API JSON, admin, SPA shell, static files, redirects, range/416 replies) carries:
+
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`.
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains`, only when the request arrived over HTTPS (`wsgi.url_scheme` or `X-Forwarded-Proto`, the same detection as the `Secure` cookie flag).
+- `Content-Security-Policy-Report-Only` (`SPA_CONTENT_SECURITY_POLICY`) on inline HTML documents only. Attachment downloads (generated learning/review HTML keeps its own stricter meta CSP) never get it. Move it to an enforcing `Content-Security-Policy` once production shows no violation reports.
+
+A header a handler sets itself is never duplicated or overridden.
+
 See [Permissions](PERMISSIONS.md), [Identity preservation](IDENTITY_TRANSITION.md) and [Operations](OPERATIONS.md).

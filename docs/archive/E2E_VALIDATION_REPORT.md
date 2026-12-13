@@ -3,9 +3,9 @@
 > **Historical snapshot (2026-12-06, earlier checkout/branch).** Results and
 > findings below describe that exact source state, not the current branch. Some
 > entry points, tests and application behavior have since changed. For current
-> architecture and validation, see [Architecture](ARCHITECTURE.md),
-> [Web migration audit](docs/WEB_MIGRATION_AUDIT.md) and
-> [Testing](docs/TESTING.md); do not use this report as a release gate.
+> architecture and validation, see [Architecture](../../ARCHITECTURE.md),
+> [Web migration audit](../WEB_MIGRATION_AUDIT.md) and
+> [Testing](../TESTING.md); do not use this report as a release gate.
 
 **Date:** 2026-12-06 · **Branch:** `arena/64618a94-gamas-webapp` @ `4ea91ae` (from `main`)
 **Environment:** Linux x86_64, Python 3.11.2, Node 22.22.3, npm 10.9.8, SQLite 3.40.1, 2 CPU / 3.9 GB RAM

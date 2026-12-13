@@ -6,14 +6,14 @@ import json
 from typing import Any, Callable
 from urllib.parse import parse_qs
 
-_SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
+SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "strict-origin-when-cross-origin"),
     ("Permissions-Policy", "camera=(), geolocation=()"),
 )
 
 
-def _json_response(
+def json_response(
     start_response: Callable,
     status: str,
     payload: Any,
@@ -27,7 +27,7 @@ def _json_response(
         ("Content-Type", "application/json; charset=utf-8"),
         ("Content-Length", str(len(body))),
         ("Cache-Control", cache_control),
-        *_SECURITY_HEADERS,
+        *SECURITY_HEADERS,
     ]
     if extra_headers:
         headers.extend(extra_headers)
@@ -35,7 +35,7 @@ def _json_response(
     return [b"" if method == "HEAD" else body]
 
 
-def _query_params(environ: dict[str, Any]) -> dict[str, str]:
+def query_params(environ: dict[str, Any]) -> dict[str, str]:
     """First value of every query-string parameter (empty for no query)."""
     raw = str(environ.get("QUERY_STRING") or "")
     if not raw:
@@ -43,7 +43,7 @@ def _query_params(environ: dict[str, Any]) -> dict[str, str]:
     return {key: values[0] for key, values in parse_qs(raw).items() if values}
 
 
-def _paging(
+def paging(
     params: dict[str, str], *, default: int = 50, maximum: int = 200
 ) -> tuple[int, int]:
     """Clamped ``(limit, offset)`` from the query string; never raises."""
@@ -58,7 +58,7 @@ def _paging(
     return max(1, min(maximum, limit)), max(0, offset)
 
 
-def _read_json_body(environ: dict[str, Any]) -> dict[str, Any]:
+def read_json_body(environ: dict[str, Any]) -> dict[str, Any]:
     try:
         length = int(environ.get("CONTENT_LENGTH") or 0)
     except ValueError:

@@ -1,9 +1,9 @@
 """Gamas 2.0 acceptance tests: credits, diarization, media, artifacts, Studio.
 
 These cover the new invariants rather than re-testing the existing pipeline:
-exact integer credit arithmetic, honest speaker turns, capability-aware STT
-routing, mandatory adaptive preprocessing with stereo preservation, the
-central submission artifact registry, and the offline DER/JER/WER/CER evaluator.
+exact integer credit arithmetic, honest speaker turns, mandatory adaptive
+preprocessing with stereo preservation, and the central submission artifact
+registry.
 """
 
 from __future__ import annotations
@@ -20,13 +20,6 @@ import av
 
 from gamas import billing
 from gamas.db import Database
-from gamas.diarization_eval import (
-    character_error_rate,
-    evaluate,
-    optimal_label_map,
-    score_diarization,
-    word_error_rate,
-)
 from gamas.media import (
     MediaInfo,
     build_extract_command,
@@ -35,11 +28,10 @@ from gamas.media import (
     parse_probe_output,
 )
 from gamas.media_worker import (
-    STT_PREPROCESS_FILTERS,
+    AUDIO_PREPROCESS_FILTERS,
     _transcode,
     adaptive_filters,
 )
-from gamas.stt import PROVIDERS, order_specs_for_diarization
 from gamas.transcript import (
     Paragraph,
     RawTranscript,
@@ -188,34 +180,6 @@ class SpeakerTurnTests(unittest.TestCase):
         self.assertIsNone(turn.display_name)
 
 
-# --------------------------------------------------------------- STT routing --
-
-class SttCapabilityTests(unittest.TestCase):
-    def test_diarizing_providers_are_preferred_without_waiting(self):
-        specs = [
-            PROVIDERS["openai_compatible"],
-            PROVIDERS["deepgram"],
-            PROVIDERS["speechmatics"],
-        ]
-        ordered = order_specs_for_diarization(specs, diarization_enabled=True)
-        self.assertEqual([s.slug for s in ordered], ["deepgram", "speechmatics", "openai_compatible"])
-        self.assertEqual(
-            [s.slug for s in order_specs_for_diarization(specs, diarization_enabled=False)],
-            ["openai_compatible", "deepgram", "speechmatics"],
-        )
-
-    def test_no_diarizing_provider_keeps_the_order(self):
-        specs = [PROVIDERS["openai_compatible"]]
-        self.assertEqual(
-            order_specs_for_diarization(specs, diarization_enabled=True), specs
-        )
-
-    def test_capability_flags_are_documented(self):
-        self.assertTrue(PROVIDERS["speechmatics"].supports_diarization)
-        self.assertTrue(PROVIDERS["deepgram"].supports_diarization)
-        self.assertFalse(PROVIDERS["openai_compatible"].supports_diarization)
-
-
 # ------------------------------------------------------------------- media ---
 
 def _tone(path: Path, seconds: float = 1.0, *, stereo: bool = False) -> None:
@@ -284,9 +248,9 @@ class AdaptivePreprocessTests(unittest.TestCase):
             source = Path(directory) / "a.wav"
             _tone(source)
             chain = adaptive_filters([source])
-            self.assertEqual(chain[0], STT_PREPROCESS_FILTERS[0])
-            self.assertEqual(chain[-1], STT_PREPROCESS_FILTERS[-1])
-            self.assertTrue(set(chain) <= set(STT_PREPROCESS_FILTERS))
+            self.assertEqual(chain[0], AUDIO_PREPROCESS_FILTERS[0])
+            self.assertEqual(chain[-1], AUDIO_PREPROCESS_FILTERS[-1])
+            self.assertTrue(set(chain) <= set(AUDIO_PREPROCESS_FILTERS))
 
     def test_stereo_transcode_preserves_two_channels_and_sample_count(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -296,50 +260,12 @@ class AdaptivePreprocessTests(unittest.TestCase):
             _tone(source, stereo=True)
             summary = _transcode(
                 [source], output, rate=RATE, codec="pcm_s16le",
-                filters=STT_PREPROCESS_FILTERS, layout="stereo",
+                filters=AUDIO_PREPROCESS_FILTERS, layout="stereo",
             )
             self.assertEqual(summary["layout"], "stereo")
             self.assertEqual(summary["source_samples"], summary["output_samples"])
             with av.open(str(output)) as container:
                 self.assertEqual(container.streams.audio[0].channels, 2)
-
-
-# --------------------------------------------------------------- evaluator ---
-
-class EvaluationTests(unittest.TestCase):
-    def test_wer_and_cer(self):
-        self.assertEqual(word_error_rate("سلام دوستان", "سلام دوستان"), 0.0)
-        self.assertGreater(word_error_rate("سلام دوستان امروز", "سلام دوستان"), 0.0)
-        self.assertEqual(character_error_rate("abc", "abc"), 0.0)
-        self.assertGreater(character_error_rate("abc", "abd"), 0.0)
-
-    def test_label_alignment_and_der(self):
-        ref = [
-            {"speaker_label": "A", "start": 0.0, "end": 3.0},
-            {"speaker_label": "B", "start": 3.0, "end": 5.0},
-        ]
-        hyp = [
-            {"speaker_label": "h1", "start": 0.0, "end": 3.0},
-            {"speaker_label": "h0", "start": 3.0, "end": 5.0},
-        ]
-        mapping = optimal_label_map(ref, hyp)
-        self.assertEqual(mapping, {"h1": "A", "h0": "B"})
-        scores = score_diarization(ref, hyp)
-        self.assertAlmostEqual(scores.der, 0.0)
-        self.assertAlmostEqual(scores.jer, 0.0)
-
-    def test_a_missed_speaker_is_an_error_not_a_guess(self):
-        ref = [{"speaker_label": "A", "start": 0.0, "end": 4.0}]
-        hyp = [{"speaker_label": "h0", "start": 0.0, "end": 2.0}]
-        scores = score_diarization(ref, hyp)
-        self.assertGreater(scores.der, 0.0)
-        self.assertGreater(scores.missed_frames, 0)
-
-    def test_evaluate_reports_none_instead_of_fabricating_metrics(self):
-        result = evaluate({"turns": []}, {"turns": [], "text": "x"})
-        self.assertIsNone(result["diarization"])
-        self.assertIsNone(result["wer"])
-        self.assertIsNone(result["cer"])
 
 
 # ------------------------------------------------------- delivery / markup ---

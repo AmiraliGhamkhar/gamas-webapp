@@ -104,6 +104,56 @@ class PaymentsRepositoryMixin(DatabaseCore):
                         "UPDATE plans SET active = 0 WHERE is_custom = 0"
                     )
 
+    async def current_plan(self, user_id: int) -> dict[str, Any] | None:
+        """The user's current plan: the latest *approved* payment + its tariff.
+
+        The returned dict carries ``code``, ``hours``, ``price``,
+        ``original_price``, ``validity_days`` and ``purchased_at``. Returns
+        ``None`` when the user has never approved a payment.
+        """
+        rows = await _rows(
+            self.read_db,
+            """
+            SELECT p.plan_code,
+                   p.purchased_seconds, p.purchased_price, p.purchased_validity_days,
+                   p.created_at, p.reviewed_at,
+                   pl.hours AS plan_hours, pl.price AS plan_price,
+                   pl.original_price AS plan_original_price,
+                   pl.validity_days AS plan_validity_days
+            FROM payments p
+            LEFT JOIN plans pl ON pl.code = p.plan_code
+            WHERE p.user_id = ? AND p.status = 'approved'
+            ORDER BY p.payment_id DESC LIMIT 1
+            """,
+            (int(user_id),),
+        )
+        if not rows:
+            return None
+        row = dict(rows[0])
+        purchased_seconds = row.get("purchased_seconds")
+        if purchased_seconds is None and row.get("plan_hours") is not None:
+            purchased_seconds = int(round(float(row["plan_hours"]) * 3600))
+        hours = (
+            int(round(int(purchased_seconds) / 3600))
+            if purchased_seconds is not None
+            else row.get("plan_hours")
+        )
+        purchased_price = row.get("purchased_price")
+        if purchased_price is None:
+            purchased_price = row.get("plan_price")
+        purchased_validity_days = row.get("purchased_validity_days")
+        if purchased_validity_days is None:
+            purchased_validity_days = row.get("plan_validity_days")
+        original_price = row.get("plan_original_price")
+        return {
+            "code": row.get("plan_code"),
+            "hours": hours,
+            "price": int(purchased_price) if purchased_price is not None else None,
+            "original_price": int(original_price) if original_price is not None else None,
+            "validity_days": purchased_validity_days,
+            "purchased_at": row.get("reviewed_at") or row.get("created_at"),
+        }
+
     async def plans(self) -> list[dict[str, Any]]:
         rows = await _rows(
             self.read_db,

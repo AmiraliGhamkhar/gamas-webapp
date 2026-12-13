@@ -1,8 +1,8 @@
 """Small HTTP helpers shared by the provider clients.
 
-Only the pieces that must behave identically in :mod:`gamas.llm` and
-:mod:`gamas.stt` live here: both quote a provider error body back to the
-user, and both must never load an unbounded body to do it.
+Only the pieces that must behave identically in :mod:`gamas.llm` and the
+browser-local recognition workflow live here: both quote a provider error
+body back to the user, and both must never load an unbounded body to do it.
 """
 
 from __future__ import annotations

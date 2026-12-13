@@ -64,7 +64,6 @@ from gamas.job_worker import (
 )
 from gamas.llm import LLMAuthError, LLMTransientError
 from gamas.protocols import JobStoreProtocol
-from gamas.stt import STTAuthenticationError, STTTransientError
 
 from tests.support import make_settings
 
@@ -247,10 +246,6 @@ class StateMachineAndValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(classify_job_exception(ConnectionError("c"))[0])
         self.assertTrue(classify_job_exception(LLMTransientError("rate limit"))[0])
         self.assertFalse(classify_job_exception(LLMAuthError("bad key"))[0])
-        # The durable web worker has no STT retry path; recognition exceptions
-        # are treated as terminal internal errors, never a server ASR fallback.
-        self.assertFalse(classify_job_exception(STTTransientError("503"))[0])
-        self.assertFalse(classify_job_exception(STTAuthenticationError("401"))[0])
         self.assertFalse(classify_job_exception(InsufficientBalanceError(0, 600))[0])
         self.assertFalse(classify_job_exception(UserBannedError(1))[0])
         self.assertFalse(classify_job_exception(RuntimeError("bug"), retry_unknown=False)[0])

@@ -118,7 +118,7 @@ class LoggingConfigTests(unittest.TestCase):
             log_path = Path(tmp) / "json.log"
             buf = io.StringIO()
             settings = make_settings(
-                stt_openai_api_key=api_key,
+                openrouter_api_key=api_key,
                 log_format="json",
                 log_file=log_path,
             )

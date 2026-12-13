@@ -526,6 +526,48 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
             _wsgi_call, self.app, "GET", path, cookies=cookies
         )
 
+    async def test_gateway_request_failure_closes_the_order_and_reports_502_or_400(self) -> None:
+        # Pins the PaymentGatewayError branch of order creation: the pending
+        # order is closed as failed with the sanitized reason and provider
+        # code, and the HTTP status follows ``transient``.
+        from gamas.payment_gateway import PaymentGatewayError
+
+        for transient, expected_code in ((True, 502), (False, 400)):
+            with self.subTest(transient=transient):
+                error = PaymentGatewayError(
+                    "gateway_http_error",
+                    "provider said no",
+                    transient=transient,
+                    provider_code="-9" if transient else None,
+                )
+                with mock.patch.object(self.gateway, "request_payment", side_effect=error):
+                    resp = await self._post_auth(
+                        "/api/v1/me/payments",
+                        {"plan_code": PLAN_6_CODE},
+                        cookies=self.alice_cookies,
+                        csrf=self.alice_csrf,
+                    )
+                self.assertEqual(resp.code, expected_code)
+                self.assertEqual(resp.json, {"error": "gateway_request_failed"})
+                listing = await self._get_auth("/api/v1/me/payments", cookies=self.alice_cookies)
+                latest = listing.json["payments"][0]
+                self.assertEqual(latest["status"], "failed")
+
+        db = Database(self.settings.db_path)
+        await db.connect()
+        try:
+            rows = await db.db.execute_fetchall(
+                "SELECT review_reason, gateway_status_code FROM payments "
+                "WHERE user_id = ? ORDER BY payment_id",
+                (self.alice_id,),
+            )
+        finally:
+            await db.close()
+        self.assertEqual(
+            [(row["review_reason"], row["gateway_status_code"]) for row in rows],
+            [("provider said no", "-9"), ("provider said no", "gateway_http_error")],
+        )
+
     async def test_order_creation_uses_server_price_and_rejects_client_tampering(self) -> None:
         # Unauthenticated POST is 401
         unauth = await asyncio.to_thread(

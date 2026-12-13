@@ -7,9 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import aiohttp
-
-from gamas import llm, stt
+from gamas import llm
 from gamas.capacity import CooldownRegistry, LoopCooldownRegistry
 from gamas.config import NoteRoute
 from gamas.db import Database
@@ -28,11 +26,9 @@ from gamas.protocols import (
     LibraryStoreProtocol,
     PaymentStoreProtocol,
     ReportingStoreProtocol,
-    STTProviderAdapter,
     SupportStoreProtocol,
     UserStoreProtocol,
 )
-from gamas.transcript import RawTranscript
 from tests.support import make_settings
 
 
@@ -87,45 +83,6 @@ class SegregatedRepositoryProtocolTests(unittest.IsolatedAsyncioTestCase):
 
 
 class OpenClosedRegistryTests(unittest.IsolatedAsyncioTestCase):
-    async def test_custom_stt_provider_spec_registers_without_modifying_transcribe(self) -> None:
-        async def _custom_run(
-            _session: aiohttp.ClientSession, audio_path: Path, _settings
-        ) -> RawTranscript:
-            return RawTranscript.from_text(
-                f"transcribed:{audio_path.name}",
-                engine="custom_stt",
-            )
-
-        spec = stt.ProviderSpec(
-            slug="custom_stt",
-            label="Custom STT",
-            configured=lambda _s: True,
-            max_upload=10 * 1024 * 1024,
-            run=_custom_run,
-            model_getter=lambda _s: "custom-model-v1",
-            base_url_getter=lambda _s: "https://stt.example.test/v1",
-        )
-        orig = dict(stt.PROVIDERS)
-        try:
-            stt.register_stt_provider(spec)
-            self.assertIsInstance(spec, STTProviderAdapter)
-            self.assertIn("custom_stt", stt.PROVIDERS)
-            with tempfile.TemporaryDirectory() as tmp:
-                audio = Path(tmp) / "lecture.ogg"
-                audio.write_bytes(b"OggS-fake-audio")
-                settings = make_settings(stt_providers=("custom_stt",))
-                self.assertEqual(
-                    stt.first_configured_stt_url(settings),
-                    "https://stt.example.test/v1",
-                )
-                async with aiohttp.ClientSession() as session:
-                    result = await stt.transcribe(audio, settings, session=session)
-                self.assertEqual(result.engine, "custom_stt")
-                self.assertEqual(result.text, "transcribed:lecture.ogg")
-        finally:
-            stt.PROVIDERS.clear()
-            stt.PROVIDERS.update(orig)
-
     def test_custom_llm_dialect_registers_without_modifying_request_builders(self) -> None:
         class _CustomDialect(llm.OpenAIDialect):
             style = "custom_wire"

@@ -257,6 +257,10 @@ class DatabaseCore:
             return candidate
         return MIGRATIONS_DIR
 
+    async def ping(self) -> None:
+        """Liveness probe: the database answered a trivial read."""
+        await _rows(self.db, "SELECT 1")
+
     @property
     def db(self) -> aiosqlite.Connection:
         if self._db is None:

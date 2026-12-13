@@ -255,7 +255,7 @@ class TestImportantConceptsSurvive:
     def test_no_repair_path_overwrites_valid_content(self):
         # A booklet whose section is valid should not be rewritten by repair.
         # The repair gate (_preserves_node / compile_accepts) is additive-only.
-        from gamas.booklet_synthesis import _candidate  # noqa: F401  (import guard)
+        from gamas.booklet.synthesis import _candidate  # noqa: F401  (import guard)
         from gamas.notes import compile_accepts
         from gamas.booklet.models import NoteSection, StructuredNotes
 

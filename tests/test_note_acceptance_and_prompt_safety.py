@@ -203,7 +203,6 @@ class PromptSecretProtectionTests(unittest.TestCase):
             "avalai": "configured-avalai-secret-123",
             "gemini": "configured-gemini-secret-456",
             "openrouter": "configured-openrouter-secret-789",
-            "deepgram": "configured-deepgram-secret-321",
         }
         environment_secret = "custom-environment-secret-value"
         settings = make_settings(
@@ -211,7 +210,6 @@ class PromptSecretProtectionTests(unittest.TestCase):
             avalai_api_key=provider_secrets["avalai"],
             gemini_api_key=provider_secrets["gemini"],
             openrouter_api_key=provider_secrets["openrouter"],
-            deepgram_api_key=provider_secrets["deepgram"],
         )
         user = "\n".join(
             (
@@ -219,7 +217,7 @@ class PromptSecretProtectionTests(unittest.TestCase):
                 "PASSWORD=hunter2",
                 "Authorization: Bearer provider-token-abcdefghi",
                 "OpenRouter token sk-or-v1-abcdefghijklmnopqrstu",
-                f"Inactive provider keys: {provider_secrets['gemini']} {provider_secrets['openrouter']} {provider_secrets['deepgram']}",
+                f"Inactive provider keys: {provider_secrets['gemini']} {provider_secrets['openrouter']}",
                 f"Other environment value: {environment_secret}",
                 "DATABASE_URL=postgres://service:db-secret@example.invalid/app",
                 "Educational example: Patient ID 1234567890, Dr. Ahmadi, patient@example.org.",

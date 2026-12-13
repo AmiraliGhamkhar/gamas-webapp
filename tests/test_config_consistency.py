@@ -96,27 +96,11 @@ DOCUMENTED_DEFAULTS: tuple[tuple[str, str, str], ...] = (
     ("DEDUP_WINDOW_SECONDS", "dedup_window_seconds", "float"),
     ("MEDIA_TIMEOUT", "media_timeout", "float"),
     ("CONVERT_TIMEOUT", "convert_timeout", "float"),
-    ("STT_JOB_TIMEOUT", "stt_job_timeout", "float"),
-    ("STT_PROVIDER_TIMEOUT_SECONDS", "stt_provider_timeout", "float"),
-    ("STT_SLOT_WAIT_TIMEOUT_SECONDS", "stt_slot_wait_timeout", "float"),
-    ("STT_POLL_INTERVAL", "stt_poll_interval", "float"),
-    ("STT_TRANSFER_TIMEOUT_SECONDS", "stt_transfer_timeout", "float"),
-    ("MAX_STT_RESPONSE_BYTES", "max_stt_response_bytes", "int"),
     ("TEMP_MIN_FREE_BYTES", "temp_min_free_bytes", "int"),
     ("DOWNLOAD_STALL_SECONDS", "download_stall_seconds", "float"),
     ("AUDIO_FORMAT_POLICY", "audio_format_policy", "str"),
-    ("STT_STATUS_LONG_POLL", "stt_status_long_poll", "float"),
-    ("STT_PROVIDERS", "stt_providers", "csv"),
-    ("STT_FALLBACK_ENABLED", "stt_fallback_enabled", "bool"),
-    ("STT_LANGUAGE", "stt_language", "str"),
-    ("SPEECHMATICS_MODEL", "speechmatics_model", "str"),
-    ("SPEECHMATICS_MAX_IN_FLIGHT", "speechmatics_max_in_flight", "int"),
-    ("DEEPGRAM_BASE_URL", "deepgram_base_url", "str"),
-    ("DEEPGRAM_MODEL", "deepgram_model", "str"),
-    ("DEEPGRAM_MAX_IN_FLIGHT", "deepgram_max_in_flight", "int"),
-    ("STT_OPENAI_MODEL", "stt_openai_model", "str"),
-    ("STT_OPENAI_MAX_UPLOAD_BYTES", "stt_openai_max_upload", "int"),
-    ("STT_OPENAI_MAX_IN_FLIGHT", "stt_openai_max_in_flight", "int"),
+    ("AUDIO_PREPROCESS", "audio_preprocess", "bool"),
+    ("AUDIO_STEREO", "audio_stereo", "bool"),
     ("NOTE_PROVIDERS", "note_providers", "csv"),
     ("OPENROUTER_API_KEY", "openrouter_api_key", "str"),
     ("OPENROUTER_BASE_URL", "openrouter_base_url", "str"),
@@ -328,7 +312,8 @@ class DocumentedDefaultsTests(unittest.TestCase):
     #: documentation) must get the behaviour the code actually has, so a stale
     #: number here is a documentation bug with a performance cost.
     SHIPPED_DEFAULT_EXAMPLES = (
-        ("STT_PROVIDERS", "stt_providers", "csv"),
+        ("AUDIO_PREPROCESS", "audio_preprocess", "bool"),
+        ("AUDIO_STEREO", "audio_stereo", "bool"),
         ("NOTE_CONTEXT_TOKENS", "note_context_tokens", "int"),
         ("NOTE_MAX_OUTPUT_TOKENS", "note_max_output_tokens", "int"),
         ("NOTE_PACK_TARGET_CHARS", "note_pack_target_chars", "int"),
@@ -362,27 +347,21 @@ class DocumentedDefaultsTests(unittest.TestCase):
                 mismatches.append(f"{name}: .env.example={raw!r} code={actual!r}")
         self.assertEqual(mismatches, [], "; ".join(mismatches))
 
-    def test_stt_defaults_are_the_persian_ready_ones(self):
+    def test_audio_extraction_defaults_are_the_shipped_ones(self):
         settings = default_settings()
-        # Persian-first deployment: the defaults must be able to transcribe fa.
-        self.assertEqual(settings.stt_language, "fa")
-        self.assertIn(settings.deepgram_model, config.DEEPGRAM_PERSIAN_MODELS)
-        self.assertEqual(settings.speechmatics_model, "enhanced")
-        self.assertEqual(
-            settings.stt_providers, tuple(config.DEFAULT_STT_PROVIDERS.split(","))
-        )
+        self.assertTrue(settings.audio_preprocess)
+        self.assertFalse(settings.audio_stereo)
 
 
 class ProviderDefaultsDocumentationTests(unittest.TestCase):
     """Keep the documented model inventory aligned with code defaults."""
 
-    def test_legacy_stt_defaults_are_marked_unsupported(self):
+    def test_removed_stt_settings_are_not_advertised(self):
         env_text = ENV_EXAMPLE.read_text(encoding="utf-8")
         provider_text = (REPO_ROOT / "docs/PROVIDERS.md").read_text(encoding="utf-8")
-        self.assertIn("Legacy server-STT settings (unsupported; do not configure)", env_text)
         self.assertIn("TinyASR in the browser is the only supported speech recognizer", provider_text)
-        self.assertIn("legacy server-side STT adapters", provider_text)
-        self.assertIn("preflight", provider_text)
+        self.assertIn("AUDIO_PREPROCESS", env_text)
+        self.assertIn("AUDIO_STEREO", env_text)
 
     def test_note_defaults_live_in_the_environment_inventory(self):
         env_text = ENV_EXAMPLE.read_text(encoding="utf-8")
@@ -411,7 +390,7 @@ class ProviderDefaultsDocumentationTests(unittest.TestCase):
 
 
 class SttDocumentationTests(unittest.TestCase):
-    def test_stt_pages_do_not_advertise_removed_settings(self):
+    def test_audio_pages_do_not_advertise_removed_settings(self):
         for page in STT_DOC_PAGES:
             text = (REPO_ROOT / page).read_text(encoding="utf-8")
             for removed in REMOVED_V2_SETTINGS:
@@ -419,25 +398,12 @@ class SttDocumentationTests(unittest.TestCase):
                     removed, text, f"{page} still documents the removed setting {removed}"
                 )
 
-    def test_providers_page_points_to_the_stt_environment_inventory(self):
+    def test_providers_page_points_to_the_audio_extraction_inventory(self):
         text = (REPO_ROOT / "docs/PROVIDERS.md").read_text(encoding="utf-8")
         env = ENV_EXAMPLE.read_text(encoding="utf-8")
-        self.assertIn("Speech-to-text is a separate pipeline", text)
-        self.assertIn("OpenAI-compatible", text)
+        self.assertIn("TinyASR in the browser is the only supported speech recognizer", text)
         self.assertIn(".env.example", text)
-        for name in (
-            "STT_PROVIDERS",
-            "STT_LANGUAGE",
-            "SPEECHMATICS_API_KEY",
-            "SPEECHMATICS_MODEL",
-            "DEEPGRAM_API_KEY",
-            "DEEPGRAM_MODEL",
-            "DEEPGRAM_BASE_URL",
-            "STT_OPENAI_BASE_URL",
-            "STT_OPENAI_API_KEY",
-            "STT_OPENAI_MODEL",
-            "STT_OPENAI_MAX_UPLOAD_BYTES",
-        ):
+        for name in ("AUDIO_PREPROCESS", "AUDIO_STEREO"):
             self.assertIn(name, env, f".env.example does not list {name}")
 
 

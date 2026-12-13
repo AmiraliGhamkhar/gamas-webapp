@@ -7,51 +7,23 @@ Why this module exists:
   rather than depending on the full 80+-method :class:`gamas.db.Database`
   surface or a web/request orchestrator.
 * **Dependency Inversion (DIP)** — high-level workflows depend on abstract
-  provider dialects, STT adapters, clocks, and persistence slices rather than
+  provider dialects, clocks, and persistence slices rather than
   concrete HTTP payloads or SQLite internals.
-* **Liskov Substitution (LSP)** — every STT backend and every LLM wire dialect
+* **Liskov Substitution (LSP)** — every LLM wire dialect
   honors one uniform behavioral contract (non-empty normalized output,
   deterministic error hierarchy, and side-effect-free inspection helpers).
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Collection, Iterable
+from collections.abc import Collection, Iterable
 from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    import aiohttp
-
     from .config import NoteRoute, Settings
     from .db_core import SubmissionRow, UserRow
     from .db_jobs import EnqueueResult, JobRecord
-    from .transcript import RawTranscript
-
-
-@runtime_checkable
-class STTProviderAdapter(Protocol):
-    """Uniform contract every speech-to-text backend satisfies (OCP / LSP)."""
-
-    @property
-    def slug(self) -> str: ...
-
-    @property
-    def label(self) -> str: ...
-
-    def is_configured(self, settings: Settings) -> bool: ...
-    def resolve_model(self, settings: Settings) -> str: ...
-    def resolve_base_url(self, settings: Settings) -> str: ...
-    def resolve_upload_limit(self, settings: Settings) -> int: ...
-    def resolve_max_in_flight(self, settings: Settings) -> int: ...
-    def run(
-        self,
-        session: aiohttp.ClientSession,
-        audio_path: Path,
-        settings: Settings,
-    ) -> Awaitable[RawTranscript]: ...
-
 
 @runtime_checkable
 class LLMProviderProfileProtocol(Protocol):

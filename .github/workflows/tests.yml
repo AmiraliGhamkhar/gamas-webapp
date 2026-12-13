@@ -37,6 +37,11 @@ jobs:
           python -m scripts.sync_requirements --check
       - name: Lint
         run: ruff check .
+      - name: Complexity report (advisory, C901 max 15)
+        # Non-blocking: the baseline in docs/quality/complexity-baseline.txt
+        # already exceeds the budget; this step only makes regressions visible.
+        continue-on-error: true
+        run: ruff check . --select C901 --statistics
       - name: Type check (incremental gate)
         run: python -m mypy
       - name: Byte-compile every module
@@ -66,7 +71,7 @@ jobs:
               "gamas.job_worker", "gamas.billing", "gamas.docx_export",
               "gamas.notes_pdf", "gamas.notes_typst", "gamas.notes",
               "gamas.doc_extract", "gamas.fileio", "gamas.protocols",
-              "gamas.textnorm", "gamas.bidi", "gamas.http_utils",
+              "gamas.textnorm", "gamas.bidi", "gamas.http.wsgi", "gamas.http.provider_errors",
           ):
               importlib.import_module(name)
           for module in pkgutil.walk_packages(gamas.booklet.__path__, "gamas.booklet."):
@@ -141,6 +146,10 @@ jobs:
       - name: Media worker dependency smoke test
         run: python -m gamas.media_worker check
       - name: Dependency security audit (advisory)
+        # Stays advisory: pip-audit (2.10) has no severity filter and its JSON
+        # output carries no CVSS/severity, so "block only on high/critical"
+        # would need a custom OSV severity lookup. Revisit if pip-audit adds
+        # a native --severity/--min-severity option.
         continue-on-error: true
         run: |
           python -m pip install pip-audit

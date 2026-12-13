@@ -19,7 +19,7 @@ for name in (
     'gamas.job_worker', 'gamas.billing', 'gamas.docx_export',
     'gamas.notes_pdf', 'gamas.notes_typst', 'gamas.notes',
     'gamas.doc_extract', 'gamas.fileio', 'gamas.protocols',
-    'gamas.textnorm', 'gamas.bidi', 'gamas.http_utils',
+    'gamas.textnorm', 'gamas.bidi', 'gamas.http.wsgi', 'gamas.http.provider_errors',
 ):
     importlib.import_module(name)
 import gamas.booklet

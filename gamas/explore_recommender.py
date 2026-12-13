@@ -278,39 +278,15 @@ async def recommend_explore_page(
     state = FeedCursor.decode(cursor, config=config)
     served = set(state.served)
 
-    imp_rows = await db.db.execute_fetchall(
-        """
-        SELECT i.question_id, i.shown_at, i.signal, q.topic
-        FROM explore_impressions i
-        JOIN explore_questions q ON q.question_id = i.question_id
-        WHERE i.user_id = ?
-        ORDER BY i.impression_id DESC
-        LIMIT 500
-        """,
-        (int(user_id),),
-    )
-    impressions = [dict(r) for r in imp_rows]
+    impressions = await db.explore.list_recent_impressions(int(user_id))
     affinities = compute_topic_affinities(impressions, now=current, config=config)
 
     # Seen questions are excluded in SQL - never in a post-filter over a capped
     # window - so a question the user has already met can not consume a slot,
     # and newly published questions stay reachable no matter how large the
     # approved bank grows. The cap is only a runaway guard.
-    cand_rows = await db.db.execute_fetchall(
-        """
-        SELECT question_id, topic, difficulty, question_text, options_json,
-               created_at, source_type, source_title, source_author,
-               source_institution, source_url, source_year,
-               source_page_or_section, evidence_level, verified_at
-        FROM explore_questions
-        WHERE status = 'approved'
-          AND question_id NOT IN (
-              SELECT question_id FROM explore_impressions WHERE user_id = ?
-          )
-        ORDER BY question_id ASC
-        LIMIT ?
-        """,
-        (int(user_id), int(config.max_candidates)),
+    cand_rows = await db.explore.approved_candidates(
+        int(user_id), max_candidates=int(config.max_candidates)
     )
 
     neutral_affinity = (config.prior_mean - 1.0) / 2.0

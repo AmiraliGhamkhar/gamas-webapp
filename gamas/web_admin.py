@@ -28,7 +28,7 @@ from .db import Database
 from .db_blog import BlogError
 from .db_core import PaymentSnapshotError, _rows
 from .db_jobs import DURABLE_JOB_STATUSES
-from .http_utils import _json_response, _paging, _query_params, _read_json_body
+from .http.wsgi import json_response, paging, query_params, read_json_body
 
 _PREFIX = "/api/v1/admin/"
 
@@ -216,7 +216,7 @@ async def _h_overview(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]
 
 
 async def _h_users(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
-    limit, offset = _paging(ctx.params, default=20, maximum=100)
+    limit, offset = paging(ctx.params, default=20, maximum=100)
     query = str(ctx.params.get("q") or "").strip()
     if query:
         token = query.lower().lstrip("@")
@@ -297,7 +297,7 @@ async def _h_user_ban(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]
 
 
 async def _h_jobs(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
-    limit, offset = _paging(ctx.params, default=25, maximum=100)
+    limit, offset = paging(ctx.params, default=25, maximum=100)
     where, params = "1 = 1", []
     status = str(ctx.params.get("status") or "").strip()
     if status:
@@ -331,7 +331,7 @@ async def _h_jobs(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
 
 
 async def _h_payments(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
-    limit, offset = _paging(ctx.params, default=25, maximum=100)
+    limit, offset = paging(ctx.params, default=25, maximum=100)
     status = str(ctx.params.get("status") or "").strip() or None
     rows = await db.all_payments(limit=limit, offset=offset, status=status)
     where, params = ("status = ?", (status,)) if status else ("1 = 1", ())
@@ -379,7 +379,7 @@ async def _h_payment_review(ctx: _Context, db: Database) -> tuple[str, dict[str,
 
 
 async def _h_credit_events(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
-    limit, offset = _paging(ctx.params, default=50, maximum=200)
+    limit, offset = paging(ctx.params, default=50, maximum=200)
     where, params = "1 = 1", []
     raw_user = ctx.params.get("user_id")
     if raw_user:
@@ -427,7 +427,7 @@ async def _h_credit_grant(ctx: _Context, db: Database) -> tuple[str, dict[str, A
 
 # ------------------------------------------------------------------ blog CMS
 async def _h_blog_list(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
-    limit, offset = _paging(ctx.params, default=25, maximum=100)
+    limit, offset = paging(ctx.params, default=25, maximum=100)
     status = str(ctx.params.get("status") or "").strip() or None
     query = str(ctx.params.get("q") or "").strip() or None
     payload = await db.blog.admin_list(
@@ -565,7 +565,7 @@ async def _h_status(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
 
 
 async def _h_audit(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
-    limit, offset = _paging(ctx.params, default=50, maximum=200)
+    limit, offset = paging(ctx.params, default=50, maximum=200)
     entries = await db.recent_audit(limit=limit, offset=offset)
     totals = await _rows(db.read_db, "SELECT COUNT(*) FROM audit")
     return "200 OK", {
@@ -646,8 +646,8 @@ def handle(
     if not path.startswith(_PREFIX):
         return None
     sub = path[len(_PREFIX):]
-    body = _read_json_body(environ) if method in {"POST", "PUT", "PATCH", "DELETE"} else {}
-    params = _query_params(environ)
+    body = read_json_body(environ) if method in {"POST", "PUT", "PATCH", "DELETE"} else {}
+    params = query_params(environ)
 
     async def _dispatch(db: Database) -> tuple[str, dict[str, Any]]:
         if await db.is_banned(int(user_id)):
@@ -687,7 +687,7 @@ def handle(
             return f"{exc.status} {_STATUS_TEXT[exc.status]}", {"error": exc.code}
 
     status, payload = asyncio.run(with_db(cfg, _dispatch))
-    return _json_response(start_response, status, payload, method=method)
+    return json_response(start_response, status, payload, method=method)
 
 
 _STATUS_TEXT = {

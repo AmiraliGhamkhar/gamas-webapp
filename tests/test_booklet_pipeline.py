@@ -137,7 +137,7 @@ def test_editor_runs_before_bounded_repair_and_incomplete_artifact_is_retained(t
 
     settings = make_settings(db_path=tmp_path / "usage.sqlite", avalai_api_key="fake-key", note_compile=True,
                              note_strict_grounding=True)
-    with patch("gamas.booklet_outline.complete_json", side_effect=provider), \
+    with patch("gamas.booklet.outline.complete_json", side_effect=provider), \
          patch.object(n, "complete_json", provider), patch.object(n, "COMPILE_MIN_NOTES_CHARS", 0):
         result = asyncio.run(n.structure_document(source, settings, object()))
     assert activity == ["BOOKLET_GENERATION", "BOOKLET_GENERATION", "BOOKLET_COMPILE", "BOOKLET_REPAIR"]

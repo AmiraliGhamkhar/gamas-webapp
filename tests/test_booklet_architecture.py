@@ -2,10 +2,10 @@
 
 Before consolidation the same generation pipeline lived in two places: the
 ``gamas/booklet/`` package and four top-level ``booklet_*`` modules (plus
-``note_planning.py``). These tests lock the resulting architecture:
+``note_planning.py``). Those shims have been removed; these tests lock the
+resulting architecture:
 
-* the legacy module names still import, and are the *same module object* as
-  their canonical home (so monkeypatch seams keep working);
+* the legacy top-level modules are gone and the package is the only home;
 * the actionable repair policy is canonical and the call budget has one owner;
 * the package stays import-light (no ``gamas.notes`` / ``gamas.llm``).
 """
@@ -18,31 +18,31 @@ import sys
 
 import pytest
 
-#: legacy module name -> canonical module name.
-LEGACY_ALIASES = {
-    "gamas.booklet_outline": "gamas.booklet.outline",
-    "gamas.booklet_synthesis": "gamas.booklet.synthesis",
-    "gamas.booklet_verification": "gamas.booklet.verification",
-    "gamas.booklet_telemetry": "gamas.booklet.telemetry",
-    "gamas.note_planning": "gamas.booklet.planning",
-}
+CANONICAL_MODULES = (
+    "gamas.booklet.outline",
+    "gamas.booklet.synthesis",
+    "gamas.booklet.verification",
+    "gamas.booklet.telemetry",
+    "gamas.booklet.planning",
+)
 
 
-@pytest.mark.parametrize(("legacy", "canonical"), sorted(LEGACY_ALIASES.items()))
-def test_legacy_module_aliases_the_canonical_module(legacy: str, canonical: str) -> None:
-    assert importlib.import_module(legacy) is importlib.import_module(canonical)
+def test_canonical_modules_import_without_the_legacy_shims() -> None:
+    for module_name in CANONICAL_MODULES:
+        module = importlib.import_module(module_name)
+        assert module is not None
 
 
-def test_every_legacy_public_name_is_available_from_the_canonical_module() -> None:
-    for legacy, canonical in LEGACY_ALIASES.items():
-        legacy_module = importlib.import_module(legacy)
-        canonical_module = importlib.import_module(canonical)
-        missing = [
-            name
-            for name in vars(canonical_module)
-            if not name.startswith("__") and not hasattr(legacy_module, name)
-        ]
-        assert not missing, f"{legacy} lost {missing}"
+def test_legacy_shim_modules_are_gone() -> None:
+    for legacy in (
+        "gamas.booklet_outline",
+        "gamas.booklet_synthesis",
+        "gamas.booklet_verification",
+        "gamas.booklet_telemetry",
+        "gamas.note_planning",
+    ):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(legacy)
 
 
 def test_repair_policy_has_one_authoritative_budget() -> None:
@@ -64,7 +64,7 @@ def test_the_pipeline_entry_point_is_the_only_orchestration_boundary() -> None:
     assert callable(generate)
     assert callable(finalize)
     assert FinalizedBooklet.__name__ == "FinalizedBooklet"
-    # The legacy names resolve to the same implementation, not a second stack.
+    # Everything resolves inside the package; nothing outside re-implements it.
     from gamas.booklet.outline import generate_global_outline
     from gamas.booklet.synthesis import synthesize_booklet
     from gamas.booklet.verification import verify_and_repair, verify_booklet
@@ -101,13 +101,13 @@ def test_importing_the_package_does_not_import_notes_or_the_llm_client() -> None
     assert result.returncode == 0, result.stderr
 
 
-def test_historical_patch_seams_still_reach_the_canonical_module() -> None:
-    """Patching a legacy path must change what the canonical code calls."""
+def test_patch_seams_on_canonical_modules_reach_the_caller() -> None:
+    """Patching the canonical path must change what the caller calls."""
     from unittest.mock import patch
 
     from gamas.booklet import outline, telemetry
 
-    with patch("gamas.booklet_outline.complete_json", return_value="patched") as patched:
+    with patch("gamas.booklet.outline.complete_json", return_value="patched") as patched:
         assert outline.complete_json is patched
-    with patch("gamas.booklet_telemetry.current_telemetry", return_value="patched"):
+    with patch("gamas.booklet.telemetry.current_telemetry", return_value="patched"):
         assert telemetry.current_telemetry() == "patched"

@@ -198,6 +198,32 @@ class BillingRepositoryMixin(DatabaseCore):
                     METRICS.record_balance_repair()
                     await self._refresh_balance_locked(user_id)
 
+    async def active_credit_expiry(self, user_id: int) -> str | None:
+        """Earliest unpaid-out credit lot expiry for ``user_id`` (or None).
+
+        A lot counts as live when it still has credit remaining after whatever
+        has been debited against it.
+        """
+        rows = await _rows(
+            self.read_db,
+            """
+            SELECT MIN(l.expires_at) AS expires_at
+            FROM ledger l
+            WHERE l.user_id = ? AND l.kind = 'credit'
+              AND l.expires_at IS NOT NULL
+              AND julianday(l.expires_at) > julianday('now')
+              AND l.seconds > COALESCE(
+                  (SELECT SUM(d.seconds) FROM debit_allocations d
+                   WHERE d.credit_id = l.id),
+                  0
+              )
+            """,
+            (int(user_id),),
+        )
+        if not rows:
+            return None
+        return rows[0][0]
+
     async def available_seconds(self, user_id: int) -> int:
         if not self._balances_ready:
             if self._read_db is not None:

@@ -33,9 +33,7 @@ The package is the single canonical home of booklet generation: the data
 model, the deterministic merge, the quality gate and fallback, the Global
 Outline, content planning, the section-writing support modules, editorial
 synthesis, verification/repair, telemetry and the evidence stack all live here.
-The historical top-level modules (``booklet_outline``, ``booklet_synthesis``,
-``booklet_verification``, ``booklet_telemetry`` and ``note_planning``) are
-thin compatibility shims.
+The legacy top-level modules were removed; this package is their only home.
 
 The heavier modules (:mod:`gamas.booklet.pipeline`,
 :mod:`gamas.booklet.repair`, :mod:`gamas.booklet.verification`,
