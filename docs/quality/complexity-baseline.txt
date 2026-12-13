@@ -3,13 +3,12 @@
 # Generated with:   radon cc gamas -s -n D        (radon 6.0.1)
 # Lists every function/method/class graded D or worse (complexity >= 21).
 #
-# Caveat: radon scores a function without its nested closures, so
-# make_wsgi_app (whose 2,500 lines are almost all nested handlers) shows as
-# "A (5)" here and does not appear below. The mccabe view from ruff counts
-# nested code and is captured at the end of this file:
+# Caveat: radon scores a function without its nested closures. The mccabe
+# view from ruff counts nested code and is captured at the end of this file:
 #   ruff check . --select C901 --config 'lint.mccabe.max-complexity = 15'
-# which currently reports make_wsgi_app = 312, its nested app() = 217 and
-# _auth_routes() = 52.
+# Phase 2 of the refactor split make_wsgi_app (previously 312, its nested
+# app() 217 and _auth_routes() 52) into gamas/api/*; neither webapp_api.py nor
+# gamas/api/ has a C901 finding now.
 #
 # Regenerate after a refactor and diff against this file; new entries or
 # higher scores are regressions.
@@ -194,11 +193,7 @@ gamas/document/qa.py
 # gamas/presentations.py:1252:11: C901 `prepare_audio` is too complex (19 > 15)
 # gamas/review_sheet.py:474:5: C901 `parse_review_plan` is too complex (26 > 15)
 # gamas/stt.py:1294:11: C901 `transcribe` is too complex (36 > 15)
-# gamas/webapp_api.py:458:5: C901 `make_wsgi_app` is too complex (312 > 15)
-# gamas/webapp_api.py:525:15: C901 `_read_asset` is too complex (16 > 15)
-# gamas/webapp_api.py:821:9: C901 `_auth_routes` is too complex (52 > 15)
-# gamas/webapp_api.py:1325:9: C901 `app` is too complex (217 > 15)
 # scripts/identity_reconciliation.py:58:5: C901 `build_report` is too complex (19 > 15)
 # scripts/import_v2.py:125:5: C901 `import_v2` is too complex (36 > 15)
 # scripts/perf_bench.py:227:5: C901 `bench_frames` is too complex (17 > 15)
-# Found 60 errors.
+# Found 56 errors.

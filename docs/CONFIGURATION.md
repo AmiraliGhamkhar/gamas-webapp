@@ -36,7 +36,7 @@ add that ID to the private environment and restart the WSGI/worker processes.
 Do not convert legacy Telegram IDs into admin grants automatically.
 
 Web registration, login, sessions and password recovery are served by
-`gamas/webapp_api.py` over opaque, HttpOnly session cookies with
+`gamas/webapp_api.py` / `gamas/api/` over opaque, HttpOnly session cookies with
 double-submit CSRF (see [API contract](../API_CONTRACT.md#web-sessions)). There is
 no Telegram `initData` authentication path, Telegram client, bot startup, or
 Telegram delivery mode. The web process and durable worker require no Telegram

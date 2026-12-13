@@ -21,7 +21,7 @@
 
 ## Response headers
 
-`gamas.webapp_api.with_security_headers` wraps the whole WSGI app, so every response (API JSON, admin, SPA shell, static files, redirects, range/416 replies) carries:
+`gamas.webapp_api.with_security_headers` (defined in `gamas/api/security.py`) wraps the whole WSGI app as its outermost layer, so every response (API JSON, admin, SPA shell, static files, redirects, range/416 replies) carries:
 
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`.
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains`, only when the request arrived over HTTPS (`wsgi.url_scheme` or `X-Forwarded-Proto`, the same detection as the `Secure` cookie flag).

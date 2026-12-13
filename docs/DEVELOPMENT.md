@@ -7,7 +7,7 @@ See [Architecture](../ARCHITECTURE.md) for runtime boundaries and data flow. Thi
 | Area | Modules |
 | --- | --- |
 | Web startup/config | `web_wsgi.py`, `passenger_wsgi.py`, `config`, `logging_config` |
-| HTTP and identity | `webapp_api`, `web_auth`, `web_rbac`, `web_admin`, `otp_delivery` |
+| HTTP and identity | `webapp_api` (composer), `api/` (router, gates, one module per API domain), `web_auth`, `web_rbac`, `web_admin`, `otp_delivery` |
 | Durable booklet jobs | `job_service`, `job_worker`, `db_jobs`, `protocols`, `maintenance` |
 | Booklet domain | `booklet/`, `booklet_service`, `notes`, `notes_evidence`, `booklet_output`, `billing` |
 | Text and document extraction | `doc_extract`, `document_model`, `presentations`, `textnorm`, `transcript` |
@@ -20,7 +20,7 @@ There is no Telegram client, bot composition root, Telegram event router, sessio
 
 ## Maintainer invariants
 
-The canonical engineering and security rules are in [Maintainer guide](../AGENTS.md). HTTP handlers stay thin; domain services depend on repository protocols; identity is explicit per call, never global mutable state. Queue state and credit reservations/settlements remain durable and transactional.
+The canonical engineering and security rules are in [Maintainer guide](../AGENTS.md). HTTP handlers stay thin and live in the `gamas/api/` module of their domain: add a route by appending a `route(...)` row to that module's `ROUTES` and a row to `tests/test_api_route_contract.py` (the coverage tests fail otherwise); domain services depend on repository protocols; identity is explicit per call, never global mutable state. Queue state and credit reservations/settlements remain durable and transactional.
 
 ## Dependencies and checks
 

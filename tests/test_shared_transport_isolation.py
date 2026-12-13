@@ -27,6 +27,7 @@ SHARED_MODULES = (
     "textnorm.py",
     "bidi.py",
     "http_utils.py",
+    *(f"api/{p.name}" for p in sorted((ROOT / "gamas" / "api").glob("*.py"))),
 )
 
 

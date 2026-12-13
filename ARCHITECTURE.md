@@ -51,11 +51,14 @@ transcription.
 
 ## Components
 
-- **Web/API and identity** — `gamas/webapp_api.py`, `web_auth.py`,
-  `web_rbac.py`, `web_admin.py` and `study_storage.py`. Private requests use
-  opaque HttpOnly web-session cookies; mutations use CSRF protection. Ownership
-  is resolved server-side and administrative roles are checked on every
-  protected route.
+- **Web/API and identity** — `gamas/webapp_api.py`, the `gamas/api/` package,
+  `web_auth.py`, `web_rbac.py`, `web_admin.py` and `study_storage.py`. Private
+  requests use opaque HttpOnly web-session cookies; mutations use CSRF
+  protection. Ownership is resolved server-side and administrative roles are
+  checked on every protected route. `webapp_api.make_wsgi_app` is a thin
+  composer: it builds the per-app services, wraps each request in a
+  `RequestContext` and dispatches it through the route table in
+  `gamas/api/routes.py` (see [HTTP layer](#http-layer)).
 - **Durable jobs** — `job_service.py`, `db_jobs.py` and `job_worker.py` separate
   admission from processing. SQLite persists job state and recovery data. The
   queue accepts the enabled web booklet job contract, not arbitrary audio or
@@ -80,6 +83,32 @@ transcription.
   must not cache private API responses; TinyASR binaries/models are managed by
   the browser storage subsystem rather than the web server's session cache.
 
+
+## HTTP layer
+
+```text
+with_security_headers (outermost, gamas/api/security.py)
+  └─ make_wsgi_app.app ── RequestContext(environ, start_response, services, method, path)
+       └─ Router.dispatch (gamas/api/router.py)
+            1. PUBLIC routes (method + path): health, blog, plans, payment callback, auth/session
+            2. non-/api/ path → static.serve_spa (SPA mount, ranges, gzip)
+            3. unknown /api/ path → 404 before any credential check
+            4. /api/v1/auth/*: POST only (404 otherwise) → per-IP budget + anonymous CSRF → AUTH_FORM route
+            5. session gate (401) + session-bound CSRF for mutations (403) → SESSION routes, else 404
+```
+
+Each domain module in `gamas/api/` (`health`, `blog`, `library`, `review`,
+`explore`, `jobs`, `admin`, `payments`, `auth`, `account`, `static`) exports a
+`ROUTES` tuple of `route(methods, path-or-regex, handler, auth=...)` rows, the
+same shape as `web_admin._ROUTES`; `routes.py` concatenates them. A handler
+takes the `RequestContext` (settings, session/user, `ctx.run(...)` database
+runner, gateway, OTP sender, limiters, lazily parsed body/query) and returns
+the WSGI body, or `None` to fall through to the next route. Shared plumbing is
+in `api/http.py` (cookies, CSRF check, sliding-window limiters, byte ranges,
+gzip) and `api/gates.py`. `_API_PATHS`/`_API_PATH_PATTERNS` are derived from
+the table, and `tests/test_api_route_contract.py` requires a snapshot row for
+every route. `/api/v1/admin/*` is a single route into `web_admin.handle`,
+which keeps its own permission-aware table.
 ## External services and operations
 
 At deployment, outbound HTTPS may be required for configured LLM providers,
