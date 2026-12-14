@@ -1172,3 +1172,28 @@ For each package: add the `[[tool.mypy.overrides]]` block, run `python -m mypy`,
 | (impl) | CI matrix: `quality`/`test`/`frontend` jobs, migrations shipped in wheel, ESLint note (items 4–6) |
 | (impl) | `audit.yml` weekly scheduled pip-audit; pip-audit stays advisory (item 7) |
 | (docs) | REFACTOR_LOG.md PHASE 8 |
+
+# PHASE 9 — Frontend (audit / baseline)
+
+- Current session branch is `arena/1cb5d6e8-gamas-webapp`, based on
+  `62d7f14`; branch naming is managed by Arena and was not changed. The base
+  contains the Phase 8 tooling state and prior Phase 1–8 log entries.
+- Read `AGENTS.md` and this log before changes. No backend, migration, image,
+  or runtime frontend code was modified in this audit pass.
+- Added `docs/architecture/frontend.md` with the component tree, state/data
+  boundaries, largest files and responsibilities, duplication opportunities,
+  TS strictness, API transport observations, and lint status.
+- Baseline from a clean `npm ci`: `npm test` **23 files / 215 passed**;
+  `npx tsc -b` clean; `npm run build` clean; `du -sh dist` **2.1M** (reported
+  as 2.0 MB in the Phase 8 log, likely decimal/binary or rounding difference).
+  npm reports the same existing 6 audit findings; no dependency changes made.
+- Audit confirms `strict: true` is already enabled, and no `any`, `@ts-ignore`,
+  or `@ts-nocheck` occurs in application `src/` (two `any` assertions are in
+  tests). The API client already centralizes browser API `fetch`; its separate
+  `tinyasr/download.ts` fetch implementation is for browser-local model asset
+  downloads, not GAMAS API calls.
+- ESLint remains unconfigured. No component split was made: the mandatory
+  characterization-first / commit-first workflow means each split needs its
+  own tests and isolated commit. The oversized component queue is documented
+  in `docs/architecture/frontend.md`; this pass establishes evidence rather
+  than making an uncharacterized multi-component change.
