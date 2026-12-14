@@ -1,0 +1,46 @@
+# Pre-commit configuration for Gamas Web App.
+#
+# Install:   pip install pre-commit && pre-commit install
+# Run all:   pre-commit run --all-files
+#
+# This mirrors the CI gates in .github/workflows/tests.yml:
+#   * ruff (lint check — `ruff format` is intentionally NOT enforced; see AGENTS.md)
+#   * mypy (the same incremental gate CI runs)
+#   * scripts.sync_requirements --check (keeps requirements.txt in sync with pyproject)
+#   * end-of-file-fixer / trailing-whitespace (operate only on changed files by
+#     design — pre-commit passes them the staged paths, so they never reformat
+#     the whole tree).
+#
+# Keep revs in sync with the tool versions pinned in pyproject.toml.
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff
+        # Lint only. Formatting is not enforced in CI or here (AGENTS.md).
+        name: ruff check
+
+  - repo: local
+    hooks:
+      - id: sync-requirements
+        name: requirements sync check
+        entry: python -m scripts.sync_requirements --check
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|requirements\.txt|scripts/sync_requirements\.py)$
+
+      - id: mypy
+        name: mypy type check
+        entry: python -m mypy
+        language: system
+        pass_filenames: false
+        files: ^gamas/.*\.py$
