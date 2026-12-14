@@ -8,7 +8,7 @@ until the transaction that wrote the credit lot has committed.
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 import logging
 
@@ -62,7 +62,7 @@ def _redeem(ctx: RequestContext, deps: AppDependencies, start_response: Callable
             raise UserBannedError("account is banned")
         result = await db.rewards.redeem(user_id, code, idempotency_key=client_key)
         result["available_seconds"] = int(await db.available_seconds(int(user_id)))
-        return result
+        return cast("dict[str, Any]", result)
 
     try:
         result = deps.run_db(_run)

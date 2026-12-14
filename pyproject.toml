@@ -116,3 +116,19 @@ python_version = "3.11"
 files = ["gamas"]
 ignore_missing_imports = true
 warn_unused_ignores = true
+
+# Per-package stricter gates. These are enabled only where the code already
+# passes (annotation-only fixes only, no logic changes) so the gate tightens
+# incrementally instead of breaking the whole build. See REFACTOR_LOG.md
+# PHASE 8 for the plan covering the remaining packages.
+[[tool.mypy.overrides]]
+module = ["gamas.web", "gamas.web.*"]
+disallow_untyped_defs = true
+warn_return_any = true
+no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+module = ["gamas.llm", "gamas.llm.*"]
+disallow_untyped_defs = true
+warn_return_any = true
+no_implicit_optional = true

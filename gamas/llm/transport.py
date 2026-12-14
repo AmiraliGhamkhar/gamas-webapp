@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 import aiohttp
 
@@ -39,7 +39,7 @@ async def _read_bounded_body(response: Any, max_bytes: int) -> bytes:
         body = await response.read()
         if len(body) > max_bytes:
             raise LLMResponseError("حجم پاسخ سرویس تولید جزوه بیش از حد مجاز بود.")
-        return body
+        return cast(bytes, body)
 
     chunks: list[bytes] = []
     total = 0

@@ -10,7 +10,7 @@ import gzip
 import mimetypes
 import re
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 from gamas.http.wsgi import SECURITY_HEADERS, json_response
 
@@ -337,6 +337,9 @@ def serve_spa(ctx: Any, start_response: Callable, deps: Any) -> list[bytes]:
             method=method,
         )
 
-    return _serve_candidate(
-        candidate, rel, spa_fallback, environ, method, dist_dir, deps.gzip_cache, start_response
+    return cast(
+        "list[bytes]",
+        _serve_candidate(
+            candidate, rel, spa_fallback, environ, method, dist_dir, deps.gzip_cache, start_response
+        ),
     )
