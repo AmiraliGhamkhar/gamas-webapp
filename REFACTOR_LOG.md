@@ -1098,3 +1098,77 @@ table.
    relies on `ValueError` matching before `JobQueueError` for the
    dual-rooted `InvalidJobPayloadError`); the route-contract and
    response-body tests are the guard.
+
+---
+
+# PHASE 8 — Tooling (blocking complexity gate, stricter mypy, pre-commit, CI matrix, wheel smoke test)
+
+Branch `refactor/phase-8-tooling` (from `3e7a8effcbd81aabb1e9e6fc1c3f606b6160face` = merged Phase 7 `main`). No runtime behaviour change. Migrations were not edited, renamed or deleted; the wheel-include fix is packaging config + a PEP 420 namespace declaration only.
+
+## What changed
+
+1. **Blocking complexity gate (item 1).** The advisory `ruff --select C901` step in `.github/workflows/tests.yml` was non-blocking (`continue-on-error: true`). It is replaced by a hard gate, `python -m scripts.check_complexity_baseline`, that compares the live C901 violations against the committed baseline `docs/quality/complexity-baseline.txt` and fails ONLY when a function is (a) new, or (b) more complex than its baseline score. The ~35 pre-existing over-budget functions remain allowed; nothing new may join them and none may regress. `max-complexity = 15` is unchanged in `pyproject.toml`.
+   - `scripts/check_complexity_baseline.py` parses both the commented baseline and live ruff output (keyed by `file + function`, ignoring line-number drift), prints an improved/new/regressed report, and exits non-zero on new/regressed violations only.
+
+2. **Stricter mypy per package (item 2).** Added `[[tool.mypy.overrides]]` for `gamas.web`/`gamas.web.*` and `gamas.llm`/`gamas.llm.*` enabling `disallow_untyped_defs`, `warn_return_any`, `no_implicit_optional`. The two packages already pass; 9 annotation-only `no-any-return`/`no-untyped-def` findings were fixed with `typing.cast` (and a typed variable for the orjson/json fallback in `gamas/llm/_json.py`) — no logic change.
+   - Fixed sites: `gamas/llm/_json.py`, `gamas/llm/transport.py`, `gamas/web/gateway.py`, `gamas/web/spa.py`, `gamas/web/app.py`, `gamas/web/routes/rewards.py`, `gamas/web/routes/library.py`, `gamas/web/routes/payments.py`.
+
+3. **pre-commit (item 3).** Added `.pre-commit-config.yaml`: `pre-commit-hooks` (trailing-whitespace, end-of-file-fixer, check-yaml), `ruff-pre-commit` (ruff check — `ruff format` intentionally NOT enforced, per AGENTS.md), and two local hooks: `sync-requirements` (`python -m scripts.sync_requirements --check`) and `mypy` (`python -m mypy`). The whitespace hooks act only on changed files by design.
+
+4. **CI matrix (item 4).** `.github/workflows/tests.yml` split into three jobs:
+   - `quality` (single Python 3.12): dependency consistency, ruff, the blocking complexity gate, mypy, compileall, wheel build + clean-venv import + `gamas.job_worker --once` smoke, WSGI/worker import smoke, migration integrity, media-worker check, advisory pip-audit.
+   - `test` (matrix `3.11`/`3.12`/`3.13`, `needs: quality`, `fail-fast: false`): full offline regression suite.
+   - `frontend` (Node 22): `npm ci`, `tsc -b`, `npm run build`, `npm test`. ESLint is NOT configured in `web/` (no eslint config or devDependency), so no lint step is added; this is documented in the workflow.
+   - No matrix version is marked allow-fail: 3.11/3.12/3.13 are all green in the recorded baselines (this sandbox ran 3.11: 3152 passed, 2 skipped, 675 subtests). If a future dependency breaks a specific interpreter, mark only that entry `continue-on-error: true` and document the dependency reason in tests.yml.
+
+5. **Packaging / wheel smoke test (item 5).** The known bug — the wheel did not ship `migrations/v3/`, so `gamas.job_worker --once` failed in a clean venv — is fixed without touching migration files:
+   - `gamas/db_core.py::MIGRATIONS_DIR` resolves to `<site-packages>/migrations/v3`; the fix makes that directory exist in the wheel.
+   - `pyproject.toml` now includes `migrations`/`migrations.*` via `[tool.setuptools.packages.find]` with `namespaces = true` (PEP 420 namespace packages — no `__init__.py` added, so migration history/layout stay untouched) and `[tool.setuptools.package-data] migrations = ["**/*.sql"]`.
+   - Added `MANIFEST.in` (`recursive-include migrations *.sql`) for sdist parity.
+   - Verified: building the wheel now includes all 54 `migrations/v3/*.sql` (+ v2); a clean-venv install runs `import gamas`, resolves `MIGRATIONS_DIR` to the shipped dir (54 files) and `gamas.job_worker --once` applies all 54 migrations and exits 0.
+
+6. **Frontend in CI (item 6).** `frontend` job runs `npm ci`, `tsc -b`, `npm run build`, `npm test`. (ESLint not configured — see item 4.)
+
+7. **pip-audit (item 7).** Stays advisory (`continue-on-error: true`) in tests.yml, with the existing rationale (pip-audit 2.10 has no severity filter / no CVSS in JSON output, so "block only high/critical" needs a custom OSV lookup). Added `.github/workflows/audit.yml` with a weekly `schedule` (`17 6 * * 1`) plus `workflow_dispatch` for on-demand runs.
+
+## Per-commit verification
+
+Every commit passes: `ruff check .`, `python -m mypy`, `python -m scripts.sync_requirements --check`, `python -m scripts.check_complexity_baseline`, `python -m compileall gamas scripts tests passenger_wsgi.py web_wsgi.py`, `python -m pytest -q` (3152 passed, 2 skipped, 675 subtests — identical to the Phase 7 baseline), clean-wheel import + `gamas.job_worker --once` smoke, and `npx tsc -b` / `npm test` / `npm run build` in `web/`.
+
+## Baseline failure set (recorded first)
+
+- This sandbox (Python 3.11.2) ran the **full** offline regression suite **fully green: 3152 passed, 2 skipped, 675 subtests, 0 failed**.
+- The environment-sensitive families named in the task brief — Typst/PDF rendering tests (`tests/test_notes_pdf.py`, `tests/test_pdf_export.py`, `tests/test_pdf_visual_qa.py`, booklet rendering) and the zarinpal/zibal `PaymentGatewayAdapterTests` (`tests/test_web_payments.py`) — did NOT reproduce as failures here; they were also green in the Phase 4/5/7 runs. They remain the known sandbox-dependent set and are documented as such.
+
+## Plan for remaining packages (mypy strict)
+
+`gamas/web` and `gamas/llm` are the only packages enabled for the strict trio today because they already pass. The other packages still carry unannotated code; enabling the trio there surfaces large `no-untyped-def`/`warn-return-any` counts. Recommended incremental rollout (one package per PR, behaviour-preserving annotation-only fixes, no logic change), in priority order:
+
+1. `gamas/booklet/**` and `gamas/booklet/*` — Phase 6 already drove every function to CC ≤ 15, so it is the next-cleanest candidate.
+2. `gamas/notes.py`, `gamas/notes_*` — large, many `Any` returns from `db` calls; fix by annotating the `db` collaborator (a `Database` protocol) so inner functions stop returning `Any`.
+3. `gamas/db_*.py` (repositories) — same `db: Any` root cause; annotate the repository collaborator type.
+4. `gamas/office*.py`, `gamas/presentations.py`, `gamas/media*.py` — media/document code; annotate behind stable protocols.
+5. `gamas/config.py`, `gamas/settings/**` — already heavily annotated; small gap.
+6. Leaf modules (`gamas/doc_extract.py`, `gamas/learning.py`, `gamas/review_sheet.py`, `gamas/artifact_validation.py`, `gamas/transcript.py`, `gamas/semantic_segments.py`, `gamas/explore_seed.py`, `gamas/logging_config.py`, `gamas/llm_quota.py`, `gamas/document/**`, `gamas/http/**`, remaining `gamas/web/**`) — annotate last; many already partial.
+7. `gamas/docx_export.py` (`python -m mypy` notes its two untyped bodies at 2040/2041) — enable `check-untyped-defs` for it only once those bodies are annotated.
+
+For each package: add the `[[tool.mypy.overrides]]` block, run `python -m mypy`, fix only annotations (prefer `typing.cast`/`Protocol`/typed collaborators over `# type: ignore`), and update `docs/quality/complexity-baseline.txt` only when complexity actually drops (it should not rise). Do not enable `disallow_untyped_defs` repo-wide until every package is done.
+
+## Risks / caveats
+
+1. **`migrations` is now a PEP 420 namespace package.** Nothing imports it today (verified by grep), and `MIGRATIONS_DIR` still resolves to the same on-disk path in both editable and wheel installs, so behaviour is unchanged. If a future tooling assumes `migrations` is NOT importable, that assumption now breaks — none exists in `gamas/` or `tests/`.
+2. **Complexity gate depends on a committed baseline.** Adding a legitimately-needed complex function requires first bumping `docs/quality/complexity-baseline.txt` (the script's failure message explains how) and committing the bump with the code, so the gate reflects intent rather than surprising later.
+3. **pre-commit `mypy` hook runs the full project check** (`files = ["gamas"]` via the hook's `files:` filter + `pass_filenames: false`), ~5 s locally; it mirrors CI but is the slowest hook. It can be skipped with `pre-commit run --no-verify` for draft commits, though CI will still enforce it.
+4. **CI matrix split means pytest runs only in `test`** (per version) while the heavier static/packaging checks run once in `quality`. A regression caught only by a specific Python version will surface in that matrix leg; all three legs are required (none allow-fail).
+5. **`web/` has no ESLint.** The frontend CI therefore omits an ESLint step; adding an eslint config later should add `npx eslint .` to the `frontend` job.
+
+## Commits
+
+| Commit | Content |
+| --- | --- |
+| (impl) | `scripts/check_complexity_baseline.py` + CI blocking gate (item 1) |
+| (impl) | mypy overrides for `gamas/web` + `gamas/llm` and 9 annotation-only fixes (item 2) |
+| (impl) | `.pre-commit-config.yaml` (item 3) |
+| (impl) | CI matrix: `quality`/`test`/`frontend` jobs, migrations shipped in wheel, ESLint note (items 4–6) |
+| (impl) | `audit.yml` weekly scheduled pip-audit; pip-audit stays advisory (item 7) |
+| (docs) | REFACTOR_LOG.md PHASE 8 |

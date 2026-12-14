@@ -13,7 +13,7 @@ the only entry point the deployment and the test suite use.
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 from gamas import web_admin
 from gamas.http.wsgi import json_response
@@ -133,7 +133,7 @@ def _private_dispatch(
 
     response = private_router.match(ctx, deps, start_response)
     if response is not None:
-        return response
+        return cast("list[bytes]", response)
 
     return json_response(
         start_response, "404 Not Found", {"error": "not found"}, method=ctx.method

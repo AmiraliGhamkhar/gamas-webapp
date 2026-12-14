@@ -1,0 +1,4 @@
+# Keep the SQL migrations in source distributions. The wheel packages them as
+# data via ``[tool.setuptools.package-data]`` in pyproject.toml; this ensures
+# the same files are present in sdists for editable/``pip install .`` flows.
+recursive-include migrations *.sql

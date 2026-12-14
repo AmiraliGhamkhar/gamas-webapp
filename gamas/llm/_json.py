@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import json
+from typing import Any, Callable
+
+_loads: Callable[[bytes], Any]
 
 try:
     import orjson as _orjson
@@ -12,5 +15,5 @@ try:
 except ModuleNotFoundError:  # stdlib fallback: identical parsing contract
     _orjson = None  # type: ignore[assignment]
 
-    def _loads(body):
+    def _loads(body: bytes) -> Any:
         return json.loads(body.decode("utf-8", "replace"))

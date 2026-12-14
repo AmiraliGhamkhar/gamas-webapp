@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, cast
 from urllib.parse import urlencode
 
 from gamas import payment_gateway, web_auth
@@ -58,7 +58,7 @@ def _open_gateway_order(deps: AppDependencies, user_id: int, plan_code: str, ide
         email = str(web_user["email"]) if web_user and web_user.get("email") else ""
         return order_row, reused, email
 
-    return deps.run_db(_open)
+    return cast("tuple[dict[str, Any], bool, str]", deps.run_db(_open))
 
 
 def _validate_create_body(

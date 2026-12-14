@@ -9,7 +9,7 @@ every request so a reference can never be used to read another account's content
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, cast
 from urllib.parse import quote
 
 from gamas.db_core import UserBannedError
@@ -188,7 +188,9 @@ def _detail(ctx: RequestContext, deps: AppDependencies, start_response: Callable
         return json_response(start_response, "200 OK", res)
     if ctx.method == "DELETE":
         async def _delete(db: Any) -> bool:
-            return await db.study_packs.study_pack_delete(user_id, pack_id)
+            return cast(
+                bool, await db.study_packs.study_pack_delete(user_id, pack_id)
+            )
 
         if not deps.run_db(_delete):
             return json_response(start_response, "404 Not Found", {"error": "not found"})
@@ -231,7 +233,7 @@ def _download(ctx: RequestContext, deps: AppDependencies, start_response: Callab
         asset = await db.study_packs.study_asset_get(user_id, asset_id)
         if asset is None or int(asset["pack_id"]) != pack_id:
             return None
-        return asset
+        return cast("dict[str, Any] | None", asset)
 
     asset = deps.run_db(_get_asset)
     if asset is None:

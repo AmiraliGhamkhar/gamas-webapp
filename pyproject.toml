@@ -67,7 +67,18 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["gamas", "gamas.*"]
+include = ["gamas", "gamas.*", "migrations", "migrations.*"]
+# ``migrations/`` is a PEP 420 namespace package (no ``__init__.py``) so the
+# SQL files ship inside the wheel next to ``gamas``; ``gamas/db_core.py``
+# resolves ``MIGRATIONS_DIR`` to ``<site-packages>/migrations/v3``. Adding
+# ``__init__.py`` files is intentionally avoided so the migration history and
+# file layout stay untouched (see REFACTOR_LOG.md PHASE 8, item 5).
+namespaces = true
+
+[tool.setuptools.package-data]
+# Ship the SQL migrations as package data so a clean-venv wheel install can run
+# ``gamas.job_worker --once`` (the worker loads <site-packages>/migrations/v3).
+migrations = ["**/*.sql"]
 
 [tool.ruff]
 target-version = "py311"
@@ -116,3 +127,19 @@ python_version = "3.11"
 files = ["gamas"]
 ignore_missing_imports = true
 warn_unused_ignores = true
+
+# Per-package stricter gates. These are enabled only where the code already
+# passes (annotation-only fixes only, no logic changes) so the gate tightens
+# incrementally instead of breaking the whole build. See REFACTOR_LOG.md
+# PHASE 8 for the plan covering the remaining packages.
+[[tool.mypy.overrides]]
+module = ["gamas.web", "gamas.web.*"]
+disallow_untyped_defs = true
+warn_return_any = true
+no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+module = ["gamas.llm", "gamas.llm.*"]
+disallow_untyped_defs = true
+warn_return_any = true
+no_implicit_optional = true

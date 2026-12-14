@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hmac
 import logging
-from typing import Any
+from typing import Any, cast
 
 from gamas import payment_gateway
 
@@ -26,13 +26,16 @@ def _record_gateway_outcome(
     reason: str,
     status_code: str,
 ) -> dict[str, Any]:
-    return deps.run_db(
-        lambda db: db.record_gateway_verification_outcome(
-            payment_id,
-            new_status=new_status,
-            reason=reason,
-            status_code=status_code,
-        )
+    return cast(
+        "dict[str, Any]",
+        deps.run_db(
+            lambda db: db.record_gateway_verification_outcome(
+                payment_id,
+                new_status=new_status,
+                reason=reason,
+                status_code=status_code,
+            )
+        ),
     )
 
 
