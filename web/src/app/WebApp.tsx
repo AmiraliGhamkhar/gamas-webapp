@@ -60,6 +60,9 @@ const WalletPage = lazy(() =>
 const RewardsPage = lazy(() =>
   import("../pages/app/RewardsPage").then((m) => ({ default: m.RewardsPage })),
 );
+const AiPage = lazy(() =>
+  import("../pages/app/AiPage").then((m) => ({ default: m.AiPage })),
+);
 const ReferralsPage = lazy(() =>
   import("../pages/app/ReferralsPage").then((m) => ({ default: m.ReferralsPage })),
 );
@@ -170,6 +173,7 @@ export function WebApp() {
                 <Route path="wallet" element={<WalletPage />} />
                 <Route path="rewards" element={<RewardsPage />} />
                 <Route path="referrals" element={<ReferralsPage />} />
+                <Route path="ai" element={<AiPage />} />
                 <Route path="profile" element={<ProfilePage />} />
               </Route>
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import monogram from "../../assets/brand/monogram.png";
 import { useAuth } from "../../auth/AuthContext";
@@ -21,15 +21,57 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/app/profile", label: "پروفایل", icon: "account" },
 ];
 
-const STUDY_NAV = NAV.slice(0, 5);
+/** Booklet creation workspace; the mobile round button and desktop study rail both point here. */
+const AI_ITEM: { to: string; label: string; icon: IconName; end?: boolean } = {
+  to: "/app/ai",
+  label: "AI",
+  icon: "spark",
+};
+
+const STUDY_NAV = [...NAV.slice(0, 5), AI_ITEM];
 const ACCOUNT_NAV = NAV.slice(5);
-const MOBILE_NAV = NAV.slice(0, 4);
-const MORE_NAV = NAV.slice(4);
+const ALL_ITEMS = [...NAV, AI_ITEM];
+
+/** Mobile pill, left to right: account, home, wallet, free-credit referrals. */
+const MOBILE_LABELS: Record<string, string> = {
+  "/app/profile": "پروفایل",
+  "/app": "خانه",
+  "/app/wallet": "کیف پول",
+  "/app/referrals": "دعوت دوستان",
+};
+const MOBILE_NAV = (Object.keys(MOBILE_LABELS) as string[]).map((to) => {
+  const item = NAV.find((entry) => entry.to === to);
+  if (!item) throw new Error(`missing mobile nav item ${to}`);
+  return { ...item, label: MOBILE_LABELS[to] };
+});
+
+const SIDEBAR_KEY = "gamas:sidebar-collapsed";
+const SIDEBAR_EXPANDED_PX = 268;
+const SIDEBAR_COLLAPSED_PX = 76;
+
+/** Saved choice wins; otherwise narrow desktops start collapsed. */
+function readSidebarCollapsed(): boolean {
+  try {
+    const stored = window.localStorage.getItem(SIDEBAR_KEY);
+    if (stored === "1" || stored === "0") return stored === "1";
+  } catch {
+    /* storage unavailable: fall back to the width default */
+  }
+  return window.innerWidth < 1280;
+}
+
+function persistSidebarCollapsed(collapsed: boolean) {
+  try {
+    window.localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");
+  } catch {
+    /* storage unavailable: the choice lasts for this page only */
+  }
+}
 
 function currentSection(pathname: string) {
   if (pathname === "/app/tinyasr-models") return "مدل‌های محلی";
 
-  const match = NAV.find((item) =>
+  const match = ALL_ITEMS.find((item) =>
     item.end
       ? pathname === item.to
       : pathname === item.to || pathname.startsWith(`${item.to}/`),
@@ -52,20 +94,29 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const { openCommandPalette } = useCommandPalette();
   const [accountOpen, setAccountOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const shellStyle = {
+    "--sidebar-w": `${sidebarCollapsed ? SIDEBAR_COLLAPSED_PX : SIDEBAR_EXPANDED_PX}px`,
+  } as CSSProperties;
+
+  function toggleSidebar() {
+    setSidebarCollapsed((collapsed) => {
+      const next = !collapsed;
+      persistSidebarCollapsed(next);
+      return next;
+    });
+  }
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
   useEffect(() => {
     setAccountOpen(false);
-    setMoreOpen(false);
   }, [pathname]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setAccountOpen(false);
-        setMoreOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -149,39 +200,56 @@ export function AppLayout() {
       aria-keyshortcuts="Control+K Meta+K"
     >
       <Icon name="search" size={17} />
-      <span>جست‌وجو یا رفتن به…</span>
+      <span className="workspace-command-label">جست‌وجو یا رفتن به…</span>
       <span className="workspace-command-shortcut"><Kbd>{shortcutKey}</Kbd><Kbd>K</Kbd></span>
     </button>
   );
 
   return (
-    <div className="workspace-shell" dir="rtl">
+    <div className="workspace-shell" dir="rtl" style={shellStyle}>
       <a className="workspace-skip" href="#workspace-main">رفتن به محتوای اصلی</a>
 
-      <aside className="workspace-sidebar" aria-label="ناوبری فضای کار">
-        <NavLink to="/app" className="workspace-brand" aria-label="گاماس، داشبورد">
-          <img src={monogram} alt="" width={38} height={38} />
-          <span className="workspace-brand-copy">
-            <strong>گاماس</strong>
-            <small>فضای کار مطالعه</small>
-          </span>
-          <span className="workspace-brand-latin" dir="ltr">GAMAS</span>
-        </NavLink>
+      <aside
+        className={`workspace-sidebar${sidebarCollapsed ? " is-collapsed" : ""}`}
+        aria-label="ناوبری فضای کار"
+      >
+        <div className="workspace-sidebar-head">
+          <NavLink to="/app" className="workspace-brand" aria-label="گاماس، داشبورد">
+            <img src={monogram} alt="" width={38} height={38} />
+            <span className="workspace-brand-copy">
+              <strong>گاماس</strong>
+              <small>فضای کار مطالعه</small>
+            </span>
+            <span className="workspace-brand-latin" dir="ltr">GAMAS</span>
+          </NavLink>
+          <button
+            type="button"
+            className="workspace-sidebar-toggle"
+            onClick={toggleSidebar}
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarCollapsed ? "باز کردن منو" : "جمع کردن منو"}
+            title={sidebarCollapsed ? "باز کردن منو" : "جمع کردن منو"}
+          >
+            <Icon name={sidebarCollapsed ? "back" : "forward"} size={16} />
+          </button>
+        </div>
 
         {commandButton}
 
         <nav className="workspace-sidebar-nav" aria-label="بخش‌های فضای کار">
           <div className="workspace-nav-group">
-            <p className="workspace-nav-label">مطالعه</p>
+            <p className="workspace-nav-label">بخش‌های اصلی</p>
             {STUDY_NAV.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                aria-label={item.label}
+                title={item.label}
                 className={({ isActive }) => navLinkClass(isActive)}
               >
                 <Icon name={item.icon} size={18} />
-                <span>{item.label}</span>
+                <span className="workspace-nav-text">{item.label}</span>
               </NavLink>
             ))}
           </div>
@@ -191,17 +259,19 @@ export function AppLayout() {
               <NavLink
                 key={item.to}
                 to={item.to}
+                aria-label={item.label}
+                title={item.label}
                 className={({ isActive }) => navLinkClass(isActive)}
               >
                 <Icon name={item.icon} size={18} />
-                <span>{item.label}</span>
+                <span className="workspace-nav-text">{item.label}</span>
               </NavLink>
             ))}
           </div>
           {user?.admin && (
-            <NavLink to="/admin" className="workspace-admin-link">
+            <NavLink to="/admin" className="workspace-admin-link" aria-label="مدیریت" title="مدیریت">
               <Icon name="lock" size={17} />
-              مدیریت
+              <span className="workspace-nav-text">مدیریت</span>
             </NavLink>
           )}
         </nav>
@@ -246,54 +316,31 @@ export function AppLayout() {
 
       {accountMenu}
 
-      <nav className="workspace-bottom-nav" aria-label="بخش‌های اصلی گاماس">
-        {MOBILE_NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => `workspace-bottom-link${isActive ? " is-active" : ""}`}
-          >
-            <Icon name={item.icon} size={19} />
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
-        <button
-          type="button"
-          className={`workspace-bottom-link${moreOpen || MORE_NAV.some((item) => pathname === item.to || pathname.startsWith(`${item.to}/`)) ? " is-active" : ""}`}
-          onClick={() => setMoreOpen((open) => !open)}
-          aria-expanded={moreOpen}
-          aria-controls="workspace-more-panel"
-        >
-          <Icon name={moreOpen ? "chevron-down" : "chevron-up"} size={19} />
-          <span>بیشتر</span>
-        </button>
-      </nav>
-
-      {moreOpen && (
-        <div id="workspace-more-panel" className="workspace-more-panel glass">
-          <p className="workspace-nav-label">بخش‌های دیگر</p>
-          <nav aria-label="ابزارها و حساب">
-            {MORE_NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) => `workspace-more-link${isActive ? " is-active" : ""}`}
-                onClick={() => setMoreOpen(false)}
-              >
-                <Icon name={item.icon} size={17} />
-                <span>{item.label}</span>
-              </NavLink>
-            ))}
-            {user?.admin && (
-              <NavLink to="/admin" className="workspace-more-link" onClick={() => setMoreOpen(false)}>
-                <Icon name="lock" size={17} />
-                <span>مدیریت</span>
-              </NavLink>
-            )}
-          </nav>
+      {/* LTR inside the RTL shell so the pill sits left and the AI button right, as in the reference. */}
+      <nav dir="ltr" className="workspace-bottom-nav" aria-label="بخش‌های اصلی گاماس">
+        <div className="workspace-bottom-pill">
+          {MOBILE_NAV.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              aria-label={item.label}
+              title={item.label}
+              className={({ isActive }) => `workspace-bottom-link${isActive ? " is-active" : ""}`}
+            >
+              <Icon name={item.icon} size={22} />
+            </NavLink>
+          ))}
         </div>
-      )}
+        <NavLink
+          to={AI_ITEM.to}
+          aria-label="AI"
+          title="AI"
+          className={({ isActive }) => `workspace-bottom-ai${isActive ? " is-active" : ""}`}
+        >
+          <span aria-hidden="true">AI</span>
+        </NavLink>
+      </nav>
     </div>
   );
 }

@@ -60,6 +60,7 @@ const ROUTES: Record<string, unknown> = {
       { code: "h10", hours: 10, price: 89000, original_price: null, validity_days: 30 },
     ],
   },
+  "/api/v1/jobs": { jobs: [], limit: 25, offset: 0 },
   "/api/v1/me/referrals": { invited_count: 3, referral_code: "ABCD2345" },
   "/api/v1/me/payments": {
     payments: [
@@ -298,16 +299,101 @@ describe("Gamas workspace", () => {
     expect(await screen.findByRole("heading", { name: "کیف پول" })).toBeTruthy();
   });
 
-  it("keeps secondary workspace sections reachable from mobile More navigation", async () => {
+  it("exposes the mobile dock: account, home, wallet, referrals and the round AI button", async () => {
     installFetch();
     const user = userEvent.setup();
     visit("/app");
     await screen.findByText("اعتبار گاماس");
-    await user.click(screen.getByRole("button", { name: "بیشتر" }));
 
-    const moreNavigation = screen.getByRole("navigation", { name: "ابزارها و حساب" });
-    await user.click(within(moreNavigation).getByRole("link", { name: "کیف پول" }));
-    expect(await screen.findByRole("heading", { name: "کیف پول" })).toBeTruthy();
+    const dock = screen.getByRole("navigation", { name: "بخش‌های اصلی گاماس" });
+    expect(within(dock).queryByRole("button", { name: "بیشتر" })).toBeNull();
+    expect(within(dock).getByRole("link", { name: "پروفایل" }).getAttribute("href")).toBe("/app/profile");
+    expect(within(dock).getByRole("link", { name: "خانه" }).getAttribute("href")).toBe("/app");
+    expect(within(dock).getByRole("link", { name: "کیف پول" }).getAttribute("href")).toBe("/app/wallet");
+    expect(within(dock).getByRole("link", { name: "دعوت دوستان" }).getAttribute("href")).toBe("/app/referrals");
+
+    await user.click(within(dock).getByRole("link", { name: "AI" }));
+    expect(await screen.findByRole("heading", { name: "AI" })).toBeTruthy();
+  });
+
+  it("toggles the desktop sidebar between rail and expanded and remembers the choice", async () => {
+    installFetch();
+    const user = userEvent.setup();
+    window.localStorage.removeItem("gamas:sidebar-collapsed");
+    visit("/app");
+    await screen.findByText("اعتبار گاماس");
+
+    const sidebar = screen.getByRole("complementary", { name: "ناوبری فضای کار" });
+    // jsdom's default width is below 1280px, so the first load starts collapsed.
+    expect(sidebar.classList.contains("is-collapsed")).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "باز کردن منو" }));
+    expect(sidebar.classList.contains("is-collapsed")).toBe(false);
+    expect(window.localStorage.getItem("gamas:sidebar-collapsed")).toBe("0");
+
+    await user.click(screen.getByRole("button", { name: "جمع کردن منو" }));
+    expect(sidebar.classList.contains("is-collapsed")).toBe(true);
+    expect(window.localStorage.getItem("gamas:sidebar-collapsed")).toBe("1");
+    // Labels stay reachable by name while the rail hides them visually.
+    expect(within(sidebar).getByRole("link", { name: "کیف پول" })).toBeTruthy();
+    window.localStorage.removeItem("gamas:sidebar-collapsed");
+  });
+
+  it("shows queued and completed booklet jobs on the dashboard", async () => {
+    installFetch({
+      "/api/v1/jobs": {
+        limit: 25,
+        offset: 0,
+        jobs: [
+          {
+            job_id: "job-done-1",
+            job_type: "text_booklet",
+            status: "completed",
+            stage: "done",
+            progress: 100,
+            progress_message: "",
+            attempts: 1,
+            max_attempts: 3,
+            created_at: "2026-12-15T10:00:00Z",
+            updated_at: "2026-12-15T10:05:00Z",
+            started_at: null,
+            finished_at: null,
+            error_code: null,
+            safe_error_message: null,
+            submission_id: null,
+            reserved_seconds: 60,
+            billing_status: "settled",
+            can_retry: false,
+            result_reference: { pack_id: 7, title: "فصل یک" },
+          },
+          {
+            job_id: "job-wait-1",
+            job_type: "text_booklet",
+            status: "queued",
+            stage: "queued",
+            progress: 0,
+            progress_message: "",
+            attempts: 0,
+            max_attempts: 3,
+            created_at: "2026-12-16T09:00:00Z",
+            updated_at: "2026-12-16T09:00:00Z",
+            started_at: null,
+            finished_at: null,
+            error_code: null,
+            safe_error_message: null,
+            submission_id: null,
+            reserved_seconds: 60,
+            billing_status: "reserved",
+            can_retry: false,
+            result_reference: null,
+          },
+        ],
+      },
+    });
+    visit("/app");
+    const section = await screen.findByRole("region", { name: "کارهای من" });
+    expect(within(section).getByText("فصل یک")).toBeTruthy();
+    expect(within(section).getAllByText(/در صف/).length).toBeGreaterThan(0);
   });
 
   it("offers retry when the dashboard endpoint fails, then recovers", async () => {
