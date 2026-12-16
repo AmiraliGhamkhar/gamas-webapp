@@ -21,15 +21,34 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/app/profile", label: "پروفایل", icon: "account" },
 ];
 
-const STUDY_NAV = NAV.slice(0, 5);
+/** Booklet creation workspace; the mobile round button and desktop study rail both point here. */
+const AI_ITEM: { to: string; label: string; icon: IconName; end?: boolean } = {
+  to: "/app/ai",
+  label: "AI",
+  icon: "spark",
+};
+
+const STUDY_NAV = [...NAV.slice(0, 5), AI_ITEM];
 const ACCOUNT_NAV = NAV.slice(5);
-const MOBILE_NAV = NAV.slice(0, 4);
-const MORE_NAV = NAV.slice(4);
+const ALL_ITEMS = [...NAV, AI_ITEM];
+
+/** Mobile pill, left to right: account, home, wallet, free-credit referrals. */
+const MOBILE_LABELS: Record<string, string> = {
+  "/app/profile": "پروفایل",
+  "/app": "خانه",
+  "/app/wallet": "کیف پول",
+  "/app/referrals": "دعوت دوستان",
+};
+const MOBILE_NAV = (Object.keys(MOBILE_LABELS) as string[]).map((to) => {
+  const item = NAV.find((entry) => entry.to === to);
+  if (!item) throw new Error(`missing mobile nav item ${to}`);
+  return { ...item, label: MOBILE_LABELS[to] };
+});
 
 function currentSection(pathname: string) {
   if (pathname === "/app/tinyasr-models") return "مدل‌های محلی";
 
-  const match = NAV.find((item) =>
+  const match = ALL_ITEMS.find((item) =>
     item.end
       ? pathname === item.to
       : pathname === item.to || pathname.startsWith(`${item.to}/`),
@@ -52,20 +71,17 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const { openCommandPalette } = useCommandPalette();
   const [accountOpen, setAccountOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
   useEffect(() => {
     setAccountOpen(false);
-    setMoreOpen(false);
   }, [pathname]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setAccountOpen(false);
-        setMoreOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -246,54 +262,31 @@ export function AppLayout() {
 
       {accountMenu}
 
-      <nav className="workspace-bottom-nav" aria-label="بخش‌های اصلی گاماس">
-        {MOBILE_NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => `workspace-bottom-link${isActive ? " is-active" : ""}`}
-          >
-            <Icon name={item.icon} size={19} />
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
-        <button
-          type="button"
-          className={`workspace-bottom-link${moreOpen || MORE_NAV.some((item) => pathname === item.to || pathname.startsWith(`${item.to}/`)) ? " is-active" : ""}`}
-          onClick={() => setMoreOpen((open) => !open)}
-          aria-expanded={moreOpen}
-          aria-controls="workspace-more-panel"
-        >
-          <Icon name={moreOpen ? "chevron-down" : "chevron-up"} size={19} />
-          <span>بیشتر</span>
-        </button>
-      </nav>
-
-      {moreOpen && (
-        <div id="workspace-more-panel" className="workspace-more-panel glass">
-          <p className="workspace-nav-label">بخش‌های دیگر</p>
-          <nav aria-label="ابزارها و حساب">
-            {MORE_NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) => `workspace-more-link${isActive ? " is-active" : ""}`}
-                onClick={() => setMoreOpen(false)}
-              >
-                <Icon name={item.icon} size={17} />
-                <span>{item.label}</span>
-              </NavLink>
-            ))}
-            {user?.admin && (
-              <NavLink to="/admin" className="workspace-more-link" onClick={() => setMoreOpen(false)}>
-                <Icon name="lock" size={17} />
-                <span>مدیریت</span>
-              </NavLink>
-            )}
-          </nav>
+      {/* LTR inside the RTL shell so the pill sits left and the AI button right, as in the reference. */}
+      <nav dir="ltr" className="workspace-bottom-nav" aria-label="بخش‌های اصلی گاماس">
+        <div className="workspace-bottom-pill">
+          {MOBILE_NAV.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              aria-label={item.label}
+              title={item.label}
+              className={({ isActive }) => `workspace-bottom-link${isActive ? " is-active" : ""}`}
+            >
+              <Icon name={item.icon} size={22} />
+            </NavLink>
+          ))}
         </div>
-      )}
+        <NavLink
+          to={AI_ITEM.to}
+          aria-label="AI"
+          title="AI"
+          className={({ isActive }) => `workspace-bottom-ai${isActive ? " is-active" : ""}`}
+        >
+          <span aria-hidden="true">AI</span>
+        </NavLink>
+      </nav>
     </div>
   );
 }
