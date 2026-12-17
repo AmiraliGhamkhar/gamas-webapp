@@ -61,7 +61,7 @@ export function HomePage() {
             <img
               className="hero-icon"
               src={gamasIconCutoutWebp}
-              alt={english ? "Teal glass Gamas ECG app icon" : "نشان شیشه‌ای گاماس با خط نوار قلب"}
+              alt={english ? "Ink ceramic Gamas ECG icon" : "نشان سرامیکی گاماس با خط نوار قلب"}
               width={1024}
               height={1024}
               loading="eager"
@@ -123,14 +123,14 @@ export function HomePage() {
         <KeyTile
           title={english ? "Sourced" : "مستند"}
           description={english ? "Study back to the page." : "هر پاسخ تا صفحهٔ منبع."}
-          glyph="↗"
+          glyph={<span className="key-icon"><Icon name="doc" size={18} /></span>}
           to="/features"
           className="home-key"
         />
         <KeyTile
           title={english ? "Quick" : "سریع"}
           description={english ? "From material to review." : "از فایل تا مرور درس."}
-          glyph="⌁"
+          glyph={<span className="key-icon"><Icon name="clock" size={18} /></span>}
           hot
           to="/features"
           className="home-key"
@@ -138,14 +138,14 @@ export function HomePage() {
         <KeyTile
           title={english ? "Private" : "خصوصی"}
           description={english ? "Audio stays in the browser." : "صدا روی دستگاه می‌ماند."}
-          glyph="◌"
+          glyph={<span className="key-icon"><Icon name="lock" size={18} /></span>}
           to="/transcribe"
           className="home-key"
         />
         <KeyTile
           title={english ? "Persian-first" : "فارسی"}
           description={english ? "Built for RTL study material." : "برای محتوای راست‌به‌چپ."}
-          glyph="ع"
+          glyph={<span className="key-icon"><Icon name="text" size={18} /></span>}
           to="/features"
           className="home-key"
         />
@@ -186,7 +186,7 @@ export function HomePage() {
             <picture>
               <img
                 src={bookletWebp}
-                alt={english ? "Open cream study booklet on an ink desk" : "جزوهٔ چاپی باز روی میز تیره"}
+                alt={english ? "Open printed study booklet on a linen desk" : "جزوهٔ چاپی باز روی میز کتانی"}
                 width={1376}
                 height={768}
                 loading="lazy"
@@ -203,7 +203,7 @@ export function HomePage() {
             <picture className="bento-mic">
               <img
                 src={micWebp}
-                alt={english ? "Frosted teal glass microphone" : "میکروفون شیشه‌ای فیروزه‌ای"}
+                alt={english ? "Cream ceramic desk microphone" : "میکروفون سرامیکی رومیزی"}
                 width={1024}
                 height={1024}
                 loading="lazy"

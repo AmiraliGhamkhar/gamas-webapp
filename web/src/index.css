@@ -202,7 +202,7 @@
     width: min(56vw, 44rem);
     aspect-ratio: 1;
     border-radius: 50%;
-    background: radial-gradient(circle, rgb(var(--accent) / 0.13), transparent 68%);
+    background: radial-gradient(circle, rgb(var(--marker) / 0.55), transparent 68%);
     filter: blur(22px);
     pointer-events: none;
   }
