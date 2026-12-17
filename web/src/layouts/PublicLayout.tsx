@@ -48,7 +48,7 @@ export function PublicLayout() {
             <Link
               className="language-link"
               to={english ? "/" : "/en"}
-              aria-label={english ? "Switch to Persian" : "English"}
+              aria-label={english ? "فا، نسخهٔ فارسی" : "EN, English version"}
             >
               {english ? "فا" : "EN"}
             </Link>

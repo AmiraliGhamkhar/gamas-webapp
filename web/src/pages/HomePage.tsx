@@ -30,9 +30,9 @@ export function HomePage() {
         <div className="hero-copy">
           <h1 id="home-title">
             {english ? (
-              <>Your shortcut to any <MarkedWord>booklet.</MarkedWord></>
+              <>Your shortcut to any <MarkedWord>booklet</MarkedWord></>
             ) : (
-              <>میانبر تو به هر <MarkedWord>جزوه‌ای</MarkedWord>.</>
+              <>میانبر تو به هر <MarkedWord>جزوه‌ای</MarkedWord></>
             )}
           </h1>
           <p>
@@ -65,6 +65,7 @@ export function HomePage() {
               width={1024}
               height={1024}
               loading="eager"
+              {...{ fetchpriority: "high" }}
               decoding="async"
             />
           </picture>
