@@ -151,7 +151,7 @@ await sharp(heroIcon)
   .webp({ quality: 82, effort: 6, alphaQuality: 88 })
   .toFile(path.join(brandDir, "gamas-icon-3d.webp"));
 
-// The hero render was generated on the brand's ink background, but the landing
+// The hero render is photographed on the cream canvas (#F8F4EE), and the landing
 // page needs the object itself to sit naturally over its responsive ambient
 // light. Flood-fill only background-colored pixels connected to the canvas
 // edge, which preserves enclosed smoked-glass details inside the icon.

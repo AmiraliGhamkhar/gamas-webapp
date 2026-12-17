@@ -121,30 +121,30 @@ export function HomePage() {
 
       <section className="site-container home-key-row" aria-label={english ? "Workspace qualities" : "ویژگی‌های فضای کار"}>
         <KeyTile
-          title={english ? "Sourced" : "مستند"}
-          description={english ? "Study back to the page." : "هر پاسخ تا صفحهٔ منبع."}
+          title={english ? "Page-cited" : "با ارجاع صفحه"}
+          description={english ? "Every answer links to its source page." : "هر پاسخ به صفحهٔ منبعش وصل است."}
           glyph={<span className="key-icon"><Icon name="doc" size={18} /></span>}
           to="/features"
           className="home-key"
         />
         <KeyTile
-          title={english ? "Quick" : "سریع"}
-          description={english ? "From material to review." : "از فایل تا مرور درس."}
+          title={english ? "File to review" : "از فایل تا مرور"}
+          description={english ? "PDF, slides or audio in one workspace." : "PDF، اسلاید یا صدا در یک فضای کار."}
           glyph={<span className="key-icon"><Icon name="clock" size={18} /></span>}
           hot
           to="/features"
           className="home-key"
         />
         <KeyTile
-          title={english ? "Private" : "خصوصی"}
-          description={english ? "Audio stays in the browser." : "صدا روی دستگاه می‌ماند."}
+          title={english ? "Audio stays local" : "صدا روی دستگاه"}
+          description={english ? "Transcription runs in your browser." : "رونویسی در خود مرورگر انجام می‌شود."}
           glyph={<span className="key-icon"><Icon name="lock" size={18} /></span>}
           to="/transcribe"
           className="home-key"
         />
         <KeyTile
-          title={english ? "Persian-first" : "فارسی"}
-          description={english ? "Built for RTL study material." : "برای محتوای راست‌به‌چپ."}
+          title={english ? "Built for Persian" : "فارسیِ کامل"}
+          description={english ? "Persian digits, Jalali dates, RTL text." : "اعداد فارسی، تاریخ شمسی، متن راست‌به‌چپ."}
           glyph={<span className="key-icon"><Icon name="text" size={18} /></span>}
           to="/features"
           className="home-key"
