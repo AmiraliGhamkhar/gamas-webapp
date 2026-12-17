@@ -423,13 +423,13 @@ export function WalletPage() {
       <Banner>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs text-paper/70">اعتبار گاماس</p>
+            <p className="text-xs text-muted">اعتبار گاماس</p>
             <p className="mt-1.5 flex items-baseline gap-1.5">
-              <span className="nums text-[30px] font-semibold leading-none text-paper">
+              <span className="nums text-[30px] font-semibold leading-none text-text">
                 {unlimited ? "نامحدود" : credit.value}
               </span>
               {!unlimited && (
-                <span className="text-xs text-paper/70">
+                <span className="text-xs text-muted">
                   {credit.unit}
                   {credit.rest ? ` و ${credit.rest}` : ""}
                 </span>
@@ -438,7 +438,7 @@ export function WalletPage() {
           </div>
           {unlimited && <Chip tone="brand">ویژه</Chip>}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 pb-1.5 text-[11px] text-paper/70">
+        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 pb-1.5 text-[11px] text-muted">
           <span>
             امتیاز پاداش:{" "}
             <span className="nums">{formatNumber(me.data.reward_points)}</span>

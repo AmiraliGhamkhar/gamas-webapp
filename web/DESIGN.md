@@ -51,7 +51,7 @@ literals.
 | `line2` | `rgba(26,14,8,.14)` | Strong hairline |
 | `text` | `#1A0E08` | Brown-black ink, primary text (17.3:1) |
 | `muted` | `#5C4A40` | Secondary text (7.6:1) |
-| `faint` | `#75645A` | Tertiary labels (5.1:1) |
+| `faint` | `#6B5A50` | Tertiary labels (6.0:1, 5.0:1 on `surface3`) |
 | `brand` | `#B8400C` | Burnt-orange accent, links, focus (5.1:1) |
 | `brandInk` | `#FFFFFF` | Text on accent fills |
 | `brandSoft` | `#FFECE0` | Quiet accent state |

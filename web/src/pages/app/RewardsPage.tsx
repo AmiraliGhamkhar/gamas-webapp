@@ -85,18 +85,18 @@ export function RewardsPage() {
       <Banner>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs text-paper/70">موجودی امتیاز</p>
+            <p className="text-xs text-muted">موجودی امتیاز</p>
             <p className="mt-1.5 flex items-baseline gap-1.5">
-              <span className="nums text-[30px] font-semibold leading-none text-paper">
+              <span className="nums text-[30px] font-semibold leading-none text-text">
                 {balance.data ? formatNumber(balance.data.balance) : "—"}
               </span>
-              <span className="text-xs text-paper/70">امتیاز</span>
+              <span className="text-xs text-muted">امتیاز</span>
             </p>
           </div>
           {me.data && (
             <div className="text-left">
-              <p className="text-xs text-paper/70">اعتبار فعلی</p>
-              <p className="nums mt-1 text-sm font-semibold text-paper">
+              <p className="text-xs text-muted">اعتبار فعلی</p>
+              <p className="nums mt-1 text-sm font-semibold text-text">
                 {formatNumber(Math.floor(me.data.credit_seconds / 60))} دقیقه
               </p>
             </div>
