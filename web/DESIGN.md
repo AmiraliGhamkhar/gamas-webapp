@@ -136,6 +136,8 @@ results or testimonials.
 Never:
 
 - [ ] Put a raw hex literal in a `.tsx` file (linted).
+- [ ] Colour text with the bright `#FF5B14` / `--accent-bright`, or ship a text token under
+      4.5:1 on any surface (`src/test/palette_contrast.test.ts`).
 - [ ] Use `backdrop-blur-*`, `bg-gradient-*` or glow-shadow utilities directly
       in components. Use the named `.glass`, `.beams`, `.key` and `.hero-glow`
       CSS registers where appropriate (linted).
