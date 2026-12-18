@@ -124,6 +124,16 @@ for (const [name, body] of Object.entries(art)) {
   await exportImage(svg, path.join(emblemsDir, `${name}.png`), path.join(emblemsDir, `${name}.webp`));
 }
 
+// Tab-size favicon: the full monogram's thin ECG line blurs below 32 px, so
+// small sizes use a bolder, simpler line on a full-bleed ink tile.
+const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="14" fill="#1A0E08"/>
+  <path d="M8 34h13l6-14 9 26 7-19h13" fill="none" stroke="#FF5B14" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+`;
+await writeFile(path.join(iconsDir, "favicon.svg"), faviconSvg);
+await sharp(Buffer.from(faviconSvg)).resize(16, 16).png({ compressionLevel: 9 }).toFile(path.join(iconsDir, "favicon-16.png"));
+
 for (const [name, size, safe] of [
   ["favicon-32.png", 32, false],
   ["icon-192.png", 192, false],

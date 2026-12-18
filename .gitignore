@@ -45,3 +45,4 @@ web/public/tinyasr/
 web/*.tsbuildinfo
 web/preview.html
 web/src/main.preview.tsx
+web/visual-shots/

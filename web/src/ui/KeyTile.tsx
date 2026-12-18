@@ -35,7 +35,7 @@ export function KeyTile({
       </span>
       <span className="mt-8 block">
         <span className="block font-display text-[27px] leading-tight">{title}</span>
-        <span className="mt-1 block truncate font-sans text-xs leading-6 text-muted">
+        <span className="mt-1 line-clamp-2 font-sans text-xs leading-5 text-muted">
           {description}
         </span>
       </span>

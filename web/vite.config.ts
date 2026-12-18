@@ -1,8 +1,25 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+/**
+ * Link previews (Telegram, X, WhatsApp) only read absolute og:image URLs.
+ * Set GAMAS_PUBLIC_ORIGIN (e.g. https://gamas.example) at build time and the
+ * relative "/og-image.jpg" in index.html becomes absolute; without it the
+ * relative path is kept so local and preview builds still work.
+ */
+function absoluteSocialImage(): Plugin {
+  const origin = (process.env.GAMAS_PUBLIC_ORIGIN ?? "").trim().replace(/\/+$/, "");
+  return {
+    name: "gamas-absolute-social-image",
+    transformIndexHtml(html) {
+      if (!/^https?:\/\/[^\s"'<>]+$/.test(origin)) return html;
+      return html.replace(/content="\/og-image\.jpg"/g, `content="${origin}/og-image.jpg"`);
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), absoluteSocialImage()],
   base: "/",
   build: {
     rollupOptions: {
