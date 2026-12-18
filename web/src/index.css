@@ -5,32 +5,42 @@
 @layer base {
   :root {
     /* RGB channels keep Tailwind's opacity modifiers token-driven. */
-    color-scheme: dark;
-    --canvas: 5 14 17;
-    --panel: 10 23 27;
-    --panel-2: 14 29 34;
-    --panel-3: 19 38 44;
-    --cream: 255 249 237;
-    --muted: 147 166 168;
-    --faint: 95 115 118;
-    --teal: 63 192 203;
-    --accent-ink: 7 18 22;
-    --accent-soft: 15 46 51;
-    --paper-2: 248 242 230;
-    --paper-muted: 79 98 101;
-    --marker: 242 181 68;
-    --ok: 78 214 166;
-    --ok-soft: 15 54 43;
-    --ok-ink: 46 158 126;
-    --bad: 255 138 138;
-    --bad-soft: 54 28 31;
-    --bad-ink: 167 56 34;
-    --hairline: rgb(var(--cream) / 0.07);
-    --hairline-strong: rgb(var(--cream) / 0.13);
+    color-scheme: light;
+    /* Warm paper palette (after tasteskill.dev): cream ground, white sheets,
+       brown-black ink, one burnt-orange accent, peach highlighter. */
+    --canvas: 248 244 238;
+    --panel: 255 255 255;
+    --panel-2: 243 238 231;
+    --panel-3: 234 223 211;
+    --fg: 26 14 8;
+    --muted: 92 74 64;
+    --faint: 107 90 80;
+    --accent: 184 64 12;
+    --accent-bright: 255 91 20;
+    --on-accent: 255 255 255;
+    --accent-soft: 255 236 224;
+    --primary: 26 14 8;
+    --on-primary: 248 244 238;
+    --primary-hover: 42 19 9;
+    --paper: 255 252 247;
+    --paper-2: 243 238 231;
+    --paper-ink: 26 14 8;
+    --paper-muted: 92 74 64;
+    --marker: 255 201 163;
+    --ok: 31 122 61;
+    --ok-soft: 226 242 231;
+    --ok-ink: 31 107 55;
+    --bad: 180 35 24;
+    --bad-soft: 253 234 230;
+    --bad-ink: 150 30 20;
+    --highlight: 255 255 255;
+    --shadow: 80 30 5;
+    --hairline: rgb(var(--fg) / 0.08);
+    --hairline-strong: rgb(var(--fg) / 0.14);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --ease-smooth: cubic-bezier(0.22, 0.61, 0.36, 1);
-    --shadow-lift: 0 24px 70px -28px rgb(0 0 0 / 0.82),
-      0 8px 24px -14px rgb(0 0 0 / 0.55);
+    --shadow-lift: 0 0 0 1px rgb(20 10 5 / 0.06), 0 1px 2px rgb(20 10 5 / 0.04),
+      0 24px 44px -26px rgb(var(--shadow) / 0.34);
   }
 
   *,
@@ -55,11 +65,11 @@
     min-height: 100vh;
     min-height: 100dvh;
     background-color: rgb(var(--canvas));
-    color: rgb(var(--cream));
+    color: rgb(var(--fg));
     font-family: "Vazirmatn Variable", "Vazirmatn", "Segoe UI", Tahoma, system-ui,
       sans-serif;
-    font-size: 15px;
-    line-height: 1.8;
+    font-size: 16px;
+    line-height: 1.85;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     overscroll-behavior-y: none;
@@ -82,14 +92,14 @@
   }
 
   :focus-visible {
-    outline: 2px solid rgb(var(--teal));
+    outline: 2px solid rgb(var(--accent));
     outline-offset: 3px;
     border-radius: 8px;
   }
 
   ::selection {
-    background: rgb(var(--teal) / 0.28);
-    color: rgb(var(--cream));
+    background: rgb(var(--accent) / 0.28);
+    color: rgb(var(--fg));
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -108,36 +118,37 @@
   /* Register 01 — Canvas: near-black study chrome. */
   .canvas {
     background-color: rgb(var(--canvas));
-    color: rgb(var(--cream));
+    color: rgb(var(--fg));
   }
 
   /* Register 02 — Glass: reserved for command, nav-on-scroll and overlays. */
   .glass {
     background: rgb(var(--panel) / 0.78);
     border: 1px solid var(--hairline-strong);
-    box-shadow: inset 0 1px 0 rgb(var(--cream) / 0.08), var(--shadow-lift);
+    box-shadow: inset 0 1px 0 rgb(var(--highlight) / 0.64), var(--shadow-lift);
     -webkit-backdrop-filter: blur(28px);
     backdrop-filter: blur(28px);
   }
 
   /* Register 03 — Paper: readable study content; the ECG rule sits above it. */
   .paper {
+    border: 1px solid var(--hairline-strong);
     border-radius: 20px;
-    background: rgb(var(--cream));
-    color: rgb(var(--accent-ink));
-    box-shadow: 0 18px 44px -24px rgb(0 0 0 / 0.78),
-      0 4px 12px -8px rgb(0 0 0 / 0.5);
+    background: rgb(var(--paper));
+    color: rgb(var(--paper-ink));
+    box-shadow: 0 18px 44px -24px rgb(var(--shadow) / 0.23),
+      0 4px 12px -8px rgb(var(--shadow) / 0.15);
   }
 
   /* Register 04 — Key: tactile, pressable feature/action tile. */
   .key {
     position: relative;
-    border: 1px solid rgb(var(--cream) / 0.1);
+    border: 1px solid rgb(var(--fg) / 0.1);
     border-radius: 14px;
     background: linear-gradient(160deg, rgb(var(--panel-3)), rgb(var(--panel)) 74%);
     box-shadow: 0 10px 0 rgb(var(--panel-3)),
-      0 18px 24px -12px rgb(0 0 0 / 0.75),
-      inset 0 1px 0 rgb(var(--cream) / 0.08);
+      0 18px 24px -12px rgb(var(--shadow) / 0.22),
+      inset 0 1px 0 rgb(var(--highlight) / 0.64);
     transition: transform 140ms var(--ease-smooth), box-shadow 140ms var(--ease-smooth),
       border-color 140ms var(--ease-smooth);
   }
@@ -145,16 +156,16 @@
   .key:active {
     transform: translateY(2px);
     box-shadow: 0 8px 0 rgb(var(--panel-3)),
-      0 13px 19px -12px rgb(0 0 0 / 0.7),
-      inset 0 1px 0 rgb(var(--cream) / 0.08);
+      0 13px 19px -12px rgb(var(--shadow) / 0.21),
+      inset 0 1px 0 rgb(var(--highlight) / 0.64);
   }
 
   .key-hot {
-    border-color: rgb(var(--teal) / 0.42);
+    border-color: rgb(var(--accent) / 0.42);
     background: linear-gradient(160deg, rgb(var(--accent-soft)), rgb(var(--panel)) 78%);
     box-shadow: 0 10px 0 rgb(var(--accent-soft)),
-      0 18px 24px -12px rgb(0 0 0 / 0.75),
-      inset 0 1px 0 rgb(var(--teal) / 0.16);
+      0 18px 24px -12px rgb(var(--shadow) / 0.22),
+      inset 0 1px 0 rgb(var(--accent) / 0.16);
   }
 
   /* Register 05 — Hero: atmospheric beams are marketing/empty-state only. */
@@ -176,14 +187,14 @@
 
   .beams::before {
     background:
-      linear-gradient(124deg, transparent 26%, rgb(var(--teal) / 0.055) 28%, transparent 35%),
-      linear-gradient(124deg, transparent 48%, rgb(var(--cream) / 0.035) 50%, transparent 55%),
-      linear-gradient(124deg, transparent 69%, rgb(var(--teal) / 0.035) 71%, transparent 76%);
+      linear-gradient(124deg, transparent 26%, rgb(var(--accent) / 0.055) 28%, transparent 35%),
+      linear-gradient(124deg, transparent 48%, rgb(var(--fg) / 0.035) 50%, transparent 55%),
+      linear-gradient(124deg, transparent 69%, rgb(var(--accent) / 0.035) 71%, transparent 76%);
     animation: beam-drift 52s ease-in-out infinite alternate;
   }
 
   .beams::after {
-    background: radial-gradient(ellipse at 53% 38%, rgb(var(--teal) / 0.12), transparent 54%);
+    background: radial-gradient(ellipse at 53% 38%, rgb(var(--accent) / 0.12), transparent 54%);
   }
 
   .hero-glow {
@@ -191,7 +202,7 @@
     width: min(56vw, 44rem);
     aspect-ratio: 1;
     border-radius: 50%;
-    background: radial-gradient(circle, rgb(var(--teal) / 0.13), transparent 68%);
+    background: radial-gradient(circle, rgb(var(--marker) / 0.55), transparent 68%);
     filter: blur(22px);
     pointer-events: none;
   }
@@ -301,7 +312,7 @@
   }
 
   .icon-tile {
-    box-shadow: inset 0 1px 0 rgb(var(--cream) / 0.05);
+    box-shadow: inset 0 1px 0 rgb(var(--highlight) / 0.40);
   }
 
   .command-layer {
@@ -320,7 +331,7 @@
     width: 100%;
     height: 100%;
     border: 0;
-    background: rgb(0 0 0 / 0.62);
+    background: rgb(var(--shadow) / 0.19);
     cursor: default;
   }
 
@@ -352,7 +363,7 @@
     border: 0;
     outline: 0;
     background: transparent;
-    color: rgb(var(--cream));
+    color: rgb(var(--fg));
     font-size: 0.95rem;
   }
 
@@ -377,7 +388,7 @@
   }
 
   .command-close:hover {
-    background: rgb(var(--cream) / 0.06);
+    background: rgb(var(--fg) / 0.06);
   }
 
   .command-list {
@@ -412,14 +423,14 @@
     border: 1px solid transparent;
     border-radius: 12px;
     background: transparent;
-    color: rgb(var(--cream));
+    color: rgb(var(--fg));
     text-align: right;
     cursor: pointer;
   }
 
   .command-option:hover,
   .command-option.is-active {
-    border-color: rgb(var(--teal) / 0.16);
+    border-color: rgb(var(--accent) / 0.16);
     background: rgb(var(--accent-soft) / 0.72);
   }
 
@@ -433,7 +444,7 @@
 
   .command-option-title {
     overflow: hidden;
-    color: rgb(var(--cream));
+    color: rgb(var(--fg));
     font-size: 0.84rem;
     font-weight: 600;
     text-overflow: ellipsis;
@@ -477,7 +488,7 @@
   }
 
   .command-balance > strong {
-    color: rgb(var(--cream));
+    color: rgb(var(--fg));
     font-size: 0.95rem;
     font-weight: 400;
   }

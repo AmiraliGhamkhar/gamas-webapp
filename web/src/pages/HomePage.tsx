@@ -30,9 +30,9 @@ export function HomePage() {
         <div className="hero-copy">
           <h1 id="home-title">
             {english ? (
-              <>Your shortcut to any <MarkedWord>booklet.</MarkedWord></>
+              <>Your shortcut to any <MarkedWord>booklet</MarkedWord></>
             ) : (
-              <>میانبر تو به هر <MarkedWord>جزوه‌ای</MarkedWord>.</>
+              <>میانبر تو به هر <MarkedWord>جزوه‌ای</MarkedWord></>
             )}
           </h1>
           <p>
@@ -61,10 +61,11 @@ export function HomePage() {
             <img
               className="hero-icon"
               src={gamasIconCutoutWebp}
-              alt={english ? "Teal glass Gamas ECG app icon" : "نشان شیشه‌ای گاماس با خط نوار قلب"}
+              alt={english ? "Ink ceramic Gamas ECG icon" : "نشان سرامیکی گاماس با خط نوار قلب"}
               width={1024}
               height={1024}
               loading="eager"
+              {...{ fetchpriority: "high" }}
               decoding="async"
             />
           </picture>
@@ -121,31 +122,31 @@ export function HomePage() {
 
       <section className="site-container home-key-row" aria-label={english ? "Workspace qualities" : "ویژگی‌های فضای کار"}>
         <KeyTile
-          title={english ? "Sourced" : "مستند"}
-          description={english ? "Study back to the page." : "هر پاسخ تا صفحهٔ منبع."}
-          glyph="↗"
+          title={english ? "Page-cited" : "با ارجاع صفحه"}
+          description={english ? "Every answer links to its source page." : "هر پاسخ به صفحهٔ منبعش وصل است."}
+          glyph={<span className="key-icon"><Icon name="doc" size={18} /></span>}
           to="/features"
           className="home-key"
         />
         <KeyTile
-          title={english ? "Quick" : "سریع"}
-          description={english ? "From material to review." : "از فایل تا مرور درس."}
-          glyph="⌁"
+          title={english ? "File to review" : "از فایل تا مرور"}
+          description={english ? "PDF, slides or audio in one workspace." : "PDF، اسلاید یا صدا در یک فضای کار."}
+          glyph={<span className="key-icon"><Icon name="clock" size={18} /></span>}
           hot
           to="/features"
           className="home-key"
         />
         <KeyTile
-          title={english ? "Private" : "خصوصی"}
-          description={english ? "Audio stays in the browser." : "صدا روی دستگاه می‌ماند."}
-          glyph="◌"
+          title={english ? "Audio stays local" : "صدا روی دستگاه"}
+          description={english ? "Transcription runs in your browser." : "رونویسی در خود مرورگر انجام می‌شود."}
+          glyph={<span className="key-icon"><Icon name="lock" size={18} /></span>}
           to="/transcribe"
           className="home-key"
         />
         <KeyTile
-          title={english ? "Persian-first" : "فارسی"}
-          description={english ? "Built for RTL study material." : "برای محتوای راست‌به‌چپ."}
-          glyph="ع"
+          title={english ? "Built for Persian" : "فارسیِ کامل"}
+          description={english ? "Persian digits, Jalali dates, RTL text." : "اعداد فارسی، تاریخ شمسی، متن راست‌به‌چپ."}
+          glyph={<span className="key-icon"><Icon name="text" size={18} /></span>}
           to="/features"
           className="home-key"
         />
@@ -153,7 +154,7 @@ export function HomePage() {
 
       <section className="site-container" aria-labelledby="home-bento-title">
         <div className="home-section-head">
-          <h2 id="home-bento-title">{english ? "A closer look at the work." : "مطالعه، با جزئیات روشن‌تر."}</h2>
+          <h2 id="home-bento-title">{english ? "A closer look at the work" : "مطالعه، با جزئیات روشن‌تر"}</h2>
           <p>
             {english
               ? "Keep the original material, the generated booklet and each source reference close together."
@@ -163,7 +164,7 @@ export function HomePage() {
         <BentoGrid className="home-bento-grid">
           <BentoCard className="bento-card bento-review">
             <div>
-              <h3>{english ? "Review with context." : "مرور با ارجاع."}</h3>
+              <h3>{english ? "Review with context" : "مرور با ارجاع"}</h3>
               <p>{english ? "Each question stays connected to its source page." : "هر پرسش به صفحه‌ای که از آن آمده وصل می‌ماند."}</p>
             </div>
             <div className="paper-question">
@@ -180,13 +181,13 @@ export function HomePage() {
 
           <BentoCard className="bento-card bento-booklet">
             <div>
-              <h3>{english ? "A booklet you can read." : "جزوه‌ای برای خواندن."}</h3>
+              <h3>{english ? "A booklet you can read" : "جزوه‌ای برای خواندن"}</h3>
               <p>{english ? "Warm paper, clear structure and references that remain visible." : "ساختار روشن و ارجاع‌هایی که در متن دیده می‌شوند."}</p>
             </div>
             <picture>
               <img
                 src={bookletWebp}
-                alt={english ? "Open cream study booklet on an ink desk" : "جزوهٔ چاپی باز روی میز تیره"}
+                alt={english ? "Open printed study booklet on a linen desk" : "جزوهٔ چاپی باز روی میز کتانی"}
                 width={1376}
                 height={768}
                 loading="lazy"
@@ -197,13 +198,13 @@ export function HomePage() {
 
           <BentoCard className="bento-card bento-transcribe">
             <div>
-              <h3>{english ? "Transcribe on-device." : "رونویسی، روی دستگاه."}</h3>
+              <h3>{english ? "Transcribe on-device" : "رونویسی، روی دستگاه"}</h3>
               <p>{english ? "TinyASR turns a lecture recording into editable text in your browser." : "TinyASR صدای درس را در مرورگر به متن قابل ویرایش تبدیل می‌کند."}</p>
             </div>
             <picture className="bento-mic">
               <img
                 src={micWebp}
-                alt={english ? "Frosted teal glass microphone" : "میکروفون شیشه‌ای فیروزه‌ای"}
+                alt={english ? "Cream ceramic desk microphone" : "میکروفون سرامیکی رومیزی"}
                 width={1024}
                 height={1024}
                 loading="lazy"
@@ -214,11 +215,15 @@ export function HomePage() {
 
           <BentoCard className="bento-card bento-privacy">
             <div>
-              <h3>{english ? "Audio stays here." : "صدا از مرورگر بیرون نمی‌رود."}</h3>
+              <h3>{english ? "Audio stays here" : "صدا از مرورگر بیرون نمی‌رود"}</h3>
               <p>{english ? "The recording is processed locally; only the text you choose to save remains in the workspace." : "فایل صدا محلی پردازش می‌شود؛ فقط متنی که ذخیره می‌کنی در فضای کار می‌ماند."}</p>
               <Link className="text-link" to="/transcribe">{english ? "Explore transcription" : "آشنایی با رونویسی"} <span aria-hidden="true">←</span></Link>
             </div>
-            <div className="bento-privacy-icon" aria-hidden="true"><Icon name="lock" size={24} /></div>
+            <div className="bento-privacy-readout" role="img" aria-label={english ? "Network upload: 0 bytes" : "ارسال شبکه: ۰ بایت"}>
+              <Icon name="lock" size={20} />
+              <span>{english ? "Network upload" : "ارسال شبکه"}</span>
+              <strong className="nums">{english ? "0 bytes" : "۰ بایت"}</strong>
+            </div>
           </BentoCard>
         </BentoGrid>
       </section>
@@ -226,13 +231,18 @@ export function HomePage() {
       <section className="home-journal">
         <div className="site-container journal-inner">
           <div>
-            <h2>{english ? "Notes for the next study session." : "یادداشت‌هایی برای جلسهٔ بعدی مطالعه."}</h2>
+            <h2>{english ? "Notes for the next study session" : "یادداشت‌هایی برای جلسهٔ بعدی مطالعه"}</h2>
             <p>{english ? "Read the Gamas journal on learning, research and study practice." : "یادداشت‌های مجلهٔ گاماس دربارهٔ یادگیری، پژوهش و شیوهٔ مطالعه."}</p>
           </div>
-          <Link className="site-button secondary" to="/blog">
-            {english ? "Open the journal" : "رفتن به مجله"}
-            <span aria-hidden="true">←</span>
-          </Link>
+          <div className="journal-actions">
+            <Link className="site-button" to="/register">
+              {english ? "Start studying" : "شروع رایگان"}
+              <span aria-hidden="true">{english ? "→" : "←"}</span>
+            </Link>
+            <Link className="site-button secondary" to="/blog">
+              {english ? "Open the journal" : "رفتن به مجله"}
+            </Link>
+          </div>
         </div>
       </section>
     </>

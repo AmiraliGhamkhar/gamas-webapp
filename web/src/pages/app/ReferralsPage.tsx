@@ -42,11 +42,11 @@ export function ReferralsPage() {
       {refs.data && (
         <>
           <Banner>
-            <p className="text-xs text-paper/70">دوستان دعوت‌شده</p>
-            <p className="nums mt-1.5 text-[30px] font-semibold leading-none text-paper">
+            <p className="text-xs text-muted">دوستان دعوت‌شده</p>
+            <p className="nums mt-1.5 text-[30px] font-semibold leading-none text-text">
               {toFa(refs.data.invited_count)}
             </p>
-            <p className="mt-2 text-[11px] leading-5 text-paper/70">
+            <p className="mt-2 text-[11px] leading-5 text-muted">
               کد دعوت شما ثابت است و به شناسهٔ حساب گره نمی‌خورد.
             </p>
           </Banner>

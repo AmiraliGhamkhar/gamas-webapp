@@ -1,3 +1,7 @@
+import blogBookletsWebp from "../assets/marketing/blog-booklets.webp";
+import blogStethoscopeWebp from "../assets/marketing/blog-stethoscope.webp";
+import bookletWebp from "../assets/marketing/booklet-photo.webp";
+import micWebp from "../assets/marketing/mic-3d.webp";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatMoney, toFa } from "../lib/format";
@@ -12,6 +16,7 @@ export function FeaturesPage() {
       </p>
       <div className="feature-list">
         <section>
+          <img className="feature-photo" src={blogBookletsWebp} alt="سه جزوهٔ چاپی روی هم" width={800} height={500} loading="lazy" decoding="async" />
           <div>
             <h2>کتابخانهٔ مطالعاتی</h2>
             <p>
@@ -21,6 +26,7 @@ export function FeaturesPage() {
           </div>
         </section>
         <section>
+          <img className="feature-photo" src={bookletWebp} alt="جزوهٔ باز با جملهٔ هایلایت‌شده" width={800} height={500} loading="lazy" decoding="async" />
           <div>
             <h2>مرور و تمرین</h2>
             <p>
@@ -30,6 +36,7 @@ export function FeaturesPage() {
           </div>
         </section>
         <section>
+          <img className="feature-photo" src={blogStethoscopeWebp} alt="گوشی پزشکی کنار دفترچه" width={800} height={500} loading="lazy" decoding="async" />
           <div>
             <h2>کاوش</h2>
             <p>
@@ -39,6 +46,7 @@ export function FeaturesPage() {
           </div>
         </section>
         <section>
+          <img className="feature-photo" src={micWebp} alt="میکروفون سرامیکی رومیزی" width={800} height={500} loading="lazy" decoding="async" />
           <div>
             <h2>رونویسی محلی</h2>
             <p>

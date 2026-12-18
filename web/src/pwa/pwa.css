@@ -1,6 +1,5 @@
 /* PWA lifecycle chrome: offline notice, install offer, update toast.
-   Self-contained colors so it sits correctly on both the light public site
-   and the dark authenticated shell. */
+   Uses the shared tokens from index.css. */
 
 .pwa-offline-bar {
   position: fixed;
@@ -13,11 +12,11 @@
   justify-content: center;
   gap: 0.5rem;
   padding: calc(0.45rem + env(safe-area-inset-top, 0px)) 1rem 0.45rem;
-  background: #3b2f13;
-  color: #fde68a;
+  background: rgb(var(--accent-soft));
+  color: rgb(var(--fg));
   font-size: 0.78rem;
   line-height: 1.7;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.35);
+  border-bottom: 1px solid var(--hairline-strong);
   text-align: center;
 }
 
@@ -41,11 +40,11 @@
   gap: 0.65rem;
   width: min(30rem, 100%);
   padding: 0.6rem 0.75rem;
-  background: #062c3d;
-  color: #f5f0e6;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 12px;
-  box-shadow: 0 18px 50px rgba(2, 12, 18, 0.45);
+  background: rgb(var(--panel));
+  color: rgb(var(--fg));
+  border: 1px solid var(--hairline-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lift);
   font-size: 0.82rem;
 }
 
@@ -57,8 +56,8 @@
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background: rgba(63, 192, 203, 0.14);
-  color: #3fc0cb;
+  background: rgb(var(--accent-soft));
+  color: rgb(var(--accent));
 }
 
 .pwa-card-body {
@@ -75,8 +74,8 @@
 }
 
 .pwa-card-body small {
-  color: #b9c8cd;
-  font-size: 0.72rem;
+  color: rgb(var(--muted));
+  font-size: 0.75rem;
   line-height: 1.9;
 }
 
@@ -84,12 +83,12 @@
   flex: 0 0 auto;
   min-height: 44px;
   padding: 0.35rem 1.1rem;
-  border: 0;
-  border-radius: 8px;
-  background: #3fc0cb;
-  color: #04222b;
+  border: 1px solid rgb(var(--primary));
+  border-radius: 12px;
+  background: rgb(var(--primary));
+  color: rgb(var(--on-primary));
   font: inherit;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
 }
 
@@ -107,18 +106,18 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #b9c8cd;
+  color: rgb(var(--muted));
   cursor: pointer;
 }
 
 .pwa-icon-btn:hover {
-  color: #f5f0e6;
-  background: rgba(255, 255, 255, 0.06);
+  color: rgb(var(--fg));
+  background: rgb(var(--panel-2));
 }
 
 .pwa-primary:focus-visible,
 .pwa-icon-btn:focus-visible {
-  outline: 2px solid #3fc0cb;
+  outline: 2px solid rgb(var(--accent));
   outline-offset: 2px;
 }
 
@@ -140,5 +139,12 @@
   }
   .pwa-primary {
     padding-inline: 0.9rem;
+  }
+}
+
+/* Keep the last screen of content clear of the fixed install card. */
+@media (max-width: 900px) {
+  .site-footer {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   }
 }

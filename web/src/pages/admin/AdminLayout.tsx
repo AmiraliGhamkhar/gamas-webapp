@@ -29,7 +29,7 @@ export function AdminLayout() {
         ? "مدیر"
         : "کاربر";
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-[1240px] space-y-4 px-4 py-6 sm:px-6">
       <header className="flex flex-wrap items-center gap-3 border-b border-line pb-3">
         <NavLink to="/app" className="text-sm font-semibold text-text hover:text-brand">
           گاماس
@@ -44,7 +44,7 @@ export function AdminLayout() {
 
       <nav
         aria-label="بخش‌های مدیریت"
-        className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1"
+        className="flex gap-1 overflow-x-auto pb-1"
       >
         {SECTIONS.map((section) => (
           <NavLink

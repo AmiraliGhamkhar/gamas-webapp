@@ -2,9 +2,11 @@
 
 One study workspace, one visual system. Public pages, the authenticated app and
 admin all use the same canvas, tokens, typography and interaction grammar. The
-system takes Raycast's considered dark chrome and tactile command surfaces as a
-reference, then anchors the details in Gamas's own objects: ink, a cream booklet,
-a teal ECG monitor and a single highlighter stroke.
+system is warm paper: a cream ground with fine grain, white sheets, brown-black
+ink and one burnt-orange accent, in the spirit of tasteskill.dev. The details come
+from Gamas's own objects: a printed booklet, an ink pen, an orange ECG trace and
+a single peach highlighter stroke. Photography is daylight still life on cream
+paper; 3D marks are matte ceramic with an orange enamel line.
 
 The design tests in `src/test/design_lint.test.ts` enforce part of this law. They
 are guardrails, not a replacement for the contrast, keyboard, RTL and responsive
@@ -15,20 +17,20 @@ reviews described below.
 Screens compose five registers; they do not invent a second palette or a new
 surface material.
 
-1. **Canvas** — near-black ink for the global ground, navigation and dense
+1. **Canvas** — warm cream paper for the global ground, navigation and dense
    workspace surfaces. `bg`, `surface`, `surface2` and `surface3` build a quiet
    elevation scale. Panels stay flat, with hairlines instead of decorative
    shadows.
 2. **Glass** — `.glass` only for the command palette, a nav after scroll,
    sheets and modals. It uses the shared panel token, 28px blur, a strong
-   cream-tinted hairline and an inset top highlight. Never apply a backdrop blur
+   ink-tinted hairline and an inset white highlight. Never apply a backdrop blur
    utility directly to JSX.
 3. **Paper** — `PaperCard` for content worth reading: generated questions,
-   explanations and booklet previews. Warm cream, ink text, one lift shadow and
+   explanations and booklet previews. Near-white sheet, ink text, a hairline, one soft lift shadow and
    the ECG rule. Use paper only for study content.
 4. **Key** — `.key` for tactile feature tiles and keycaps. It has a 14px radius,
    solid lower edge and a soft drop. Pressing it moves it down two pixels.
-   Reserve the teal hot variant for the key action.
+   Reserve the accent hot variant for the key action.
 5. **Hero** — `.beams` and `.hero-glow` for marketing heroes and considered
    empty/hero moments only. They are decorative, `aria-hidden`, static under
    reduced motion and never added to dense admin screens.
@@ -41,34 +43,38 @@ literals.
 
 | Token | Value | Object / use |
 | --- | --- | --- |
-| `bg` | `#050E11` | Ink, the canvas |
-| `surface` | `#0A171B` | Smoked glass, panel |
-| `surface2` | `#0E1D22` | Raised panel |
-| `surface3` | `#13262C` | Deep chrome / key base |
-| `line` | `rgba(255,249,237,.07)` | Cream hairline |
-| `line2` | `rgba(255,249,237,.13)` | Strong hairline |
-| `text` | `#FFF9ED` | Warm cream, primary text |
-| `muted` | `#93A6A8` | Secondary text |
-| `faint` | `#5F7376` | Tertiary labels |
-| `brand` | `#3FC0CB` | Teal ECG monitor trace |
-| `brandInk` | `#071216` | Teal-on-action text / ink |
-| `brandSoft` | `#0F2E33` | Quiet teal state |
-| `paper` | `#FFF9ED` | Printed booklet stock |
-| `paper2` | `#F8F2E6` | Paper option inset |
-| `ink` | `#071216` | Study-content text |
-| `marker` | `#F2B544` | Highlighter, at most once per screen |
-| `ok` / `okInk` | `#4ED6A6` / `#2E9E7E` | Correct / success only |
-| `bad` / `badInk` | `#FF8A8A` / `#A73822` | Errors and wrong answers only |
+| `bg` | `#F8F4EE` | Cream paper, the canvas |
+| `surface` | `#FFFFFF` | White sheet, panel |
+| `surface2` | `#F3EEE7` | Sunk surface / inset |
+| `surface3` | `#EADFD3` | Deep paper / key base |
+| `line` | `rgba(26,14,8,.08)` | Ink hairline |
+| `line2` | `rgba(26,14,8,.14)` | Strong hairline |
+| `text` | `#1A0E08` | Brown-black ink, primary text (17.3:1) |
+| `muted` | `#5C4A40` | Secondary text (7.6:1) |
+| `faint` | `#6B5A50` | Tertiary labels (6.0:1, 5.0:1 on `surface3`) |
+| `brand` | `#B8400C` | Burnt-orange accent, links, focus (5.1:1) |
+| `brandInk` | `#FFFFFF` | Text on accent fills |
+| `brandSoft` | `#FFECE0` | Quiet accent state |
+| `primary` / `onPrimary` | `#1A0E08` / `#F8F4EE` | Primary button |
+| `paper` | `#FFFCF7` | Printed booklet stock |
+| `paper2` | `#F3EEE7` | Paper option inset |
+| `ink` | `#1A0E08` | Study-content text |
+| `marker` | `#FFC9A3` | Peach highlighter, at most once per screen |
+| `ok` / `okInk` | `#1F7A3D` / `#1F6B37` | Correct / success only |
+| `bad` / `badInk` | `#B42318` / `#961E14` | Errors and wrong answers only |
 
-A screen gets **one accent**: teal is the active/focus/brand accent, not a
-rainbow of unrelated icon tiles. Amber is not an accent: the marker token may
+`#FF5B14` is the bright accent for large decorative marks only (logo trace,
+emblems); it is 2.8:1 on cream, so never use it for text.
+
+A screen gets **one accent**: burnt orange is the focus/link/brand accent and ink is the active/selected state, not a
+rainbow of unrelated icon tiles. The peach marker is not an accent: the marker token may
 appear no more than once on a page and is reserved for one key word or one
 highlight in a paper preview. No purple. No gradient text. Red stays reserved
 for errors and incorrect answers.
 
-Paper text uses `ink`; dark chrome uses `text`, `muted` and `faint`. Keep body
+Paper and chrome both use `text`, `muted` and `faint`. Keep body
 text contrast at or above 4.5:1 on canvas and panels, and display text at or
-above 3:1. Do not use muted or teal as body copy on cream paper unless the
+above 3:1. Do not use the bright `#FF5B14` for any copy, and check `brand` copy on `surface3` unless the
 contrast is checked for that exact pairing.
 
 ## Typography and number formatting
@@ -77,7 +83,7 @@ contrast is checked for that exact pairing.
   balances, prices and keycap titles. It is never used for body text, labels,
   buttons or forms. Tailwind sizes: `display-xl` 96/1.15, `display-l` 58/1.25,
   `display-m` 40/1.3 and `title` 28/1.3.
-- **Text/UI — Vazirmatn Variable**: body 15–16px with 1.8 line-height;
+- **Text/UI — Vazirmatn Variable**: body 16px with 1.85 line-height;
   labels 13px. Font files are self-hosted, Persian/Arabic and Latin subsets,
   with `font-display: swap`.
 - **Numbers**: use `src/lib/format.ts` for Persian digits, tabular figures,
@@ -99,8 +105,8 @@ contrast is checked for that exact pairing.
 
 ## Components and screen composition
 
-- `Button`: primary cream/ink, secondary glass/hairline, ghost and reserved
-  danger. All targets are at least 44px high with a visible teal focus ring.
+- `Button`: primary ink/cream, secondary white/hairline, ghost and reserved
+  danger. All targets are at least 44px high with a visible burnt-orange focus ring with a peach halo.
 - `Kbd` and `KeyTile`: actual keyboard hints and the 3D keycap feature surface.
 - `CommandPalette`: global Ctrl/⌘K; grouped suggestions, destinations and recent
   packs; keyboard arrows, Enter and Escape; dialog semantics and RTL.
@@ -116,7 +122,7 @@ contrast is checked for that exact pairing.
 The app is Persian RTL first. Directional icons must mirror where meaning
 requires it, while dates, emails, amounts and filenames preserve their intended
 reading direction. All interactive controls are keyboard reachable and have a
-teal focus indicator.
+burnt-orange focus indicator.
 
 ## Voice
 
@@ -130,6 +136,8 @@ results or testimonials.
 Never:
 
 - [ ] Put a raw hex literal in a `.tsx` file (linted).
+- [ ] Colour text with the bright `#FF5B14` / `--accent-bright`, or ship a text token under
+      4.5:1 on any surface (`src/test/palette_contrast.test.ts`).
 - [ ] Use `backdrop-blur-*`, `bg-gradient-*` or glow-shadow utilities directly
       in components. Use the named `.glass`, `.beams`, `.key` and `.hero-glow`
       CSS registers where appropriate (linted).

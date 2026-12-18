@@ -235,7 +235,7 @@ export function Icon({
   size?: number;
   className?: string;
   strokeWidth?: number;
-  /** Selected navigation/action state: teal tile with an ink stroke. */
+  /** Selected navigation/action state: accent tile with a white stroke. */
   active?: boolean;
 }) {
   const classes = className.split(/\\s+/).filter(Boolean);
@@ -261,7 +261,7 @@ export function Icon({
   );
 
   // Small inline glyphs inside answer markers and compact controls stay inline;
-  // feature and navigation icons get the standard ink/teal tile.
+  // feature and navigation icons get the standard paper/accent tile.
   if (size <= 14) {
     return (
       <svg

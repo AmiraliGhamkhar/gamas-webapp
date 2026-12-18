@@ -148,8 +148,8 @@ export function WebApp() {
                 <Route path="blog" element={<BlogIndex />} />
                 <Route path="blog/:slug" element={<BlogArticle />} />
                 {/* Public/local route remains available offline when server auth cannot restore. */}
-                <Route path="transcribe" element={<TinyAsrTranscribePage />} />
-                <Route path="transcribe/models" element={<TinyAsrModelsPage />} />
+                <Route path="transcribe" element={<div className="site-container page-section tool-page"><TinyAsrTranscribePage /></div>} />
+                <Route path="transcribe/models" element={<div className="site-container page-section tool-page"><TinyAsrModelsPage /></div>} />
                 <Route path="login" element={<LoginPage />} />
                 <Route path="register" element={<RegisterPage />} />
                 <Route path="recovery" element={<RecoveryPage />} />

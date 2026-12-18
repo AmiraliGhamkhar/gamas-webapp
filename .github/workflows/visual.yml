@@ -1,0 +1,47 @@
+name: Visual check
+
+# Screenshots the public site at three widths and fails on sideways scroll,
+# broken images, missing focus rings or page errors. Screenshots are uploaded
+# as an artifact so design changes can be reviewed in the PR.
+on:
+  pull_request:
+    paths:
+      - "web/**"
+      - ".github/workflows/visual.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: web
+        run: npm ci
+      - name: Production build
+        working-directory: web
+        run: npm run build
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: |
+          npm i --no-save playwright@1
+          npx playwright install --with-deps chromium
+      - name: Visual check
+        working-directory: web
+        run: node scripts/visual-check.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-shots
+          path: web/visual-shots/
+          retention-days: 14
