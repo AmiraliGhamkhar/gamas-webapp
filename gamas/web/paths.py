@@ -17,6 +17,10 @@ _V1_JOB_ACTION_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})/(cancel|retr
 _V1_JOB_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})$")
 _V1_PAYMENT_ITEM_RE = re.compile(r"^/api/v1/me/payments/(\d+)$")
 _V1_PAYMENT_ACTION_RE = re.compile(r"^/api/v1/me/payments/(\d+)/(cancel|verify)$")
+_V1_MEDIA_UPLOAD_OP_RE = re.compile(
+    r"^/api/v1/media/uploads/([A-Za-z0-9-]{1,64})/(chunks/\d{1,9}|commit|abandon)$"
+)
+_V1_MEDIA_JOB_RE = re.compile(r"^/api/v1/media/jobs/(\d{1,12})$")
 
 _API_PATHS = frozenset({
     "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/v1/me",
@@ -35,10 +39,12 @@ _API_PATHS = frozenset({
     "/api/v1/auth/password/recovery/verify", "/api/v1/auth/password/reset",
     "/api/v1/auth/password/change", "/api/v1/auth/verify/email",
     "/api/v1/auth/verify/email/resend",
+    "/api/v1/media/uploads", "/api/v1/media/transcribe", "/api/v1/media/info",
 })
 _API_PATH_PATTERNS = (
     _V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE, _V1_LIB_DL_RE, _V1_REVIEW_Q_RE,
     _V1_JOB_RE, _V1_JOB_ACTION_RE, _V1_PAYMENT_ITEM_RE, _V1_PAYMENT_ACTION_RE,
+    _V1_MEDIA_UPLOAD_OP_RE, _V1_MEDIA_JOB_RE,
 )
 
 

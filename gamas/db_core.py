@@ -97,6 +97,12 @@ APPLICATION_TABLES: frozenset[str] = frozenset(
         "reward_redemptions",
         # Transport-neutral durable job queue (migration 048).
         "jobs",
+        # Server-side media transcription workflow (migration 054): resumable
+        # uploads, provider attempts, retained audio and shared provider health.
+        "media_uploads",
+        "transcription_attempts",
+        "audio_assets",
+        "asr_provider_health",
     }
 )
 

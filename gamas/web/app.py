@@ -37,6 +37,7 @@ from .routes import (
     health,
     jobs,
     library,
+    media,
     payments,
     plans,
     review,
@@ -72,6 +73,8 @@ def build_app(deps: AppDependencies) -> Callable[[dict[str, Any], Callable], lis
     review.register(private_router, deps)
     explore.register(private_router, deps)
     rewards.register(private_router, deps)
+    # Server-side media transcription: resumable upload + job admission.
+    media.register(private_router, deps)
 
     def app(environ: dict[str, Any], start_response: Callable) -> Any:
         ctx = RequestContext.from_environ(environ)

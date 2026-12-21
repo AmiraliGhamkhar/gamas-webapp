@@ -113,6 +113,7 @@ from .settings.providers import (
     note_slot_credentials,
 )
 from .settings.auth import AuthSettings, _parse_admin_ids
+from .settings.asr import AsrSettings
 from .settings.learning import LearningSettings
 from .settings.limits import LimitSettings
 from .settings.llm import LLMSettings
@@ -520,6 +521,40 @@ class Settings(DomainViews, DomainFields):
     job_max_pending_per_user: int = 3
     job_max_payload_bytes: int = 65_536
     job_shutdown_grace_seconds: float = 30.0
+
+    # --- Server-side transcription (ASR) ----------------------------------
+    #: Private root for retained audio, outside the web root. Owner-scoped.
+    asr_media_dir: Path = field(default_factory=Path)
+    #: Selectable providers after enable + eligibility filtering.
+    asr_providers: tuple[str, ...] = ()
+    asr_provider_weights: dict[str, float] = field(default_factory=dict, compare=False)
+    tinyasr_enabled: bool = False
+    tinyasr_model_dir: Path = field(default_factory=Path)
+    tinyasr_threads: int = 2
+    tinyasr_batch_size: int = 1
+    tinyasr_max_duration_seconds: float = 1800.0
+    deepgram_enabled: bool = False
+    deepgram_api_key: str = ""
+    deepgram_base_url: str = "https://api.deepgram.com"
+    deepgram_model: str = "nova-2"
+    speechmatics_enabled: bool = False
+    speechmatics_api_key: str = ""
+    speechmatics_base_url: str = "https://asr.api.speechmatics.com/v2"
+    speechmatics_operating_point: str = "enhanced"
+    #: Master switch: external providers receive audio only when True AND the
+    #: per-request user consent record exists. TinyASR (local) never transfers.
+    asr_allow_external_transfer: bool = False
+    asr_consent_required: bool = True
+    asr_external_request_timeout: float = 1800.0
+    asr_ambiguous_outcome_timeout: float = 300.0
+    asr_retry_base_seconds: float = 30.0
+    asr_retry_max_seconds: float = 1800.0
+    asr_retry_max_attempts: int = 3
+    asr_chunk_size_bytes: int = 8 * 1024 * 1024
+    asr_min_free_bytes: int = 256 * 1024 * 1024
+    asr_max_concurrent_uploads: int = 2
+    asr_max_file_size_bytes: int = 500 * 1024 * 1024
+    asr_retained_audio_days: int = 0
     # ------------------------------------------------------------------ views
     @property
     def openrouter_configured(self) -> bool:
@@ -534,6 +569,19 @@ class Settings(DomainViews, DomainFields):
         """Whether at least one provider in the active order is usable."""
         return bool(note_routes(self))
 
+    @property
+    def asr_configured(self) -> bool:
+        """Whether at least one transcription provider is selected/enabled."""
+        return bool(self.asr_providers)
+
+    @property
+    def asr_external_configured(self) -> bool:
+        """Whether an external transfer is both enabled and consented to."""
+        return (
+            self.asr_allow_external_transfer
+            and any(p in ("deepgram", "speechmatics") for p in self.asr_providers)
+        )
+
     def tariff_values(self) -> dict[str, int]:
         """The resolved tariff mapping consumed by ``billing.plan_catalog``."""
         return dict(self.plan_values)
@@ -546,6 +594,7 @@ class Settings(DomainViews, DomainFields):
 #: entry) is still emitted at the same point and in the same order.
 DOMAIN_ORDER: tuple[str, ...] = (
     "auth",
+    "asr",
     "storage",
     "limits",
     "presentation",
@@ -601,6 +650,7 @@ def from_env(env_file: str | None = None) -> Settings:
     primitives = Primitives(WORKER_ENV)
     return settings_from_domains(
         auth=AuthSettings.from_env(primitives, primitives.mode),
+        asr=AsrSettings.from_env(primitives, primitives.mode),
         storage=StorageSettings.from_env(primitives, primitives.mode),
         limits=LimitSettings.from_env(primitives, primitives.mode),
         presentation=PresentationSettings.from_env(primitives, primitives.mode),

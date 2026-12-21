@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .asr import AsrSettings
 from .auth import AuthSettings
 from .learning import LearningSettings
 from .limits import LimitSettings
@@ -41,6 +42,7 @@ from .workers import WorkerSettings
 #: Every domain dataclass, keyed by the view attribute it is exposed under.
 DOMAINS: dict[str, type[Any]] = {
     "auth": AuthSettings,
+    "asr": AsrSettings,
     "storage": StorageSettings,
     "limits": LimitSettings,
     "presentation": PresentationSettings,
@@ -76,6 +78,11 @@ class DomainViews:
     def auth(self) -> AuthSettings:
         """Administrator allowlist."""
         return AuthSettings.from_settings(self, ALIASES.get("auth"))
+
+    @property
+    def asr(self) -> AsrSettings:
+        """Server-side transcription providers: policy, credentials and ceilings."""
+        return AsrSettings.from_settings(self, ALIASES.get("asr"))
 
     @property
     def storage(self) -> StorageSettings:

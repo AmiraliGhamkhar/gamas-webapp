@@ -191,6 +191,13 @@ def classify_job_exception(
             return True, "llm_transient", DEFAULT_TRANSIENT_ERROR_FA, _extract_retry_after(exc)
         return False, "llm_permanent", DEFAULT_TERMINAL_ERROR_FA, None
 
+    # ASR workflow errors carry their own safe, non-sensitive classification.
+    if exc_module == "gamas.asr.errors" or exc_module.startswith("gamas.asr"):
+        from .asr.errors import AsrError as _AsrError
+
+        if isinstance(exc, _AsrError):
+            return exc.transient, exc.error_code, exc.safe_message, None
+
     if exc_type_name in {"NoteQualityError", "StructuringError", "SectionGenerationError"}:
         return (
             False,
@@ -347,8 +354,9 @@ class JobHandlerRegistry:
         key = str(job_type or "").strip().lower()
         if not key:
             raise ValueError("job_type must be non-empty")
-        if key == "media_transcription":
-            raise ValueError("media_transcription handlers are prohibited; TinyASR runs on-device")
+        # media_transcription is now a first-class durable job type: the worker
+        # prepares audio and transcribes on the server before handing the
+        # transcript to the existing booklet pipeline (no forced user edit step).
         if key in self._specs and not replace:
             raise ValueError(f"job handler already registered for {key!r}")
         self._specs[key] = JobHandlerSpec(job_type=key, handler=handler, validator=validator)
