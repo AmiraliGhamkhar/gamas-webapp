@@ -25,6 +25,7 @@ from gamas.db_jobs import JobNotFoundError, JobQueueError, QueueCapacityError
 from gamas.http.wsgi import json_response
 from gamas.job_service import booklet_price_seconds
 from gamas.payment_gateway import PaymentGatewayError
+from gamas.asr.errors import AsrError, ConsentRequiredError, ProviderNotConfiguredError
 from gamas.web_auth import AuthError
 from gamas.web_rbac import RbacError
 
@@ -159,6 +160,15 @@ def _invalid_payload_400(exc: BaseException) -> Decision:
     return "400 Bad Request", {"error": "invalid payload"}
 
 
+def _asr_bad_request(exc: BaseException) -> Decision:
+    message = getattr(exc, "safe_message", None) or str(exc)
+    if isinstance(exc, ConsentRequiredError):
+        return "400 Bad Request", {"error": "consent_required", "detail": message}
+    if isinstance(exc, ProviderNotConfiguredError):
+        return "400 Bad Request", {"error": "provider_not_configured", "detail": message}
+    return "400 Bad Request", {"error": message}
+
+
 def _admin(exc: BaseException) -> Decision:
     err = cast("_AdminError", exc)
     return f"{err.status} {_STATUS_TEXT[err.status]}", {"error": err.code}
@@ -204,6 +214,11 @@ _TABLE: dict[str, tuple[Rule, ...]] = {
     "review.questions": (((ValueError,), _invalid_group_400),),
     "health.deep": (((Exception,), _health_down_503),),
     "explore.payload": (((TypeError, ValueError), _invalid_payload_400),),
+    "media.create": (((AsrError, ValueError), _asr_bad_request),),
+    "media.chunk": (((AsrError, ValueError), _asr_bad_request),),
+    "media.commit": (((AsrError, ValueError), _asr_bad_request),),
+    "media.abandon": (((AsrError, ValueError), _asr_bad_request),),
+    "media.transcribe": (((AsrError, ValueError), _asr_bad_request),),
 }
 
 

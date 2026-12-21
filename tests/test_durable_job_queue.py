@@ -51,6 +51,7 @@ from gamas.job_service import (
     JobSubmissionService,
     TextBookletProcessor,
     validate_job_payload,
+    validate_media_transcription_payload,
 )
 from gamas.job_worker import (
     DurableJobWorker,
@@ -210,32 +211,38 @@ class StateMachineAndValidationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(InvalidJobPayloadError):
                 validate_job_payload(unsupported, {"file_name": "input.bin"})
 
-    def test_media_transcription_handler_registration_is_rejected(self) -> None:
+    def test_media_transcription_handler_registration_is_allowed(self) -> None:
         async def handler(_ctx):
             return None
 
-        with self.assertRaisesRegex(ValueError, "media_transcription"):
-            JobHandlerRegistry().register("media_transcription", handler)
+        # media_transcription is now a first-class durable job type: the worker
+        # prepares audio and transcribes on the server before handing the
+        # transcript to the existing booklet pipeline (no forced user edit step).
+        registry = JobHandlerRegistry()
+        registry.register(
+            "media_transcription",
+            handler,
+            validator=validate_media_transcription_payload,
+        )
+        self.assertIn("media_transcription", registry.registered_types())
 
-    async def test_media_transcription_cannot_enter_durable_queue(self) -> None:
+    async def test_media_transcription_can_enter_durable_queue(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = Database(Path(tmp) / "q.db")
             await db.connect()
+            await db.ensure_user(1001)
             try:
-                with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
-                    await db.jobs.enqueue(
-                        user_id=1001,
-                        job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
-                        payload={"storage_path": "uploads/audio.wav"},
-                    )
-                with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
-                    await db.jobs.enqueue_with_submission(
-                        user_id=1001,
-                        job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
-                        submission_kind="audio",
-                        filename="audio.wav",
-                        payload={"storage_path": "uploads/audio.wav"},
-                    )
+                valid = {"upload_id": "upl_1", "media_type": "audio"}
+                res = await db.jobs.enqueue_with_submission(
+                    user_id=1001,
+                    job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
+                    submission_kind="media_transcription",
+                    filename="audio.wav",
+                    payload=valid,
+                )
+                self.assertEqual(res.job.job_type, JOB_TYPE_MEDIA_TRANSCRIPTION)
+                self.assertEqual(res.job.payload["upload_id"], "upl_1")
+                self.assertIsNotNone(res.job.submission_id)
             finally:
                 await db.close()
 
@@ -1271,17 +1278,20 @@ class DurableJobRepositoryAndWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.db.jobs.get(res.job.job_id))
         self.assertIsNotNone(await self.db.jobs.get(recent.job.job_id))
 
-    async def test_expired_lease_recovery_does_not_admit_media_transcription(self) -> None:
-        with self.assertRaisesRegex(InvalidJobPayloadError, "media_transcription"):
-            await self.db.jobs.enqueue_with_submission(
-                user_id=1001,
-                job_type="media_transcription",
-                submission_kind="audio",
-                filename="partial.mp3",
-                payload={"file_name": "partial.mp3", "storage_path": "uploads/partial.mp3"},
-                max_attempts=1,
-            )
-        self.assertEqual(await self.db.jobs.list_for_user(1001), [])
+    async def test_expired_lease_recovery_admits_media_transcription(self) -> None:
+        res = await self.db.jobs.enqueue_with_submission(
+            user_id=1001,
+            job_type="media_transcription",
+            submission_kind="media_transcription",
+            filename="partial.mp3",
+            payload={"upload_id": "upl_r", "media_type": "audio"},
+            max_attempts=1,
+        )
+        self.assertEqual(res.job.job_type, "media_transcription")
+        self.assertIsNotNone(res.job.submission_id)
+        # The durable queue lists and recovers it like any other supported type.
+        queued = await self.db.jobs.list_for_user(1001)
+        self.assertEqual([j.job_type for j in queued], ["media_transcription"])
 
     async def test_transaction_retries_transient_begin_immediate_lock(self) -> None:
         original_execute = self.db.db.execute

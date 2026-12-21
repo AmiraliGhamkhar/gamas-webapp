@@ -53,7 +53,9 @@ JOB_TYPE_DOCUMENT_BOOKLET = "document_booklet"
 
 # All input modalities are normalized to approved transcript text before queue
 # admission. The durable queue has one executable job type and no media handlers.
-ALL_JOB_TYPES: frozenset[str] = frozenset({JOB_TYPE_TEXT_BOOKLET})
+ALL_JOB_TYPES: frozenset[str] = frozenset(
+    {JOB_TYPE_TEXT_BOOKLET, JOB_TYPE_MEDIA_TRANSCRIPTION}
+)
 
 VALID_OUTPUT_FORMATS: frozenset[str] = frozenset({"pdf", "docx", "md", "html", "txt"})
 VALID_MEDIA_TYPES: frozenset[str] = frozenset({"audio", "video", "voice", "document"})
@@ -264,6 +266,79 @@ def validate_text_booklet_payload(
     return out
 
 
+def validate_media_transcription_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Normalize and validate a ``media_transcription`` job payload.
+
+    The transcript text is NOT in the payload — the worker produces it from the
+    user's uploaded media. The payload carries only the durable references and
+    server-trusted metadata the worker needs. Pricing is decided server-side.
+    """
+    if not isinstance(payload, dict):
+        raise InvalidJobPayloadError("payload must be a JSON object")
+    upload_id = payload.get("upload_id")
+    if not isinstance(upload_id, str) or not upload_id.strip():
+        raise InvalidJobPayloadError("upload_id is required")
+    out: dict[str, Any] = {"upload_id": upload_id.strip()}
+    media_type = str(payload.get("media_type") or "audio").strip().lower()
+    if media_type not in {"audio", "video"}:
+        raise InvalidJobPayloadError("media_type must be 'audio' or 'video'")
+    out["media_type"] = media_type
+    out["title"] = _clean_optional_str(
+        payload.get("title"), field_name="title", max_len=MAX_TITLE_CHARS
+    )
+    out["file_name"] = _clean_filename(
+        payload.get("file_name") or (out["title"] or "media_transcript.txt"),
+        required=False,
+    )
+    out["language"] = _clean_optional_str(
+        payload.get("language"), field_name="language", max_len=16, default="fa"
+    ) or "fa"
+    if out["language"] not in {"fa", "fa-IR", "en"}:
+        raise InvalidJobPayloadError("media transcription currently supports fa/en only")
+    out["note_mode"] = _clean_optional_str(
+        payload.get("note_mode"), field_name="note_mode", max_len=32, default=""
+    )
+    if out["note_mode"] not in {"", "full"}:
+        raise InvalidJobPayloadError("only full booklet generation is supported")
+    out["output_formats"] = _clean_output_formats(payload.get("output_formats"))
+    if set(out["output_formats"]) - {"pdf", "docx"}:
+        raise InvalidJobPayloadError("media booklet exports support PDF and DOCX only")
+    if payload.get("duration_seconds") is not None:
+        out["duration_seconds"] = _clean_non_negative_int(
+            payload.get("duration_seconds"), field_name="duration_seconds", maximum=86400
+        )
+    if payload.get("file_size") is not None:
+        out["file_size"] = _clean_non_negative_int(
+            payload.get("file_size"), field_name="file_size", maximum=2 * 1024**3
+        )
+    # Consent is recorded at the submission; the payload mirrors it for the
+    # worker but the worker re-reads the authoritative submission row.
+    consent_external = bool(payload.get("consent_external"))
+    out["consent_external"] = consent_external
+    providers = payload.get("consent_providers")
+    if isinstance(providers, list):
+        cleaned = [
+            str(p).strip().lower()
+            for p in providers
+            if isinstance(p, str) and str(p).strip()
+        ]
+        out["consent_providers"] = cleaned[:8]
+    elif consent_external:
+        out["consent_providers"] = ["deepgram", "speechmatics"]
+    else:
+        out["consent_providers"] = []
+    if payload.get("delete_original") is not None:
+        out["delete_original"] = bool(payload.get("delete_original"))
+    preferred = payload.get("preferred_provider")
+    if isinstance(preferred, str) and preferred.strip():
+        out["preferred_provider"] = preferred.strip().lower()
+    if payload.get("external_ref") is not None:
+        out["external_ref"] = _clean_plain_ref(
+            payload.get("external_ref"), field_name="external_ref"
+        )
+    return out
+
+
 def validate_presentation_booklet_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Normalize and validate a ``presentation_booklet`` job payload."""
     if not isinstance(payload, dict):
@@ -371,16 +446,13 @@ def validate_document_booklet_payload(payload: dict[str, Any]) -> dict[str, Any]
 
 PAYLOAD_VALIDATORS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     JOB_TYPE_TEXT_BOOKLET: validate_text_booklet_payload,
+    JOB_TYPE_MEDIA_TRANSCRIPTION: validate_media_transcription_payload,
 }
 
 
 def validate_job_payload(job_type: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize *payload* for a built-in ``job_type``."""
     key = str(job_type or "").strip().lower()
-    if key == JOB_TYPE_MEDIA_TRANSCRIPTION:
-        raise InvalidJobPayloadError(
-            "media_transcription jobs are prohibited; use local TinyASR"
-        )
     validator = PAYLOAD_VALIDATORS.get(key)
     if validator is None:
         raise InvalidJobPayloadError(f"unsupported durable job type: {key or 'empty'}")
@@ -664,6 +736,22 @@ def register_default_handlers(
         validator=validate_text_booklet_payload,
         replace=replace,
     )
+    # The media transcription handler depends on the ASR package, which imports
+    # provider adapters that must not be loaded at module import time in
+    # transports that never use them. Register it lazily to avoid a hard import
+    # edge at every worker/route startup.
+    from .asr.jobs import MediaTranscriptionProcessor
+
+    registry.register(
+        JOB_TYPE_MEDIA_TRANSCRIPTION,
+        MediaTranscriptionProcessor(
+            settings,
+            http_session,
+            storage_root=storage_root,
+        ),
+        validator=validate_media_transcription_payload,
+        replace=replace,
+    )
 
 
 def _write_private_text(directory: Path, job_id: str, text: str) -> Path:
@@ -775,10 +863,6 @@ class JobSubmissionService:
         job types that are billed by their own worker.
         """
         clean_source = normalize_source(source)
-        if str(job_type or "").strip().lower() == JOB_TYPE_MEDIA_TRANSCRIPTION:
-            raise InvalidJobPayloadError(
-                "media_transcription jobs are prohibited; submit approved transcript text only"
-            )
         if check_banned and await self._db.is_banned(user_id):
             METRICS.record_job_rejected()
             raise UserBannedError(user_id)

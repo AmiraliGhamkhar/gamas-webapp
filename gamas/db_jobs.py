@@ -60,9 +60,10 @@ ACTIVE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "running", "retry
 CLAIMABLE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "retry_wait"})
 TERMINAL_DURABLE_STATUSES: frozenset[str] = frozenset({"completed", "failed", "cancelled"})
 VALID_JOB_SOURCES: frozenset[str] = frozenset({"web", "system"})
-# The durable queue executes booklet generation only. Presentation and document
+# The durable queue executes booklet generation, and server-side media
+# transcription that feeds the same booklet pipeline. Presentation and document
 # inputs are extracted/normalized before admission and enter as approved text.
-SUPPORTED_JOB_TYPES: frozenset[str] = frozenset({"text_booklet"})
+SUPPORTED_JOB_TYPES: frozenset[str] = frozenset({"text_booklet", "media_transcription"})
 
 VALID_JOB_TRANSITIONS: dict[str, frozenset[str]] = {
     "queued": frozenset({"running", "cancelled"}),
