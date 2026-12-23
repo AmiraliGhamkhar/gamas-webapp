@@ -45,8 +45,10 @@ Browser-local TinyASR needs no server configuration. Server transcription
 (`/app/media`) is off until configured:
 
 1. `pip install -r requirements.txt` (includes `wasmtime`).
-2. `python scripts/fetch_tinyasr_assets.py` to put the pinned runtime and
-   models in `TINYASR_MODEL_DIR` (default `data/tinyasr_models`).
+2. `python scripts/fetch_tinyasr_assets.py --out data/tinyasr_models` to put the
+   pinned runtime and models in `TINYASR_MODEL_DIR` (use that path instead if you
+   set it). Without `--out` the script writes the browser copy, which the server
+   does not read.
 3. Set `TINYASR_ENABLED=true`.
 4. Optional fallback: `DEEPGRAM_ENABLED`/`DEEPGRAM_API_KEY` or the
    `SPEECHMATICS_*` equivalents, plus `ASR_ALLOW_EXTERNAL_TRANSFER=true`.
