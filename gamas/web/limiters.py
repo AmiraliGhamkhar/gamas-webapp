@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 import sqlite3
 import threading
 import time
@@ -152,14 +153,28 @@ class SharedWindowStore:
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute(f"PRAGMA max_page_count={self._max_pages}")
             if not self._ready:
-                conn.execute("PRAGMA journal_mode=WAL")
-                for statement in _SCHEMA:
-                    conn.execute(statement)
-                self._ready = True
+                self._initialise(conn)
         except BaseException:
             conn.close()
             raise
         return conn
+
+    def _initialise(self, conn: sqlite3.Connection) -> None:
+        # SQLite can refuse the switch to WAL at once, without consulting the
+        # busy timeout, when several processes create the file together.
+        deadline = time.monotonic() + self._busy_timeout
+        while True:
+            try:
+                conn.execute("PRAGMA journal_mode=WAL")
+                for statement in _SCHEMA:
+                    conn.execute(statement)
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(random.uniform(0.002, 0.01))
+            else:
+                self._ready = True
+                return
 
     def hit(self, bucket: str, key: str, limit: int, window: float) -> bool:
         """Atomically count and record one hit; ``False`` when over budget.

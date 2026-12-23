@@ -146,6 +146,26 @@ def test_separate_processes_cannot_each_spend_the_budget(tmp: Path) -> None:
     assert sum(admitted) == 30
 
 
+def test_setup_is_retried_while_another_process_holds_the_file(tmp: Path) -> None:
+    """The WAL switch can fail at once when processes create the store together."""
+    real_connect = sqlite3.connect
+    refusals = [3]
+
+    class Refusing(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "PRAGMA journal_mode=WAL" and refusals[0]:
+                refusals[0] -= 1
+                raise sqlite3.OperationalError("database is locked")
+            return super().execute(sql, *args)
+
+    def connect(*args, **kwargs):
+        return real_connect(*args, factory=Refusing, **kwargs)
+
+    with mock.patch("gamas.web.limiters.sqlite3.connect", side_effect=connect):
+        assert SharedWindowStore(tmp / "r.db").hit("b", "ip", 1, 60)
+    assert refusals == [0]
+
+
 def test_expired_rows_are_deleted_and_the_budget_returns(tmp: Path) -> None:
     clock = Clock()
     limiter = _shared(tmp / "r.db", clock=clock)
