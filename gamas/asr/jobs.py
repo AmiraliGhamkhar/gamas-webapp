@@ -25,7 +25,12 @@ from .health import ProviderHealthStore
 from .local import LocalSlot, local_available, tinyasr_inference
 from .models import Transcript
 from .prep import prepare_audio
-from .routing import EXTERNAL_PROVIDERS, choose_provider, eligible_providers
+from .routing import (
+    EXTERNAL_PROVIDERS,
+    ProviderCandidate,
+    choose_provider,
+    eligible_providers,
+)
 from .storage import MediaStorage, _require_inside
 
 _SLOT_POLL_SECONDS = 2.0
@@ -102,6 +107,33 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
             prepared.unlink(missing_ok=True)
 
     # -- provider policy -------------------------------------------------
+    async def _external_candidates(
+        self,
+        ctx: JobContext,
+        health: ProviderHealthStore,
+        *,
+        language: str,
+        file_size: int,
+        duration: float,
+    ) -> list[ProviderCandidate]:
+        """Healthy external providers that may receive this recording.
+
+        None at all unless the user consented to sending it off this host.
+        """
+        if ctx.payload.get("external_consent") is not True:
+            return []
+        settings = self._settings
+        unavailable = [
+            name for name in settings.asr_providers
+            if name in EXTERNAL_PROVIDERS and not await health.is_available(name)
+        ]
+        candidates = eligible_providers(
+            settings, language=language, media_type="audio", file_size=file_size,
+            duration_seconds=duration, external_transfer_authorized=True,
+            unavailable=unavailable,
+        )
+        return [c for c in candidates if c.name in EXTERNAL_PROVIDERS]
+
     async def _transcribe(
         self,
         ctx: JobContext,
@@ -117,20 +149,9 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
         settings = self._settings
         health = ProviderHealthStore(repo)
         local = local_available(settings) and duration <= settings.tinyasr_max_duration_seconds
-        external = []
-        if ctx.payload.get("external_consent") is True:
-            unavailable = [
-                name for name in settings.asr_providers
-                if name in EXTERNAL_PROVIDERS and not await health.is_available(name)
-            ]
-            external = [
-                candidate for candidate in eligible_providers(
-                    settings, language=language, media_type="audio", file_size=file_size,
-                    duration_seconds=duration, external_transfer_authorized=True,
-                    unavailable=unavailable,
-                )
-                if candidate.name in EXTERNAL_PROVIDERS
-            ]
+        external = await self._external_candidates(
+            ctx, health, language=language, file_size=file_size, duration=duration
+        )
         if not local and not external:
             raise ProviderNotConfiguredError(
                 safe_message="سرویس تبدیل گفتار به متن اکنون در دسترس نیست.",
