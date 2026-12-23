@@ -203,10 +203,15 @@ def _register(ctx: RequestContext, deps: AppDependencies, start_response: Callab
 
 def _login(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:
     body = ctx.body
+    email, password = body.get("email"), body.get("password")
+    # Hash outside ``run_db``: inside it, scrypt stalls the database for every
+    # other request in the process.
+    stored = deps.run_db(lambda db: web_auth.password_hash_to_check(db, email))
+    precheck = web_auth.precheck_password(password, stored) if stored else None
     try:
         user = deps.run_db(
             lambda db: web_auth.authenticate_password(
-                db, email=body.get("email"), password=body.get("password")
+                db, email=email, password=password, precheck=precheck
             )
         )
     except web_auth.AuthError as exc:
@@ -414,7 +419,7 @@ def _auth_routes(
     # before any hashing or delivery work so a noisy client cannot make the
     # process expensive; the durable per-account limits still apply below.
     limiter = deps.otp_limiter if sub in _OTP_ROUTES else deps.credential_limiter
-    if not limiter.allow(ctx.client_ip):
+    if not limiter.allow(deps.client_ip(ctx.environ)):
         return json_response(
             start_response,
             "429 Too Many Requests",

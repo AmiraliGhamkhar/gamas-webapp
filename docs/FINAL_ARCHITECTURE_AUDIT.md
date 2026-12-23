@@ -1,5 +1,10 @@
 # Final architecture synchronization audit
 
+> **Historical snapshot (2026-12-09). Not current.** The blockers below (legacy
+> speech-credential preflight failure, failing queue tests, "54 migrations") no
+> longer describe the tree. `gamas/asr/` still exists but is unreachable. See
+> [Architecture](../ARCHITECTURE.md#media-privacy-and-retention).
+
 **Audit date:** 2026-12-09 (UTC)  
 **Scope:** current repository checkout and its current working tree. This is an automated repository audit, not a production deployment certification.  
 **Branch:** `arena/8b799247-gamas-webapp` (active)

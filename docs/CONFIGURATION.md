@@ -41,9 +41,11 @@ domain or to two.
 - **Text-generation provider credentials, model overrides, route order, quotas
   and fallback behavior:** [Providers](PROVIDERS.md). These LLM routes generate
   booklet content; they are not speech recognizers.
-- **Audio preparation for presentation audio:** [`.env.example`](../.env.example)
-  (`AUDIO_PREPROCESS`, `AUDIO_STEREO`). TinyASR in the browser is the only
-  supported speech recognizer; source media is not submitted to the backend.
+- **Speech recognition:** TinyASR in the browser only; source media is not
+  submitted to the backend. Its asset locations are the build-time
+  `VITE_TINYASR_*` variables. The `ASR_*`, `DEEPGRAM_*`, `SPEECHMATICS_*`,
+  server `TINYASR_*`, `AUDIO_PREPROCESS` and `AUDIO_STEREO` variables are still
+  parsed but no web or queue path uses them.
 - **Plan prices, durations and billing behavior:** [Billing](BILLING.md#the-unit-and-standard-catalog).
   `PLAN_*` overrides are described by the plan catalog in code and reflected in
   `.env.example`.

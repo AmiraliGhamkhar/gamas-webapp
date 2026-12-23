@@ -81,6 +81,10 @@ const TinyAsrModelsPage = lazy(() =>
   })),
 );
 
+const MediaPage = lazy(() =>
+  import("../features/media/MediaPage").then((m) => ({ default: m.MediaPage })),
+);
+
 const AdminLayout = lazy(() =>
   import("../pages/admin/AdminLayout").then((m) => ({ default: m.AdminLayout })),
 );
@@ -168,6 +172,7 @@ export function WebApp() {
                 <Route path="library" element={<LibraryPage />} />
                 <Route path="review" element={<ReviewPage />} />
                 <Route path="explore" element={<ExplorePage />} />
+                <Route path="media" element={<MediaPage />} />
                 <Route path="tinyasr" element={<TinyAsrTranscribePage />} />
                 <Route path="tinyasr-models" element={<TinyAsrModelsPage />} />
                 <Route path="wallet" element={<WalletPage />} />

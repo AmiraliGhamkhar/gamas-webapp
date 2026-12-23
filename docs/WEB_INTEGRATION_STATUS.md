@@ -1,5 +1,7 @@
 # Standalone web integration status
 
+> Describes the browser-local path only. Server transcription at `/app/media` was added later; see [data flows](../ARCHITECTURE.md#media-privacy-and-retention).
+
 The React/Vite frontend and the Python WSGI API form an independent web application. `API_CONTRACT.md` describes the same-origin routes. Private API requests authenticate only through opaque web-session cookies and CSRF-protected mutations. There is no Telegram WebApp SDK, `initData` header, bot runtime or Telegram-backed login path.
 
 ## Connected features

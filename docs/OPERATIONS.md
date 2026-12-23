@@ -8,6 +8,7 @@ Gamas has two separately supervised processes: the WSGI website/API and the stan
 - Check worker liveness through the process supervisor and the admin job dashboard. Monitor retries, expired leases, safe failure codes and queue capacity.
 - Run `python scripts/cpanel_preflight.py --offline` after runtime/configuration changes. Omit `--offline` when you also want configured-provider reachability checks.
 - Back up the SQLite database and private artifact/input/receipt directories as a consistent set. Verify restoration against an isolated copy.
+- Schedule `python -m gamas.job_worker --maintenance` (or `python scripts/gamas_maintenance.py`). Retention (old job rows and inputs after 90 days, receipts, and the `*_RETENTION_DAYS` settings) runs only then.
 - Keep database, `.env`, job inputs, payment receipts and private artifacts outside web document roots, with owner-only permissions where supported.
 
 ## Worker lifecycle
@@ -19,7 +20,7 @@ The worker is responsible for durable queue leases/heartbeats, retries, cancella
 ## Provider and privacy operations
 
 - Configure supported LLM routes (Gemini, AvalAI, OpenRouter), payment processing and OTP delivery explicitly. Keep API credentials in the private environment file or secret manager.
-- The browser TinyASR workflow is client-side. Do not accept raw audio/video in a server-side transcription queue or upload raw media for STT.
+- The browser TinyASR workflow is client-side; `/app/media` uploads audio/video to the server. Uploaded media is not expired automatically, so monitor `ASR_MEDIA_DIR` ([data flows](../ARCHITECTURE.md#media-privacy-and-retention)). Submitted text reaches the LLM provider.
 - Historical user identity mappings, payments, ledger entries, referrals and artifacts are business records. Preserve them during schema and deployment migrations; avoid direct ID rewrites.
 - Keep receipts and private artifact storage backed up with the database. Payment receipt paths are internal metadata and must never be emitted to public clients.
 

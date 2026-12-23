@@ -14,6 +14,7 @@ See [Architecture](../ARCHITECTURE.md) for runtime boundaries and data flow. Thi
 | Rendering and office | `document/`, `docx_export`, `notes_pdf`, `notes_typst`, `pdf_export`, `office`, `office_ai`, `office_notes` |
 | Quiz, review and Explore | `learning`, `learning_html`, `review_sheet`, `review_sheet_html`, `explore_*`, `rewards` |
 | Persistence | `db` facade, `db_core`, `db_*` repositories, versioned migrations |
+| Dormant server ASR (unreachable) | `asr/`, `settings/asr.py` |
 | Browser app | `web/` (React, TypeScript, Vite, browser TinyASR) |
 
 There is no Telegram client, bot composition root, Telegram event router, session manager, intake/delivery worker, Telegram auth module or watchdog. The durable server queue is for booklet generation and directly required operations only.

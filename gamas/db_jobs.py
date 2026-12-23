@@ -60,10 +60,15 @@ ACTIVE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "running", "retry
 CLAIMABLE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "retry_wait"})
 TERMINAL_DURABLE_STATUSES: frozenset[str] = frozenset({"completed", "failed", "cancelled"})
 VALID_JOB_SOURCES: frozenset[str] = frozenset({"web", "system"})
-# The durable queue executes booklet generation, and server-side media
-# transcription that feeds the same booklet pipeline. Presentation and document
-# inputs are extracted/normalized before admission and enter as approved text.
-SUPPORTED_JOB_TYPES: frozenset[str] = frozenset({"text_booklet", "media_transcription"})
+# The authoritative durable-job contract: booklets from approved text, and from
+# uploaded audio/video transcribed on the server. Documents are extracted before
+# admission. Adding a type requires a payload validator, a worker handler
+# (``job_service``) and a forward migration updating the ``jobs`` triggers.
+JOB_TYPE_TEXT_BOOKLET = "text_booklet"
+JOB_TYPE_MEDIA_TRANSCRIPTION = "media_transcription"
+SUPPORTED_JOB_TYPES: frozenset[str] = frozenset(
+    {JOB_TYPE_TEXT_BOOKLET, JOB_TYPE_MEDIA_TRANSCRIPTION}
+)
 
 VALID_JOB_TRANSITIONS: dict[str, frozenset[str]] = {
     "queued": frozenset({"running", "cancelled"}),
@@ -182,6 +187,14 @@ class InvalidJobTransitionError(JobQueueError):
 
 class InvalidJobPayloadError(JobQueueError, ValueError):
     """Raised when a job payload fails schema, type, JSON, or size validation."""
+
+
+class UnsupportedJobTypeError(InvalidJobPayloadError):
+    """Raised before any SQL runs for a type outside ``SUPPORTED_JOB_TYPES``."""
+
+    def __init__(self, job_type: str) -> None:
+        self.job_type = job_type
+        super().__init__(f"unsupported durable job type: {job_type or 'empty'}")
 
 
 class JobNotFoundError(JobQueueError):
@@ -621,7 +634,7 @@ class JobRepository:
         uid = _validate_user_id(user_id)
         jtype = str(job_type or "").strip().lower()
         if jtype not in SUPPORTED_JOB_TYPES:
-            raise InvalidJobPayloadError(f"unsupported durable job type: {jtype or 'empty'}")
+            raise UnsupportedJobTypeError(jtype)
         if not _JOB_TYPE_RE.fullmatch(jtype):
             raise InvalidJobPayloadError(f"invalid job_type: {job_type!r}")
         src = str(source or "web").strip().lower()
@@ -764,7 +777,7 @@ class JobRepository:
         uid = _validate_user_id(user_id)
         jtype = str(job_type or "").strip().lower()
         if jtype not in SUPPORTED_JOB_TYPES:
-            raise InvalidJobPayloadError(f"unsupported durable job type: {jtype or 'empty'}")
+            raise UnsupportedJobTypeError(jtype)
         if not _JOB_TYPE_RE.fullmatch(jtype):
             raise InvalidJobPayloadError(f"invalid job_type: {job_type!r}")
         src = str(source or "web").strip().lower()
@@ -1714,6 +1727,36 @@ class JobRepository:
                     record = _row_to_record(refreshed[0])
         logger.info("durable_job_cancelled job_id=%s prev=%s reason=%s", record.job_id, cur_status, code)
         return record
+
+    async def cancel_unsupported(self) -> list[JobRecord]:
+        """Cancel waiting jobs no handler can run, releasing their reservations.
+
+        Rows admitted under an older contract are never claimed, so without this
+        they would stay queued with credit locked. Each cancellation is the
+        normal single-transaction one. Running jobs are picked up after lease
+        recovery returns them to ``retry_wait``.
+        """
+        types = sorted(SUPPORTED_JOB_TYPES)
+        rows = await _rows(
+            self._core.read_db,
+            "SELECT job_id FROM jobs WHERE status IN ('queued', 'retry_wait') "
+            f"AND job_type NOT IN ({','.join('?' for _ in types)})",
+            tuple(types),
+        )
+        cancelled: list[JobRecord] = []
+        for row in rows:
+            try:
+                cancelled.append(
+                    await self.cancel(
+                        row["job_id"],
+                        reason_code="unsupported_job_type",
+                        safe_error_message="نوع پردازش درخواستی پشتیبانی نمی‌شود.",
+                        close_submission=True,
+                    )
+                )
+            except JobQueueError:
+                continue  # another worker retired or removed it first
+        return cancelled
 
     # ----------------------------------------------- expired lease recovery
     async def recover_expired_leases(

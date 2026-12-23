@@ -41,9 +41,11 @@ syncs do not deactivate unrelated plans.
 
 ## Web booklet charges
 
-Speech recognition is browser-local TinyASR and has no server transcription
-charge. A user-approved transcript is submitted as text to the durable booklet
-queue. The server determines the booklet tariff and reserves credits atomically
+Browser-local recognition is free. A server audio/video job
+(`media_transcription`) reserves the same flat booklet tariff at admission;
+there is no separate or duration-based transcription charge, including when the
+external fallback is used. A user-approved transcript is submitted as text to
+the durable booklet queue. The server determines the booklet tariff and reserves credits atomically
 with admission; settlement/release follows the durable job lifecycle. The
 current default flat booklet reservation is 600 seconds (`booklet_price_seconds`)
 and is not client-controlled. Failed admission does not create a charge; job

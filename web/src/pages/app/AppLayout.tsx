@@ -14,6 +14,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/app/library", label: "کتابخانه", icon: "library" },
   { to: "/app/review", label: "مرور", icon: "review" },
   { to: "/app/explore", label: "اکسپلور", icon: "explore" },
+  { to: "/app/media", label: "صوت به جزوه", icon: "audio" },
   { to: "/app/tinyasr", label: "گفتار محلی", icon: "audio" },
   { to: "/app/wallet", label: "کیف پول", icon: "wallet" },
   { to: "/app/rewards", label: "جوایز", icon: "gift" },
@@ -28,8 +29,8 @@ const AI_ITEM: { to: string; label: string; icon: IconName; end?: boolean } = {
   icon: "spark",
 };
 
-const STUDY_NAV = [...NAV.slice(0, 5), AI_ITEM];
-const ACCOUNT_NAV = NAV.slice(5);
+const STUDY_NAV = [...NAV.slice(0, 6), AI_ITEM];
+const ACCOUNT_NAV = NAV.slice(6);
 const ALL_ITEMS = [...NAV, AI_ITEM];
 
 /** Mobile pill, left to right: account, home, wallet, free-credit referrals. */

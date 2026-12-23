@@ -9,7 +9,8 @@ The package owns:
 * :mod:`gamas.asr.routing` - whole-job provider selection (weights/eligibility).
 * :mod:`gamas.asr.adapters` - provider adapters (TinyASR/Deepgram/Speechmatics).
 * :mod:`gamas.asr.db` - durable rows for uploads, attempts, audio assets, health.
-* :mod:`gamas.asr.service` - orchestration, retries and fallback.
+* :mod:`gamas.asr.service` - resumable upload lifecycle and admission.
+* :mod:`gamas.asr.local` / :mod:`gamas.asr.tinyasr_runner` - the local model.
 * :mod:`gamas.asr.jobs` - the durable ``media_transcription`` job handler.
 
 Provider secrets live only in :mod:`gamas.settings` and are never logged,

@@ -232,19 +232,21 @@ it("cancels a stalled response reader and keeps only a resumable partial", async
   expect(await repo.getBytes(t.key)).toBeNull();
 });
 
-it("revokes microphone worklet URLs and stops tracks even when module loading fails", async () => {
-  const stop = vi.fn(), close = vi.fn().mockResolvedValue(undefined), revoke = vi.fn();
+it("loads the worklet from a same-origin file and stops tracks even when loading fails", async () => {
+  const stop = vi.fn(), close = vi.fn().mockResolvedValue(undefined);
+  const addModule = vi.fn().mockRejectedValue(new Error("worklet unavailable"));
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } });
-  vi.stubGlobal("URL", { createObjectURL: () => "blob:worklet", revokeObjectURL: revoke });
   vi.stubGlobal("AudioWorkletNode", class {});
   vi.stubGlobal("AudioContext", class {
     close = close;
-    audioWorklet = { addModule: async () => { throw new Error("worklet unavailable"); } };
+    audioWorklet = { addModule };
   });
   await expect(openMicrophone(() => {})).rejects.toThrow("worklet unavailable");
   expect(stop).toHaveBeenCalledTimes(1);
   expect(close).toHaveBeenCalledTimes(1);
-  expect(revoke).toHaveBeenCalledWith("blob:worklet");
+  // script-src 'self' blocks blob:/data: worklets, so the URL must be neither.
+  expect(addModule.mock.calls[0][0]).toMatch(/resampler\.worklet/);
+  expect(addModule.mock.calls[0][0]).not.toMatch(/^(blob|data):/);
 });
 
 it("automatically releases microphone tracks at the one-hour limit", async () => {

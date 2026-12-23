@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Sequence
 
 from ..config import Settings
 from .errors import ProviderIneligibleError
@@ -28,7 +28,7 @@ from .errors import ProviderIneligibleError
 #: is widely supported by the cloud providers. We deliberately do NOT claim
 #: support for languages we have not verified.
 SUPPORTED_LANGUAGES: dict[str, set[str]] = {
-    "tinyasr": {"fa"},
+    "tinyasr": {"fa", "en"},
     "deepgram": {"fa", "en"},
     "speechmatics": {"fa", "en"},
 }

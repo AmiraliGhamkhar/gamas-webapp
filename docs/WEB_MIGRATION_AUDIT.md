@@ -1,5 +1,7 @@
 # Standalone web migration audit — current state
 
+> Describes the browser-local path only. Server transcription at `/app/media` was added later; see [data flows](../ARCHITECTURE.md#media-privacy-and-retention).
+
 This document supersedes the pre-migration inventory below in Git history. It
 records the current repository-level architecture and known deployment boundary;
 it is not a production smoke-test report. Code and the current API/deployment
@@ -40,9 +42,8 @@ uses same-origin `/api/v1/*` routes. See [API contract](../API_CONTRACT.md),
 TinyASR runtime/model storage and inference are browser-local. The web booklet
 queue accepts only the explicitly reviewed transcript and allowlisted settings;
 it does not accept raw audio/video for transcription. Remote LLM, OTP and
-payment services are separate configured integrations. Any active server-side
-speech-provider code for presentation/narration use is distinct from TinyASR
-and is not a server fallback for browser transcription.
+payment services are separate configured integrations. The server-side ASR code
+in `gamas/asr/` is dormant: nothing calls it.
 
 ## Runtime and deployment inventory
 

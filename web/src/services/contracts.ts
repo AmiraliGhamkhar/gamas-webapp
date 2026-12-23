@@ -718,3 +718,22 @@ export interface CreateBookletRequest {
 export interface JobResponse { job: BookletJob }
 export interface JobAdmissionResponse extends JobResponse { deduplicated: boolean; price_seconds: number }
 export interface JobListResponse { jobs: BookletJob[]; limit: number; offset: number }
+
+export interface MediaInfo {
+  available: boolean;
+  local_available: boolean;
+  external_available: boolean;
+  max_file_size_bytes: number;
+  max_duration_seconds: number;
+  local_max_duration_seconds: number;
+  extensions: string[];
+  price_seconds: number;
+}
+export interface MediaUploadSession { upload_id: string; chunk_size: number; chunk_count: number }
+export interface MediaTranscribeRequest {
+  upload_id: string;
+  language: "fa" | "en";
+  title: string;
+  output_formats: ("pdf" | "docx")[];
+  external_consent: boolean;
+}

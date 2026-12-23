@@ -23,6 +23,7 @@ of an active integration.
 ```text
 Browser / installable PWA
   ├─ local TinyASR: decode + recognize audio in browser worker; edit transcript
+  ├─ or paste study text
   └─ same-origin HTTP (web session cookie + CSRF for mutations)
        ↓
      WSGI / Web API ── account, authorization, billing, validation
@@ -41,13 +42,44 @@ credit reservation/settlement, artifact validation and private storage. Both
 processes must use the same database and private data roots. A worker outage
 can delay generation but does not make the website perform that work inline.
 
-TinyASR inference, audio decoding and model storage are browser-local. Raw
-recording/audio/video is not uploaded to the server for this booklet workflow;
-only a transcript the user has reviewed and explicitly submitted, plus
-allowlisted settings, enters the web queue. Reusable server-side speech-provider adapters/config remain for presentation
-or media integrations, but the current web booklet queue does not invoke them.
-They are not the TinyASR implementation or a fallback for browser
-transcription.
+## Media, privacy and retention
+
+This section is the reference for how media and study text move through the
+system. There are two recognition paths: **server transcription** (`/app/media`)
+and **browser-local TinyASR** (`/app/tinyasr`).
+
+| Stage | What happens | What leaves the device |
+| --- | --- | --- |
+| Browser-local processing | An audio/video file or microphone stream is decoded and recognized in a Web Worker. | Nothing from the media. |
+| Server media upload | The user uploads a file in chunks and submits it. | The whole audio/video file, to this server. |
+| Server recognition | The worker extracts 16 kHz audio with PyAV and runs TinyASR on the host, one job at a time. | Nothing leaves the server. |
+| External ASR fallback | Only with per-request consent, when the local model is busy, unsuitable or fails; or when no local model is configured. | The extracted audio, to Deepgram or Speechmatics. |
+| Booklet submission | Automatic for server transcription; explicit for text from the browser. | Text and booklet settings. |
+| Text-generation providers | The worker sends the text to the configured LLM routes (Gemini, AvalAI, OpenRouter). | Study text leaves the server for a third party. |
+| Browser model download | The browser fetches the TinyASR runtime and models. | A normal asset request. |
+
+**Consent.** External recognition needs `external_consent: true` on that
+request and `ASR_ALLOW_EXTERNAL_TRANSFER=true`; without consent a job waits for
+the local model. Ordinary users are never shown provider names or attempt
+details. There is no separate consent step for the LLM routes, so the
+operator's privacy notice must say that text is processed by them.
+
+**Retention in the browser.** Source media is not written to browser storage.
+Transcript drafts stay in IndexedDB until deleted. Models stay in
+OPFS/IndexedDB.
+
+**Retention on the server.**
+
+| Data | Where | Removal |
+| --- | --- | --- |
+| Uploaded media and extracted audio | `ASR_MEDIA_DIR` (default `data/media_audio`), mode-restricted, never served | **Kept indefinitely.** No automatic deletion is implemented; `ASR_RETAINED_AUDIO_DAYS` only records metadata. Unsubmitted uploads are evicted when the user starts new ones. |
+| Submitted text (queue input) | `jobs.payload`, or a private file in `job_inputs/` above 32 KiB | Terminal job rows and input files are removed after 90 days **when maintenance runs** |
+| Transcripts and notes | `transcriptions` | Kept indefinitely by default; `TRANSCRIPT_RETENTION_DAYS > 0` removes finished ones during maintenance |
+| Generated PDF/DOCX and Library packs | Artifact tables | Deleting a pack is a soft delete (`study_packs.deleted_at`) |
+
+The worker does not run retention maintenance on its own. Schedule
+`python -m gamas.job_worker --maintenance` (or
+`python scripts/gamas_maintenance.py`); see [Operations](docs/OPERATIONS.md).
 
 ## Components
 
@@ -58,16 +90,17 @@ transcription.
   protected route.
 - **Durable jobs** — `job_service.py`, `db_jobs.py` and `job_worker.py` separate
   admission from processing. SQLite persists job state and recovery data. The
-  queue accepts the enabled web booklet job contract, not arbitrary audio or
-  video transcription uploads.
+  queue admits `text_booklet` and `media_transcription`; SQLite triggers
+  (migration `056`) enforce the same rule.
 - **Booklet generation** — `booklet/`, `notes.py` and `notes_evidence.py`
   provide planning, provider routing/fallback, synthesis, verification and
   repair. The worker calls this pipeline and hands validated content to
   renderers.
 - **Document extraction and rendering** — `doc_extract.py`, `document/`,
   `docx_export.py`, `notes_pdf.py`, `notes_typst.py`, `review_sheet_html.py`,
-  `learning_html.py` and related modules handle supported study documents and
-  PDF/DOCX outputs. These libraries remain production dependencies.
+  `learning_html.py` and related modules. PDF/DOCX **output** is used by the
+  worker. PDF/DOCX/PPTX **input** extraction is library code: the web app has no
+  document upload route.
 - **Providers and billing** — the `llm/` package, `llm_profiles.py`,
   `llm_quota.py`, `payment_gateway.py`, `billing.py` and repositories implement
   provider routing, plan/payment flows and append-only credit/reward

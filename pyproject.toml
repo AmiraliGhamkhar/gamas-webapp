@@ -32,6 +32,9 @@ dependencies = [
     # binary is involved. python-pptx/python-docx read Office packages, and
     # ppt2pptx converts legacy .ppt in-process.
     "av>=16.0,<19.0",
+    # Runs the pinned TinyASR WASM build for server-side transcription, so the
+    # host compiles nothing.
+    "wasmtime>=51,<52",
     "python-pptx>=1.0.2,<2.0",
     "python-docx>=1.2,<2.0",
     "ppt2pptx>=0.4.2,<0.5",

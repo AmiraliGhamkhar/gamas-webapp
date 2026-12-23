@@ -10,8 +10,11 @@ helpers) that the deployment and the test suite import or patch.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any, Callable
+
+from dotenv import dotenv_values
 
 from . import payment_gateway, web_auth
 from .config import PROJECT_DIR, Settings, from_web_env
@@ -22,8 +25,11 @@ from .web.deps import AppDependencies, AppContext
 from .web.app import build_app
 from .web.security_headers import (
     HSTS_VALUE,
+    CSP_CONNECT_SRC_ENV,
+    CSP_IMG_SRC_ENV,
     SPA_CONTENT_SECURITY_POLICY,
     apply_security_headers,
+    spa_content_security_policy,
     with_security_headers,
 )
 
@@ -78,6 +84,20 @@ AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE = 30
 AUTH_OTP_POSTS_PER_IP_PER_MINUTE = 20
 
 
+def _spa_policy_from_env() -> str:
+    """CSP including operator origins from the process environment or ``.env``."""
+    values: dict[str, str | None] = {}
+    for candidate in (PROJECT_DIR / ".env", Path.cwd() / ".env"):
+        if candidate.is_file():
+            values.update(dotenv_values(candidate))
+            break
+    values.update(os.environ)  # process variables override .env, as elsewhere
+    return spa_content_security_policy(
+        connect_src=values.get(CSP_CONNECT_SRC_ENV) or "",
+        img_src=values.get(CSP_IMG_SRC_ENV) or "",
+    )
+
+
 def make_wsgi_app(
     settings: Settings | None = None,
     *,
@@ -124,4 +144,4 @@ def make_wsgi_app(
         pay_gateway=pay_gateway,
         settings_resolver=_cached_env_settings,
     )
-    return with_security_headers(build_app(context))
+    return with_security_headers(build_app(context), policy=_spa_policy_from_env())

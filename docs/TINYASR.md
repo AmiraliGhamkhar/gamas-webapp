@@ -6,6 +6,10 @@ the browser's own demuxer/decoder, resampled to mono float32 16 kHz, and fed to
 the TinyASR WebAssembly runtime inside a Web Worker. Only the edited transcript
 text could ever be sent to the backend, and only when the user asks for it.
 
+This guide covers the browser path. The separate `/app/media` page uploads a
+file for server-side recognition; see
+[Media, privacy and retention](../ARCHITECTURE.md#media-privacy-and-retention).
+
 Upstream project: <https://github.com/dkaraush/tinyasr>, pinned commit
 `70dc7786290e6481693242ab9f296b6e446576e1`. Every function, file name and
 worker message below was read from that source (`include/tinyasr.h`,
@@ -184,7 +188,10 @@ or new inference engine was introduced without measurements.
 The edited transcript can be explicitly sent through the cookie/CSRF-authenticated
 `POST /api/v1/jobs` workflow documented in `API_CONTRACT.md`. `BookletPanel` receives
 text/title/count only, never the source Blob, microphone stream or PCM. It submits
-only text and allowlisted settings. Models/runtime may be downloaded from the
+text, title and allowlisted settings. The title is the draft title, falling back
+to the source file name. The server stores the text and the worker sends it to
+the configured LLM provider
+([data flow and retention](../ARCHITECTURE.md#media-privacy-and-retention)). Models/runtime may be downloaded from the
 configured asset origins; audio decoding and inference do not upload media.
 Local source references exist only while the workspace needs them; navigation
 stops capture and aborts active work. Draft persistence stores the transcript,

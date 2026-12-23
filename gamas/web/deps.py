@@ -21,6 +21,7 @@ shim delegating to it).
 from __future__ import annotations
 
 import asyncio
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -29,12 +30,8 @@ from gamas.config import Settings
 from gamas.db import Database
 from gamas.db_broker import db_reuse_enabled, get_broker
 
-from .limiters import (
-    AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE,
-    AUTH_OTP_POSTS_PER_IP_PER_MINUTE,
-    PAYMENT_POSTS_PER_IP_PER_MINUTE,
-    SlidingWindowLimiter,
-)
+from .client_ip import TrustedProxies, resolve_client_ip, trusted_proxies_from_env
+from .limiters import Limiter, build_limiters
 from .settings import get_settings as _resolve_settings
 
 _DEFAULT_SETTINGS = lambda: _resolve_settings(None)  # noqa: E731
@@ -65,15 +62,33 @@ class AppContext:
         self._pay_gateway = pay_gateway
         self.gzip_cache = gzip_cache if gzip_cache is not None else {}
         self._clock = clock or (lambda: datetime.now(timezone.utc))
-        self.credential_limiter = SlidingWindowLimiter(
-            AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE, 60.0
-        )
-        self.otp_limiter = SlidingWindowLimiter(
-            AUTH_OTP_POSTS_PER_IP_PER_MINUTE, 60.0
-        )
-        self.payment_limiter = SlidingWindowLimiter(
-            PAYMENT_POSTS_PER_IP_PER_MINUTE, 60.0
-        )
+        self._guards: tuple[tuple[Limiter, Limiter, Limiter], TrustedProxies] | None = None
+        self._guards_lock = threading.Lock()
+
+    def _request_guards(self) -> tuple[tuple[Limiter, Limiter, Limiter], TrustedProxies]:
+        # Built on first use: resolving settings is what loads ``.env``, and
+        # construction must stay free of it.
+        with self._guards_lock:
+            if self._guards is None:
+                limiters = build_limiters(self.settings.db_path)
+                self._guards = (limiters, trusted_proxies_from_env())
+            return self._guards
+
+    @property
+    def credential_limiter(self) -> Limiter:
+        return self._request_guards()[0][0]
+
+    @property
+    def otp_limiter(self) -> Limiter:
+        return self._request_guards()[0][1]
+
+    @property
+    def payment_limiter(self) -> Limiter:
+        return self._request_guards()[0][2]
+
+    def client_ip(self, environ: dict[str, Any]) -> str:
+        """The address per-IP budgets are keyed on (see client_ip.py)."""
+        return resolve_client_ip(environ, self._request_guards()[1])
 
     @property
     def settings(self) -> Settings:
@@ -96,15 +111,21 @@ class AppContext:
     def clock(self) -> datetime:
         return self._clock()
 
+    def _shared_db_path(self) -> Path | None:
+        """The broker's key for this app, or ``None`` to connect per call."""
+        db_path = str(self.settings.db_path)
+        if db_reuse_enabled() and db_path not in {":memory:", ""}:
+            return Path(db_path)
+        return None
+
     async def _with_db(self, fn: Callable[[Database], Awaitable[Any]]) -> Any:
         # One shared connection per data file per process (~5-8x request
         # capacity); GAMAS_DB_REUSE=0 restores the connect/close-per-request
         # path, and :memory: databases can never be shared.
-        cfg = self.settings
-        db_path = str(cfg.db_path)
-        if db_reuse_enabled() and db_path not in {":memory:", ""}:
-            return await get_broker().run(Path(db_path), fn)
-        db = Database(cfg.db_path)
+        shared = self._shared_db_path()
+        if shared is not None:
+            return await get_broker().run(shared, fn)
+        db = Database(self.settings.db_path)
         await db.connect()
         try:
             return await fn(db)
@@ -113,6 +134,9 @@ class AppContext:
 
     def run_db(self, fn: Callable[[Database], Awaitable[Any]]) -> Any:
         """Run ``fn(db)`` on the owner event loop and return its result."""
+        shared = self._shared_db_path()
+        if shared is not None:
+            return get_broker().run_sync(shared, fn)
         return asyncio.run(self._with_db(fn))
 
 

@@ -62,7 +62,8 @@ re-resolves the role server-side. Registration and
 itself (a presented session is revoked at login — session fixation protection).
 All auth mutations require the CSRF pair. Every auth `POST` is additionally
 rate limited per client IP (`429 {"error": "rate_limited"}`; separate budgets
-for credential and OTP endpoints).
+for credential and OTP endpoints, shared by all web processes on the host — see
+[Rate limiting](docs/SECURITY.md#rate-limiting)).
 
 One-time codes (email verification, password recovery) are 6-digit, one-use
 (enforced atomically, so concurrent verifications can never both succeed),
@@ -103,12 +104,10 @@ write lifecycle lives behind the administrative API below.
 
 Job admission is durable and priced server-side (see
 [BILLING.md](docs/BILLING.md#transaction-integrity-migration-049_credit_integritysql)).
-`text_booklet` is the only production web durable-job type: the browser runs
-TinyASR locally, the user edits and approves the transcript, and only that
-approved UTF-8 text and selected booklet settings are posted. The backend queue
-rejects `media_transcription`; it accepts no audio/video, blob, recording, file
-path, or model input for transcription. Document and presentation booklet job
-types are not enabled until a real worker handler and frontend contract exist.
+`text_booklet` is the only durable-job type. Its text is either pasted by the
+user or produced by TinyASR in the browser and then edited; only that UTF-8 text,
+a title and booklet settings are posted. The API accepts no audio/video, blob,
+recording, file path or model input. For recordings see [Media routes](#media-routes).
 Every route below is owner-scoped: identity comes from the validated session
 cookie, never from the body. Cookie-authenticated
 mutations require the double-submit CSRF pair.
@@ -149,8 +148,9 @@ and a transient failure code (`timeout`, `connection_error`, `database_busy`,
 input and credential errors, running/completed/cancelled jobs, and already
 settled jobs are not eligible. Automatic retries remain the existing worker policy.
 
-The browser sends only edited transcript and allowlisted settings, never raw
-media. Its SHA-256 idempotency key covers the exact normalized request fields,
+The browser sends only the text, title and allowlisted settings, never raw
+media. The server stores the text and the worker sends it to the configured LLM
+provider ([data flows](ARCHITECTURE.md#media-privacy-and-retention)). Its SHA-256 idempotency key covers the exact normalized request fields,
 so a lost response can be safely replayed. Same user + same request recovers the
 original job, including after refresh. Changing the request creates a different
 key. The panel stores only the latest job ID under an owner-scoped browser key,
@@ -159,6 +159,26 @@ polls sequentially at 2 seconds, backing off to 15 seconds on network errors.
 Job requests have a 30-second response-header timeout. Timers and requests are
 cancelled on unmount; polling stops at terminal state or 401/403/404. Downloads
 use the Library asset routes below, not a second job-output endpoint.
+
+## Media routes
+
+Session-cookie authentication; mutations require CSRF. All ids are owner-scoped.
+No response names a recognition provider or lists attempts.
+
+| Route | Body → response |
+| --- | --- |
+| `GET /api/v1/media/info` | `{available, local_available, external_available, max_file_size_bytes, max_duration_seconds, local_max_duration_seconds, extensions, price_seconds}` |
+| `POST /api/v1/media/uploads` | `{filename, mime_type, total_bytes}` → `201 {upload_id, chunk_size, chunk_count}` |
+| `PUT /api/v1/media/uploads/{id}/chunks/{index}` | raw bytes → `{received_bytes}`; replaying a chunk is safe |
+| `POST /api/v1/media/uploads/{id}/commit` | validates the media; replay-safe |
+| `POST /api/v1/media/uploads/{id}/abandon` | discards an unsubmitted upload |
+| `POST /api/v1/media/transcribe` | `{upload_id, language: "fa"\|"en", title, output_formats: ["pdf","docx"], external_consent: bool}` → `{job, deduplicated}` |
+| `GET /api/v1/media/jobs/{job_id}/transcript` | `{text}`, or `404` until it exists |
+
+`language` is the spoken language; the booklet is written in Persian. The job is
+a `media_transcription` job: read, cancel and retry it through `/api/v1/jobs`.
+Stages `preparing_audio`, `waiting_for_transcriber` and `transcribing` precede
+the booklet stages. The price is the flat booklet tariff, reserved at admission.
 
 ## Account
 
@@ -190,10 +210,11 @@ use the Library asset routes below, not a second job-output endpoint.
 
 A returned pack's `status` is `processing`, `ready`, `partial`, or `failed`;
 `processing` is in progress and the other values are terminal. Document ingestion
-can create a ready pack without a queued media job. A `source_type` is the
+can create a ready pack without a queued job (the web API has no document
+upload route). A `source_type` is the
 stored source label, not a guarantee that a particular output asset exists.
 
-Downloads resolve the asset inside the caller's own pack, re-check the owning row
+Deleting a pack is a soft delete. Downloads resolve the asset inside the caller's own pack, re-check the owning row
 of every reference (artifact/transcription/document blob) and refuse path escapes.
 
 ## Review (private, per Study Pack)
@@ -271,49 +292,50 @@ Served by `gamas/web_admin.py`, delegated from the web frontend's WSGI router fo
 every `path.startswith("/api/v1/admin/")`. Every route requires a web session and the CSRF pair on mutations, plus an
 administrative role resolved
 server-side; super-admin-only capabilities are noted per row and enforced
-independently of the caller's other permissions. State changes write an
-attributable, append-only row to `internal_users_audit_events` (see
-[docs/PERMISSIONS.md](docs/PERMISSIONS.md)).
+independently of the caller's other permissions. State changes append a row to
+the `audit` table (see [docs/PERMISSIONS.md](docs/PERMISSIONS.md)). Errors are
+`{"error": code}`; unknown admin paths are `404` for admins.
 
 ### Overview & operational status
 
+`period` is `today`, `24h`, `1d`, `7d` (default), `30d` or `all`; anything else
+is `400 invalid_period`.
+
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/overview?days=1\|7\|30` | `{period, users, processing, payments, health, queue, blog, pending_review_payments}` — real counts from the billing, queue, payments, health and blog repositories; `days` clamps to 1–30, default 7. |
-| `GET /api/v1/admin/status` | Live process/queue/database snapshot: `{queue, health, payments, credits, blog, system}` (the web process's queue views are `null`; SQLite reports `rows`/`wal_bytes`, and `db_bytes` is null because the live size probe is not portable). |
+| `GET /api/v1/admin/overview?period=` | `{period, users, processing, payments, health, queue, blog, pending_review_payments}` |
+| `GET /api/v1/admin/status` | `{health, queue, runtime_metrics, blog, pending_review_payments, schema_version}` |
 
 ### Users (role & moderation)
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/users?limit=&offset=&q=` | `{users, limit, offset, total}` — newest first, latest 20 by default (clamped 1–50 / 0–1,000,000), `q` matches email/username/display name case-insensitively. |
-| `GET /api/v1/admin/users/{id}` | `{user: {..., role, available_seconds, delivered_seconds, banned, is_unlimited, plan}, payments, credit_events, audit_events}`; `404` for unknown ids (all admin ids are real accounts), `403` without permission. |
-| `POST /api/v1/admin/users/{id}/ban` `{"banned": true\|false}` | `{user_id, banned}` — **super admin only.** |
-| `PUT /api/v1/admin/users/{id}/role` `{"role": "user"\|"admin"\|"super_admin"}` | `{user_id, role, previous_role}` — **super admin only.** Nobody may assign `super_admin` (the ambient role is already that, or comes from `ADMIN_IDS`), demote themselves, demote the last remaining super admin, or touch a role outside this table. The old role is written to the audit event before the row changes, so every change is attributable. |
+| `GET /api/v1/admin/users?limit=&offset=&q=` | `{users, limit, offset, total}`; limit 20 (1–100). `q` matches ownership id, username, first name or email. |
+| `GET /api/v1/admin/users/{id}` | `{user, credit_events}` (latest 20 events); `404` unknown. |
+| `POST /api/v1/admin/users/{id}/ban` `{"banned": bool}` | `{user_id, banned}`. Any admin, only against a lower-ranked account; `403 self_ban`/`forbidden`. |
+| `POST /api/v1/admin/users/{id}/role` `{"role": "user"\|"admin"\|"super_admin"}` | `{user_id, role, previous_role}` — **super admin only**, with the anti-escalation rules in [Permissions](docs/PERMISSIONS.md). |
 
 ### Jobs & payments
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/jobs?status=&limit=&offset=` | `{jobs, limit, offset, total}` — delivery state per row (`delivered` / `partial` / `undelivered`, `delivered_at`, `partial_detail`), newest first. |
-| `GET /api/v1/admin/payments?status=&limit=&offset=` | `{payments, limit, offset, total}` — every row of `payments` including `receipt_url` and `admin_notes`. |
-| `GET /api/v1/admin/payments/reviewable?limit=` | `{payments}` — manual payments that actually have a receipt and are still `pending` (or `expired` and expired < 7 days ago). |
-| `POST /api/v1/admin/payments/{id}/approve` `{"credit_seconds"?}` | `{payment_id, status}` — idempotent for an already-approved row; writes an `admin_financial_events` entry (super admin + `payments.approve` only). |
-| `POST /api/v1/admin/payments/{id}/deny` `{"reason"}` | `{payment_id, status}` — non-empty reason, same idempotency and accounting rules. |
+| `GET /api/v1/admin/jobs?status=&limit=&offset=` | `{jobs, limit, offset, total, queue}`; limit 25 (1–100); `status` is one durable job status. |
+| `GET /api/v1/admin/payments?status=&limit=&offset=` | `{payments, limit, offset, total, pending_review}`; limit 25 (1–100). Receipt paths are not returned, only `has_receipt`. |
+| `POST /api/v1/admin/payments/{id}/review` `{"approved": bool, "reason"?}` | `{payment_id, status: "approved"\|"rejected"}`. **Any admin.** Manual payments with a receipt in `pending`/`pending_review` only. `reason` is required to reject. `404 not_found`, `409 invalid_state`/`payment_snapshot_invalid`. |
 
 ### Credit transactions
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/credit-events?limit=&offset=` | `{events, limit, offset, total}` — newest 50 first, clamped 1–200 / 0–1,000,000. |
-| `POST /api/v1/admin/credits/grant` `{"user_id", "seconds", "reason"}` | `{balance}` — **super admin only.** `user_id` may be a positive `internal_users.id` or a negative web-account id (resolved, `404` if unknown); `seconds` > 0 and ≤ 31,536,000; reason non-empty. The lot, the ledger credit and the audit event commit in one transaction. |
+| `GET /api/v1/admin/credit-events?user_id=&limit=&offset=` | `{events, limit, offset, total}`; limit 50 (1–200). |
+| `POST /api/v1/admin/credits/grant` `{"user_id", "seconds", "note", "validity_days"?}` | `{user_id, seconds, available_seconds}` — **super admin only.** `user_id` is the ownership key; `seconds` 1–31,536,000; `note` 1–200 characters; `validity_days` 1–3650. |
 
 ### Explore moderation
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/explore/pending` | `{"items": [...]}` (latest 50 `pending` questions) |
-| `POST /api/v1/admin/explore/moderate` (`{"question_id", "action": "approve"\|"reject"}`) | `{"question_id", "status"}`, `404` for an unknown id, `409` when a concurrent moderator already resolved it. `rejections` is capped at 10/day per user and an approval never resurrects a rejected question. |
+| `GET /api/v1/admin/explore/pending` | `{"items": [...]}` (up to 50 `pending` questions, oldest first) |
+| `POST /api/v1/admin/explore/moderate` (`{"question_id", "action": "approve"\|"reject"}`) | `{"question_id", "status"}`; `400 invalid_payload`, `404 not_found` |
 
 ### Blog CMS
 
@@ -325,17 +347,14 @@ Article payloads everywhere are `article_id`, `slug`, `title`, `body_text`,
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/blog?status=&q=&limit=&offset=` | `{articles, limit, offset, total, counts: {draft, published, archived}}` — all statuses, newest first. |
+| `GET /api/v1/admin/blog?status=&q=&limit=&offset=` | `{articles, limit, offset, total, counts: {draft, published, archived}}` — all statuses, newest first; limit 25 (1–100). |
 | `GET /api/v1/admin/blog/{id}` | `{article}`, `404` unknown. |
 | `POST /api/v1/admin/blog` | `201 {article}` — **create a draft.** Required `title`; `slug` is generated when absent. |
 | `PUT /api/v1/admin/blog/{id}` | `{article}` — any provided field; `slug` changes re-validate uniqueness; setting `status` runs the same transition guards as the dedicated actions. |
 | `DELETE /api/v1/admin/blog/{id}` | `{"deleted": true}` — **super admin only** (hard delete, audited); `404` for unknown ids so probing never confirms existence. |
-| `POST /api/v1/admin/blog/{id}/publish` | `{article}` — draft or archived → published. A future `publish_at` schedules `published_at` without exposing the row publicly. |
-| `POST /api/v1/admin/blog/{id}/unpublish` | `{article}` — published → draft, `published_at` preserved for the audit trail. |
-| `POST /api/v1/admin/blog/{id}/archive` | `{article}` — draft → archived. |
-| `POST /api/v1/admin/blog/{id}/restore` | `{article}` — archived → draft. |
-| `POST /api/v1/admin/blog/{id}/preview-token` | `{token, expires_in}` — 5-minute one-use signed preview grant. |
-| `GET /api/v1/blog/preview?token=...` | `{article}` — the sole route outside `/admin/` that can read non-published rows; expired/invalid tokens are `400`/`404`. |
+| `POST /api/v1/admin/blog/{id}/publish` | `{article}`; sets `published_at` to now. |
+| `POST /api/v1/admin/blog/{id}/unpublish` | `{article}`; back to draft, `published_at` retained. |
+| `POST /api/v1/admin/blog/{id}/archive` | `{article}`; `published_at` retained. |
 
 Text validation applies to **every** write: control-character stripping (with
 the ZWNJ exception for Persian), no `<script>`/`on...=`/`javascript:`/`data:`
@@ -348,14 +367,14 @@ must be http(s) or site-relative.
 | Route | Response |
 | --- | --- |
 | `GET /api/v1/admin/blog/categories` | `{categories: [{name, article_count, published_count}]}` — derived live from articles. |
-| `PATCH /api/v1/admin/blog/categories` `{"from", "to"}` | `{categories}` — rename everywhere in one transaction (`404` unknown source, `409` empty/duplicate destination). |
+| `POST /api/v1/admin/blog/categories/rename` `{"from", "to"}` | `{renamed}`; `404 not_found` when nothing changed, `400 invalid_category`. |
 
 ### Reports & audit
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/reports` | `{jobs, delivered_jobs, credits, credit_grants, payments, users, revenue, blog, explore}` — the same reporting repository behind `overview`. |
-| `GET /api/v1/admin/audit?limit=&offset=` | `{entries: [{action, admin_id, detail, subject_user, created_at}], limit, offset, total}` — newest 50 first. `action` is a fixed enum (`article_create/update/publish/unpublish/archive/restore/delete`, `credit_grant`, `payment_approve/deny`, `role_change`, `user_ban/unban`, `explore_moderate`, `blog_category_rename`); `admin_id` is `NULL` only for system-written financial entries. |
+| `GET /api/v1/admin/reports?period=` | `{report, engines}`; `period` as for overview. |
+| `GET /api/v1/admin/audit?limit=&offset=` | `{entries, limit, offset, total}`; limit 50 (1–200), newest first. |
 
 ## Rewards
 

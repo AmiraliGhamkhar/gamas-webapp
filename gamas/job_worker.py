@@ -145,6 +145,28 @@ def _extract_retry_after(exc: BaseException) -> float | None:
     return None
 
 
+def _classify_domain_error(exc: BaseException) -> tuple[bool, str, str, float | None] | None:
+    """Classify ASR, note-quality and media-input errors; ``None`` for anything else."""
+    exc_type_name = type(exc).__name__
+    # ASR workflow errors carry their own safe, non-sensitive classification.
+    if type(exc).__module__.startswith("gamas.asr"):
+        from .asr.errors import AsrError as _AsrError
+
+        if isinstance(exc, _AsrError):
+            return exc.transient, exc.error_code, exc.safe_message, None
+
+    if exc_type_name in {"NoteQualityError", "StructuringError", "SectionGenerationError"}:
+        return (
+            False,
+            "note_quality",
+            "جزوهٔ ساختارمند به‌دلیل نبود پشتوانهٔ کافی در متن درس تأیید نشد.",
+            None,
+        )
+    if exc_type_name in {"PresentationError", "MediaToolError", "OfficeError"}:
+        return False, "media_input", DEFAULT_INVALID_PAYLOAD_FA, None
+    return None
+
+
 def classify_job_exception(
     exc: BaseException,
     *,
@@ -191,22 +213,9 @@ def classify_job_exception(
             return True, "llm_transient", DEFAULT_TRANSIENT_ERROR_FA, _extract_retry_after(exc)
         return False, "llm_permanent", DEFAULT_TERMINAL_ERROR_FA, None
 
-    # ASR workflow errors carry their own safe, non-sensitive classification.
-    if exc_module == "gamas.asr.errors" or exc_module.startswith("gamas.asr"):
-        from .asr.errors import AsrError as _AsrError
-
-        if isinstance(exc, _AsrError):
-            return exc.transient, exc.error_code, exc.safe_message, None
-
-    if exc_type_name in {"NoteQualityError", "StructuringError", "SectionGenerationError"}:
-        return (
-            False,
-            "note_quality",
-            "جزوهٔ ساختارمند به‌دلیل نبود پشتوانهٔ کافی در متن درس تأیید نشد.",
-            None,
-        )
-    if exc_type_name in {"PresentationError", "MediaToolError", "OfficeError"}:
-        return False, "media_input", DEFAULT_INVALID_PAYLOAD_FA, None
+    domain = _classify_domain_error(exc)
+    if domain is not None:
+        return domain
 
     if isinstance(exc, OSError):
         return True, "io_error", DEFAULT_TRANSIENT_ERROR_FA, None
@@ -354,9 +363,6 @@ class JobHandlerRegistry:
         key = str(job_type or "").strip().lower()
         if not key:
             raise ValueError("job_type must be non-empty")
-        # media_transcription is now a first-class durable job type: the worker
-        # prepares audio and transcribes on the server before handing the
-        # transcript to the existing booklet pipeline (no forced user edit step).
         if key in self._specs and not replace:
             raise ValueError(f"job handler already registered for {key!r}")
         self._specs[key] = JobHandlerSpec(job_type=key, handler=handler, validator=validator)
@@ -608,6 +614,9 @@ class DurableJobWorker:
             for rec in recovered:
                 if rec.is_terminal:
                     await self._notify_terminal(rec)
+        # After recovery, so an expired running job is retired in the same pass.
+        for rec in await self._db.jobs.cancel_unsupported():
+            await self._notify_terminal(rec)
         return recovered
 
     async def run_once(self, *, recover_expired: bool = False) -> bool:

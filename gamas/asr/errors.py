@@ -86,7 +86,7 @@ class ConsentRequiredError(AsrError):
 
     def __init__(self, provider: str | None = None, **kwargs: Any) -> None:
         super().__init__(
-            f"external transfer consent required"
+            "external transfer consent required"
             + (f" for {provider}" if provider else ""),
             safe_message=kwargs.pop(
                 "safe_message",

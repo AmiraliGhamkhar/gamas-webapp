@@ -24,6 +24,7 @@ historical connect/close-per-request path.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import logging
 import os
 import threading
@@ -92,9 +93,20 @@ class DatabaseBroker:
         self, db_path: Path, fn: Callable[[Database], Awaitable[T]]
     ) -> T:
         """Execute ``fn(db)`` for ``db_path`` on the owner loop and return its result."""
-        loop = self._ensure_loop()
-        future = asyncio.run_coroutine_threadsafe(self._run_guarded(db_path, fn), loop)
-        return await asyncio.wrap_future(future)
+        return await asyncio.wrap_future(self._submit(db_path, fn))
+
+    def run_sync(self, db_path: Path, fn: Callable[[Database], Awaitable[T]]) -> T:
+        """:meth:`run` for synchronous callers: block this thread on the result.
+
+        WSGI request threads use this so that waiting for the owner loop does
+        not cost a throwaway event loop per database call. Calling it from a
+        running event loop would stall that loop (and deadlock the owner loop).
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return self._submit(db_path, fn).result()
+        raise RuntimeError("run_sync() cannot be called from a running event loop")
 
     def close(self) -> None:
         """Close every cached connection and stop the owner loop (tests/shutdown)."""
@@ -116,6 +128,12 @@ class DatabaseBroker:
         self._checkout_lock = asyncio.Lock()
 
     # ------------------------------------------------------------- internals
+    def _submit(
+        self, db_path: Path, fn: Callable[[Database], Awaitable[T]]
+    ) -> concurrent.futures.Future[T]:
+        loop = self._ensure_loop()
+        return asyncio.run_coroutine_threadsafe(self._run_guarded(db_path, fn), loop)
+
     async def _close_all(self) -> None:
         for entry in list(self._entries.values()):
             try:
