@@ -1,34 +1,44 @@
-"""Transport-neutral media transcription service: upload lifecycle + admission.
+"""Media upload lifecycle and transcription admission.
 
-The service owns the resumable upload lifecycle, consent recording, eligibility
-checks at admission, and the atomic enqueue of the ``media_transcription`` job.
-Provider *selection* and transcription itself run in the durable worker (see
-:mod:`gamas.asr.jobs`), so a request never decides a provider and never performs
-transcription inline.
+A request never transcribes: it stores private bytes, checks them, records the
+user's consent in the job payload and enqueues. Transcription, including any
+external provider, happens in the durable worker (:mod:`gamas.asr.jobs`).
 """
 
 from __future__ import annotations
 
-import secrets
 import uuid
+from pathlib import Path
 from typing import Any
 
 from ..config import Settings
-from ..job_service import JOB_TYPE_MEDIA_TRANSCRIPTION, booklet_price_seconds
-from .db import AsrRepository
-from .errors import (
-    AsrError,
-    ConsentRequiredError,
-    ProviderNotConfiguredError,
+from ..db_core import InsufficientBalanceError, UserBannedError
+from ..job_service import (
+    JOB_TYPE_MEDIA_TRANSCRIPTION,
+    JobSubmissionService,
+    booklet_price_seconds,
 )
-from .health import ProviderHealthStore
-from .models import normalize_language
-from .routing import eligible_providers
-from .storage import MediaStorage, MediaStorageError
+from ..media import MediaToolError, probe_media
+from .db import AsrRepository
+from .errors import AsrError, ConsentRequiredError, MediaStorageError, ProviderNotConfiguredError
+from .local import local_available
+from .routing import EXTERNAL_PROVIDERS, eligible_providers
+from .storage import MediaStorage
+
+ALLOWED_EXTENSIONS: dict[str, str] = {
+    ".mp3": "audio", ".wav": "audio", ".m4a": "audio", ".aac": "audio",
+    ".ogg": "audio", ".opus": "audio", ".flac": "audio",
+    ".mp4": "video", ".mov": "video", ".mkv": "video", ".webm": "video",
+}
+LANGUAGES = ("fa", "en")
+
+
+def _rejected(code: str, safe_message: str) -> MediaStorageError:
+    return MediaStorageError(code, error_code=code, safe_message=safe_message)
 
 
 class MediaTranscriptionService:
-    """Owns uploads, consent, and admission for media transcription jobs."""
+    """Owns resumable media uploads and their admission to the durable queue."""
 
     def __init__(
         self,
@@ -37,273 +47,229 @@ class MediaTranscriptionService:
         *,
         storage: MediaStorage | None = None,
         repo: AsrRepository | None = None,
-        health: ProviderHealthStore | None = None,
     ) -> None:
         self._db = db
         self._settings = settings
         self._storage = storage or MediaStorage(settings.asr_media_dir)
         self._repo = repo or AsrRepository(db)
-        self._health = health or ProviderHealthStore(self._repo)
+
+    # -- capability ------------------------------------------------------
+    def external_providers(
+        self, language: str, file_size: int = 1, duration: float | None = None
+    ) -> list[str]:
+        """External providers that could take a job *if* the user consents."""
+        return [
+            candidate.name
+            for candidate in eligible_providers(
+                self._settings,
+                language=language,
+                media_type="audio",
+                file_size=file_size,
+                duration_seconds=duration,
+                external_transfer_authorized=True,
+            )
+            if candidate.name in EXTERNAL_PROVIDERS
+        ]
+
+    def capabilities(self) -> dict[str, Any]:
+        local = local_available(self._settings)
+        external = bool(self.external_providers("fa"))
+        return {
+            "available": local or external,
+            "local_available": local,
+            "external_available": external,
+            "max_file_size_bytes": self._settings.asr_max_file_size_bytes,
+            "max_duration_seconds": int(self._settings.max_media_duration_seconds),
+            "local_max_duration_seconds": int(self._settings.tinyasr_max_duration_seconds),
+            "extensions": sorted(ALLOWED_EXTENSIONS),
+            "price_seconds": booklet_price_seconds(),
+        }
 
     # -- resumable upload ------------------------------------------------
     async def create_upload_session(
         self,
         *,
         user_id: int,
-        filename: str | None,
-        mime_type: str | None,
-        media_type: str,
+        filename: str,
+        mime_type: str,
         total_bytes: int,
-        chunk_size: int | None = None,
-        chunk_count: int | None = None,
-        content_sha256: str | None = None,
         upload_ttl_seconds: int = 86400,
     ) -> dict[str, Any]:
-        if media_type not in {"audio", "video"}:
-            raise AsrError(
-                "invalid media_type", error_code="invalid_media_type", transient=False,
-                safe_message="نوع رسانه نامعتبر است.",
-            )
+        media_type = ALLOWED_EXTENSIONS.get(Path(filename).suffix.lower())
+        declared = mime_type.split("/", 1)[0].lower()
+        if media_type is None or declared not in {"", "audio", "video", "application"}:
+            raise _rejected("unsupported_media_type", "این نوع فایل پشتیبانی نمی‌شود.")
         if total_bytes <= 0 or total_bytes > self._settings.asr_max_file_size_bytes:
-            raise AsrError(
-                "file size out of range",
-                error_code="file_too_large",
-                transient=False,
-                safe_message="حجم فایل خارج از محدودهٔ مجاز است.",
-            )
-        chunk_size = chunk_size or self._settings.asr_chunk_size_bytes
-        if chunk_size < 1024 * 1024:
-            chunk_size = 1024 * 1024
-        if chunk_count is None:
-            chunk_count = max(1, (total_bytes + chunk_size - 1) // chunk_size)
-        upload_id = uuid.uuid4().hex
+            raise _rejected("file_too_large", "حجم فایل خارج از محدودهٔ مجاز است.")
+        capability = self.capabilities()
+        if not capability["available"]:
+            raise ProviderNotConfiguredError()
+        # Refuse before the user spends bandwidth on a job they cannot admit.
+        if await self._db.is_banned(user_id):
+            raise UserBannedError(user_id)
+        price = booklet_price_seconds()
+        available = await self._db.available_seconds(user_id)
+        if available < price:
+            raise InsufficientBalanceError(available, price)
+        free = self._storage.free_bytes()
+        if free and total_bytes * 2 + self._settings.asr_min_free_bytes > free:
+            raise _rejected("storage_full", "فضای کافی روی سرور وجود ندارد.")
+        await self._evict_unsubmitted(
+            user_id, keep=self._settings.asr_max_concurrent_uploads - 1
+        )
+        chunk_size = max(1024 * 1024, self._settings.asr_chunk_size_bytes)
         return await self._repo.create_upload(
-            upload_id=upload_id,
+            upload_id=uuid.uuid4().hex,
             user_id=user_id,
-            filename=filename,
-            mime_type=mime_type,
+            filename=filename[:200],
+            mime_type=mime_type[:100],
             media_type=media_type,
-            total_bytes=int(total_bytes),
-            chunk_size=int(chunk_size),
-            chunk_count=int(chunk_count),
-            content_sha256=content_sha256,
+            total_bytes=total_bytes,
+            chunk_size=chunk_size,
+            chunk_count=(total_bytes + chunk_size - 1) // chunk_size,
+            content_sha256=None,
             upload_ttl_seconds=upload_ttl_seconds,
         )
 
-    async def append_chunk(
-        self,
-        user_id: int,
-        upload_id: str,
-        index: int,
-        data: bytes,
-    ) -> dict[str, Any]:
+    async def _evict_unsubmitted(self, user_id: int, *, keep: int) -> None:
+        """Bound disk use: drop the oldest uploads that never became a job."""
+        rows = await self._repo.list_user_uploads(user_id, statuses=("initiated", "committed"))
+        unused = [
+            row["upload_id"] for row in rows  # newest first
+            if not await self._repo.upload_is_submitted(row["upload_id"], user_id)
+        ]
+        for upload_id in unused[max(0, keep):]:
+            await self._discard(user_id, upload_id, "evicted")
+
+    async def _owned_upload(self, user_id: int, upload_id: str) -> dict[str, Any]:
         record = await self._repo.get_upload(upload_id, user_id)
         if record is None:
-            raise MediaStorageError(
-                "upload not found", safe_message="جلسهٔ بارگذاری یافت نشد."
-            )
+            raise _rejected("upload_not_found", "جلسهٔ بارگذاری یافت نشد.")
+        return record
+
+    async def append_chunk(
+        self, user_id: int, upload_id: str, index: int, data: bytes
+    ) -> dict[str, Any]:
+        """Store one chunk. Re-sending a chunk after a lost response is safe."""
+        record = await self._owned_upload(user_id, upload_id)
         if record["status"] != "initiated":
-            raise MediaStorageError(
-                "upload already finalized", safe_message="بارگذاری پایان‌یافته است."
-            )
-        if index < 0 or (record["chunk_count"] and index >= record["chunk_count"]):
-            raise MediaStorageError(
-                "chunk index out of range", safe_message="بخش نامعتبر است."
-            )
-        if not data:
-            raise MediaStorageError("empty chunk", safe_message="بخش خالی است.")
-        received = self._storage.received_bytes(user_id, upload_id)
-        if received + len(data) > record["total_bytes"]:
-            raise MediaStorageError(
-                "upload exceeds declared size",
-                safe_message="دادهٔ دریافتی بیش از حجم اعلام‌شده است.",
-            )
-        # Reserve disk space conservatively before writing the next chunk.
+            raise _rejected("upload_finalized", "بارگذاری پایان‌یافته است.")
+        if index < 0 or index >= record["chunk_count"]:
+            raise _rejected("invalid_chunk", "بخش نامعتبر است.")
+        expected = min(record["chunk_size"], record["total_bytes"] - index * record["chunk_size"])
+        if len(data) != expected:
+            raise _rejected("invalid_chunk", "اندازهٔ بخش بارگذاری نادرست است.")
         free = self._storage.free_bytes()
         if free and len(data) + self._settings.asr_min_free_bytes > free:
-            raise MediaStorageError(
-                "insufficient disk space", safe_message="فضای دیسک کافی نیست."
-            )
+            raise _rejected("storage_full", "فضای کافی روی سرور وجود ندارد.")
         self._storage.write_chunk_part(user_id, upload_id, index, data)
         received = self._storage.received_bytes(user_id, upload_id)
         await self._repo.update_received_bytes(upload_id, user_id, received)
-        return record
+        return {**record, "received_bytes": received}
 
-    async def commit_upload(
-        self,
-        user_id: int,
-        upload_id: str,
-        *,
-        total_chunks: int,
-        filename: str | None = None,
-        expected_size: int | None = None,
-        expected_sha256: str | None = None,
-    ) -> dict[str, Any]:
-        record = await self._repo.get_upload(upload_id, user_id)
-        if record is None:
-            raise MediaStorageError(
-                "upload not found", safe_message="جلسهٔ بارگذاری یافت نشد."
-            )
+    async def commit_upload(self, user_id: int, upload_id: str) -> dict[str, Any]:
+        """Assemble and verify the file. Repeating a successful commit is a no-op."""
+        record = await self._owned_upload(user_id, upload_id)
+        if record["status"] == "committed":
+            return record
         if record["status"] != "initiated":
-            raise MediaStorageError(
-                "upload already finalized", safe_message="بارگذاری پایان‌یافته است."
-            )
-        name = filename or record["filename"] or "upload"
+            raise _rejected("upload_finalized", "بارگذاری پایان‌یافته است.")
+        path = self._storage.commit_upload(
+            user_id,
+            upload_id,
+            total_chunks=record["chunk_count"],
+            filename=record["filename"] or "upload",
+            expected_size=record["total_bytes"],
+        )
         try:
-            path = self._storage.commit_upload(
-                user_id,
-                upload_id,
-                total_chunks=total_chunks,
-                filename=name,
-                expected_size=expected_size,
-                expected_sha256=expected_sha256,
-            )
-        except MediaStorageError as exc:
-            await self._repo.mark_upload_failed(upload_id, user_id, exc.error_code)
+            await self._inspect(path)
+        except AsrError:
+            await self._discard(user_id, upload_id, "rejected_media")
             raise
-        relative = str(path.relative_to(self._storage.root))
-        await self._repo.mark_upload_committed(upload_id, user_id, relative)
-        return await self._repo.get_upload(upload_id, user_id)
+        await self._repo.mark_upload_committed(
+            upload_id, user_id, str(path.relative_to(self._storage.root))
+        )
+        return await self._owned_upload(user_id, upload_id)
+
+    async def _inspect(self, path: Path) -> float | None:
+        """Decode the container: it must be real media with sound, within limits."""
+        try:
+            info = await probe_media(path, self._settings)
+        except MediaToolError as exc:
+            raise _rejected("unreadable_media", "فایل رسانه‌ای خوانده نشد.") from exc
+        if not info.has_audio:
+            raise _rejected("media_no_audio", "فایل رسانه‌ای فاقد صدا است.")
+        if info.duration and info.duration > self._settings.max_media_duration_seconds:
+            raise _rejected("media_too_long", "مدت زمان فایل بیش از حد مجاز است.")
+        return info.duration
+
+    async def _discard(self, user_id: int, upload_id: str, reason: str) -> None:
+        self._storage.remove_upload(user_id, upload_id)
+        await self._repo.mark_upload_failed(upload_id, user_id, reason)
 
     async def abandon_upload(self, user_id: int, upload_id: str) -> None:
-        self._storage.remove_upload(user_id, upload_id)
-        await self._repo.mark_upload_failed(upload_id, user_id, "abandoned")
+        await self._owned_upload(user_id, upload_id)
+        if await self._repo.upload_is_submitted(upload_id, user_id):
+            raise _rejected("upload_in_use", "این فایل در حال پردازش است.")
+        await self._discard(user_id, upload_id, "abandoned")
 
-    async def list_uploads(self, user_id: int) -> list[dict[str, Any]]:
-        return await self._repo.list_user_uploads(user_id)
-
-    # -- admission + consent --------------------------------------------
-    def _eligibility(
-        self,
-        *,
-        language: str,
-        media_type: str,
-        file_size: int,
-        duration_seconds: float | None,
-        external_transfer_authorized: bool,
-    ) -> tuple[list[Any], bool]:
-        """Return (local_or_all_candidates, needs_external_consent)."""
-        local = eligible_providers(
-            self._settings,
-            language=language,
-            media_type=media_type,
-            file_size=file_size,
-            duration_seconds=duration_seconds,
-            external_transfer_authorized=False,
-        )
-        if local:
-            return local, False
-        external = eligible_providers(
-            self._settings,
-            language=language,
-            media_type=media_type,
-            file_size=file_size,
-            duration_seconds=duration_seconds,
-            external_transfer_authorized=external_transfer_authorized,
-        )
-        return external, True
-
-    async def validate_submission(
-        self,
-        *,
-        user_id: int,
-        upload_id: str,
-        language: str,
-        media_type: str | None = None,
-        file_size: int | None = None,
-        duration_seconds: float | None = None,
-        consent: dict[str, Any],
-        title: str = "",
-        file_name: str = "",
-        output_formats: list[str] | None = None,
-        delete_original: bool = False,
-    ) -> dict[str, Any]:
-        """Validate eligibility and consent; return the normalized job payload."""
-        record = await self._repo.get_upload(upload_id, user_id)
-        if record is None or record["status"] != "committed":
-            raise MediaStorageError(
-                "upload not committed", safe_message="فایل بارگذاری نهایی نشده است."
-            )
-        # Media metadata comes from the server-verified upload record, never the
-        # client body (which is never trusted for provider/size decisions).
-        media_type = media_type or record["media_type"]
-        file_size = file_size if file_size is not None else int(record["total_bytes"])
-        lang = normalize_language(language)
-        external_transfer = bool(consent.get("external_transfer"))
-        authorized_providers = set(consent.get("providers") or [])
-        candidates, needs_consent = self._eligibility(
-            language=lang,
-            media_type=media_type,
-            file_size=file_size or record["total_bytes"],
-            duration_seconds=duration_seconds,
-            external_transfer_authorized=external_transfer
-            and bool(authorized_providers & set(self._settings.asr_providers)),
-        )
-        if not candidates:
-            if needs_consent and not external_transfer:
-                raise ConsentRequiredError()
-            raise ProviderNotConfiguredError()
-        if needs_consent and not external_transfer:
-            # External providers are the only option and the user has not opted in.
-            raise ConsentRequiredError(
-                ", ".join(p.name for p in candidates)
-            )
-        from ..job_service import validate_media_transcription_payload
-
-        payload = validate_media_transcription_payload(
-            {
-                "upload_id": upload_id,
-                "media_type": media_type,
-                "language": lang,
-                "title": title,
-                "file_name": file_name or (record["filename"] or ""),
-                "output_formats": output_formats or ["pdf"],
-                "duration_seconds": duration_seconds,
-                "file_size": file_size or record["total_bytes"],
-                "consent_external": external_transfer,
-                "consent_providers": sorted(authorized_providers),
-                "delete_original": delete_original,
-            }
-        )
-        return payload
-
+    # -- admission -------------------------------------------------------
     async def submit(
         self,
         *,
         user_id: int,
         upload_id: str,
-        payload: dict[str, Any],
-        consent: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Atomically enqueue the job (with credit reservation) and record consent."""
-        result = await self._db.enqueue_with_submission(
+        language: str,
+        title: str,
+        output_formats: list[str],
+        external_consent: bool,
+    ) -> Any:
+        """Validate and atomically enqueue. One upload yields one job."""
+        if language not in LANGUAGES:
+            raise _rejected("unsupported_language", "این زبان پشتیبانی نمی‌شود.")
+        record = await self._owned_upload(user_id, upload_id)
+        if record["status"] != "committed":
+            raise _rejected("upload_not_committed", "بارگذاری فایل کامل نشده است.")
+        path = self._storage.root / record["storage_path"]
+        duration = await self._inspect(path)
+        local = local_available(self._settings) and (
+            duration is None or duration <= self._settings.tinyasr_max_duration_seconds
+        )
+        external = self.external_providers(language, record["total_bytes"], duration)
+        if not local and not external:
+            raise ProviderNotConfiguredError()
+        if not local and not external_consent:
+            raise ConsentRequiredError()
+        consented = external if external_consent else []
+
+        service = JobSubmissionService.from_settings(
+            self._db, self._settings, text_storage_dir=self._settings.db_path.parent / "job_inputs"
+        )
+        result = await service.submit_job(
             user_id=user_id,
             job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
-            submission_kind="media_transcription",
-            filename=payload.get("file_name") or "media_transcript.txt",
-            payload=payload,
+            payload={
+                "upload_id": upload_id,
+                "title": title,
+                "file_name": record["filename"],
+                "language": language,
+                "output_formats": output_formats,
+                # Written with the job row, so the worker can never miss it.
+                "external_consent": bool(consented),
+            },
             source="web",
-            reserved_seconds=booklet_price_seconds(),
+            idempotency_key=f"media:{upload_id}",
+            create_submission=True,
+            submission_kind=JOB_TYPE_MEDIA_TRANSCRIPTION,
             create_study_pack=True,
             study_pack_source_type="media",
-            pack_title=payload.get("title") or "جزوهٔ صوتی",
         )
-        authorized = set(consent.get("providers") or [])
-        await self._repo.record_consent(
-            result.submission_id,
-            providers=sorted(authorized),
-            external_transfer=bool(consent.get("external_transfer")),
-        )
-        # Stash the upload reference on the submission for the worker.
-        await self._repo.set_submission_provider(
-            result.submission_id,
-            provider="",
-            language=payload.get("language", "fa"),
-            media_upload_id=upload_id,
-            audio_storage_path=None,
-            audio_duration_seconds=payload.get("duration_seconds"),
-        )
-        return {
-            "submission_id": result.submission_id,
-            "job_id": result.job_id,
-        }
+        submission_id = result.job.submission_id
+        if result.created and submission_id is not None:
+            await self._repo.record_consent(
+                submission_id,
+                providers=consented,
+                external_transfer=bool(consented),
+            )
+            await self._repo.link_upload(submission_id, upload_id, language)
+        return result

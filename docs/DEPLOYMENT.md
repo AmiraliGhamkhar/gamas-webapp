@@ -20,14 +20,10 @@ Run the environment preflight before starting services:
 python scripts/cpanel_preflight.py --offline
 ```
 
-**Current deployment blocker:** the offline preflight still requires a legacy
-server-side speech-recognition credential, although supported transcription is
-browser-local TinyASR only. Do not configure a recognition provider to bypass
-this stale check. The checked-in audit report records the observed failure;
-remove the stale settings/check and rerun this gate before declaring a
-TinyASR-only deployment ready. The preflight also checks Python/runtime
-packages, storage permissions, the worker lock and media/document tooling; it
-does not contact Telegram services.
+The exit code is `1` only when a check reports `FAIL`; warnings do not block.
+No speech-recognition credential or provider is required. The preflight checks
+Python and packages, configuration, storage permissions, the worker lock and
+media-library tooling.
 
 Run a one-shot worker smoke check against an isolated test database before production rollout:
 
@@ -67,7 +63,8 @@ python -m gamas.job_worker --once
    configure HTTPS at the WSGI host/reverse proxy and forward the trusted HTTPS
    scheme so session cookies receive the `Secure` flag. Keep `.env`
    owner-readable only. Do not configure development OTP outbox or payment
-   sandbox modes in production.
+   sandbox modes in production. If a proxy or CDN hides visitor addresses, set
+   `GAMAS_TRUSTED_PROXIES` ([Rate limiting](SECURITY.md#rate-limiting)).
 4. Run the offline preflight against the production configuration, and take a
    verified backup before applying migrations. The application applies additive
    SQL migrations when the database connects; use this explicit one-off command
@@ -113,5 +110,7 @@ python -m gamas.job_worker --once
 - Allow outbound HTTPS to the configured LLM, payment and OTP providers.
 - Keep the booklet queue bounded and size worker concurrency for the available memory and provider limits.
 - Monitor worker logs and the admin job dashboard for repeated failures or lease recovery.
-- TinyASR runs in the browser. Do not create a backend STT queue or send raw audio/video to the server for transcription.
+- TinyASR runs in the browser; server transcription is optional ([setup](CPANEL.md#speech-recognition)). Uploaded media and submitted text are stored on the server, and text is sent to the configured LLM provider; reflect this in your privacy notice ([data flows](../ARCHITECTURE.md#media-privacy-and-retention)).
+- Schedule retention maintenance (for example a daily cron running `python -m gamas.job_worker --maintenance`); the worker does not run it by itself.
+- Upgrading from a release with earlier `/api/v1/media/*` routes: restart web and worker together and review [data left by server transcription](CPANEL.md#data-left-by-server-transcription).
 - Preserve the database and private artifacts through application upgrades. Review additive migrations and identity ownership before any storage migration.

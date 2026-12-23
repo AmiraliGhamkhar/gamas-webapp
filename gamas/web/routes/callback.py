@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 def _callback(ctx: Any, deps: AppDependencies, start_response: Callable) -> list[bytes]:
-    if not deps.payment_limiter.allow(f"cb:{ctx.client_ip}"):
+    if not deps.payment_limiter.allow(f"cb:{deps.client_ip(ctx.environ)}"):
         return json_response(
             start_response,
             "429 Too Many Requests",

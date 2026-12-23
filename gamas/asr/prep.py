@@ -2,43 +2,25 @@
 
 Prepares the uploaded media into a 16 kHz mono WAV that the local model and the
 cloud providers all accept. For video, the audio track is extracted (the video
-original is *not* deleted here — retention policy owns that). Runs ``ffmpeg`` via
-the project's shell-free :func:`gamas.media.run_command`, which kills the process
-group on timeout so a huge/transcoded job can never hang the worker.
-
-Memory is bounded: ``ffmpeg`` streams the conversion; nothing here loads the
-whole recording into RAM.
+original is *not* deleted here — retention policy owns that). Uses the project's
+PyAV media worker, so the host needs no ``ffmpeg`` binary, and the worker process
+group is killed on timeout.
 """
 
 from __future__ import annotations
 
 import secrets
 from pathlib import Path
-from typing import Any
 
 from ..config import Settings
-from ..media import MediaToolError, probe_media_many, run_command
+from ..media import (
+    MediaToolError,
+    build_extract_command,
+    probe_media_many,
+    run_command,
+    worker_env,
+)
 from .errors import AsrError, MediaStorageError  # noqa: F401  (re-exported from errors)
-from .models import normalize_language
-
-
-def _build_ffmpeg_command(input_path: Path, output_path: Path) -> list[str]:
-    # -y overwrite, -vn drop video, -ac 1 mono, -ar 16000 16k, -f wav.
-    return [
-        "ffmpeg",
-        "-y",
-        "-nostdin",
-        "-i",
-        str(input_path),
-        "-vn",
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
-        "-f",
-        "wav",
-        str(output_path),
-    ]
 
 
 async def prepare_audio(
@@ -66,7 +48,7 @@ async def prepare_audio(
             transient=False,
             safe_message="بررسی فایل رسانه‌ای ناموفق بود؛ فرمت پشتیبانی نمی‌شود.",
         ) from exc
-    info = probed.get(input_path)
+    info = probed.get(str(input_path))  # results are keyed by path string
     duration = info.duration if info is not None else None
     if duration is not None and duration > settings.max_media_duration_seconds:
         raise AsrError(
@@ -84,16 +66,16 @@ async def prepare_audio(
         )
     work_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     target = work_dir / f"prep_{secrets.token_hex(8)}.wav"
-    command = _build_ffmpeg_command(input_path, target)
+    command = build_extract_command(input_path, target, output_format="wav")
     try:
         returncode, _stdout, stderr = await run_command(
             command,
             settings.media_timeout,
-            label="ffmpeg-asr-prep",
+            label="media_worker:asr-prep",
+            env=worker_env(),
         )
     except MediaToolError as exc:
-        if target.exists():
-            target.unlink(missing_ok=True)
+        target.unlink(missing_ok=True)
         raise AsrError(
             f"audio preparation failed: {exc}",
             error_code="media_prepare_failed",
@@ -105,7 +87,7 @@ async def prepare_audio(
             target.unlink(missing_ok=True)
         snippet = (stderr or "")[:300].replace("\n", " ")
         raise AsrError(
-            f"ffmpeg exited {returncode}: {snippet}",
+            f"audio extraction exited {returncode}: {snippet}",
             error_code="media_prepare_failed",
             transient=False,
             safe_message="آماده‌سازی صوت برای تشخیص ناموفق بود.",

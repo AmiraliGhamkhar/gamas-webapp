@@ -1,9 +1,8 @@
 # cPanel deployment guide
 
-This guide covers running Gamas Web on a shared cPanel host. The same binary
-runs anywhere; the only cPanel-specific concerns are **memory caps**, **disk
-free space**, **private data layout**, and the **server-side transcription**
-ceilings described below.
+This guide covers running Gamas Web on a shared cPanel host. The
+cPanel-specific concerns are **memory caps**, **disk free space** and **private
+data layout**.
 
 ## Layout and secrets
 
@@ -13,7 +12,7 @@ resolve from the project directory, so a layout like the following is safe:
 ```
 /home/cpaneluser/gamas/            # project checkout (not web-reachable)
 /home/cpaneluser/gamas/.env        # chmod 600, never under public_html
-/home/cpaneluser/gamas/data/       # media_audio, tinyasr_models, tmp, receipts
+/home/cpaneluser/gamas/data/       # database, job_inputs, tmp, receipts
 ```
 
 The web server (or WSGI/Passenger process) must be able to read the project
@@ -37,85 +36,51 @@ The preflight (below) prints a concrete `MAX_ACTIVE_JOBS` recommendation from
 available memory (3 on a memory-capped host, 6 when >= 2 GiB is free). The
 `MAX_ACTIVE_JOBS` environment variable is always what the worker actually uses.
 
-`scripts/cpanel_preflight` refuses to pass when any data directory has less than
-`MIN_FREE_BYTES` (3 GiB) free — large lectures need several GB during
-extraction and build.
+`scripts/cpanel_preflight` **warns** (it does not fail) when the data or temp
+directory has less than 3 GiB free.
 
-## Server-side transcription (media → transcript → booklet)
+## Speech recognition
 
-Audio and video are uploaded to the **Gamas server** and transcribed there. An
-external provider (Deepgram / Speechmatics) is only used when **explicitly
-enabled** *and* the user grants per-request consent; TinyASR runs locally on
-the server with no external transfer. Provider secrets live only in
-`gamas/settings` and are never logged, serialized, or sent to the browser.
+Browser-local TinyASR needs no server configuration. Server transcription
+(`/app/media`) is off until configured:
 
-Recommended starting values for a cPanel host (add to `.env`):
+1. `pip install -r requirements.txt` (includes `wasmtime`).
+2. `python scripts/fetch_tinyasr_assets.py` to put the pinned runtime and
+   models in `TINYASR_MODEL_DIR` (default `data/tinyasr_models`).
+3. Set `TINYASR_ENABLED=true`.
+4. Optional fallback: `DEEPGRAM_ENABLED`/`DEEPGRAM_API_KEY` or the
+   `SPEECHMATICS_*` equivalents, plus `ASR_ALLOW_EXTERNAL_TRANSFER=true`.
+5. Restart web **and** worker.
 
-```ini
-# Default policy keeps every external provider disabled. Enable only what you
-# have credentials for.
-ASR_PROVIDERS=tinyasr,deepgram,speechmatics
-ASR_PROVIDER_WEIGHTS=
-#   (empty = built-in weights: tinyasr:3, deepgram:5, speechmatics:2)
+Local recognition runs one job at a time per host, in a separate process. In a
+2-core development sandbox it used about 215 MiB peak memory for clips under
+10 seconds; long recordings have not been measured, so test one of
+representative length under your account's memory limit before enabling it, and
+lower `TINYASR_MAX_DURATION_SECONDS` if needed. Longer files need the external
+fallback. Uploaded media is never deleted automatically; watch disk usage
+([retention](../ARCHITECTURE.md#media-privacy-and-retention)).
 
-# Local TinyASR — no external transfer. Requires the model directory populated.
-TINYASR_ENABLED=false
-TINYASR_MODEL_DIR=data/tinyasr_models
-TINYASR_THREADS=2
-TINYASR_BATCH_SIZE=1
-TINYASR_MAX_DURATION_SECONDS=1800
+## Data left by server transcription
 
-# Deepgram (external). Persian uses model nova-3 via language=fa.
-DEEPGRAM_ENABLED=false
-DEEPGRAM_API_KEY=
-DEEPGRAM_BASE_URL=https://api.deepgram.com
-DEEPGRAM_MODEL=nova-2
-
-# Speechmatics (external). Persian uses language "fa".
-SPEECHMATICS_ENABLED=false
-SPEECHMATICS_API_KEY=
-SPEECHMATICS_BASE_URL=https://asr.api.speechmatics.com/v2
-
-# Files leave the server for an external provider only when BOTH are true:
-#   ASR_ALLOW_EXTERNAL_TRANSFER=true  AND  a per-submission consent record exists.
-ASR_ALLOW_EXTERNAL_TRANSFER=false
-ASR_CONSENT_REQUIRED=true
-
-# Bounded resource ceilings for the resumable upload + transcription pipeline.
-ASR_EXTERNAL_REQUEST_TIMEOUT=1800
-ASR_AMBIGUOUS_OUTCOME_TIMEOUT=300
-ASR_RETRY_BASE_SECONDS=30
-ASR_RETRY_MAX_SECONDS=1800
-ASR_RETRY_MAX_ATTEMPTS=3
-ASR_CHUNK_SIZE_BYTES=8388608
-ASR_MIN_FREE_BYTES=268435456
-ASR_MAX_CONCURRENT_UPLOADS=2
-ASR_MAX_FILE_SIZE_BYTES=524288000
-ASR_RETAINED_AUDIO_DAYS=0
-#   (0 = keep retained audio indefinitely; set > 0 to cap retention in days)
-ASR_MEDIA_DIR=data/media_audio
-```
-
-`ASR_MAX_FILE_SIZE_BYTES` (default 500 MiB) and `TINYASR_MAX_DURATION_SECONDS`
-(30 min) are the hard caps applied before a job is admitted; they should stay
-comfortably under the host's free space and memory. `ASR_MIN_FREE_BYTES`
-(256 MiB) is the floor the uploader enforces before accepting more chunks.
+An installation that ran the earlier upload routes may hold media under
+`ASR_MEDIA_DIR` (default `data/media_audio`). Back up, decide under your privacy
+policy whether to keep the files, and delete them manually. Do not drop tables
+or edit applied migrations.
 
 ## Preflight gate
 
-Before starting services, run the preflight and require it to pass:
+Before starting services, run the preflight and require zero `FAIL` lines:
 
 ```bash
 python -m scripts.cpanel_preflight
 ```
 
-It checks: the Python version, the host platform, required packages, that the
-private receipt directory is private and non-web-reachable, that the project
-lives outside `public_html`, that the filesystem supports file locking, that
-each data directory has at least `MIN_FREE_BYTES` free, that `MAX_ACTIVE_JOBS`
-fits available memory, the booklet queue sizing, network reachability of any
-enabled provider, and that the media worker entrypoint is importable. Secrets
-are only tested for *presence*, never printed.
+It checks the Python version, host platform, required packages, project location
+outside the web root, configuration, `MAX_ACTIVE_JOBS` sizing, booklet queue
+sizing, data/temp directory writability, the private receipt directory, file
+locking, the media worker's libraries and (unless `--offline`) reachability of
+the configured LLM providers. It requires no speech-recognition credential and does not check the server
+transcription setup.
 
 ## Starting the services
 

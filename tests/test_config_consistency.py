@@ -40,12 +40,20 @@ ENV_LINE = re.compile(r"^#?\s*([A-Z0-9_]+)=(.*)$", re.M)
 #: Variables documented in ``.env.example`` that are read outside ``config.py``.
 #: Keep this list minimal: each entry must be a real ``os.environ`` read in the
 #: codebase (checked by hand in review). ``GAMAS_DB_REUSE`` is read by
-#: ``gamas.db_broker``; ``GAMAS_BUILD_POOL``/``GAMAS_BUILD_POOL_SIZE`` by
+#: ``gamas.db_broker``; ``GAMAS_RATE_LIMIT_*`` by ``gamas.web.limiters``;
+#: ``GAMAS_TRUSTED_PROXIES`` by ``gamas.web.client_ip``; ``GAMAS_BUILD_POOL``/``GAMAS_BUILD_POOL_SIZE`` by
 #: ``gamas.cpu_pool``; ``GAMAS_ENV`` and the ``GAMAS_OTP_*`` delivery
 #: provider variables by ``gamas.otp_delivery``.
 EXTRA_DOCUMENTED: frozenset[str] = frozenset(
     {
+        "GAMAS_CSP_CONNECT_SRC",
+        "GAMAS_CSP_IMG_SRC",
         "GAMAS_DB_REUSE",
+        "GAMAS_RATE_LIMIT_CREDENTIAL_PER_MINUTE",
+        "GAMAS_RATE_LIMIT_OTP_PER_MINUTE",
+        "GAMAS_RATE_LIMIT_PAYMENT_PER_MINUTE",
+        "GAMAS_RATE_LIMIT_STORE",
+        "GAMAS_TRUSTED_PROXIES",
         "GAMAS_BUILD_POOL",
         "GAMAS_BUILD_POOL_SIZE",
         "GAMAS_ENV",

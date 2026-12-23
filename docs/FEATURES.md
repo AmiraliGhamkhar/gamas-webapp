@@ -4,10 +4,10 @@ This page describes the standalone Gamas web application. The web server exposes
 
 ## Study workspaces
 
-- Paste text or upload supported PDF, DOCX or PPTX study documents. Document extraction preserves reusable text and slide/speaker-note content; scanned/image-only PDFs are not OCRed.
+- Paste study text and queue a booklet. The web app has no document (PDF/DOCX/PPTX) upload.
 - Create source-grounded booklets using the planning and Global Outline pipeline. Generated PDF/DOCX artifacts are private and owner-scoped. Durable jobs retain admission/credit reservations, leases, heartbeats, retries, cancellation and restart recovery.
 - Review quiz questions from a Study Pack or legacy library group, track answers, and privately download stored artifacts.
-- Use TinyASR through its client-side browser path. Raw audio/video is not sent to the server for transcription, and no server STT queue accepts those uploads.
+- Transcribe an audio/video file (up to 64 MiB and one hour) or the microphone with TinyASR in the browser, edit the transcript, and optionally submit that text for a booklet. Audio/video is never uploaded; the submitted text, its title (which can default to the file name) and the settings are. See [Media, privacy and retention](../ARCHITECTURE.md#media-privacy-and-retention) and [TinyASR](TINYASR.md).
 
 ## Account, billing and rewards
 
@@ -19,4 +19,4 @@ Explore serves curated questions and reward interactions. Public CMS articles re
 
 ## Document and booklet pipeline
 
-The booklet pipeline routes to Gemini, AvalAI and OpenRouter, preserves configured provider fallback, and uses source-based planning, outline, synthesis and verification stages. PDF/DOCX rendering, terminology normalization, extraction, quiz/review generation and private artifact persistence remain reusable backend services. See [Booklet pipeline](BOOKLET_PIPELINE.md), [Providers](PROVIDERS.md) and [API contract](../API_CONTRACT.md).
+The booklet pipeline routes to Gemini, AvalAI and OpenRouter, preserves configured provider fallback, and uses source-based planning, outline, synthesis and verification stages. PDF/DOCX rendering, terminology normalization, quiz/review generation and private artifact persistence remain reusable backend services. See [Booklet pipeline](BOOKLET_PIPELINE.md), [Providers](PROVIDERS.md) and [API contract](../API_CONTRACT.md).

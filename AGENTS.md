@@ -51,8 +51,9 @@ disagrees.
 - Preserve legacy identity mappings, ledger history, referrals, job ownership
   and artifacts. Never infer account ownership from email or rewrite IDs without
   a reviewed mapping, inventory and recovery plan.
-- TinyASR decoding/inference is browser-local. Do not add an implicit server
-  audio-upload/STT fallback to the web booklet path.
+- Browser TinyASR decoding/inference stays browser-local: never upload from that
+  path implicitly. Server transcription is the separate, explicit `/app/media`
+  flow; external ASR requires per-request user consent.
 
 ## Billing and documents
 

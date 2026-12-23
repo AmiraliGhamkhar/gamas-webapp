@@ -138,9 +138,12 @@ export class ApiClient {
     let body: BodyInit | undefined;
     if (options.body !== undefined) {
       // FormData keeps its own multipart boundary; setting Content-Type by
-      // hand would send a broken body.
+      // hand would send a broken body. A Blob is a raw binary upload chunk.
       if (options.body instanceof FormData) body = options.body;
-      else {
+      else if (options.body instanceof Blob) {
+        headers.set("Content-Type", "application/octet-stream");
+        body = options.body;
+      } else {
         headers.set("Content-Type", "application/json");
         body = JSON.stringify(options.body);
       }

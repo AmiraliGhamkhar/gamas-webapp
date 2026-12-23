@@ -1,5 +1,7 @@
 # Web booklet integration — current verification status
 
+> Describes the browser-local path only. Server transcription at `/app/media` was added later; see [data flows](../ARCHITECTURE.md#media-privacy-and-retention).
+
 This document records the current standalone web booklet boundary and the
 latest local automated checks. It is not a production deployment or live
 provider certification. Runtime entry points and the wider architecture are
@@ -19,9 +21,10 @@ serve completed files. See [Deployment](DEPLOYMENT.md) and
 
 The web queue receives a transcript/text the user explicitly reviewed and
 submitted, plus allowlisted settings. TinyASR decodes and transcribes locally in
-the browser; raw audio/video is not uploaded for server transcription. This
-client-local path is not a fallback to backend speech-provider integrations
-used by other supported processing code.
+the browser; raw audio/video is not uploaded for server transcription. No
+backend speech provider is called
+([data flows](../ARCHITECTURE.md#media-privacy-and-retention)). The test counts
+below are a snapshot from the change that wrote them, not the current totals.
 
 ## Current automated checks
 

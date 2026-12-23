@@ -6,6 +6,10 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Server-side audio/video → booklet in the web app (`/app/media`): resumable
+  upload, local TinyASR in the worker, external recognition only with consent
+  (migrations `055`–`056`). New dependency: `wasmtime`. Browser-local TinyASR
+  remains.
 - Turned the web frontend into an installable, production-ready PWA. The build
   (`web/scripts/build-sw.mjs`, run by `npm run build`) validates the dist —
   `index.html`, `offline.html`, an installable `manifest.webmanifest` (Persian

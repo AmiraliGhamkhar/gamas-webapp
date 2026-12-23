@@ -17,11 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import os
-import stat
 from pathlib import Path
 from typing import Iterable
 
-from .errors import AsrError, MediaStorageError
+from .errors import MediaStorageError
 
 #: Subdirectories under the storage root. None of these is ever served directly.
 _UPLOADS = "uploads"
@@ -156,7 +155,7 @@ class MediaStorage:
         Verifies chunk count, optional total size and SHA-256. Never loads the
         whole file into memory: parts are copied into the target in order.
         """
-        directory = self.upload_dir(user_id, upload_id)
+        self.upload_dir(user_id, upload_id)  # rejects ids that escape the storage root
         present = self.list_chunk_parts(user_id, upload_id)
         expected = set(range(total_chunks))
         missing = expected - present

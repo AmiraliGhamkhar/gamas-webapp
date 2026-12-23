@@ -13,25 +13,14 @@ import json
 from datetime import datetime, timedelta
 from typing import Any
 
-from ..db_core import TERMINAL_SUBMISSION_STATUSES, _rows, iso
+from ..db_core import _rows
+from ..db_jobs import iso_utc_precise
 from .errors import AsrError
 
 
 class MediaUploadError(AsrError):
     error_code = "media_upload_error"
     transient = False
-
-
-def _iso_utc_precise(value: datetime) -> str:
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    else:
-        value = value.astimezone(timezone.utc)
-    return value.isoformat(timespec="microseconds")
-
-
-def _now() -> str:
-    return _iso_utc_precise(datetime.now())
 
 
 class AsrRepository:
@@ -41,6 +30,10 @@ class AsrRepository:
         # ``core`` is the live ``Database`` (a ``DatabaseCore`` subclass) that
         # owns the connection and transaction context.
         self._core = core
+
+    def _now(self) -> str:
+        """Current UTC time from the core clock, in the job queue's fixed format."""
+        return iso_utc_precise(self._core._now())
 
     # -- media uploads -----------------------------------------------------
     async def create_upload(
@@ -57,8 +50,9 @@ class AsrRepository:
         content_sha256: str | None,
         upload_ttl_seconds: int = 86400,
     ) -> dict[str, Any]:
-        created = _now()
-        expires = _iso_utc_precise(datetime.now() + timedelta(seconds=upload_ttl_seconds))
+        now = self._core._now()
+        created = iso_utc_precise(now)
+        expires = iso_utc_precise(now + timedelta(seconds=upload_ttl_seconds))
         await self._core._write(
             "INSERT INTO media_uploads(upload_id, user_id, filename, mime_type, "
             "media_type, total_bytes, chunk_size, chunk_count, received_bytes, "
@@ -78,7 +72,10 @@ class AsrRepository:
                 expires,
             ),
         )
-        return await self.get_upload(upload_id, user_id)
+        record = await self.get_upload(upload_id, user_id)
+        if record is None:
+            raise MediaUploadError("upload row missing after insert")
+        return record
 
     async def update_received_bytes(self, upload_id: str, user_id: int, received: int) -> None:
         await self._core._write(
@@ -111,7 +108,7 @@ class AsrRepository:
         await self._core._write(
             "UPDATE media_uploads SET status='committed', storage_path=?, "
             "committed_at=?, received_bytes=total_bytes WHERE upload_id=? AND user_id=?",
-            (_now(), storage_path, upload_id, user_id),
+            (storage_path, self._now(), upload_id, user_id),
         )
 
     async def mark_upload_failed(self, upload_id: str, user_id: int, error: str) -> None:
@@ -122,7 +119,7 @@ class AsrRepository:
 
     async def abandon_expired_uploads(self, *, now: datetime | None = None) -> int:
         """Sweep initiated uploads whose TTL elapsed. Returns the count marked."""
-        cutoff = _iso_utc_precise(now or datetime.now())
+        cutoff = iso_utc_precise(now or self._core._now())
         async with self._core._transaction():
             cursor = await self._core.db.execute(
                 "UPDATE media_uploads SET status='abandoned' "
@@ -149,6 +146,22 @@ class AsrRepository:
         keys = ("upload_id", "media_type", "status", "filename", "created_at", "expires_at")
         return [dict(zip(keys, row, strict=True)) for row in rows]
 
+    async def link_upload(self, submission_id: int, upload_id: str, language: str) -> None:
+        await self._core._write(
+            "UPDATE submissions SET media_upload_id=?, stt_language=? WHERE submission_id=?",
+            (upload_id, language, submission_id),
+        )
+
+    async def upload_is_submitted(self, upload_id: str, user_id: int) -> bool:
+        """True once any job references the upload (its bytes must be kept)."""
+        rows = await _rows(
+            self._core.read_db,
+            "SELECT 1 FROM jobs WHERE user_id = ? AND job_type = 'media_transcription' "
+            "AND json_extract(payload, '$.upload_id') = ? LIMIT 1",
+            (user_id, upload_id),
+        )
+        return bool(rows)
+
     # -- transcription attempts ------------------------------------------
     async def create_attempt(
         self,
@@ -163,27 +176,28 @@ class AsrRepository:
         estimated_cost_cents: int = 0,
         attempt_index: int = 0,
     ) -> int:
-        await self._core._write(
-            "INSERT INTO transcription_attempts(submission_id, user_id, upload_id, "
-            "provider, model, language, status, request_id, estimated_cost_cents, "
-            "created_at, attempt_index, started_at) VALUES (?,?,?,?,?,?,"
-            "'selected',?,?,?,?,?)",
-            (
-                submission_id,
-                user_id,
-                upload_id,
-                provider,
-                model,
-                language,
-                request_id,
-                int(estimated_cost_cents),
-                _now(),
-                attempt_index,
-                _now(),
-            ),
-        )
-        rows = await _rows(self._core.read_db, "SELECT last_insert_rowid()")
-        return int(rows[0][0])
+        created = self._now()
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
+                "INSERT INTO transcription_attempts(submission_id, user_id, upload_id, "
+                "provider, model, language, status, request_id, estimated_cost_cents, "
+                "created_at, attempt_index, started_at) VALUES (?,?,?,?,?,?,"
+                "'selected',?,?,?,?,?)",
+                (
+                    submission_id,
+                    user_id,
+                    upload_id,
+                    provider,
+                    model,
+                    language,
+                    request_id,
+                    int(estimated_cost_cents),
+                    created,
+                    attempt_index,
+                    created,
+                ),
+            )
+        return int(cursor.lastrowid or 0)
 
     async def update_attempt(
         self,
@@ -215,10 +229,9 @@ class AsrRepository:
             params.append(safe_error[:500])
         if finished:
             sets.append("finished_at=?")
-            params.append(_now())
+            params.append(self._now())
         if not sets:
             return
-        sets.append("updated_at=NULL")
         params.append(attempt_id)
         await self._core._write(
             f"UPDATE transcription_attempts SET {', '.join(sets)} WHERE attempt_id=?",
@@ -298,7 +311,7 @@ class AsrRepository:
             (
                 1 if external_transfer else 0,
                 json.dumps(sorted(set(providers)), ensure_ascii=False),
-                consent_at or _now(),
+                consent_at or self._now(),
                 submission_id,
             ),
         )
@@ -332,31 +345,40 @@ class AsrRepository:
         duration_seconds: float | None,
         retention_days: int = 0,
     ) -> int:
-        created = _now()
+        now = self._core._now()
+        created = iso_utc_precise(now)
         expires = (
             None
             if retention_days <= 0
-            else _iso_utc_precise(datetime.now() + timedelta(days=retention_days))
+            else iso_utc_precise(now + timedelta(days=retention_days))
         )
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
+                "INSERT INTO audio_assets(user_id, submission_id, storage_path, "
+                "byte_size, sha256, media_type, duration_seconds, retention_policy, "
+                "created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    user_id,
+                    submission_id,
+                    storage_path,
+                    int(byte_size),
+                    sha256,
+                    media_type,
+                    duration_seconds,
+                    "indefinite" if retention_days <= 0 else "temporary",
+                    created,
+                    expires,
+                ),
+            )
+        return int(cursor.lastrowid or 0)
+
+    async def set_audio_asset_file(
+        self, asset_id: int, storage_path: str, byte_size: int, sha256: str
+    ) -> None:
         await self._core._write(
-            "INSERT INTO audio_assets(user_id, submission_id, storage_path, "
-            "byte_size, sha256, media_type, duration_seconds, retention_policy, "
-            "created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (
-                user_id,
-                submission_id,
-                storage_path,
-                int(byte_size),
-                sha256,
-                media_type,
-                duration_seconds,
-                "indefinite" if retention_days <= 0 else "temporary",
-                created,
-                expires,
-            ),
+            "UPDATE audio_assets SET storage_path=?, byte_size=?, sha256=? WHERE asset_id=?",
+            (storage_path, byte_size, sha256, asset_id),
         )
-        rows = await _rows(self._core.read_db, "SELECT last_insert_rowid()")
-        return int(rows[0][0])
 
     async def get_audio_asset(self, asset_id: int, user_id: int) -> dict[str, Any] | None:
         rows = await _rows(
@@ -399,15 +421,16 @@ class AsrRepository:
         await self._core._write(
             "UPDATE audio_assets SET deleted_at=?, deleted_by=?, delete_reason=? "
             "WHERE asset_id=?",
-            (_now(), by_user_id, (reason or "")[:200], asset_id),
+            (self._now(), by_user_id, (reason or "")[:200], asset_id),
         )
 
     async def sweep_expired_audio(self) -> int:
+        now = self._now()
         async with self._core._transaction():
             cursor = await self._core.db.execute(
                 "UPDATE audio_assets SET deleted_at=? WHERE retention_policy='temporary' "
                 "AND expires_at IS NOT NULL AND expires_at < ? AND deleted_at IS NULL",
-                (_now(), _iso_utc_precise(datetime.now())),
+                (now, now),
             )
             return max(0, cursor.rowcount)
 
@@ -426,10 +449,11 @@ class AsrRepository:
                 "last_error_at", "last_error_code", "updated_at",
             )
             return dict(zip(keys, rows[0], strict=True))
+        now = self._now()
         await self._core._write(
             "INSERT OR IGNORE INTO asr_provider_health(provider, healthy, "
             "consecutive_failures, updated_at) VALUES (?,1,0,?)",
-            (provider, _now()),
+            (provider, now),
         )
         return {
             "provider": provider,
@@ -438,22 +462,24 @@ class AsrRepository:
             "last_success_at": None,
             "last_error_at": None,
             "last_error_code": None,
-            "updated_at": _now(),
+            "updated_at": now,
         }
 
     async def record_provider_success(self, provider: str) -> None:
+        now = self._now()
         await self._core._write(
             "INSERT INTO asr_provider_health(provider, healthy, consecutive_failures, "
             "last_success_at, last_error_code, updated_at) VALUES (?,1,0,?,NULL,?) "
             "ON CONFLICT(provider) DO UPDATE SET healthy=1, consecutive_failures=0, "
             "last_success_at=excluded.last_success_at, last_error_code=NULL, "
             "updated_at=excluded.updated_at",
-            (provider, _now(), _now()),
+            (provider, now, now),
         )
 
     async def record_provider_failure(
         self, provider: str, *, error_code: str | None = None
     ) -> None:
+        now = self._now()
         await self._core._write(
             "INSERT INTO asr_provider_health(provider, healthy, consecutive_failures, "
             "last_error_at, last_error_code, updated_at) VALUES (?,0,1,?,?,?) "
@@ -461,7 +487,7 @@ class AsrRepository:
             "consecutive_failures=consecutive_failures+1, "
             "last_error_at=excluded.last_error_at, "
             "last_error_code=excluded.last_error_code, updated_at=excluded.updated_at",
-            (provider, _now(), error_code, _now()),
+            (provider, now, error_code, now),
         )
 
     async def all_health(self) -> dict[str, dict[str, Any]]:

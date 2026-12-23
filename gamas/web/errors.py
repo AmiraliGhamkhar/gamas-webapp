@@ -25,7 +25,7 @@ from gamas.db_jobs import JobNotFoundError, JobQueueError, QueueCapacityError
 from gamas.http.wsgi import json_response
 from gamas.job_service import booklet_price_seconds
 from gamas.payment_gateway import PaymentGatewayError
-from gamas.asr.errors import AsrError, ConsentRequiredError, ProviderNotConfiguredError
+from gamas.asr.errors import AsrError
 from gamas.web_auth import AuthError
 from gamas.web_rbac import RbacError
 
@@ -160,13 +160,27 @@ def _invalid_payload_400(exc: BaseException) -> Decision:
     return "400 Bad Request", {"error": "invalid payload"}
 
 
-def _asr_bad_request(exc: BaseException) -> Decision:
-    message = getattr(exc, "safe_message", None) or str(exc)
-    if isinstance(exc, ConsentRequiredError):
-        return "400 Bad Request", {"error": "consent_required", "detail": message}
-    if isinstance(exc, ProviderNotConfiguredError):
-        return "400 Bad Request", {"error": "provider_not_configured", "detail": message}
-    return "400 Bad Request", {"error": message}
+_MEDIA_STATUS = {
+    "upload_not_found": "404 Not Found",
+    "upload_in_use": "409 Conflict",
+    "upload_finalized": "409 Conflict",
+    "provider_not_configured": "503 Service Unavailable",
+    "storage_full": "507 Insufficient Storage",
+}
+
+
+def _media_error(exc: BaseException) -> Decision:
+    code = cast("AsrError", exc).error_code
+    return _MEDIA_STATUS.get(code, "400 Bad Request"), {"error": code}
+
+
+_MEDIA_RULES: tuple[Rule, ...] = (
+    ((AsrError,), _media_error),
+    ((InsufficientBalanceError,), _balance_402_create),
+    ((UserBannedError,), _banned_403),
+    ((QueueCapacityError,), _capacity_429_detail),
+    ((ValueError,), _message_400),
+)
 
 
 def _admin(exc: BaseException) -> Decision:
@@ -178,6 +192,7 @@ def _admin(exc: BaseException) -> Decision:
 #: mirrors each route's original ``except`` clause order.
 _TABLE: dict[str, tuple[Rule, ...]] = {
     "auth": (((AuthError,), _auth),),
+    "media": _MEDIA_RULES,
     "jobs.create": (
         ((InsufficientBalanceError,), _balance_402_create),
         ((UserBannedError,), _banned_403),
@@ -214,11 +229,6 @@ _TABLE: dict[str, tuple[Rule, ...]] = {
     "review.questions": (((ValueError,), _invalid_group_400),),
     "health.deep": (((Exception,), _health_down_503),),
     "explore.payload": (((TypeError, ValueError), _invalid_payload_400),),
-    "media.create": (((AsrError, ValueError), _asr_bad_request),),
-    "media.chunk": (((AsrError, ValueError), _asr_bad_request),),
-    "media.commit": (((AsrError, ValueError), _asr_bad_request),),
-    "media.abandon": (((AsrError, ValueError), _asr_bad_request),),
-    "media.transcribe": (((AsrError, ValueError), _asr_bad_request),),
 }
 
 

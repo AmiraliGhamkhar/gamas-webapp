@@ -11,6 +11,7 @@ import { jobResponse, jobListResponse } from "./jobContract";
 import type {
   AcceptedResponse,
   CreateBookletRequest, JobResponse, JobAdmissionResponse, JobListResponse,
+  MediaInfo, MediaTranscribeRequest, MediaUploadSession,
   AdminArticlePayload,
   AdminAuditResponse,
   AdminBlogArticleResponse,
@@ -83,6 +84,31 @@ export const api = {
     apiClient.json<JobResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {}, signal, timeoutMs: 30000 }).then(jobResponse),
   retryJob: (jobId: string, signal?: AbortSignal) =>
     apiClient.json<JobAdmissionResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}/retry`, { method: "POST", body: {}, signal, timeoutMs: 30000 }).then(jobResponse),
+  // --------------------------------------------- audio/video transcription
+  media: {
+    info: (signal?: AbortSignal) => apiClient.json<MediaInfo>("/api/v1/media/info", { signal, timeoutMs: 30000 }),
+    createUpload: (body: { filename: string; mime_type: string; total_bytes: number }, signal?: AbortSignal) =>
+      apiClient.json<MediaUploadSession>("/api/v1/media/uploads", { method: "POST", body, signal, timeoutMs: 30000 }),
+    putChunk: (uploadId: string, index: number, chunk: Blob, signal?: AbortSignal) =>
+      apiClient.json<{ received_bytes: number }>(
+        `/api/v1/media/uploads/${encodeURIComponent(uploadId)}/chunks/${index}`,
+        { method: "PUT", body: chunk, signal },
+      ),
+    commit: (uploadId: string, signal?: AbortSignal) =>
+      apiClient.json<{ upload_id: string; status: string }>(
+        `/api/v1/media/uploads/${encodeURIComponent(uploadId)}/commit`,
+        { method: "POST", body: {}, signal },
+      ),
+    abandon: (uploadId: string) =>
+      apiClient.json<OkResponse>(`/api/v1/media/uploads/${encodeURIComponent(uploadId)}/abandon`, {
+        method: "POST", body: {},
+      }),
+    transcribe: (body: MediaTranscribeRequest, signal?: AbortSignal) =>
+      apiClient.json<JobResponse>("/api/v1/media/transcribe", { method: "POST", body, signal }).then(jobResponse),
+    transcript: (jobId: string, signal?: AbortSignal) =>
+      apiClient.json<{ text: string }>(`/api/v1/media/jobs/${encodeURIComponent(jobId)}/transcript`, { signal }),
+  },
+
   // ------------------------------------------------------------ web session
   auth: {
     /** Session restoration: answers 200 with `authenticated: false` when anonymous. */

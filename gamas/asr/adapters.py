@@ -22,7 +22,6 @@ from typing import Any, Callable
 from aiohttp import (
     ClientConnectionError,
     ClientError,
-    ClientResponseError,
     ClientTimeout,
     ServerDisconnectedError,
 )
@@ -97,7 +96,7 @@ class LocalTinyASRAdapter(BaseProviderAdapter):
         if self._inference_fn is None:
             raise ProviderNotConfiguredError(
                 "TinyASR local inference is not wired on this host",
-                safe_message="تشخیص محلی TinyASR روی این سرور پیکربندی نشده است.",
+                safe_message="تشخیص محلی گفتار روی این سرور پیکربندی نشده است.",
             )
         try:
             result = await asyncio.wait_for(

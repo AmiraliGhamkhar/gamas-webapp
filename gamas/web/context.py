@@ -110,10 +110,6 @@ class RequestContext:
             object.__setattr__(self, "_body_cache", cached)
         return cached
 
-    @property
-    def client_ip(self) -> str:
-        return str(self.environ.get("REMOTE_ADDR") or "")
-
     def param(self, name: str) -> str:
         return self.params.get(name, "")
 

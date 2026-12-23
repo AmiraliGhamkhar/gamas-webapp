@@ -8,7 +8,7 @@ cheap and lets a single process react to its own recent failure without a read.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from .db import AsrRepository

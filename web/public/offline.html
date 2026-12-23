@@ -42,7 +42,10 @@
     .mark svg { width: 44px; height: 44px; }
     h1 { font-size: 1.6rem; margin: 0; line-height: 1.6; }
     p { margin: 0; color: var(--muted); line-height: 2; max-width: 34rem; }
-    button {
+    .retry {
+      display: inline-flex;
+      align-items: center;
+      text-decoration: none;
       min-height: 48px;
       padding: 0.6rem 2rem;
       font: inherit;
@@ -53,7 +56,7 @@
       border-radius: 4px;
       cursor: pointer;
     }
-    button:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+    .retry:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
     small { color: var(--muted); font-size: 0.8rem; direction: rtl; }
   </style>
 </head>
@@ -68,7 +71,8 @@
     بخشی از گاماس که قبلاً بارگذاری شده (مانند کتابخانه و مجله) ممکن است همچنان در دسترس باشد.
     برای همگام‌سازی نشست و داده‌های جدید، به اینترنت نیاز است.
   </p>
-  <button type="button" onclick="window.location.reload()">تلاش دوباره</button>
+  <!-- A link to the current URL: retry without inline script (CSP). -->
+  <a class="retry" href="">تلاش دوباره</a>
   <small>GAMAS · LEARNING, WITH INTENTION</small>
 </body>
 </html>

@@ -14,7 +14,7 @@ Configuration only — eligibility, capacity, health and selection logic live in
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from .primitives import EnvMode, Primitives

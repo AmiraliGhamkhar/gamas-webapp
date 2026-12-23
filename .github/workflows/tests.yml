@@ -152,7 +152,7 @@ jobs:
         continue-on-error: true
         run: |
           python -m pip install pip-audit
-          python -m pip-audit -r requirements.txt
+          python -m pip_audit -r requirements.txt
 
   # Backend regression suite across the supported Python versions. No version is
   # marked allow-fail: 3.11/3.12/3.13 are all green in the recorded baselines
@@ -207,3 +207,24 @@ jobs:
       # web/ has no ESLint configuration (no eslint config or devDependency), so
       # there is nothing to lint; this step is intentionally omitted. If an
       # ESLint config is added later, run `npx eslint .` here.
+
+  # The single status to require in branch protection, next to the individual
+  # jobs. `test` is skipped when `quality` fails, and GitHub treats a skipped
+  # job as passing for merge requirements. This job always runs and succeeds
+  # only if every upstream job (including every matrix entry) succeeded.
+  ci-gate:
+    if: always()
+    needs: [quality, test, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to have succeeded
+        env:
+          QUALITY: ${{ needs.quality.result }}
+          TEST: ${{ needs.test.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+        run: |
+          echo "quality=$QUALITY test=$TEST frontend=$FRONTEND"
+          test "$QUALITY" = success
+          test "$TEST" = success
+          test "$FRONTEND" = success

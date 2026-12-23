@@ -30,6 +30,10 @@ from .db_jobs import (
     QueueFullError,
     UserJobLimitError,
     normalize_source,
+    JOB_TYPE_MEDIA_TRANSCRIPTION,
+    JOB_TYPE_TEXT_BOOKLET,
+    SUPPORTED_JOB_TYPES,
+    UnsupportedJobTypeError,
 )
 from .job_worker import (
     JobContext,
@@ -46,19 +50,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("gamas.job_service")
 
-JOB_TYPE_TEXT_BOOKLET = "text_booklet"
-JOB_TYPE_MEDIA_TRANSCRIPTION = "media_transcription"
-JOB_TYPE_PRESENTATION_BOOKLET = "presentation_booklet"
-JOB_TYPE_DOCUMENT_BOOKLET = "document_booklet"
-
-# All input modalities are normalized to approved transcript text before queue
-# admission. The durable queue has one executable job type and no media handlers.
-ALL_JOB_TYPES: frozenset[str] = frozenset(
-    {JOB_TYPE_TEXT_BOOKLET, JOB_TYPE_MEDIA_TRANSCRIPTION}
-)
-
 VALID_OUTPUT_FORMATS: frozenset[str] = frozenset({"pdf", "docx", "md", "html", "txt"})
-VALID_MEDIA_TYPES: frozenset[str] = frozenset({"audio", "video", "voice", "document"})
 DEFAULT_BOOKLET_CREDIT_SECONDS = 600
 
 
@@ -267,181 +259,32 @@ def validate_text_booklet_payload(
 
 
 def validate_media_transcription_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Normalize and validate a ``media_transcription`` job payload.
+    """Normalize a ``media_transcription`` payload (built by the server only).
 
-    The transcript text is NOT in the payload — the worker produces it from the
-    user's uploaded media. The payload carries only the durable references and
-    server-trusted metadata the worker needs. Pricing is decided server-side.
+    It carries the upload reference, never text, paths, providers or a price.
     """
     if not isinstance(payload, dict):
         raise InvalidJobPayloadError("payload must be a JSON object")
     upload_id = payload.get("upload_id")
-    if not isinstance(upload_id, str) or not upload_id.strip():
+    if not isinstance(upload_id, str) or not upload_id.isalnum() or len(upload_id) > 64:
         raise InvalidJobPayloadError("upload_id is required")
-    out: dict[str, Any] = {"upload_id": upload_id.strip()}
-    media_type = str(payload.get("media_type") or "audio").strip().lower()
-    if media_type not in {"audio", "video"}:
-        raise InvalidJobPayloadError("media_type must be 'audio' or 'video'")
-    out["media_type"] = media_type
-    out["title"] = _clean_optional_str(
-        payload.get("title"), field_name="title", max_len=MAX_TITLE_CHARS
-    )
-    out["file_name"] = _clean_filename(
-        payload.get("file_name") or (out["title"] or "media_transcript.txt"),
-        required=False,
-    )
-    out["language"] = _clean_optional_str(
+    title = _clean_optional_str(payload.get("title"), field_name="title", max_len=MAX_TITLE_CHARS)
+    language = _clean_optional_str(
         payload.get("language"), field_name="language", max_len=16, default="fa"
     ) or "fa"
-    if out["language"] not in {"fa", "fa-IR", "en"}:
-        raise InvalidJobPayloadError("media transcription currently supports fa/en only")
-    out["note_mode"] = _clean_optional_str(
-        payload.get("note_mode"), field_name="note_mode", max_len=32, default=""
-    )
-    if out["note_mode"] not in {"", "full"}:
-        raise InvalidJobPayloadError("only full booklet generation is supported")
-    out["output_formats"] = _clean_output_formats(payload.get("output_formats"))
-    if set(out["output_formats"]) - {"pdf", "docx"}:
-        raise InvalidJobPayloadError("media booklet exports support PDF and DOCX only")
-    if payload.get("duration_seconds") is not None:
-        out["duration_seconds"] = _clean_non_negative_int(
-            payload.get("duration_seconds"), field_name="duration_seconds", maximum=86400
-        )
-    if payload.get("file_size") is not None:
-        out["file_size"] = _clean_non_negative_int(
-            payload.get("file_size"), field_name="file_size", maximum=2 * 1024**3
-        )
-    # Consent is recorded at the submission; the payload mirrors it for the
-    # worker but the worker re-reads the authoritative submission row.
-    consent_external = bool(payload.get("consent_external"))
-    out["consent_external"] = consent_external
-    providers = payload.get("consent_providers")
-    if isinstance(providers, list):
-        cleaned = [
-            str(p).strip().lower()
-            for p in providers
-            if isinstance(p, str) and str(p).strip()
-        ]
-        out["consent_providers"] = cleaned[:8]
-    elif consent_external:
-        out["consent_providers"] = ["deepgram", "speechmatics"]
-    else:
-        out["consent_providers"] = []
-    if payload.get("delete_original") is not None:
-        out["delete_original"] = bool(payload.get("delete_original"))
-    preferred = payload.get("preferred_provider")
-    if isinstance(preferred, str) and preferred.strip():
-        out["preferred_provider"] = preferred.strip().lower()
-    if payload.get("external_ref") is not None:
-        out["external_ref"] = _clean_plain_ref(
-            payload.get("external_ref"), field_name="external_ref"
-        )
-    return out
-
-
-def validate_presentation_booklet_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Normalize and validate a ``presentation_booklet`` job payload."""
-    if not isinstance(payload, dict):
-        raise InvalidJobPayloadError("payload must be a JSON object")
-    storage_val = payload.get("storage_path")
-    source_ref_val = payload.get("source_ref")
-    has_storage = storage_val is not None and str(storage_val).strip() != ""
-    has_source_ref = isinstance(source_ref_val, dict) and bool(source_ref_val)
-    if not (has_storage or has_source_ref):
-        raise InvalidJobPayloadError(
-            "presentation_booklet requires storage_path or source_ref"
-        )
-    out: dict[str, Any] = {
-        "file_name": _clean_filename(payload.get("file_name"), required=True),
-        "mime_type": _clean_optional_str(
-            payload.get("mime_type"), field_name="mime_type", max_len=128
-        ),
-        "file_size": _clean_non_negative_int(
-            payload.get("file_size"), field_name="file_size", default=0
-        ),
-        "slide_count": _clean_non_negative_int(
-            payload.get("slide_count"),
-            field_name="slide_count",
-            default=0,
-            maximum=5_000,
-        ),
-        "title": _clean_optional_str(
-            payload.get("title"), field_name="title", max_len=MAX_TITLE_CHARS
-        ),
-        "source_type": _clean_optional_str(
-            payload.get("source_type"),
-            field_name="source_type",
-            max_len=32,
-            default="slides",
-        ).lower()
-        or "slides",
-        "note_mode": _clean_optional_str(
-            payload.get("note_mode"), field_name="note_mode", max_len=32, default=""
-        ),
-        "content_hash": _clean_optional_str(
-            payload.get("content_hash"), field_name="content_hash", max_len=128
-        ),
+    if language not in {"fa", "en"}:
+        raise InvalidJobPayloadError("media transcription supports fa/en only")
+    formats = _clean_output_formats(payload.get("output_formats"))
+    if set(formats) - {"pdf", "docx"}:
+        raise InvalidJobPayloadError("booklet exports support PDF and DOCX only")
+    return {
+        "upload_id": upload_id,
+        "title": title,
+        "file_name": _clean_filename(payload.get("file_name") or "media", required=False),
+        "language": language,
+        "output_formats": formats,
+        "external_consent": payload.get("external_consent") is True,
     }
-    if has_storage:
-        out["storage_path"] = _clean_storage_path(storage_val)
-    if source_ref_val is not None:
-        out["source_ref"] = _clean_plain_ref(source_ref_val, field_name="source_ref")
-    if payload.get("external_ref") is not None:
-        out["external_ref"] = _clean_plain_ref(
-            payload.get("external_ref"), field_name="external_ref"
-        )
-    return out
-
-
-def validate_document_booklet_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Normalize and validate a ``document_booklet`` job payload."""
-    if not isinstance(payload, dict):
-        raise InvalidJobPayloadError("payload must be a JSON object")
-    storage_val = payload.get("storage_path")
-    source_ref_val = payload.get("source_ref")
-    document_id = payload.get("document_id")
-    has_storage = storage_val is not None and str(storage_val).strip() != ""
-    has_source_ref = isinstance(source_ref_val, dict) and bool(source_ref_val)
-    has_doc_id = isinstance(document_id, int) and not isinstance(document_id, bool) and document_id > 0
-    if not (has_storage or has_source_ref or has_doc_id):
-        raise InvalidJobPayloadError(
-            "document_booklet requires document_id, storage_path, or source_ref"
-        )
-    out: dict[str, Any] = {
-        "file_name": _clean_filename(
-            payload.get("file_name") or (f"document-{document_id}" if has_doc_id else ""),
-            required=True,
-        ),
-        "mime_type": _clean_optional_str(
-            payload.get("mime_type"), field_name="mime_type", max_len=128
-        ),
-        "file_size": _clean_non_negative_int(
-            payload.get("file_size"), field_name="file_size", default=0
-        ),
-        "page_count": _clean_non_negative_int(
-            payload.get("page_count"),
-            field_name="page_count",
-            default=0,
-            maximum=5_000,
-        ),
-        "title": _clean_optional_str(
-            payload.get("title"), field_name="title", max_len=MAX_TITLE_CHARS
-        ),
-        "content_hash": _clean_optional_str(
-            payload.get("content_hash"), field_name="content_hash", max_len=128
-        ),
-    }
-    if isinstance(document_id, int) and not isinstance(document_id, bool) and document_id > 0:
-        out["document_id"] = document_id
-    if has_storage:
-        out["storage_path"] = _clean_storage_path(storage_val)
-    if source_ref_val is not None:
-        out["source_ref"] = _clean_plain_ref(source_ref_val, field_name="source_ref")
-    if payload.get("external_ref") is not None:
-        out["external_ref"] = _clean_plain_ref(
-            payload.get("external_ref"), field_name="external_ref"
-        )
-    return out
 
 
 PAYLOAD_VALIDATORS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
@@ -455,7 +298,7 @@ def validate_job_payload(job_type: str, payload: dict[str, Any]) -> dict[str, An
     key = str(job_type or "").strip().lower()
     validator = PAYLOAD_VALIDATORS.get(key)
     if validator is None:
-        raise InvalidJobPayloadError(f"unsupported durable job type: {key or 'empty'}")
+        raise UnsupportedJobTypeError(key)
     return validator(payload)
 
 
@@ -495,9 +338,12 @@ class BookletInput:
     metadata: dict[str, Any]
 
     @classmethod
-    def from_job(cls, ctx: JobContext, transcript: str, *, max_text_bytes: int) -> BookletInput:
+    def from_job(
+        cls, ctx: JobContext, transcript: str, *, max_text_bytes: int, language: str | None = None
+    ) -> BookletInput:
         payload = validate_text_booklet_payload(
-            {**ctx.payload, "raw_text": transcript}, max_text_bytes=max_text_bytes
+            {**ctx.payload, "raw_text": transcript, **({"language": language} if language else {})},
+            max_text_bytes=max_text_bytes,
         )
         formats = tuple(payload["output_formats"])
         return cls(ctx.user_id, ctx.job_id, transcript, payload["title"],
@@ -507,11 +353,17 @@ class BookletInput:
 class TextBookletProcessor:
     """Transport-neutral durable processor for ``text_booklet`` jobs.
 
+    Subclasses change only where the text comes from (:meth:`_obtain_text`).
+
     Reuses :func:`gamas.booklet_service.generate_transcript_booklet`,
     :meth:`gamas.db_billing.BillingRepositoryMixin.ensure_submission_hold`,
     and :meth:`gamas.db_billing.BillingRepositoryMixin.settle_hold` so
     retries and expired-lease recoveries are billing-idempotent.
     """
+
+    transcription_engine = "direct_text"
+    #: Overrides the payload language when it describes something else (speech).
+    booklet_language: str | None = None
 
     def __init__(
         self,
@@ -571,6 +423,11 @@ class TextBookletProcessor:
             )
         return text
 
+    async def _obtain_text(self, ctx: JobContext, submission_id: int) -> str:
+        from .fileio import run_file_io
+
+        return await run_file_io(self._load_text, ctx.payload)
+
     async def __call__(self, ctx: JobContext) -> dict[str, Any]:
         from .booklet_service import generate_transcript_booklet
         from .document_model import NormalizedDocument
@@ -582,20 +439,6 @@ class TextBookletProcessor:
         billed_seconds = booklet_price_seconds(ctx.payload)
 
         await ctx.report_progress(10, stage="loading_input", message="خواندن متن ورودی")
-        from .fileio import run_file_io
-
-        raw_text = await run_file_io(self._load_text, ctx.payload)
-        request = BookletInput.from_job(ctx, raw_text, max_text_bytes=self._max_text_bytes)
-        normalized = NormalizedDocument.from_source_text(
-            raw_text, source_type="txt", title=title
-        )
-        if not normalized.text.strip():
-            raise PermanentJobError(
-                "normalized text is empty",
-                error_code="empty_input",
-                safe_message="متن قابل پردازشی در ورودی یافت نشد.",
-            )
-
         submission_id = ctx.submission_id
         if submission_id is None:
             submission_id = await ctx.db.create_submission(
@@ -606,10 +449,24 @@ class TextBookletProcessor:
             raise InvalidJobPayloadError("submission ownership mismatch")
         await ctx.db.set_submission_status(submission_id, "processing")
 
+        raw_text = await self._obtain_text(ctx, submission_id)
+        request = BookletInput.from_job(
+            ctx, raw_text, max_text_bytes=self._max_text_bytes, language=self.booklet_language
+        )
+        normalized = NormalizedDocument.from_source_text(
+            raw_text, source_type="txt", title=title
+        )
+        if not normalized.text.strip():
+            raise PermanentJobError(
+                "normalized text is empty",
+                error_code="empty_input",
+                safe_message="متن قابل پردازشی در ورودی یافت نشد.",
+            )
+
         # Save the complete input transcript before any model operation.
         await ctx.db.save_transcription(
             submission_id,
-            engine="direct_text",
+            engine=self.transcription_engine,
             text=raw_text,
             notes_json="",
         )
@@ -670,7 +527,7 @@ class TextBookletProcessor:
         await ctx.report_progress(90, stage="saving_result", message="ذخیرهٔ نتیجهٔ جزوه")
         await ctx.db.save_transcription(
             submission_id,
-            engine="direct_text",
+            engine=self.transcription_engine,
             text=raw_text,
             notes_json=notes_json,
             speaker_turns_json=None,
@@ -707,7 +564,7 @@ class TextBookletProcessor:
 
         return {
             **outputs,
-            "kind": JOB_TYPE_TEXT_BOOKLET,
+            "kind": ctx.job_type,
             "submission_id": submission_id,
             "title": getattr(notes, "title", "") or title or file_name,
             "text_chars": len(normalized.text),
@@ -736,22 +593,28 @@ def register_default_handlers(
         validator=validate_text_booklet_payload,
         replace=replace,
     )
-    # The media transcription handler depends on the ASR package, which imports
-    # provider adapters that must not be loaded at module import time in
-    # transports that never use them. Register it lazily to avoid a hard import
-    # edge at every worker/route startup.
     from .asr.jobs import MediaTranscriptionProcessor
 
     registry.register(
         JOB_TYPE_MEDIA_TRANSCRIPTION,
-        MediaTranscriptionProcessor(
-            settings,
-            http_session,
-            storage_root=storage_root,
-        ),
+        MediaTranscriptionProcessor(settings, http_session),
         validator=validate_media_transcription_payload,
         replace=replace,
     )
+    assert_handler_coverage(registry)
+
+
+def assert_handler_coverage(registry: JobHandlerRegistry) -> None:
+    """Fail at startup when an admissible job type cannot be validated and run."""
+    missing = [
+        job_type
+        for job_type in sorted(SUPPORTED_JOB_TYPES)
+        if (spec := registry.get(job_type)) is None
+        or spec.validator is None
+        or job_type not in PAYLOAD_VALIDATORS
+    ]
+    if missing:
+        raise RuntimeError(f"no validator and handler for job type(s): {', '.join(missing)}")
 
 
 def _write_private_text(directory: Path, job_id: str, text: str) -> Path:
@@ -775,7 +638,7 @@ def _write_private_text(directory: Path, job_id: str, text: str) -> Path:
 
 def can_retry_booklet(job: JobRecord) -> bool:
     return (
-        job.job_type == JOB_TYPE_TEXT_BOOKLET and job.status == "failed"
+        job.job_type in SUPPORTED_JOB_TYPES and job.status == "failed"
         and job.error_code in {"timeout", "connection_error", "database_busy",
                                "http_transport", "llm_transient", "io_error", "lease_expired"}
         and job.billing_status in {"released", "none"}
@@ -878,7 +741,7 @@ class JobSubmissionService:
         if reserved_seconds is None:
             reserved_seconds = (
                 booklet_price_seconds(normalized_payload)
-                if str(job_type).strip().lower() == JOB_TYPE_TEXT_BOOKLET
+                if str(job_type).strip().lower() in SUPPORTED_JOB_TYPES
                 else 0
             )
         else:
@@ -1048,137 +911,6 @@ class JobSubmissionService:
             written_path.unlink(missing_ok=True)
         return result
 
-    async def submit_media_job(
-        self,
-        *,
-        user_id: int,
-        file_name: str,
-        storage_path: str | None = None,
-        source_ref: dict[str, Any] | None = None,
-        mime_type: str = "",
-        file_size: int = 0,
-        duration_seconds: int = 0,
-        media_type: str = "audio",
-        title: str = "",
-        language: str = "auto",
-        note_mode: str = "",
-        generate_booklet: bool = True,
-        content_hash: str = "",
-        source: str = "web",
-        priority: int = PRIORITY_NORMAL,
-        max_attempts: int | None = None,
-        idempotency_key: str | None = None,
-        create_submission: bool = True,
-        create_study_pack: bool = False,
-        on_duplicate: str = "return",
-    ) -> EnqueueResult:
-        raise RuntimeError(
-            "Server-side media transcription jobs are disabled; transcribe locally with TinyASR."
-        )
-
-    async def submit_presentation_job(
-        self,
-        *,
-        user_id: int,
-        file_name: str,
-        storage_path: str | None = None,
-        source_ref: dict[str, Any] | None = None,
-        mime_type: str = "",
-        file_size: int = 0,
-        slide_count: int = 0,
-        title: str = "",
-        source_type: str = "slides",
-        note_mode: str = "",
-        content_hash: str = "",
-        source: str = "web",
-        priority: int = PRIORITY_NORMAL,
-        max_attempts: int | None = None,
-        idempotency_key: str | None = None,
-        create_submission: bool = True,
-        create_study_pack: bool = False,
-        on_duplicate: str = "return",
-    ) -> EnqueueResult:
-        payload: dict[str, Any] = {
-            "file_name": file_name,
-            "mime_type": mime_type,
-            "file_size": file_size,
-            "slide_count": slide_count,
-            "title": title,
-            "source_type": source_type,
-            "note_mode": note_mode,
-            "content_hash": content_hash,
-        }
-        if storage_path is not None:
-            payload["storage_path"] = storage_path
-        if source_ref is not None:
-            payload["source_ref"] = source_ref
-        return await self.submit_job(
-            user_id=user_id,
-            job_type=JOB_TYPE_PRESENTATION_BOOKLET,
-            payload=payload,
-            source=source,
-            priority=priority,
-            max_attempts=max_attempts,
-            idempotency_key=idempotency_key,
-            create_submission=create_submission,
-            submission_kind="presentation",
-            submission_filename=file_name,
-            create_study_pack=create_study_pack,
-            study_pack_source_type=source_type,
-            on_duplicate=on_duplicate,
-        )
-
-    async def submit_document_job(
-        self,
-        *,
-        user_id: int,
-        file_name: str,
-        document_id: int | None = None,
-        storage_path: str | None = None,
-        source_ref: dict[str, Any] | None = None,
-        mime_type: str = "",
-        file_size: int = 0,
-        page_count: int = 0,
-        title: str = "",
-        content_hash: str = "",
-        source: str = "web",
-        priority: int = PRIORITY_NORMAL,
-        max_attempts: int | None = None,
-        idempotency_key: str | None = None,
-        create_submission: bool = True,
-        create_study_pack: bool = False,
-        on_duplicate: str = "return",
-    ) -> EnqueueResult:
-        payload: dict[str, Any] = {
-            "file_name": file_name,
-            "mime_type": mime_type,
-            "file_size": file_size,
-            "page_count": page_count,
-            "title": title,
-            "content_hash": content_hash,
-        }
-        if document_id is not None:
-            payload["document_id"] = document_id
-        if storage_path is not None:
-            payload["storage_path"] = storage_path
-        if source_ref is not None:
-            payload["source_ref"] = source_ref
-        return await self.submit_job(
-            user_id=user_id,
-            job_type=JOB_TYPE_DOCUMENT_BOOKLET,
-            payload=payload,
-            source=source,
-            priority=priority,
-            max_attempts=max_attempts,
-            idempotency_key=idempotency_key,
-            create_submission=create_submission,
-            submission_kind="document",
-            submission_filename=file_name,
-            create_study_pack=create_study_pack,
-            study_pack_source_type="document",
-            on_duplicate=on_duplicate,
-        )
-
     async def retry_text_booklet(self, job_id: str, *, user_id: int) -> EnqueueResult:
         """A manual retry is a fresh admission, never a reset of ledger history.
 
@@ -1193,10 +925,12 @@ class JobSubmissionService:
         if not can_retry_booklet(job):
             raise InvalidJobPayloadError("job_not_retryable")
         return await self.submit_job(
-            user_id=user_id, job_type=JOB_TYPE_TEXT_BOOKLET,
+            user_id=user_id, job_type=job.job_type,
             payload=job.payload, source="web", create_submission=True,
-            submission_kind="text_booklet",
+            submission_kind=job.job_type,
             submission_filename=job.payload.get("file_name"),
+            create_study_pack=job.job_type == JOB_TYPE_MEDIA_TRANSCRIPTION,
+            study_pack_source_type="media",
             idempotency_key=f"retry:{job.job_id}",
         )
 

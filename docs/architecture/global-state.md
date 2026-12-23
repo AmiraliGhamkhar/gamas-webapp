@@ -55,9 +55,10 @@ one set per app instance — **two app instances do not share these**
 `test_app_context_is_explicit_and_per_app` pin this):
 
 - `credential_limiter` / `otp_limiter` / `payment_limiter`
-  (`SlidingWindowLimiter`, per-IP deques + internal `threading.Lock`;
+  (built on first use by `build_limiters`: `SharedSlidingWindowLimiter` over a
+  SQLite file beside `DB_PATH`, with per-process deques as fallback;
   thread-safe; no reset hook — test harness uses unique `REMOTE_ADDR` per
-  call instead).
+  call instead). Apps with different `DB_PATH`s stay independent.
 - `gzip_cache` (see §1.2).
 - `_explicit_settings`, `_otp_delivery`, `_pay_gateway`, `web_dist`,
   `private_assets_dir`, `root_spa`, `_clock`, `settings_resolver`.
@@ -100,7 +101,8 @@ must not move them (no behaviour gain, large diff risk).
   the app context in Part C without changing access semantics).
 - **Process safety**: `METRICS` and the caches are per-process (the job
   worker and media worker run in separate processes with their own copies).
-  Cross-process coordination lives in SQLite (`llm_quota`, job leases), not
+  Cross-process coordination lives in SQLite (`llm_quota`, job leases, request
+  budgets), not
   in these objects. `cpu_pool._pool` is explicitly per-process (spawn).
 - **Event-loop safety**: `capacity._LOOP_POOLS` and `llm.routing._LLM_COOLDOWNS`
   are keyed by event loop, so independent loops (WSGI thread vs. test

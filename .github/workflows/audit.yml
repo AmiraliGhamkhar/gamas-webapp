@@ -35,4 +35,4 @@ jobs:
         continue-on-error: true
         run: |
           python -m pip install pip-audit
-          python -m pip-audit -r requirements.txt
+          python -m pip_audit -r requirements.txt

@@ -15,7 +15,7 @@ Roles live in one column: `internal_users.role` (migration 051:
 | Role | Rank | How it is obtained |
 | --- | --- | --- |
 | `user` | 0 | Every account by default. |
-| `admin` | 1 | A super admin changes the role through `PUT /api/v1/admin/users/{id}/role`. |
+| `admin` | 1 | A super admin changes the role through `POST /api/v1/admin/users/{id}/role`. |
 | `super_admin` | 2 | (a) the account's ownership key (`user_id`) is listed in `ADMIN_IDS` (web accounts use their negative synthetic id), or (b) a super admin attempts — and is refused; assignment is server-side only. |
 
 **Effective role** = `max(DB role, ADMIN_IDS membership → super_admin)`, so
@@ -37,16 +37,16 @@ Legend: ✓ allowed, ✗ refused (`403`), — not applicable.
 | Capability | user | admin | super_admin | Server enforcement |
 | --- | --- | --- | --- | --- |
 | View dashboard sections (overview, users, jobs, payments, credits, reports, status, audit, blog) | ✗ | ✓ | ✓ | `require_admin` gate on `/api/v1/admin/*` |
-| Search / inspect users, their payments, credit events, audit trail | ✗ | ✓ | ✓ | `admin.users` |
-| Ban / unban a user | ✗ | ✓ | ✓ | `admin.users.ban` |
+| Search / inspect users and credit events; list payments; read the audit trail | ✗ | ✓ | ✓ | `admin.users` |
+| Ban / unban a lower-ranked user | ✗ | ✓ | ✓ | `admin.users.ban` |
 | Change a user's role (incl. granting `admin`) | ✗ | ✗ | ✓ | `admin.users.role` + super-only + invariants |
 | Grant credit (`POST /admin/credits/grant`) | ✗ | ✗ | ✓ | `admin.credits.grant` |
-| List / create / edit articles, drafts, previews | ✗ | ✓ | ✓ | `admin.blog.write` |
-| Publish / unpublish / archive / restore an article | ✗ | ✓ | ✓ | `admin.blog.publish` |
+| List / create / edit articles and drafts | ✗ | ✓ | ✓ | `admin.blog.write` |
+| Publish / unpublish / archive an article | ✗ | ✓ | ✓ | `admin.blog.publish` |
 | **Delete** an article | ✗ | ✗ | ✓ | `admin.blog.delete` (super-only) |
-| Rename blog categories | ✗ | ✓ | ✓ | `admin.blog.write` |
+| Rename blog categories | ✗ | ✓ | ✓ | `admin.categories.manage` |
 | Moderate explore questions (approve / reject) | ✗ | ✓ | ✓ | `admin.explore.moderate` + per-question status guards |
-| Approve / deny a payment | ✗ | ✗ | ✓ | `payments.approve` (`admin.payments.approve`) |
+| Approve / deny a manual payment | ✗ | ✓ | ✓ | `admin.payments.review` |
 | Read `GET /api/v1/admin/*` | ✗ | ✓ | ✓ | `admin.*.read` |
 | Write `POST/PUT/PATCH/DELETE` admin routes | ✗ | ✓ | ✓ | CSRF + the capability above |
 
@@ -63,18 +63,16 @@ and `tests/test_blog_cms.py`:
 1. **No self-escalation path exists.** Only a super admin can change roles, and
    nobody can assign `super_admin` — the caller is already one (or comes from
    `ADMIN_IDS`). A super admin cannot demote themselves either.
-2. **The last super admin cannot be demoted** (transaction-guarded
-   `AdminStateError` → `409`).
+2. **The last super admin cannot be demoted** (`403
+   last_super_admin`).
 3. **Roles outside the table cannot be written** (`400`), and unknown user ids
    are `404` — no oracle, no phantom rows.
 4. **Cross-user manipulation** is impossible on authenticated routes: user id
    comes from the credential (`require_user_id`), never from the payload.
-5. **Credit and payment changes** require the super-admin capabilities above
-   and are written in the same transaction as their ledger rows; `grant`
-   creates the lot, the ledger credit and the audit event atomically.
-6. **Audit rows are append-only**: `internal_users_audit_events` has no UPDATE
-   path anywhere in the application, `subject_user`/`detail` are captured at
-   write time, and financial events reference the audit id.
+5. **Credit grants** require `super_admin`; **manual payment review** requires
+   only `admin`. Both are written in the same transaction as their ledger rows.
+6. **Audit rows are append-only** in practice: the application only inserts into
+   `audit`.
 7. **Blog slugs are globally unique** (partial index + `UNIQUE` re-check inside
    the write transaction), so a publish/delete never affects an article the
    caller did not address.
@@ -89,29 +87,26 @@ entry with `RequireAuth adminOnly`; individual screens additionally:
 - show the role selector only when `role === "super_admin"` (`AdminUsersPage`);
 - show the credit-grant form only for super admins (`AdminCreditsPage`);
 - show article Delete only for super admins (`AdminBlogListPage`);
-- show payment Approve/Deny only for super admins (`AdminPaymentsPage`).
+- show payment Approve/Deny to any admin (`AdminPaymentsPage`).
 
 If any of these guards were bypassed (crafted request, stolen CSRF token, a
 bug), the server would still answer `403` — the tests simulate exactly that.
 
 ## Audit trail
 
-Every administrative mutation writes one row to
-`internal_users_audit_events` (append-only, `ON DELETE RESTRICT` on the admin
-and subject foreign keys):
+Administrative mutations append a row to the `audit` table:
 
 | Action | Written by |
 | --- | --- |
-| `article_create`, `article_update`, `article_publish`, `article_unpublish`, `article_archive`, `article_restore`, `article_delete`, `blog_category_rename` | blog CMS (`db_blog.py`) |
-| `credit_grant` | credit grant (subject user id + seconds in `detail`) |
-| `payment_approve`, `payment_deny` | payment review (linked to `admin_financial_events.id`) |
-| `role_change`, `user_ban`, `user_unban` | user administration |
-| `explore_moderate` | explore moderation (`question_id=…`, `rejections=N`) |
+| `article_create`, `article_update`, `article_publish`, `article_unpublish`, `article_archive`, `article_delete`, `category_rename` | blog CMS (`db_blog.py`) |
+| `grant_credit` | credit grant |
+| `payment_approved`, `payment_rejected` | manual payment review |
+| `role_change`, `user_banned`, `user_unbanned` | user administration |
+| `explore_moderate` | explore moderation |
 
-`GET /api/v1/admin/audit?limit=&offset=` exposes the feed (admin-scoped, newest
-first). Financial entries written by the payment ledger carry a NULL
-`admin_id` when no session admin is in scope and are cross-referenced by
-`admin_financial_events.audit_id`.
+`GET /api/v1/admin/audit?limit=&offset=` exposes the feed, newest first.
+Migration `051` also created `internal_users_audit_events` and
+`admin_financial_events`; the current application writes to neither.
 
 ## Migration
 

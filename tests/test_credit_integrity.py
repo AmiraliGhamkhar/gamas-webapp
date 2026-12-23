@@ -31,6 +31,7 @@ from gamas.job_service import (
     validate_text_booklet_payload,
 )
 from gamas.webapp_api import make_wsgi_app
+from gamas.db_jobs import UnsupportedJobTypeError
 from tests.support import make_settings
 from tests.test_webapp_api import _call_wsgi, create_web_session_headers
 
@@ -102,17 +103,12 @@ class PricingAuthorityTests(_Base):
         self.assertNotEqual(booklet_price_seconds(payload), 5)
 
     async def test_unimplemented_job_types_cannot_be_admitted(self) -> None:
-        # These operations have no production handler/frontend contract yet.
-        for submit in (
-            self.service.submit_presentation_job(
-                user_id=100, file_name="deck.pptx", source_ref={"document_id": 1}
-            ),
-            self.service.submit_document_job(
-                user_id=100, file_name="notes.pdf", document_id=1
-            ),
-        ):
-            with self.assertRaisesRegex(ValueError, "unsupported durable job type"):
-                await submit
+        # These operations have no production handler/frontend contract.
+        for job_type in ("presentation_booklet", "document_booklet"):
+            with self.assertRaises(UnsupportedJobTypeError):
+                await self.service.submit_job(
+                    user_id=100, job_type=job_type, payload={}, create_submission=True
+                )
         self.assertEqual(await self.job_count(100), 0)
 
 

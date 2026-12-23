@@ -7,8 +7,8 @@ For the results-screen and billing behavior after transcription, see
 
 Only **Gemini**, **AvalAI** and **OpenRouter** are routable. Shared
 OpenAI-compatible HTTP/schema code serves AvalAI and OpenRouter; it does not
-register a fourth provider. Speech recognition is a separate, browser-local
-pipeline documented below.
+register a fourth provider. Speech recognition is a separate pipeline
+documented below.
 
 The routable providers are Gemini, AvalAI and OpenRouter. Their environment
 variable names, defaults and API-base overrides are listed once in
@@ -266,10 +266,12 @@ for recognition. Transcript text reaches booklet generation only after the
 user reviews and explicitly submits it. The Persian/English recognizer, model
 storage and offline behavior are documented in [TinyASR](TINYASR.md).
 
-The server-side adapters and configuration that once routed media to an ASR
-provider have been removed. The web and worker queues accept text-only
-`text_booklet` jobs; a raw-media submission is refused at intake. The media
-pipeline (probe/merge/extract in `gamas/media.py` and `gamas/media_worker.py`)
-remains as the presentation-audio path and accepts only `AUDIO_PREPROCESS` /
-`AUDIO_STEREO` switches, documented in
-[`.env.example`](../.env.example) and [Configuration](CONFIGURATION.md).
+Server transcription (`gamas/asr/`) runs TinyASR locally first. Deepgram or
+Speechmatics receive audio only with per-request consent and
+`ASR_ALLOW_EXTERNAL_TRANSFER=true`; see
+[cPanel: speech recognition](CPANEL.md#speech-recognition). Provider adapters
+have been exercised only with test doubles, not against the live services.
+
+The LLM routes above are the external services that receive user content: they
+get the study text that users submit. See
+[Media, privacy and retention](../ARCHITECTURE.md#media-privacy-and-retention).

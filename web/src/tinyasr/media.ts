@@ -7,6 +7,7 @@
  * (the browser extracts the audio track); an undecodable file is reported as a
  * retryable decode failure, never uploaded anywhere.
  */
+import resamplerWorkletUrl from "./resampler.worklet.js?url";
 
 export class UnsupportedMediaError extends Error {
   constructor(message: string) {
@@ -191,50 +192,6 @@ export async function decodeToMono16k(blob: Blob, signal?: AbortSignal): Promise
 // ------------------------------------------------------------------- microphone
 // A 16 kHz resampler worklet: the model was trained on raw microphone audio at
 // the device rate, so we keep the browser's processing off and resample here.
-const RESAMPLER_WORKLET = `
-class GamasResampler extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.ratio = sampleRate / 16000;
-    this.buf = new Float32Array(0);
-    this.pos = 0;
-  }
-  process(inputs) {
-    const channel = inputs[0] && inputs[0][0];
-    if (!channel || !channel.length) return true;
-    const merged = new Float32Array(this.buf.length + channel.length);
-    merged.set(this.buf);
-    merged.set(channel, this.buf.length);
-    this.buf = merged;
-    let out = [];
-    while (this.pos + 1 < this.buf.length) {
-      const i = Math.floor(this.pos);
-      const f = this.pos - i;
-      const a = this.buf[i];
-      const b = this.buf[i + 1];
-      out.push(a + (b - a) * f);
-      this.pos += this.ratio;
-      if (out.length >= 640) {
-        const chunk = Float32Array.from(out);
-        this.port.postMessage(chunk, [chunk.buffer]);
-        out = [];
-      }
-    }
-    if (this.pos > 4096) {
-      const keep = Math.max(0, Math.floor(this.pos) - 4);
-      this.buf = this.buf.subarray(keep);
-      this.pos -= keep;
-    }
-    if (out.length) {
-      const chunk = Float32Array.from(out);
-      this.port.postMessage(chunk, [chunk.buffer]);
-    }
-    return true;
-  }
-}
-registerProcessor("gamas-resampler", GamasResampler);
-`;
-
 export interface MicrophoneCapture {
   stop: () => void;
 }
@@ -263,13 +220,8 @@ export async function openMicrophone(
   let context: AudioContext;
   try { context = new Ctor(); } catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
   try {
-    const url = URL.createObjectURL(
-      new Blob([RESAMPLER_WORKLET], { type: "text/javascript" }),
-    );
-    try {
-      if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") throw new MediaDecodeError("AudioWorklet در دسترس نیست؛ از فایل صوتی استفاده کنید.");
-      await context.audioWorklet.addModule(url);
-    } finally { URL.revokeObjectURL(url); }
+    if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") throw new MediaDecodeError("AudioWorklet در دسترس نیست؛ از فایل صوتی استفاده کنید.");
+    await context.audioWorklet.addModule(resamplerWorkletUrl);
     if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     const source = context.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(context, "gamas-resampler");

@@ -15,7 +15,7 @@ prefix — `016_office_library_kind.sql` and `016_subscription_enforcement.sql` 
 which already shipped with identical meaning when they were added; both are
 kept under their original names, never renamed, because ledger history and
 downstream workflows refer to those exact file names. The prefix sequence runs
-001–053 with exactly one duplicate (016) and no gaps. Duplicate-ness is also
+001–055 with exactly one duplicate (016) and no gaps. Duplicate-ness is also
 locked by `tests/test_migration_ordering.py`, which asserts the deterministic
 order, prefix uniqueness (with the documented 016 pair), gap-less numbering,
 and idempotent re-apply.
@@ -26,9 +26,13 @@ The table groups below cover `APPLICATION_TABLES` (historical compatibility
 tables are marked):
 
 - **Identity and credit:** `users`, `internal_users`, `user_identities`, `user_balances`, `balance_dirty`,
-  `balance_backfill_state`, `ledger`, `holds`, `retired_holds`,
+  `balance_backfill_state`, `ledger`, `ledger_refunds`, `ledger_guard`, `holds`, `retired_holds`,
   `debit_allocations`, `hold_allocations`, `billing_migrations`, `free_uses`
   (quiz gift only).
+- **Web accounts:** `web_accounts`, `web_sessions`, `web_otp_codes`
+  (migration `047`; password, session and code digests only).
+- **Dormant server ASR (migration 054):** `media_uploads`,
+  `transcription_attempts`, `audio_assets`, `asr_provider_health`.
 - **Orders and referrals:** `plans`, `payments`, `referrals`,
   `referral_rewards`.
 - **Submissions and library:** `submissions`, `jobs` (durable transport-neutral
@@ -41,8 +45,10 @@ tables are marked):
   `user_topic_preferences`, `reward_points_ledger`, `reward_redemptions`.
 - **Public content:** `blog_articles` (article metadata; Markdown or plain
   body with `body_format`; public queries return published rows only).
-- **Administration:** `internal_users.role` (RBAC), `internal_users_audit_events`
-  and `admin_financial_events` (append-only audit; see `docs/PERMISSIONS.md`).
+- **Administration:** `internal_users.role` (RBAC); `audit` (where the
+  application writes audit rows, see `docs/PERMISSIONS.md`);
+  `internal_users_audit_events` and `admin_financial_events` (created by `051`,
+  not currently written).
 - **Support and operations:** `support_tickets`, `support_messages`,
   `support_ticket_seq`, `pending_gate_actions`, `learning_charges`, `audit`,
   `broadcast_runs`, `runtime_metric_totals`, `speaker_names`,
@@ -51,6 +57,30 @@ tables are marked):
   The user-facing flashcard feature is retired; existing rows are preserved and
   counted under the library's other/legacy content rather than offered as a
   current workflow.
+
+## Queue, transcripts and media (migrations 048, 053–056)
+
+- `jobs` (048) admits only `text_booklet`. `053` installed the guard triggers
+  `trg_jobs_supported_type_insert`/`_update`; `054` widened them to include
+  `media_transcription`; `055` narrowed them to `text_booklet`; `056` admits
+  both `text_booklet` and `media_transcription` again. Existing rows are kept;
+  the worker cancels still-queued unsupported jobs and releases their
+  reservations.
+- `transcriptions` holds the **text** of a submission (`engine = direct_text`
+  for web jobs) and the notes, not audio. It is subject to
+  `TRANSCRIPT_RETENTION_DAYS`.
+- `054` also created the tables below and added to `submissions`:
+  `media_upload_id`, `stt_provider`, `stt_language`, `audio_storage_path`,
+  `audio_duration_seconds`, `consent_external_transfer`, `consent_providers`,
+  `consent_at`. No route or worker handler uses them now; rows written by
+  earlier builds remain and nothing expires them.
+
+| Table | Key columns |
+| --- | --- |
+| `media_uploads` | `upload_id` (PK), `user_id`, `filename`, `media_type` (`audio`/`video`), byte/chunk counters, `storage_path`, `status` (`initiated`/`committing`/`committed`/`abandoned`/`failed`), `content_sha256`, `expires_at` |
+| `transcription_attempts` | `attempt_id`, `submission_id`, `user_id`, `upload_id`, `provider`, `model`, `status`, `external_job_id`, cost and error fields, `attempt_index` |
+| `audio_assets` | `asset_id`, `user_id`, `submission_id`, `storage_path`, `byte_size`, `sha256`, `retention_policy` (`indefinite`/`temporary`), `expires_at`, deletion fields |
+| `asr_provider_health` | `provider` (PK), `healthy`, `consecutive_failures`, last success/error fields |
 
 ## Identity transition (migration 045)
 
@@ -77,20 +107,20 @@ restoring a matching database backup, not merely rolling back application code.
 `blog_articles` stores unique slugs, text, category, JSON tags, cover URL,
 reading time, SEO metadata, author, status and publication timestamps. Public
 queries only return published articles with a valid non-future publication
-instant; `GET /api/v1/blog/{slug}` alone can return a non-published row, via a
-one-time signed preview token.
+instant. No route exposes a non-published article outside `/api/v1/admin/`.
 
 Migration 051 rebuilt the table for the CMS: `body_format` (`markdown` |
 `plain`), `author_user_id` (FK to `internal_users`, `ON DELETE SET NULL`),
-`archived` folded into `status`, `published_at` invariant (set exactly once,
-on first publication; null iff not published), and a `UNIQUE` slug (the
-partial index was replaced by a full constraint inside the rebuilt table).
+`archived` folded into `status`, `published_at` (restamped on every publish and
+retained on unpublish/archive), and a `UNIQUE` slug (the partial index was
+replaced by a full constraint inside the rebuilt table).
 Slug validation is one canonical grammar (`[a-z0-9\u0600-\u06ff]+(-[a-z0-9\u0600-\u06ff]+)*`)
 so a generated slug and a user-supplied slug can never diverge.
 
 The same migration added `internal_users.role` (RBAC, see
-`docs/PERMISSIONS.md`), the append-only `internal_users_audit_events` ledger
-and `admin_financial_events`. No financial or user-owned rows are modified by
+`docs/PERMISSIONS.md`), and the `internal_users_audit_events` and
+`admin_financial_events` tables (the application currently writes its audit
+rows to `audit`, not to these). No financial or user-owned rows are modified by
 the migration itself.
 
 ## 2. Study Packs (migration 037)

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any
 
 #: Internal language codes we normalize to. Provider codecs are explicit so we
 #: never assume a provider uses the same spelling (e.g. some use ``persian``).

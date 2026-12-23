@@ -673,6 +673,7 @@ SQL_DIGESTS: dict[str, str] = {'_add_credit_locked': '2f058d5040c4b5ccbaac3358a1
  'cancel': '9733018c8836f2d4b18d610108120d9cd015d292fcf36f9af22e75d5efddac7a',
  'cancel_gateway_payment': '145cb7c70481bc15d8f18b5ebea3adc2aa94a688a9f6b43d232bf1a932c3e28f',
  'cancel_payment': 'c5b1b4d96bb41e57e311f6387d1bdf3b5e8bdf1c874aebeba972e51e667997e4',
+ 'cancel_unsupported': '9a7b9f2bdffe192c8650fcc616a2bba707678e2c4c44edd99f6e3492df6b6c09',
  'categories_admin': '1a4b24079b1d05dd0ec4af24c350e61f0395eefacbb3ced5bbfd56b156781969',
  'claim_next': '416a3d609bf34b3d849d2950dd413a5534701ec27d4d7e8bb2a551aec4e30137',
  'claim_specific': '5366c63234f25f0281648aa80d8c3014ab2654d709387615ce0a568967dc4060',

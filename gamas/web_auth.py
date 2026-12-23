@@ -33,9 +33,12 @@ import base64
 import hashlib
 import hmac
 import logging
+import os
 import re
 import secrets
 import string
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -452,14 +455,87 @@ async def create_web_account(
     return user
 
 
+@dataclass(frozen=True, slots=True)
+class PasswordCheck:
+    """One scrypt comparison computed ahead of :func:`authenticate_password`."""
+
+    stored_hash: str
+    matches: bool
+
+
+_hash_executor: tuple[int, ThreadPoolExecutor] | None = None
+_hash_executor_lock = threading.Lock()
+
+
+def _hasher() -> ThreadPoolExecutor:
+    """One hashing thread per process, fed first come, first served.
+
+    Hashing on every request thread instead would leave each with its own
+    ~16 MiB scrypt buffer cached by the allocator, too much for small hosts.
+    """
+    global _hash_executor
+    pid = os.getpid()  # a forked worker does not inherit the thread
+    with _hash_executor_lock:
+        if _hash_executor is None or _hash_executor[0] != pid:
+            executor = ThreadPoolExecutor(1, thread_name_prefix="gamas-scrypt")
+            _hash_executor = (pid, executor)
+        return _hash_executor[1]
+
+
+async def password_hash_to_check(db: Database, email: Any) -> str | None:
+    """The digest a login for ``email`` will be compared with (read only).
+
+    An unknown email gets the dummy digest, so it costs the same. ``None``
+    means the account is locked and no hash is worth computing.
+    """
+    try:
+        email_norm = normalize_email(email)
+    except AuthError:
+        email_norm = ""
+    rows = await db.db.execute_fetchall(
+        "SELECT password_hash, locked_until FROM web_accounts WHERE email = ?",
+        (email_norm,),
+    )
+    row = next(iter(rows), None)
+    if row is None:
+        return _dummy_code_hash()
+    locked_until = _parse_time(row["locked_until"])
+    if locked_until is not None and locked_until > datetime.now(timezone.utc):
+        return None
+    return str(row["password_hash"])
+
+
+def precheck_password(password: Any, stored_hash: str) -> PasswordCheck:
+    """Run scrypt off the database loop, blocking. Decides nothing on its own."""
+    candidate = str(password if password is not None else "")
+    if stored_hash == _dummy_code_hash():
+        candidate = candidate or "x"
+    matched = _hasher().submit(verify_password, candidate, stored_hash).result()
+    return PasswordCheck(stored_hash, matched)
+
+
 async def authenticate_password(
-    db: Database, *, email: Any, password: Any
+    db: Database,
+    *,
+    email: Any,
+    password: Any,
+    precheck: PasswordCheck | None = None,
 ) -> dict[str, Any]:
     """Verify credentials; raises :class:`AuthError` on any failure.
 
     ``invalid_credentials`` covers both unknown email and wrong password
     (enumeration-resistant); an unknown email still pays one password hash.
+
+    ``precheck`` only saves recomputing a hash: it is used when it was made
+    against the digest stored *now*, otherwise the password is hashed here.
+    Lockout, ban and counters are always read and written by this call.
     """
+
+    def matches(candidate: str, stored_hash: str) -> bool:
+        if precheck is not None and precheck.stored_hash == stored_hash:
+            return precheck.matches
+        return verify_password(candidate, stored_hash)
+
     try:
         email_norm = normalize_email(email)
     except AuthError:
@@ -476,7 +552,7 @@ async def authenticate_password(
     if row is None:
         # Equalize the unknown-email timing path with one scrypt verification
         # against a cached dummy digest (avoids double-hashing per probe).
-        verify_password(password_norm or "x", _dummy_code_hash())
+        matches(password_norm or "x", _dummy_code_hash())
         raise AuthError("invalid_credentials", 401)
 
     now_dt = datetime.now(timezone.utc)
@@ -484,7 +560,7 @@ async def authenticate_password(
     if locked_until is not None and locked_until > now_dt:
         raise AuthError("locked", 429)
 
-    if not verify_password(password_norm, str(row["password_hash"])):
+    if not matches(password_norm, str(row["password_hash"])):
         async with db._transaction():
             cur_rows = await db.db.execute_fetchall(
                 "SELECT failed_attempts, locked_until FROM web_accounts WHERE user_id = ?",

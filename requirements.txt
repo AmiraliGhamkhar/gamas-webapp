@@ -7,6 +7,7 @@ orjson>=3.10,<4.0
 aiosqlite>=0.22,<1.0
 python-dotenv>=1.2,<2.0
 av>=16.0,<19.0
+wasmtime>=51,<52
 python-pptx>=1.0.2,<2.0
 python-docx>=1.2,<2.0
 ppt2pptx>=0.4.2,<0.5

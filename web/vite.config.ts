@@ -22,6 +22,8 @@ export default defineConfig({
   plugins: [react(), absoluteSocialImage()],
   base: "/",
   build: {
+    // The production CSP allows no data: scripts or fonts, so never inline them.
+    assetsInlineLimit: (file) => (/\.(worklet\.js|woff2?)$/.test(file) ? false : undefined),
     rollupOptions: {
       output: {
         manualChunks: {
