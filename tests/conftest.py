@@ -13,12 +13,19 @@ Two process-wide behaviours of the application need teardown in a test process:
    prints its summary, then the process hangs in ``threading._shutdown``
    forever. On CI that is the whole job, cancelled at the 20-minute timeout.
 
-The autouse fixture refuses non-loopback resolve/connect; the session-finish
-hook closes the broker so the interpreter can always exit.
+3. **Proxy environment.** ``urllib`` consults ``HTTP(S)_PROXY``/``ALL_PROXY``
+   when an opener is built, so on a developer machine or sandbox with a proxy
+   configured, requests to the loopback fake gateways would be routed to the
+   (refused) proxy host instead. Tests must not depend on the caller's shell.
+
+The autouse fixtures clear proxy variables and refuse non-loopback
+resolve/connect; the session-finish hook closes the broker so the interpreter
+can always exit.
 """
 
 from __future__ import annotations
 
+import os
 import socket
 
 import pytest
@@ -50,6 +57,24 @@ def _refuse(kind: str, address: object) -> RuntimeError:
         "collaborator (provider session, HTTP fake) instead of reaching the "
         "network; the CI job runs with no egress guarantee and would hang."
     )
+
+
+_PROXY_ENV_VARS = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "FTP_PROXY",
+    "NO_PROXY",
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_proxy_env(monkeypatch: pytest.MonkeyPatch):
+    """Make the suite hermetic against the caller's proxy configuration."""
+    for name in list(os.environ):
+        if name.upper() in _PROXY_ENV_VARS:
+            monkeypatch.delenv(name, raising=False)
+    yield
 
 
 @pytest.fixture(autouse=True)
