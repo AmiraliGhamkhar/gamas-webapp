@@ -41,11 +41,34 @@ domain or to two.
 - **Text-generation provider credentials, model overrides, route order, quotas
   and fallback behavior:** [Providers](PROVIDERS.md). These LLM routes generate
   booklet content; they are not speech recognizers.
-- **Speech recognition:** TinyASR in the browser only; source media is not
-  submitted to the backend. Its asset locations are the build-time
-  `VITE_TINYASR_*` variables. The `ASR_*`, `DEEPGRAM_*`, `SPEECHMATICS_*`,
-  server `TINYASR_*`, `AUDIO_PREPROCESS` and `AUDIO_STEREO` variables are still
-  parsed but no web or queue path uses them.
+- **Speech recognition:** browser TinyASR stays on-device (build-time
+  `VITE_TINYASR_*` asset locations). Server transcription (`/app/media`) uses
+  the `ASR_*`, server `TINYASR_*`, `DEEPGRAM_*` and `SPEECHMATICS_*` variables;
+  see [Providers: server speech-to-text](PROVIDERS.md#server-speech-to-text-providers).
+  `AUDIO_PREPROCESS` and `AUDIO_STEREO` are library-only.
+
+## Choosing providers
+
+Both pipelines keep their historic policy unless you opt in to an explicit
+order. Keys stay in the environment; the admin status page shows which
+providers are configured without revealing any secret.
+
+| Goal | Settings |
+| --- | --- |
+| Booklets through any OpenAI-compatible API (OpenAI, OpenRouter, vLLM, Ollama) | `LLM_PROVIDER=openai_compatible`, `OPENAI_COMPAT_BASE_URL` (with `/v1`), `OPENAI_COMPAT_MODEL`, optional `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_HEADERS`, `OPENAI_COMPAT_TIMEOUT_SECONDS`, `OPENAI_COMPAT_STRUCTURED_OUTPUT`, `OPENAI_COMPAT_CONTEXT_TOKENS` / `OPENAI_COMPAT_MAX_OUTPUT_TOKENS` |
+| Booklets through Gemini or AvalAI first | `LLM_PROVIDER=gemini` (or `avalai`) plus that provider's `*_API_KEY` |
+| A fallback chain | `LLM_FALLBACK=gemini,avalai` (ordered; `none` = no fallback) |
+| Historic task-priority routing | leave `LLM_PROVIDER` unset; `NOTE_PROVIDERS` applies |
+| Speech-to-text through one provider | `ASR_PROVIDER=tinyasr\|deepgram\|speechmatics` (+ its key; external providers also need `ASR_ALLOW_EXTERNAL_TRANSFER=true` and user consent) |
+| Speech-to-text fallback | `ASR_FALLBACK=speechmatics,tinyasr` |
+| Per-provider ASR deadlines | `DEEPGRAM_TIMEOUT_SECONDS`, `SPEECHMATICS_TIMEOUT_SECONDS` (0 = `ASR_EXTERNAL_REQUEST_TIMEOUT`) |
+
+A selected provider that cannot run (missing key, base URL, model, transfer
+switch, or a Deepgram model without Persian such as `nova-2`) is reported by
+name by `--check`, at startup and on the admin status page, and skipped at
+runtime. Credentials in `OPENAI_COMPAT_BASE_URL`, or plain HTTP to a public
+host, refuse startup. The application has no runtime (database-stored)
+provider settings: change these variables and restart.
 - **Plan prices, durations and billing behavior:** [Billing](BILLING.md#the-unit-and-standard-catalog).
   `PLAN_*` overrides are described by the plan catalog in code and reflected in
   `.env.example`.

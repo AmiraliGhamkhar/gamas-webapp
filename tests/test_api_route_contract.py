@@ -269,7 +269,7 @@ CASES: tuple[tuple[str, str, str, str, int, object], ...] = (
     ('admin', 'GET', '/api/v1/admin/explore/pending', 'app', 200, ['items']),
     ('admin', 'POST', '/api/v1/admin/explore/moderate', 'app', 400, ['error']),
     ('admin', 'GET', '/api/v1/admin/reports', 'app', 200, ['engines', 'report']),
-    ('admin', 'GET', '/api/v1/admin/status', 'app', 200, ['blog', 'health', 'pending_review_payments', 'queue', 'runtime_metrics', 'schema_version']),
+    ('admin', 'GET', '/api/v1/admin/status', 'app', 200, ['blog', 'health', 'pending_review_payments', 'providers', 'queue', 'runtime_metrics', 'schema_version']),
     ('admin', 'GET', '/api/v1/admin/audit', 'app', 200, ['entries', 'limit', 'offset', 'total']),
     ('admin', 'GET', '/api/v1/admin/no-such-admin-route', 'app', 404, ['error']),
     ('member', 'POST', '/api/v1/auth/password/change', 'app', 401, ['error']),

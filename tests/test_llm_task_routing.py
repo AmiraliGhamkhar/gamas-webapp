@@ -13,7 +13,7 @@ def routes(*slugs):
 
 
 def test_active_llm_allowlist_is_exact():
-    assert APPROVED_LLM_PROVIDERS == {"gemini", "avalai", "openrouter"}
+    assert APPROVED_LLM_PROVIDERS == {"gemini", "avalai", "openrouter", "openai_compatible"}
     assert set(NOTE_PROVIDER_SLUGS) == APPROVED_LLM_PROVIDERS
 
 

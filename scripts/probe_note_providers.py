@@ -404,6 +404,9 @@ def main(argv: list[str] | None = None) -> int:
             ok = _check_openrouter(route) and ok
         elif route.slug == "gemini":
             ok = _check_gemini(route) and ok
+        elif route.slug == "openai_compatible":
+            # Generic gateways (OpenAI, vLLM, Ollama, ...) expose GET /models.
+            ok = _check_openai_models(route) and ok
 
     if args.generate:
         try:

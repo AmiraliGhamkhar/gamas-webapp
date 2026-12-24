@@ -198,7 +198,9 @@ class ApprovedRoutingEntryPointTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_removed_programmatic_slots_cannot_build_or_send_requests(self):
-        for slug in ("nara", "deepseek", "groq", "cerebras", "anthropic", "openai_compatible"):
+        # ``openai_compatible`` is now an approved provider (tested in
+        # tests/test_openai_compatible_provider.py); these slots stay removed.
+        for slug in ("nara", "deepseek", "groq", "cerebras", "anthropic"):
             settings = self.settings(
                 note_providers=(slug,),
                 avalai_api_key="", gemini_api_key="", openrouter_api_key="",

@@ -35,6 +35,10 @@ class LLMSettings(DomainFieldsMixin):
     openrouter_tpm_limit: int = 0
     openrouter_rpd_limit: int = 15
     openrouter_max_in_flight: int = 1
+    openai_compatible_rpm_limit: int = 0
+    openai_compatible_tpm_limit: int = 0
+    openai_compatible_rpd_limit: int = 0
+    openai_compatible_max_in_flight: int = 2
     llm_token_estimation_chars_per_token: float = 1.5
     llm_connector_limit: int = 32
     llm_connector_limit_per_host: int = 8
@@ -81,6 +85,10 @@ class LLMSettings(DomainFieldsMixin):
         openrouter_tpm_limit = primitives.env_int("OPENROUTER_TPM_LIMIT", 0, minimum=0, maximum=100000000)
         openrouter_rpd_limit = primitives.env_int("OPENROUTER_RPD_LIMIT", 15, minimum=0, maximum=1000000)
         openrouter_max_in_flight = primitives.env_int("OPENROUTER_MAX_IN_FLIGHT", 1, minimum=1, maximum=64)
+        openai_compatible_rpm_limit = primitives.env_int("OPENAI_COMPAT_RPM_LIMIT", 0, minimum=0, maximum=10000)
+        openai_compatible_tpm_limit = primitives.env_int("OPENAI_COMPAT_TPM_LIMIT", 0, minimum=0, maximum=100000000)
+        openai_compatible_rpd_limit = primitives.env_int("OPENAI_COMPAT_RPD_LIMIT", 0, minimum=0, maximum=1000000)
+        openai_compatible_max_in_flight = primitives.env_int("OPENAI_COMPAT_MAX_IN_FLIGHT", 2, minimum=1, maximum=64)
         llm_token_estimation_chars_per_token = (
             primitives.env_float(
                 "LLM_TOKEN_ESTIMATION_CHARS_PER_TOKEN", 1.5, minimum=0.5, maximum=8.0
@@ -115,6 +123,10 @@ class LLMSettings(DomainFieldsMixin):
             openrouter_tpm_limit=openrouter_tpm_limit,
             openrouter_rpd_limit=openrouter_rpd_limit,
             openrouter_max_in_flight=openrouter_max_in_flight,
+            openai_compatible_rpm_limit=openai_compatible_rpm_limit,
+            openai_compatible_tpm_limit=openai_compatible_tpm_limit,
+            openai_compatible_rpd_limit=openai_compatible_rpd_limit,
+            openai_compatible_max_in_flight=openai_compatible_max_in_flight,
             llm_token_estimation_chars_per_token=llm_token_estimation_chars_per_token,
             llm_connector_limit=llm_connector_limit,
             llm_connector_limit_per_host=llm_connector_limit_per_host,

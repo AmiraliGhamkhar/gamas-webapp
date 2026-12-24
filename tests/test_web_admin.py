@@ -442,6 +442,17 @@ class OperationalEndpointsTests(AdminHarness):
         self.assertEqual(status.code, 200)
         self.assertIn("health", status.json)
         self.assertIn("schema_version", status.json)
+        providers = status.json["providers"]
+        self.assertEqual(providers["llm"]["mode"], "policy")
+        self.assertEqual(
+            {row["slug"] for row in providers["llm"]["providers"]},
+            {"gemini", "avalai", "openrouter", "openai_compatible"},
+        )
+        self.assertEqual(
+            [row["name"] for row in providers["asr"]["providers"]],
+            ["tinyasr", "deepgram", "speechmatics"],
+        )
+        self.assertNotIn("api_key", json.dumps(providers))
         reports = self.root.get("/api/v1/admin/reports?period=7d")
         self.assertEqual(reports.code, 200)
         self.assertIn("report", reports.json)

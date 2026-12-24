@@ -475,6 +475,10 @@ EXPECTED_DEFAULT_SNAPSHOT: dict[str, object] = {
     "openrouter_tpm_limit": 0,
     "openrouter_rpd_limit": 15,
     "openrouter_max_in_flight": 1,
+    "openai_compatible_rpm_limit": 0,
+    "openai_compatible_tpm_limit": 0,
+    "openai_compatible_rpd_limit": 0,
+    "openai_compatible_max_in_flight": 2,
     "llm_token_estimation_chars_per_token": 1.5,
     "dedup_window_seconds": 120.0,
     "office_job_concurrency": 2,
@@ -499,10 +503,11 @@ EXPECTED_DEFAULT_SNAPSHOT: dict[str, object] = {
     "deepgram_enabled": False,
     "deepgram_api_key": "",
     "deepgram_base_url": "https://api.deepgram.com",
-    "deepgram_model": "nova-2",
+    # nova-3: Deepgram's Nova-2 has no Persian (fa) support.
+    "deepgram_model": "nova-3",
     "speechmatics_enabled": False,
     "speechmatics_api_key": "",
-    "speechmatics_base_url": "https://asr.api.speechmatics.com/v2",
+    "speechmatics_base_url": "https://eu1.asr.api.speechmatics.com/v2",
     "speechmatics_operating_point": "enhanced",
     "asr_allow_external_transfer": False,
     "asr_consent_required": True,
@@ -516,6 +521,20 @@ EXPECTED_DEFAULT_SNAPSHOT: dict[str, object] = {
     "asr_max_concurrent_uploads": 2,
     "asr_max_file_size_bytes": 524288000,
     "asr_retained_audio_days": 0,
+    "asr_provider": "",
+    "asr_fallback": ("tuple", ()),
+    "deepgram_timeout": 0.0,
+    "speechmatics_timeout": 0.0,
+    "llm_provider": "",
+    "llm_fallback": ("tuple", ()),
+    "openai_compat_api_key": "",
+    "openai_compat_base_url": "",
+    "openai_compat_model": "",
+    "openai_compat_headers": ("tuple", ()),
+    "openai_compat_timeout": 0.0,
+    "openai_compat_structured_output": "json_object",
+    "openai_compat_context_tokens": 0,
+    "openai_compat_max_output_tokens": 0,
     "quiz_cost_seconds_per_question": 60,
     "office_cost_seconds_per_page": 900,
     "quiz_max_active_hours": 6,
@@ -1013,7 +1032,7 @@ def test_warning_order_follows_the_documented_domain_order() -> None:
     assert warnings == [
         "Ignoring non-numeric ADMIN_IDS entry: 'nope'",
         "Unsupported LLM provider in NOTE_PROVIDERS ignored; approved providers: "
-        "gemini,avalai,openrouter",
+        "gemini,avalai,openrouter,openai_compatible",
     ]
 
 
@@ -1032,7 +1051,7 @@ def test_unknown_note_provider_slugs_are_warned_about_once_per_slug() -> None:
     _settings, warnings = load_with_warnings(ENVIRONMENT_MATRIX["llm_all_providers"])
     assert warnings == [
         "Unsupported LLM provider in NOTE_PROVIDERS ignored; approved providers: "
-        "gemini,avalai,openrouter"
+        "gemini,avalai,openrouter,openai_compatible"
     ]
 
 

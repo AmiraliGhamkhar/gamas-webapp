@@ -241,6 +241,8 @@ class OpenAIDialect:
         headers: dict[str, str] = {"Authorization": f"Bearer {key}"} if key else {}
         for header_name, header_value in profile.extra_headers:
             headers.setdefault(header_name, header_value)
+        for header_name, header_value in getattr(route, "extra_headers", ()) or ():
+            headers.setdefault(header_name, header_value)
         use_system = (
             bool(system.strip())
             and profile.supports_system_prompt
@@ -280,6 +282,8 @@ class OpenAIDialect:
         key = _clean_api_key(route.api_key)
         clean_target = target.strip().strip("/")
         headers = {"Authorization": f"Bearer {key}"} if key else {}
+        for header_name, header_value in getattr(route, "extra_headers", ()) or ():
+            headers.setdefault(header_name, header_value)
         if clean_target == "model_endpoints":
             model_path = _openrouter_model_path(route.model)
             return _endpoint(route.base_url, f"models/{model_path}/endpoints"), headers
@@ -569,8 +573,8 @@ def _build_request(
         routes = note_routes(settings)
         if not routes:
             raise LLMAuthError(
-                "هیچ سرویس تولید جزوه‌ای پیکربندی نشده است (NOTE_PROVIDERS / "
-                "GEMINI_API_KEY / AVALAI_API_KEY / OPENROUTER_API_KEY)."
+                "هیچ سرویس تولید جزوه‌ای پیکربندی نشده است (LLM_PROVIDER / NOTE_PROVIDERS / "
+                "GEMINI_API_KEY / AVALAI_API_KEY / OPENROUTER_API_KEY / OPENAI_COMPAT_BASE_URL)."
             )
         route = routes[0]
     return _build_request_for(route, settings, system, user)

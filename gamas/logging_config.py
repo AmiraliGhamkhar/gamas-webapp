@@ -94,13 +94,23 @@ def collect_configured_secrets(settings: Settings | None) -> tuple[str, ...]:
                 settings.openrouter_api_key,
                 settings.gemini_api_key,
                 settings.avalai_api_key,
+                getattr(settings, "openai_compat_api_key", ""),
+                getattr(settings, "deepgram_api_key", ""),
+                getattr(settings, "speechmatics_api_key", ""),
             ]
+        )
+        # Operator headers for the generic gateway may carry credentials.
+        candidates.extend(
+            value for _name, value in (getattr(settings, "openai_compat_headers", ()) or ())
         )
     else:
         for env_key in (
             "OPENROUTER_API_KEY",
             "GEMINI_API_KEY",
             "AVALAI_API_KEY",
+            "OPENAI_COMPAT_API_KEY",
+            "DEEPGRAM_API_KEY",
+            "SPEECHMATICS_API_KEY",
         ):
             raw = os.environ.get(env_key, "").strip()
             if raw:

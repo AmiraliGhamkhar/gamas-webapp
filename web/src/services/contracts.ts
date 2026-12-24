@@ -585,6 +585,60 @@ export interface AdminStatusResponse {
   blog: { draft: number; published: number; archived: number };
   pending_review_payments: number;
   schema_version: string | null;
+  /** Credential-free LLM/ASR provider view; `null` when unavailable. */
+  providers?: AdminProviders | null;
+}
+
+/** One booklet-generation provider as the server will attempt it (no secrets). */
+export interface AdminLlmProvider {
+  slug: string;
+  label: string;
+  selected: boolean;
+  position: number | null;
+  configured: boolean;
+  model: string;
+  host: string;
+  credential_configured: boolean;
+}
+
+/** One speech-to-text provider's configuration and shared health (no secrets). */
+export interface AdminAsrProvider {
+  name: string;
+  external: boolean;
+  selected: boolean;
+  position: number | null;
+  credentials_configured: boolean;
+  model: string;
+  languages: string[];
+  timeout_seconds: number;
+  max_upload_bytes: number;
+  problems: string[];
+  health: {
+    healthy: boolean;
+    consecutive_failures: number;
+    last_error_at: string | null;
+    last_error_code: string | null;
+  } | null;
+}
+
+export interface AdminProviders {
+  llm: {
+    mode: "explicit" | "policy";
+    primary: string | null;
+    fallback: string[];
+    order: string[];
+    providers: AdminLlmProvider[];
+    problems: string[];
+  };
+  asr: {
+    mode: "explicit" | "policy";
+    primary: string | null;
+    fallback: string[];
+    order: string[];
+    external_transfer_allowed: boolean;
+    consent_required: boolean;
+    providers: AdminAsrProvider[];
+  };
 }
 
 /** The real `admin_report` payload; sections we render are typed below. */
