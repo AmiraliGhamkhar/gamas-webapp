@@ -92,32 +92,50 @@ def sanitize_asset(asset: dict[str, Any]) -> dict[str, Any]:
 
 
 def sanitize_payment(row: dict[str, Any]) -> dict[str, Any]:
-    """Client-safe payment record; callback tokens and raw hashes stay server-only."""
+    """Client-safe payment record; callback tokens, receipt paths and hashes stay server-only."""
     raw_amount = row.get("amount_toman")
     if raw_amount is None:
         raw_amount = row.get("purchased_price")
+    amount_toman = int(raw_amount or 0)
+    channel = str(row.get("payment_channel") or "manual")
+    status = str(row["status"])
+    manual = channel == "manual"
+    has_receipt = bool(row.get("receipt_path")) or bool(row.get("receipt_submitted_at"))
     return {
         "payment_id": int(row["payment_id"]),
         "plan_code": str(row["plan_code"]),
-        "status": str(row["status"]),
+        "status": status,
         "created_at": row["created_at"],
-        "amount_toman": int(raw_amount or 0),
+        "amount_toman": amount_toman,
+        # Rial is always derived from the frozen Toman snapshot (1 Toman = 10 Rial).
+        "amount_rial": amount_toman * 10,
         "purchased_seconds": row.get("purchased_seconds"),
         "purchased_validity_days": row.get("purchased_validity_days"),
-        "payment_channel": str(row.get("payment_channel") or "manual"),
+        "payment_channel": channel,
         "gateway_provider": row.get("gateway_provider"),
         "gateway_ref_id": row.get("gateway_ref_id"),
         "verified_at": row.get("verified_at"),
         "expires_at": row.get("expires_at"),
+        "reviewed_at": row.get("reviewed_at") if manual else None,
+        # Only a reviewer's rejection reason is shown; gateway diagnostics stay server-side.
+        "review_reason": row.get("review_reason") if manual and status == "rejected" else None,
+        "has_receipt": has_receipt if manual else False,
+        "receipt_submitted_at": row.get("receipt_submitted_at") if manual else None,
+        "receipt_reference": row.get("receipt_reference") if manual else None,
+        "receipt_card_last4": row.get("receipt_card_last4") if manual else None,
+        "receipt_paid_at": row.get("receipt_paid_at") if manual else None,
+        "resubmission_of": row.get("resubmission_of") if manual else None,
         "can_cancel": (
-            str(row.get("payment_channel") or "manual") == "gateway"
-            and str(row.get("status")) in {"pending", "processing"}
+            (channel == "gateway" and status in {"pending", "processing"})
+            or (manual and status in {"awaiting_payment", "pending"} and not has_receipt)
         ),
         "can_verify": (
-            str(row.get("payment_channel") or "manual") == "gateway"
-            and str(row.get("status")) in {"processing", "verification_failed"}
+            channel == "gateway"
+            and status in {"processing", "verification_failed"}
             and bool(row.get("gateway_authority"))
         ),
+        "can_upload_receipt": manual and status in {"awaiting_payment", "pending"} and not has_receipt,
+        "can_resubmit": manual and status == "rejected",
     }
 
 

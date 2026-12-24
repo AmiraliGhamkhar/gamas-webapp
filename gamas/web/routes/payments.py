@@ -1,7 +1,9 @@
-"""Payment routes: list/open orders, payment detail, cancel/verify.
+"""Payment routes: list/open orders, payment detail, cancel/verify, receipts.
 
 All amounts and statuses are server-side; the browser may only send a
-``plan_code`` (and an optional idempotency key) — never a price.
+``plan_code``, the checkout ``method`` (``gateway`` or ``card``) and an
+optional idempotency key — never a price. Card-to-card orders and their
+receipt uploads live in :mod:`.card_payments`.
 """
 
 from __future__ import annotations
@@ -21,20 +23,32 @@ from ..errors import decide, error_response
 from ..gateway import session_redirect_url, verify_and_settle_gateway_order
 from ..helpers import public_origin, sanitize_payment, safe_int64
 from ..router import Router
+from .card_payments import (
+    card_transfer_details,
+    checkout_methods,
+    create_card_order,
+    upload_receipt,
+)
 
 
 def _list(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:
     user_id = int(ctx.session.user_id)
-    gateway = deps.pay_gateway
+    methods = checkout_methods(deps)
+    gateway = deps.pay_gateway if "gateway" in methods else None
+    card_transfer = card_transfer_details(deps.settings) if "card" in methods else None
 
     async def _payload(db: Any) -> dict[str, Any]:
         await db.expire_stale_gateway_payments(user_id=user_id)
         rows = await db.payment_history_paginated(user_id, limit=50, offset=0)
         return {
             "payments": [sanitize_payment(dict(r)) for r in rows],
+            "methods": list(methods),
             "gateway_enabled": gateway is not None,
             "gateway_provider": gateway.slug if gateway is not None else None,
             "gateway_sandbox": bool(gateway.is_sandbox) if gateway is not None else False,
+            "card_enabled": card_transfer is not None,
+            "card_transfer": card_transfer,
+            "receipt_max_bytes": int(deps.settings.max_payment_receipt_bytes),
         }
 
     return json_response(start_response, "200 OK", deps.run_db(_payload))
@@ -65,6 +79,9 @@ def _validate_create_body(
     body: dict[str, Any],
 ) -> tuple[str, str, tuple[str, str | None] | None]:
     """Return ``(error, status, None)`` – or ``("", "", (plan_code, idem_key))``."""
+    method = body.get("method", "gateway")
+    if method not in ("gateway", "card"):
+        return "invalid_method", "400 Bad Request", None
     forbidden = {"price", "amount", "amount_toman", "amount_rial", "seconds", "hours", "credits"}
     if any(field in body for field in forbidden):
         return "client_price_forbidden", "400 Bad Request", None
@@ -174,8 +191,10 @@ def _create(ctx: RequestContext, deps: AppDependencies, start_response: Callable
     if error or validated is None:
         return json_response(start_response, status, {"error": error})
     plan_code, idem_key = validated
+    if ctx.body.get("method") == "card":
+        return create_card_order(ctx, deps, start_response, plan_code, idem_key)
 
-    if gateway is None:
+    if gateway is None or "gateway" not in checkout_methods(deps):
         return json_response(
             start_response,
             "503 Service Unavailable",
@@ -286,9 +305,12 @@ def _action(ctx: RequestContext, deps: AppDependencies, start_response: Callable
         pay_row = deps.run_db(lambda db: db.user_payment(user_id, requested_pid))
         if pay_row is None:
             return json_response(start_response, "404 Not Found", {"error": "not found"})
-        cancelled = deps.run_db(
-            lambda db: db.cancel_gateway_payment(requested_pid, user_id)
-        )
+        if str(pay_row.get("payment_channel") or "manual") == "manual":
+            cancelled = deps.run_db(lambda db: db.cancel_payment(requested_pid, user_id))
+        else:
+            cancelled = deps.run_db(
+                lambda db: db.cancel_gateway_payment(requested_pid, user_id)
+            )
         if not cancelled:
             return json_response(
                 start_response,
@@ -322,4 +344,11 @@ def register(router: Router, deps: AppDependencies) -> None:
         _action,
         name="payments.action",
         constraints={"payment_id": r"\d+", "action": r"cancel|verify"},
+    )
+    router.add(
+        "POST",
+        "/api/v1/me/payments/{payment_id}/receipt",
+        upload_receipt,
+        name="payments.receipt",
+        constraints={"payment_id": r"\d+"},
     )

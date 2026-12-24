@@ -49,7 +49,8 @@ class PaymentsRepository:
         "payment_channel, gateway_provider, gateway_authority, gateway_ref_id, "
         "gateway_card_pan, gateway_card_hash, gateway_fee_rial, amount_rial, "
         "currency, idempotency_key, callback_token, expires_at, verified_at, "
-        "gateway_status_code, "
+        "gateway_status_code, receipt_reference, receipt_card_last4, "
+        "receipt_paid_at, receipt_submitted_at, resubmission_of, "
         "(SELECT l.id FROM ledger l WHERE l.payment_id = payments.payment_id "
         "AND l.kind = 'credit') AS credit_ledger_id"
     )
@@ -672,6 +673,196 @@ class PaymentsRepository:
         return result
 
     # ------------------------------------------------- Manual Card-to-Card Flow
+    async def _card_order_replay_tx(
+        self, user_id: int, plan_code: str, clean_key: str | None
+    ) -> dict[str, Any] | None:
+        """An existing order this request replays, or ``None`` to create one.
+
+        Raises :class:`OpenPaymentError` when another open order blocks a new
+        one and ``ValueError`` when the idempotency key names another plan.
+        """
+        if clean_key is not None:
+            idem_rows = await _rows(
+                self._core.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
+                "WHERE user_id = ? AND idempotency_key = ?",
+                (int(user_id), clean_key),
+            )
+            if idem_rows:
+                existing = dict(idem_rows[0])
+                if str(existing["plan_code"]) != str(plan_code) or existing.get("payment_channel") != "manual":
+                    raise ValueError("idempotency_key_plan_mismatch")
+                return existing
+        open_rows = await _rows(
+            self._core.db,
+            f"SELECT {self._PAYMENT_COLUMNS} FROM payments "
+            "WHERE user_id = ? AND status IN ('pending','awaiting_payment','pending_review','processing') "
+            "ORDER BY payment_id DESC LIMIT 1",
+            (int(user_id),),
+        )
+        if not open_rows:
+            return None
+        open_order = dict(open_rows[0])
+        if (
+            open_order.get("payment_channel") == "manual"
+            and str(open_order.get("plan_code")) == str(plan_code)
+            and open_order.get("status") in {"awaiting_payment", "pending"}
+            and not open_order.get("receipt_path")
+        ):
+            return open_order
+        raise OpenPaymentError(str(open_order["plan_code"]))
+
+    async def _check_resubmission_tx(
+        self, user_id: int, plan_code: str, resubmission_of: int | None
+    ) -> None:
+        """A resubmission must follow the owner's own rejected order for the plan."""
+        if resubmission_of is None:
+            return
+        rows = await _rows(
+            self._core.db,
+            "SELECT user_id, plan_code, status, payment_channel FROM payments "
+            "WHERE payment_id = ?",
+            (int(resubmission_of),),
+        )
+        if (
+            not rows
+            or int(rows[0][0]) != int(user_id)
+            or str(rows[0][1]) != str(plan_code)
+            or str(rows[0][2]) != "rejected"
+            or str(rows[0][3] or "manual") != "manual"
+        ):
+            raise ValueError("invalid_resubmission")
+
+    async def create_card_order(
+        self,
+        user_id: int,
+        plan_code: str,
+        *,
+        idempotency_key: str | None = None,
+        resubmission_of: int | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Create or replay a web card-to-card order at the server's plan price.
+
+        Returns ``(payment_row, reused)``. The order is a ``manual`` channel row
+        in ``awaiting_payment`` with the frozen price snapshot and its exact
+        Rial amount, so the receipt review path credits exactly what was shown.
+        """
+        clean_key = (idempotency_key or "").strip()[:128] or None
+        async with self._core._transaction():
+            now_dt = self._core._now()
+            await self._expire_stale_gateway_orders_tx(now_dt, user_id=user_id)
+            replay = await self._card_order_replay_tx(user_id, plan_code, clean_key)
+            if replay is not None:
+                return replay, True
+            await self._check_resubmission_tx(user_id, plan_code, resubmission_of)
+            plan_rows = await _rows(
+                self._core.db,
+                "SELECT hours, price, validity_days FROM plans "
+                "WHERE code = ? AND active = 1 AND price > 0",
+                (plan_code,),
+            )
+            if not plan_rows:
+                raise ValueError(f"plan {plan_code} is not on sale")
+            hours, price_toman, validity_days = plan_rows[0]
+            price_int = int(price_toman)
+            seconds = int(round(float(hours) * 3600))
+            if seconds <= 0 or price_int <= 0:
+                raise ValueError(f"invalid plan pricing for {plan_code}")
+            cursor = await self._core.db.execute(
+                "INSERT INTO payments(user_id, plan_code, status, created_at, "
+                "purchased_seconds, purchased_price, purchased_validity_days, "
+                "payment_channel, amount_rial, currency, idempotency_key, resubmission_of) "
+                "VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, 'manual', ?, 'IRR', ?, ?)",
+                (
+                    int(user_id),
+                    str(plan_code),
+                    iso(now_dt),
+                    seconds,
+                    price_int,
+                    validity_days,
+                    price_int * 10,
+                    clean_key,
+                    int(resubmission_of) if resubmission_of is not None else None,
+                ),
+            )
+            payment_id = int(cursor.lastrowid or 0)
+            created_rows = await _rows(
+                self._core.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (payment_id,),
+            )
+            created = dict(created_rows[0])
+        logger.info(
+            "payment state transition payment_id=%s plan_code=%s status=awaiting_payment channel=card",
+            payment_id,
+            plan_code,
+        )
+        return created, False
+
+    async def submit_card_receipt(
+        self,
+        payment_id: int,
+        user_id: int,
+        *,
+        receipt_path: str,
+        receipt_hash: str,
+        reference: str | None = None,
+        card_last4: str | None = None,
+        paid_at: str | None = None,
+    ) -> dict[str, Any]:
+        """Attach a stored receipt and move the owner's order into review.
+
+        The duplicate-receipt check, the state transition and its audit row
+        commit together. Raises ``ValueError('duplicate_receipt')`` when the
+        same image backs another live order and ``ValueError('invalid_state')``
+        when the order is not the owner's unsubmitted manual order.
+        """
+        async with self._core._transaction():
+            duplicate = await _rows(
+                self._core.db,
+                "SELECT payment_id FROM payments WHERE receipt_hash = ? AND payment_id != ? "
+                "AND status != 'cancelled' LIMIT 1",
+                (receipt_hash, int(payment_id)),
+            )
+            if duplicate:
+                raise ValueError("duplicate_receipt")
+            now = iso(self._core._now())
+            cursor = await self._core.db.execute(
+                "UPDATE payments SET receipt_path = ?, receipt_hash = ?, status = 'pending_review', "
+                "receipt_reference = ?, receipt_card_last4 = ?, receipt_paid_at = ?, "
+                "receipt_submitted_at = ? "
+                "WHERE payment_id = ? AND user_id = ? AND payment_channel = 'manual' "
+                "AND status IN ('pending','awaiting_payment') AND receipt_path IS NULL",
+                (
+                    receipt_path,
+                    receipt_hash,
+                    reference,
+                    card_last4,
+                    paid_at,
+                    now,
+                    int(payment_id),
+                    int(user_id),
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("invalid_state")
+            await self._core.db.execute(
+                "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
+                "VALUES (0, 'payment_receipt_submitted', ?, ?, ?)",
+                (f"payment:{int(payment_id)}", int(user_id), now),
+            )
+            rows = await _rows(
+                self._core.db,
+                f"SELECT {self._PAYMENT_COLUMNS} FROM payments WHERE payment_id = ?",
+                (int(payment_id),),
+            )
+            submitted = dict(rows[0])
+        logger.info(
+            "payment receipt stored payment_id=%s status=pending_review channel=card",
+            payment_id,
+        )
+        return submitted
+
     async def cancel_payment(self, payment_id: int, user_id: int) -> bool:
         async with self._core._transaction():
             cursor = await self._core.db.execute(

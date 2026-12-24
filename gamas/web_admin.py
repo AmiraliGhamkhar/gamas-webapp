@@ -34,7 +34,20 @@ from .web.errors import decide
 
 _PREFIX = "/api/v1/admin/"
 
-Handler = Callable[["_Context", Database], Awaitable[tuple[str, dict[str, Any]]]]
+Handler = Callable[["_Context", Database], Awaitable[tuple[str, "dict[str, Any] | AdminFile"]]]
+
+
+@dataclass(frozen=True)
+class AdminFile:
+    """A private binary body (a payment receipt) for an authorized admin.
+
+    It is never cached, never sniffed and rendered inertly: the sandbox CSP
+    keeps an image URL opened directly from executing anything.
+    """
+
+    body: bytes
+    content_type: str
+    filename: str
 
 
 class _RouteError(GamasError):
@@ -189,6 +202,12 @@ def _payment_projection(row: dict[str, Any]) -> dict[str, Any]:
         "gateway_provider": row.get("gateway_provider"),
         "has_receipt": bool(row.get("receipt_path")),
         "credit_ledger_id": row.get("credit_ledger_id"),
+        "amount_rial": int(row.get("purchased_price") or 0) * 10,
+        "receipt_submitted_at": row.get("receipt_submitted_at"),
+        "receipt_reference": row.get("receipt_reference"),
+        "receipt_card_last4": row.get("receipt_card_last4"),
+        "receipt_paid_at": row.get("receipt_paid_at"),
+        "resubmission_of": row.get("resubmission_of"),
     }
 
 
@@ -362,6 +381,11 @@ async def _h_payment_review(ctx: _Context, db: Database) -> tuple[str, dict[str,
         return "404 Not Found", {"error": "not_found"}
     channel = str(order.get("payment_channel") or "manual")
     state = str(order.get("status") or "")
+    decision = "approved" if approved else "rejected"
+    if channel == "manual" and state == decision:
+        # A repeated identical decision (double click, retried request) is a
+        # replay: the first review already committed credit and audit once.
+        return "200 OK", {"payment_id": payment_id, "status": state, "replayed": True}
     if channel != "manual" or state not in {"pending_review", "pending"} or not order.get("receipt_path"):
         raise _RouteError("invalid_state", 409)
     try:
@@ -378,6 +402,25 @@ async def _h_payment_review(ctx: _Context, db: Database) -> tuple[str, dict[str,
         "payment_id": payment_id,
         "status": "approved" if approved else "rejected",
     }
+
+
+async def _h_payment_receipt(ctx: _Context, db: Database) -> tuple[str, dict[str, Any] | AdminFile]:
+    """The stored receipt image of a manual payment, for reviewers only."""
+    from .receipt_files import read_receipt_for_review
+
+    payment_id = _int(ctx.groups[0])
+    order = await db.payment(payment_id)
+    if order is None or str(order.get("payment_channel") or "manual") != "manual":
+        return "404 Not Found", {"error": "not_found"}
+    data = await asyncio.to_thread(
+        read_receipt_for_review,
+        ctx.cfg.receipt_dir,
+        order.get("receipt_path"),
+        max_bytes=int(ctx.cfg.max_payment_receipt_bytes),
+    )
+    if data is None:
+        return "404 Not Found", {"error": "receipt_not_found"}
+    return "200 OK", AdminFile(data, "image/jpeg", f"receipt-{payment_id}.jpg")
 
 
 async def _h_credit_events(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
@@ -596,6 +639,12 @@ _ROUTES: tuple[_Route, ...] = (
         "admin.payments.review",
         _h_payment_review,
     ),
+    _Route(
+        "GET",
+        re.compile(r"^payments/(\d+)/receipt$"),
+        "admin.payments.review",
+        _h_payment_receipt,
+    ),
     _Route("GET", re.compile(r"^credit-events$"), "admin.credits.read", _h_credit_events),
     _Route("POST", re.compile(r"^credits/grant$"), "admin.credits.grant", _h_credit_grant),
     _Route("GET", re.compile(r"^blog$"), "admin.blog.read", _h_blog_list),
@@ -651,7 +700,7 @@ def handle(
     body = read_json_body(environ) if method in {"POST", "PUT", "PATCH", "DELETE"} else {}
     params = query_params(environ)
 
-    async def _dispatch(db: Database) -> tuple[str, dict[str, Any]]:
+    async def _dispatch(db: Database) -> tuple[str, dict[str, Any] | AdminFile]:
         if await db.is_banned(int(user_id)):
             return "403 Forbidden", {"error": "user_banned"}
         role = await web_rbac.effective_role(db, user_id, admin_ids=cfg.admin_ids)
@@ -686,4 +735,25 @@ def handle(
             return decide("admin", exc)
 
     status, payload = asyncio.run(with_db(cfg, _dispatch))
+    if isinstance(payload, AdminFile):
+        return _file_response(start_response, status, payload, method=method)
     return json_response(start_response, status, payload, method=method)
+
+
+def _file_response(
+    start_response: Any, status: str, payload: AdminFile, *, method: str
+) -> list[bytes]:
+    start_response(
+        status,
+        [
+            ("Content-Type", payload.content_type),
+            ("Content-Length", str(len(payload.body))),
+            ("Cache-Control", "private, no-store"),
+            ("Content-Disposition", f'inline; filename="{payload.filename}"'),
+            ("Content-Security-Policy", "default-src 'none'; img-src 'self'; sandbox"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "no-referrer"),
+            ("Cross-Origin-Resource-Policy", "same-origin"),
+        ],
+    )
+    return [b"" if method == "HEAD" else payload.body]

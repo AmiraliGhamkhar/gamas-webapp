@@ -88,6 +88,33 @@ export interface PaymentItem {
   is_open?: boolean;
   can_cancel?: boolean;
   can_verify?: boolean;
+  /** Card-to-card (manual) orders only. */
+  has_receipt?: boolean;
+  receipt_submitted_at?: string | null;
+  receipt_reference?: string | null;
+  receipt_card_last4?: string | null;
+  receipt_paid_at?: string | null;
+  resubmission_of?: number | null;
+  can_upload_receipt?: boolean;
+  can_resubmit?: boolean;
+}
+
+export type CheckoutMethod = "gateway" | "card";
+
+/** Destination of a card-to-card transfer; every value comes from server settings. */
+export interface CardTransferDetails {
+  card_number: string;
+  card_holder: string;
+  bank_name: string | null;
+  sheba: string | null;
+}
+
+/** Optional payer metadata sent with a receipt image. */
+export interface ReceiptMetadata {
+  reference?: string;
+  card_last4?: string;
+  /** ISO 8601 with an explicit offset. */
+  paid_at?: string;
 }
 
 export interface PaymentsListResponse {
@@ -95,12 +122,18 @@ export interface PaymentsListResponse {
   gateway_enabled?: boolean;
   gateway_provider?: string | null;
   gateway_sandbox?: boolean;
+  methods?: CheckoutMethod[];
+  card_enabled?: boolean;
+  card_transfer?: CardTransferDetails | null;
+  /** Largest receipt image the server accepts, in bytes. */
+  receipt_max_bytes?: number;
 }
 
 export interface CreatePaymentOrderResponse {
   payment: PaymentItem;
   redirect_url: string | null;
   reused: boolean;
+  card_transfer?: CardTransferDetails | null;
 }
 
 export interface PaymentDetailResponse {
@@ -481,6 +514,12 @@ export interface AdminPaymentItem {
   gateway_provider: string | null;
   has_receipt: boolean;
   credit_ledger_id: number | null;
+  amount_rial?: number;
+  receipt_submitted_at?: string | null;
+  receipt_reference?: string | null;
+  receipt_card_last4?: string | null;
+  receipt_paid_at?: string | null;
+  resubmission_of?: number | null;
 }
 
 export interface AdminPaymentsResponse {

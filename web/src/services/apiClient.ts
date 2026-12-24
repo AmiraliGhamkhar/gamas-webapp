@@ -210,6 +210,73 @@ export class ApiClient {
     }
   }
 
+  /**
+   * Multipart upload with progress (`fetch` cannot report upload progress).
+   * Same guarantees as `json`: cookie auth, managed CSRF header, one typed
+   * `ApiError` per failure and the session hook on `401`.
+   */
+  upload<T>(
+    path: string,
+    form: FormData,
+    options: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+  ): Promise<T> {
+    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+      return Promise.reject(new Error("Invalid API path"));
+    }
+    const token = this.csrfToken();
+    if (!token) return Promise.reject(new ApiError("csrf_required"));
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${this.base}${path}`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader("Accept", "application/json");
+      xhr.setRequestHeader(CSRF_HEADER, token);
+      xhr.responseType = "text";
+      const abort = () => xhr.abort();
+      options.signal?.addEventListener("abort", abort, { once: true });
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          options.onProgress?.(Math.min(1, event.loaded / event.total));
+        }
+      };
+      xhr.onerror = () => reject(new ApiError("network"));
+      xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+      xhr.onload = () => {
+        options.signal?.removeEventListener("abort", abort);
+        let payload: unknown;
+        try {
+          payload = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+        } catch {
+          payload = null;
+        }
+        const code =
+          payload && typeof (payload as { error?: unknown }).error === "string"
+            ? String((payload as { error: string }).error)
+            : null;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          if (payload === null) reject(new ApiError("invalid_response", xhr.status));
+          else resolve(payload as T);
+          return;
+        }
+        if (xhr.status === 401) {
+          this.onUnauthorized?.();
+          reject(new ApiError("unauthorized", 401, code ?? "authentication_required"));
+          return;
+        }
+        if (xhr.status === 403) {
+          reject(new ApiError("forbidden", 403, code ?? "forbidden", code === "csrf" ? "csrf" : undefined));
+          return;
+        }
+        if (xhr.status === 404) {
+          reject(new ApiError("not_found", 404, code ?? "not found"));
+          return;
+        }
+        reject(new ApiError("http", xhr.status || null, code));
+      };
+      xhr.send(form);
+    });
+  }
+
   /** Safe binary download: sanitized filename, whole payload as one Blob. */
   async download(
     path: string,

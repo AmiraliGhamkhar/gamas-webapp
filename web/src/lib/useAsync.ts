@@ -99,6 +99,24 @@ const API_MESSAGES: Record<string, string> = {
     "استعلام وضعیت پرداخت از درگاه موقتاً ناموفق بود؛ کمی بعد دوباره استعلام بگیرید.",
   idempotency_conflict: "کلید یکتای درخواست با بستهٔ دیگری استفاده شده است؛ دوباره تلاش کنید.",
   client_price_forbidden: "مبلغ و اعتبار فقط توسط سرور تعیین می‌شود.",
+  // Card-to-card receipts (API_CONTRACT.md § Card-to-card payments).
+  card_payment_unavailable: "پرداخت کارت به کارت در حال حاضر فعال نیست.",
+  invalid_method: "روش پرداخت انتخاب‌شده معتبر نیست.",
+  invalid_resubmission: "ارسال مجدد فقط برای سفارش ردشدهٔ همین بسته ممکن است.",
+  receipt_required: "تصویر رسید را انتخاب کنید.",
+  receipt_too_large: "حجم تصویر رسید بیش از حد مجاز است.",
+  unsupported_receipt_type: "فقط تصویر JPG، PNG یا WebP پذیرفته می‌شود.",
+  unsupported_media_type: "فقط تصویر JPG، PNG یا WebP پذیرفته می‌شود.",
+  invalid_receipt_image: "فایل انتخاب‌شده تصویر معتبری نیست؛ تصویر دیگری از رسید بفرستید.",
+  invalid_upload: "ارسال فایل کامل نشد؛ دوباره تلاش کنید.",
+  incomplete_upload: "ارسال فایل کامل نشد؛ دوباره تلاش کنید.",
+  invalid_reference: "شمارهٔ پیگیری فقط می‌تواند شامل ۴ تا ۴۰ رقم یا حرف لاتین باشد.",
+  invalid_card_last4: "چهار رقم آخر کارت را درست وارد کنید.",
+  invalid_paid_at: "زمان پرداخت معتبر نیست؛ زمان واریز باید در ۳۰ روز گذشته باشد.",
+  duplicate_receipt: "این رسید قبلاً برای سفارش دیگری ثبت شده است.",
+  receipt_not_accepted: "این سفارش دیگر رسید تازه نمی‌پذیرد.",
+  not_card_payment: "این سفارش کارت به کارت نیست.",
+  receipt_not_found: "تصویر رسید در دسترس نیست.",
 };
 
 export function describeError(err: unknown): string {

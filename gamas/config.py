@@ -418,6 +418,12 @@ class Settings(DomainViews, DomainFields):
     #: deletes its text. 0 disables the sweep (rows are kept forever).
     transcript_retention_days: int
 
+    #: Destination SHEBA shown with card-to-card details (``""`` hides it).
+    payment_sheba: str = ""
+    #: Checkout methods the deployment offers (``PAYMENT_METHODS``); each one
+    #: still needs its own configuration (gateway credentials, card number).
+    payment_methods: tuple[str, ...] = ("gateway", "card")
+
     # --- Stage concurrency, non-blocking provider capacity & deduplication ---
     max_concurrent_downloads: int = DEFAULT_MAX_CONCURRENT_DOWNLOADS
     max_concurrent_uploads: int = DEFAULT_MAX_CONCURRENT_UPLOADS

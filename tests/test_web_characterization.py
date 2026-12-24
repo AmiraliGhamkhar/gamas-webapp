@@ -261,7 +261,13 @@ class AuthenticatedRouteTests(SessionCase):
     def test_me_payments_list(self):
         snap = _snapshot(self.app, "GET", "/api/v1/me/payments", headers=self.hdrs)
         self.assertEqual(snap["status"], "200 OK")
-        self.assertEqual(snap["keys"], ["gateway_enabled", "gateway_provider", "gateway_sandbox", "payments"])
+        self.assertEqual(
+            snap["keys"],
+            [
+                "card_enabled", "card_transfer", "gateway_enabled", "gateway_provider",
+                "gateway_sandbox", "methods", "payments", "receipt_max_bytes",
+            ],
+        )
 
     def test_me_payments_post_rejects_client_price(self):
         snap = self.post_json("/api/v1/me/payments", {"plan_code": "p", "price": 1})

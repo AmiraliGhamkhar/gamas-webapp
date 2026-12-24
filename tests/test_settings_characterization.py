@@ -454,6 +454,8 @@ EXPECTED_DEFAULT_SNAPSHOT: dict[str, object] = {
     "receipt_retention_days": 90,
     "max_payment_receipt_bytes": 5 * 1024 * 1024,
     "transcript_retention_days": 0,
+    "payment_sheba": "",
+    "payment_methods": ("tuple", ("gateway", "card")),
     "max_concurrent_downloads": 2,
     "max_concurrent_uploads": 2,
     "download_timeout": 900.0,

@@ -183,6 +183,19 @@ tuning variables (all have safe defaults for a 2 GB cPanel/shared Linux host):
   standalone worker (`python -m gamas.job_worker`) waits for in-flight jobs
   before cancelling and releasing their leases back to `queued`.
 
+## Checkout methods and card-to-card payments
+
+- `PAYMENT_METHODS` (default `gateway,card`): which checkout methods the web
+  wallet offers; `none` disables purchases. A method is shown only when it is
+  also configured (gateway credentials below; card details here).
+- `PAYMENT_CARD_NUMBER` (16 digits, separators ignored) and
+  `PAYMENT_CARD_HOLDER` enable card-to-card (کارت به کارت). Optional
+  `PAYMENT_CARD_BANK` (older name `PAYMENT_BANK_NAME`) and `PAYMENT_SHEBA`
+  (`IR` + 24 digits; invalid values are hidden) are shown to the payer.
+- `RECEIPT_DIR` (private, outside any web root), `MAX_PAYMENT_RECEIPT_BYTES`
+  and `RECEIPT_RETENTION_DAYS` bound receipt storage. See
+  [Billing](BILLING.md#checkout-methods).
+
 ## Online web payment gateways
 
 `gamas/payment_gateway.py` implements stdlib-only (`urllib.request`) adapters
