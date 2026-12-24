@@ -6,4 +6,6 @@ Available web operations include user lookup/moderation, credit grants, payment 
 
 Support ticket persistence remains in the database layer. Telegram notifications were removed; no transport fallback is used where a web-delivered notification flow is not implemented.
 
+Card-to-card receipts are reviewed on **Admin → پرداخت‌ها**: open the receipt (served only to admins by `GET /api/v1/admin/payments/{id}/receipt`), compare the amount, tracking number and payer card digits, then approve (credit is added once) or reject with a reason the payer sees. A payer resubmits a rejected receipt as a new order linked to the rejected one.
+
 Administrative mutations are audited and should be performed through the API. Do not edit ledger, payment, job or ownership rows directly in SQLite to force a desired state. Preserve audit history and business records when making operational corrections.

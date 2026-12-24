@@ -46,6 +46,7 @@ import type {
   PaymentItem,
   PaymentsListResponse,
   PaymentVerifyResponse,
+  ReceiptMetadata,
   PlanSummaryResponse,
   PlansResponse,
   ReferralsResponse,
@@ -177,6 +178,35 @@ export const api = {
       method: "POST",
       body: { plan_code, idempotency_key },
     }),
+  /** Create or replay a server-priced card-to-card order (never a price). */
+  createCardOrder: (plan_code: string, idempotency_key?: string, resubmit_of?: number) =>
+    apiClient.json<CreatePaymentOrderResponse>("/api/v1/me/payments", {
+      method: "POST",
+      body: {
+        plan_code,
+        method: "card",
+        idempotency_key,
+        ...(resubmit_of ? { resubmit_of } : {}),
+      },
+    }),
+  /** Upload one receipt image (+ optional metadata) for a card-to-card order. */
+  uploadPaymentReceipt: (
+    paymentId: number,
+    file: File,
+    metadata: ReceiptMetadata,
+    options: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+  ) => {
+    const form = new FormData();
+    form.append("receipt", file, file.name || "receipt");
+    for (const [key, value] of Object.entries(metadata)) {
+      if (typeof value === "string" && value.trim()) form.append(key, value.trim());
+    }
+    return apiClient.upload<{ payment: PaymentItem }>(
+      `/api/v1/me/payments/${paymentId}/receipt`,
+      form,
+      options,
+    );
+  },
   cancelPaymentOrder: (paymentId: number) =>
     apiClient.json<{ payment: PaymentItem }>(
       `/api/v1/me/payments/${paymentId}/cancel`,
@@ -323,6 +353,9 @@ export const api = {
         }`,
         { signal },
       ),
+    /** The private receipt image, fetched with the admin session (never a public URL). */
+    paymentReceipt: (paymentId: number, signal?: AbortSignal) =>
+      apiClient.download(`/api/v1/admin/payments/${paymentId}/receipt`, signal),
     reviewPayment: (paymentId: number, approved: boolean, reason = "") =>
       apiClient.json<{ payment_id: number; status: string }>(
         `/api/v1/admin/payments/${paymentId}/review`,

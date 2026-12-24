@@ -16,7 +16,7 @@ _V1_REVIEW_Q_RE = re.compile(r"^/api/v1/review/questions/(\d+)$")
 _V1_JOB_ACTION_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})/(cancel|retry)$")
 _V1_JOB_RE = re.compile(r"^/api/v1/jobs/([A-Za-z0-9-]{1,64})$")
 _V1_PAYMENT_ITEM_RE = re.compile(r"^/api/v1/me/payments/(\d+)$")
-_V1_PAYMENT_ACTION_RE = re.compile(r"^/api/v1/me/payments/(\d+)/(cancel|verify)$")
+_V1_PAYMENT_ACTION_RE = re.compile(r"^/api/v1/me/payments/(\d+)/(cancel|verify|receipt)$")
 _V1_MEDIA_UPLOAD_OP_RE = re.compile(
     r"^/api/v1/media/uploads/([A-Za-z0-9]{1,64})/(chunks/\d{1,9}|commit|abandon)$"
 )

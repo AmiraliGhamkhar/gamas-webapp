@@ -116,6 +116,8 @@ def _open_payment_409(exc: BaseException) -> Decision:
 def _plan_value_error(exc: BaseException) -> Decision:
     if str(exc) == "idempotency_key_plan_mismatch":
         return "409 Conflict", {"error": "idempotency_conflict"}
+    if str(exc) == "invalid_resubmission":
+        return "409 Conflict", {"error": "invalid_resubmission"}
     return "400 Bad Request", {"error": "invalid_plan"}
 
 

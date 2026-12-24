@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   api,
+  CheckoutMethod,
   MeResponse,
   PaymentItem,
   PlanOption,
 } from "../../services/api";
+import { CardOrderPanel } from "../../features/payments/CardToCardPayment";
 import {
   formatDate,
   formatMoney,
@@ -133,6 +135,7 @@ export function WalletPage() {
   const pays = useAsync(api.getPayments, []);
 
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  const [chosenMethod, setChosenMethod] = useState<CheckoutMethod | null>(null);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [busyPaymentId, setBusyPaymentId] = useState<number | null>(null);
@@ -267,6 +270,63 @@ export function WalletPage() {
 
   const gatewayEnabled = pays.data?.gateway_enabled !== false;
   const gatewaySandbox = Boolean(pays.data?.gateway_sandbox);
+  const cardTransfer = pays.data?.card_transfer ?? null;
+  // Older servers omit ``methods``; they only ever offered the gateway.
+  const methods: CheckoutMethod[] = (
+    pays.data?.methods ?? (gatewayEnabled ? ["gateway"] : [])
+  ).filter((m) => (m === "card" ? Boolean(cardTransfer) : m === "gateway" ? gatewayEnabled : false));
+  const method: CheckoutMethod | null =
+    chosenMethod && methods.includes(chosenMethod) ? chosenMethod : (methods[0] ?? null);
+  // The most recent card order that was rejected and not yet followed by a
+  // newer order: it carries the reviewer's reason and the resubmit action.
+  const latestRejectedCard =
+    openOrders.length === 0 &&
+    allPayments[0]?.payment_channel === "manual" &&
+    allPayments[0]?.status === "rejected"
+      ? allPayments[0]
+      : null;
+
+  const newIdempotencyKey = () =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  const startCardOrder = async (planCode: string, resubmitOf?: number) => {
+    if (creatingOrder || busyPaymentId !== null) return;
+    setCreatingOrder(true);
+    setActionNotice(null);
+    const slot = `card:${planCode}:${resubmitOf ?? ""}`;
+    let key = orderKeys.current.get(slot);
+    if (!key) {
+      key = newIdempotencyKey();
+      orderKeys.current.set(slot, key);
+    }
+    try {
+      const res = await api.createCardOrder(planCode, key, resubmitOf);
+      orderKeys.current.delete(slot);
+      setActionNotice({
+        ok: true,
+        message: `سفارش کارت به کارت #${toFa(res.payment.payment_id)} ثبت شد؛ مبلغ را به کارت زیر واریز و رسید را ارسال کنید.`,
+      });
+      pays.reload();
+    } catch (err) {
+      setActionNotice({
+        ok: false,
+        message: describeError(err) || "ثبت سفارش کارت به کارت انجام نشد.",
+      });
+      pays.reload();
+    } finally {
+      setCreatingOrder(false);
+    }
+  };
+
+  const handleReceiptSubmitted = (updated: PaymentItem) => {
+    setActionNotice({
+      ok: true,
+      message: `رسید سفارش #${toFa(updated.payment_id)} ثبت شد و در صف بررسی قرار گرفت.`,
+    });
+    pays.reload();
+  };
 
   const startCheckout = async () => {
     if (!chosenPlan || creatingOrder || busyPaymentId !== null) return;
@@ -468,8 +528,24 @@ export function WalletPage() {
             title="سفارش در جریان"
             hint="پیش از ثبت سفارش تازه، وضعیت سفارش باز خود را تکمیل یا لغو کنید."
           />
+          {openOrders
+            .filter((o) => o.payment_channel === "manual")
+            .map((cardOrder) => (
+              <CardOrderPanel
+                key={cardOrder.payment_id}
+                payment={cardOrder}
+                title={planTitle(cardOrder, options)}
+                details={cardTransfer}
+                maxBytes={pays.data?.receipt_max_bytes}
+                busy={busyPaymentId === cardOrder.payment_id || creatingOrder}
+                onChanged={handleReceiptSubmitted}
+                onCancel={(pid) => void handleCancelOrder(pid)}
+                onResubmit={(p) => void startCardOrder(p.plan_code, p.payment_id)}
+              />
+            ))}
+          {openOrders.some((o) => o.payment_channel !== "manual") && (
           <Group>
-            {openOrders.map((openOrder) => {
+            {openOrders.filter((o) => o.payment_channel !== "manual").map((openOrder) => {
               const st = PAYMENT_STATUS[openOrder.status] ?? {
                 label: openOrder.status,
                 tone: "brand" as Tone,
@@ -533,6 +609,30 @@ export function WalletPage() {
               );
             })}
           </Group>
+          )}
+        </section>
+      )}
+
+      {latestRejectedCard && (
+        <section className="space-y-2.5">
+          <SectionTitle
+            title="رسید ردشده"
+            hint="دلیل رد را بررسی کنید و در صورت واریز، رسید درست را دوباره بفرستید."
+          />
+          <CardOrderPanel
+            payment={latestRejectedCard}
+            title={planTitle(latestRejectedCard, options)}
+            details={cardTransfer}
+            maxBytes={pays.data?.receipt_max_bytes}
+            busy={creatingOrder || busyPaymentId !== null}
+            onChanged={handleReceiptSubmitted}
+            onCancel={(pid) => void handleCancelOrder(pid)}
+            onResubmit={(p) =>
+              cardTransfer
+                ? void startCardOrder(p.plan_code, p.payment_id)
+                : setActionNotice({ ok: false, message: "پرداخت کارت به کارت در حال حاضر فعال نیست." })
+            }
+          />
         </section>
       )}
 
@@ -651,7 +751,40 @@ export function WalletPage() {
               })}
             </div>
 
-            {gatewayEnabled ? (
+            {methods.length > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-muted">روش پرداخت</span>
+                <Segmented<CheckoutMethod>
+                  ariaLabel="روش پرداخت"
+                  value={method ?? "gateway"}
+                  onChange={setChosenMethod}
+                  options={[
+                    { value: "gateway", label: "درگاه آنلاین" },
+                    { value: "card", label: "کارت به کارت" },
+                  ]}
+                />
+              </div>
+            )}
+            {method === "card" ? (
+              <div className="space-y-2">
+                <Button
+                  variant="primary"
+                  block
+                  icon="cards"
+                  disabled={!chosenPlan || creatingOrder || busyPaymentId !== null || openOrders.length > 0}
+                  onClick={() => chosenPlan && void startCardOrder(chosenPlan.code)}
+                >
+                  {creatingOrder
+                    ? "در حال ثبت سفارش…"
+                    : chosenPlan
+                      ? `پرداخت کارت به کارت ${planLabel(chosenPlan)} (${formatMoney(chosenPlan.price)})`
+                      : "پرداخت کارت به کارت"}
+                </Button>
+                <p className="px-1 text-[11px] leading-5 text-faint">
+                  پس از ثبت سفارش، شمارهٔ کارت و مبلغ دقیق نمایش داده می‌شود. مبلغ را واریز کنید و تصویر رسید را بفرستید؛ اعتبار پس از تأیید پشتیبانی افزوده می‌شود.
+                </p>
+              </div>
+            ) : gatewayEnabled && method === "gateway" ? (
               <div className="space-y-2">
                 <Button
                   variant="primary"
@@ -747,8 +880,17 @@ export function WalletPage() {
                           <span className="nums">پیگیری {toFa(payment.gateway_ref_id)}</span>
                         </>
                       )}
+                      {payment.payment_channel === "manual" && (
+                        <>
+                          {" · "}
+                          <span>کارت به کارت</span>
+                        </>
+                      )}
                       {" · "}
                       {formatDate(payment.created_at)}
+                      {payment.status === "rejected" && payment.review_reason && (
+                        <span className="block text-bad">دلیل رد: {payment.review_reason}</span>
+                      )}
                     </>
                   }
                 />

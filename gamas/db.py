@@ -593,6 +593,15 @@ class Database(DatabaseCore):
         """Create or replay an authoritative ``gateway`` order before calling the provider."""
         return await self._payments.create_gateway_order(user_id, plan_code, provider=provider, idempotency_key=idempotency_key, ttl_minutes=ttl_minutes)
 
+    async def create_card_order(self,
+        user_id: int,
+        plan_code: str,
+        *,
+        idempotency_key: str | None = None,
+        resubmission_of: int | None = None) -> tuple[dict[str, Any], bool]:
+        """Create or replay a web card-to-card order at the server's plan price."""
+        return await self._payments.create_card_order(user_id, plan_code, idempotency_key=idempotency_key, resubmission_of=resubmission_of)
+
     async def create_payment(self, user_id: int, plan_code: str) -> int:
         """Delegate to the payments slice."""
         return await self._payments.create_payment(user_id, plan_code)
@@ -696,6 +705,18 @@ class Database(DatabaseCore):
         reason: str = '') -> bool:
         """Delegate to the payments slice."""
         return await self._payments.review_payment(payment_id, approved, admin_id, reason=reason)
+
+    async def submit_card_receipt(self,
+        payment_id: int,
+        user_id: int,
+        *,
+        receipt_path: str,
+        receipt_hash: str,
+        reference: str | None = None,
+        card_last4: str | None = None,
+        paid_at: str | None = None) -> dict[str, Any]:
+        """Attach a stored receipt and move the owner's order into review."""
+        return await self._payments.submit_card_receipt(payment_id, user_id, receipt_path=receipt_path, receipt_hash=receipt_hash, reference=reference, card_last4=card_last4, paid_at=paid_at)
 
     async def set_payment_receipt(self,
         payment_id: int,

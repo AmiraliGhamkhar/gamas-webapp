@@ -74,21 +74,62 @@ Quiz access checks include one active quiz and the configured rolling-hour
 session limit. A user's free quiz is tracked separately; paid quiz charges use
 the credit ledger. Unlimited users spend neither gifts nor credit.
 
-## Purchases (card to card, manual review)
+## Checkout methods
 
 ```dotenv
-PAYMENT_CARD_NUMBER=...
-PAYMENT_CARD_HOLDER=...
-PAYMENT_BANK_NAME=...
+# gateway, card, or both (default both; "none" disables purchases)
+PAYMENT_METHODS=gateway,card
 ```
 
-1. Choosing a plan freezes price, duration and validity on the order.
-2. A validated receipt moves `awaiting_payment → pending_review`; no credit yet.
-3. An admin verifies the transfer and approves or rejects with a reason.
-4. Approval, credit and audit commit together; notifications never repeat it.
+A method is offered only when it is enabled here **and** configured: the
+gateway needs its provider credentials ([Configuration](CONFIGURATION.md)), the
+card method needs `PAYMENT_CARD_NUMBER` and `PAYMENT_CARD_HOLDER`. The wallet
+shows a method switch when both are available. Either way the browser sends only
+`plan_code` (+ `method`, idempotency key); prices are never client-supplied.
+Existing orders keep settling through their own channel even if a method is
+later disabled.
 
-One open order per user; cancelling before the receipt is allowed and payment
-history stays. Admin procedure: [Admin](ADMIN.md#administration).
+## Purchases (card to card / کارت به کارت, manual review)
+
+```dotenv
+PAYMENT_CARD_NUMBER=...      # 16 digits; separators are ignored
+PAYMENT_CARD_HOLDER=...
+PAYMENT_CARD_BANK=...        # optional (PAYMENT_BANK_NAME is the older name)
+PAYMENT_SHEBA=IR...          # optional; an invalid SHEBA is hidden
+RECEIPT_DIR=data/receipts    # private, outside any web root
+MAX_PAYMENT_RECEIPT_BYTES=5242880
+```
+
+1. **Order.** `POST /api/v1/me/payments {"plan_code", "method": "card"}`
+   freezes price, duration and validity on a `manual` order in
+   `awaiting_payment` and stores the exact `amount_rial` (= Toman × 10). The
+   response carries the destination card, holder, optional bank and SHEBA. The
+   wallet shows the card number 4-4-4-4 left-to-right with copy buttons and the
+   exact amount in Toman and Rial.
+2. **Receipt.** The payer uploads one JPEG/PNG/WebP image (bounded by
+   `MAX_PAYMENT_RECEIPT_BYTES`) plus optional tracking number, last four digits
+   of the paying card and transfer time. The server checks the signature,
+   canonically re-encodes the image to a clean JPEG (`receipt_files`), stores it
+   `0600` in `RECEIPT_DIR` (`0700`), rejects an image already backing another
+   live order (`duplicate_receipt`), and moves the order
+   `awaiting_payment → pending_review` with an audit row in the same
+   transaction. No credit yet. Upload is owner-only, CSRF-protected and rate
+   limited.
+3. **Review.** An admin views the receipt through the admin-only
+   `GET /api/v1/admin/payments/{id}/receipt` (never a public path), compares it
+   with the amount and metadata, then approves or rejects with a reason.
+4. **Approve.** Approval, ledger credit, referral reward and audit commit
+   together (`review_payment`); the ledger's one-credit-per-payment index and the
+   replay answer make a repeated approval harmless.
+5. **Reject.** The reason is shown to the payer. A rejected order is terminal
+   (history is never rewritten); the payer resubmits by opening a **new** card
+   order with `resubmit_of=<rejected id>`, which records the link for reviewers.
+
+One open order per user across both channels; cancelling is allowed before the
+receipt (`awaiting_payment`) and payment history stays. Payer metadata is a
+reviewer aid only — it never authorizes credit. Receipt files follow
+`RECEIPT_RETENTION_DAYS`; files of orders still under review are protected.
+Admin procedure: [Admin](ADMIN.md#administration).
 
 ## Refunds
 

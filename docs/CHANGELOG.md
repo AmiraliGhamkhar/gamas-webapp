@@ -6,6 +6,14 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Card-to-card (کارت به کارت) checkout in the web wallet: server-priced manual
+  orders with the destination card/holder/bank/SHEBA and exact Toman/Rial
+  amount, multipart receipt upload (signature check, canonical JPEG re-encode,
+  private storage, optional tracking number / card last 4 / paid-at), status
+  timeline, cancel before receipt, rejection reason and resubmission as a new
+  linked order, and an admin-only receipt viewer. `PAYMENT_METHODS` selects
+  gateway, card or both; new optional `PAYMENT_CARD_BANK` and `PAYMENT_SHEBA`
+  (migration `057`).
 - Server-side audio/video → booklet in the web app (`/app/media`): resumable
   upload, local TinyASR in the worker, external recognition only with consent
   (migrations `055`–`056`). New dependency: `wasmtime`. Browser-local TinyASR
