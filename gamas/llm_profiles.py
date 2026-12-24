@@ -390,6 +390,24 @@ def _default_model_profile_for_provider(
             supports_prompt_caching=False,
             supports_streaming=True,
         )
+    if slug == "openai_compatible":
+        # The generic gateway serves whatever model the operator names: no
+        # reference limits are assumed (capacity comes from the declared
+        # OPENAI_COMPAT_* limits or the NOTE_UNKNOWN_MODEL_* policy) and the
+        # structured-output mode is chosen by OPENAI_COMPAT_STRUCTURED_OUTPUT.
+        return ModelCapabilityProfile(
+            model_id=model,
+            provider_slug="openai_compatible",
+            supports_system_prompt=True,
+            send_sampling_params=True,
+            gemini_response_format_style="none",
+            gemini_thinking_style="none",
+            reasoning_param_style="none",
+            structured_output_mode="json_object",
+            supports_prompt_caching=False,
+            supports_streaming=True,
+            capability_source="config:OPENAI_COMPAT_* (operator-declared generic gateway)",
+        )
     return ModelCapabilityProfile(
         model_id=model,
         provider_slug=slug or "avalai",
@@ -457,6 +475,13 @@ class ProviderCapabilityProfile:
     #: The route is only ever a last-resort fallback: task policy keeps it last
     #: and a caller preference cannot promote it (OpenRouter).
     last_resort_route: bool = False
+    #: Settings attribute naming the structured-output mode for this provider
+    #: (``json_object``/``json_schema``/``none``); overrides the model profile.
+    structured_output_setting: str | None = None
+    #: Settings attributes declaring the served model's context window and
+    #: output cap (``0`` = unknown, use the NOTE_UNKNOWN_MODEL_* policy).
+    context_tokens_setting: str | None = None
+    max_output_tokens_setting: str | None = None
 
     def model_profile_for(self, route: NoteRoute) -> ModelCapabilityProfile:
         """Resolve the effective :class:`ModelCapabilityProfile` for *route*."""
@@ -497,8 +522,15 @@ class ProviderCapabilityProfile:
             return None
         model_profile = self.model_profile_for(route)
         structured_enabled = bool(getattr(settings, "note_structured_output", True))
+        configured_mode = (
+            str(getattr(settings, self.structured_output_setting, "") or "").strip().lower()
+            if self.structured_output_setting else ""
+        )
+        if configured_mode == "none":
+            # The operator says this gateway rejects ``response_format``.
+            return None
         if schema is not None and structured_enabled:
-            mode = model_profile.structured_output_mode
+            mode = configured_mode or model_profile.structured_output_mode
             if mode == "none":
                 return None
             if (
@@ -575,6 +607,22 @@ PROVIDER_PROFILES: dict[str, ProviderCapabilityProfile] = {
         max_input_tokens=1_000_000,
         max_output_tokens_cap=393_216,
     ),
+    "openai_compatible": ProviderCapabilityProfile(
+        slug="openai_compatible",
+        supports_system_prompt=True,
+        documented_json_object=True,
+        documented_json_schema=True,
+        strict_json_schema=False,
+        supports_streaming_with_json_schema=True,
+        # ``stream_options`` is an OpenAI extension some local servers reject.
+        documented_stream_options=False,
+        supports_throughput_routing=False,
+        default_send_sampling_params=True,
+        default_reasoning_param_style="none",
+        structured_output_setting="openai_compat_structured_output",
+        context_tokens_setting="openai_compat_context_tokens",
+        max_output_tokens_setting="openai_compat_max_output_tokens",
+    ),
     "gemini": ProviderCapabilityProfile(
         slug="gemini",
         supports_system_prompt=True,
@@ -637,11 +685,22 @@ def model_capacity(route: NoteRoute, settings: Settings) -> ModelCapacity:
     """Resolve the exact provider/model reference or the configured unknown-model policy."""
     profile = get_provider_profile(route.slug)
     model = profile.model_profile_for(route)
-    context = model.context_window or settings.note_unknown_model_context_tokens
-    output = model.max_output_tokens or settings.note_unknown_model_max_output_tokens
-    source = model.capability_source if model.context_window and model.max_output_tokens else (
-        "config:NOTE_UNKNOWN_MODEL_CONTEXT_TOKENS/NOTE_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS"
-    )
+    declared_context = int(
+        getattr(settings, profile.context_tokens_setting, 0) or 0
+    ) if profile.context_tokens_setting else 0
+    declared_output = int(
+        getattr(settings, profile.max_output_tokens_setting, 0) or 0
+    ) if profile.max_output_tokens_setting else 0
+    model_context = declared_context or model.context_window
+    model_output = declared_output or model.max_output_tokens
+    context = model_context or settings.note_unknown_model_context_tokens
+    output = model_output or settings.note_unknown_model_max_output_tokens
+    if declared_context and declared_output:
+        source = "config:OPENAI_COMPAT_CONTEXT_TOKENS/OPENAI_COMPAT_MAX_OUTPUT_TOKENS"
+    elif model_context and model_output:
+        source = model.capability_source
+    else:
+        source = "config:NOTE_UNKNOWN_MODEL_CONTEXT_TOKENS/NOTE_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS"
     return ModelCapacity(route.slug, route.model, context,
                          output, settings.note_capacity_safety_tokens, source)
 

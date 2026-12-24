@@ -21,9 +21,11 @@ from .constants import (
     DEFAULT_NOTE_REPAIR_BUDGET,
     DEFAULT_NOTE_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_NOTE_TTFB_TIMEOUT_SECONDS,
+    DEFAULT_OPENAI_COMPAT_STRUCTURED_OUTPUT,
     DEFAULT_OPENROUTER_BASE_URL,
     DEFAULT_OPENROUTER_MODEL,
     MAX_NOTE_REPAIR_BUDGET,
+    OPENAI_COMPAT_STRUCTURED_OUTPUT_MODES,
 )
 from .primitives import EnvMode, Primitives
 from .views import DomainFieldsMixin
@@ -31,6 +33,9 @@ from .providers import (
     _normalize_api_key,
     _parse_note_providers,
     normalize_note_base_url,
+    parse_llm_fallback,
+    parse_llm_provider,
+    parse_openai_compat_headers,
 )
 from .resolvers import (
     normalize_note_compile_provider,
@@ -84,6 +89,23 @@ class NoteSettings(DomainFieldsMixin):
     note_repair_budget: int = DEFAULT_NOTE_REPAIR_BUDGET
     note_enable_deterministic_fallback: bool = True
     note_pdf_engine: str = "typst"
+    #: ``LLM_PROVIDER``: explicit primary provider (``""`` keeps the
+    #: ``NOTE_PROVIDERS`` task policy). ``LLM_FALLBACK``: ordered fallbacks.
+    llm_provider: str = ""
+    llm_fallback: tuple[str, ...] = ()
+    #: Generic OpenAI-compatible gateway (``openai_compatible``).
+    openai_compat_api_key: str = ""
+    openai_compat_base_url: str = ""
+    openai_compat_model: str = ""
+    openai_compat_headers: tuple[tuple[str, str], ...] = ()
+    #: Per-request deadline for the generic gateway; ``0`` uses
+    #: ``NOTE_REQUEST_TIMEOUT_SECONDS``.
+    openai_compat_timeout: float = 0.0
+    openai_compat_structured_output: str = DEFAULT_OPENAI_COMPAT_STRUCTURED_OUTPUT
+    #: Declared model limits for the generic gateway; ``0`` uses the
+    #: ``NOTE_UNKNOWN_MODEL_*`` policy.
+    openai_compat_context_tokens: int = 0
+    openai_compat_max_output_tokens: int = 0
 
     @classmethod
     def from_env(cls, primitives: Primitives, mode: EnvMode) -> NoteSettings:
@@ -193,6 +215,31 @@ class NoteSettings(DomainFieldsMixin):
             )
         )
         note_pdf_engine = resolve_note_pdf_engine(primitives.env("NOTE_PDF_ENGINE"))
+        llm_provider = parse_llm_provider(primitives.env("LLM_PROVIDER"))
+        llm_fallback = (
+            parse_llm_fallback(primitives.env("LLM_FALLBACK"), llm_provider)
+            if llm_provider else ()
+        )
+        openai_compat_api_key = _normalize_api_key(primitives.env("OPENAI_COMPAT_API_KEY"))
+        openai_compat_base_url = normalize_note_base_url(
+            primitives.env("OPENAI_COMPAT_BASE_URL"), "openai_compatible"
+        )
+        openai_compat_model = primitives.env("OPENAI_COMPAT_MODEL").strip()
+        openai_compat_headers = parse_openai_compat_headers(primitives.env("OPENAI_COMPAT_HEADERS"))
+        openai_compat_timeout = primitives.env_float(
+            "OPENAI_COMPAT_TIMEOUT_SECONDS", 0.0, minimum=0.0, maximum=3600.0
+        )
+        structured = primitives.env("OPENAI_COMPAT_STRUCTURED_OUTPUT").strip().lower()
+        openai_compat_structured_output = (
+            structured if structured in OPENAI_COMPAT_STRUCTURED_OUTPUT_MODES
+            else DEFAULT_OPENAI_COMPAT_STRUCTURED_OUTPUT
+        )
+        openai_compat_context_tokens = primitives.env_int(
+            "OPENAI_COMPAT_CONTEXT_TOKENS", 0, minimum=0, maximum=10_000_000
+        )
+        openai_compat_max_output_tokens = primitives.env_int(
+            "OPENAI_COMPAT_MAX_OUTPUT_TOKENS", 0, minimum=0, maximum=1_000_000
+        )
         return cls(
             note_providers=note_providers,
             openrouter_api_key=openrouter_api_key,
@@ -232,4 +279,14 @@ class NoteSettings(DomainFieldsMixin):
             note_repair_budget=note_repair_budget,
             note_enable_deterministic_fallback=note_enable_deterministic_fallback,
             note_pdf_engine=note_pdf_engine,
+            llm_provider=llm_provider,
+            llm_fallback=llm_fallback,
+            openai_compat_api_key=openai_compat_api_key,
+            openai_compat_base_url=openai_compat_base_url,
+            openai_compat_model=openai_compat_model,
+            openai_compat_headers=openai_compat_headers,
+            openai_compat_timeout=openai_compat_timeout,
+            openai_compat_structured_output=openai_compat_structured_output,
+            openai_compat_context_tokens=openai_compat_context_tokens,
+            openai_compat_max_output_tokens=openai_compat_max_output_tokens,
         )

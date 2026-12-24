@@ -594,12 +594,27 @@ async def _h_reports(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
     return "200 OK", {"report": report, "engines": engines}
 
 
+async def _provider_overview(cfg: Any, db: Database) -> dict[str, Any] | None:
+    """Credential-free LLM/ASR provider view; ``None`` when unavailable."""
+    from .asr.db import AsrRepository
+    from .provider_status import provider_overview
+
+    if not hasattr(cfg, "asr_providers"):
+        return None
+    try:
+        asr_health = await AsrRepository(db).all_health()
+    except Exception:  # noqa: BLE001 - health is advisory; the view still renders
+        asr_health = {}
+    return provider_overview(cfg, asr_health)
+
+
 async def _h_status(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
     health = await db.admin_health(with_probe=True, with_schema=True)
     queue = await db.jobs.queue_stats()
     metrics = await db.load_runtime_metrics()
     blog = await _blog_counts(db)
     return "200 OK", {
+        "providers": await _provider_overview(ctx.cfg, db),
         "health": health,
         "queue": queue,
         "runtime_metrics": metrics,

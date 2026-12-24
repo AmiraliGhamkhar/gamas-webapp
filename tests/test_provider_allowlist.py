@@ -90,14 +90,14 @@ def test_mixed_stale_dotenv_and_current_environment_preserve_approved_credential
 
 
 def test_removed_slugs_have_no_active_settings_or_registrations():
-    approved = {"gemini", "avalai", "openrouter"}
+    approved = {"gemini", "avalai", "openrouter", "openai_compatible"}
     assert config.APPROVED_LLM_PROVIDERS == approved
     for registry in (
         config.NOTE_PROVIDER_SLUGS, config.NOTE_REQUEST_STYLE, config.NOTE_PROVIDER_LABELS,
         config.NOTE_BASE_URL_DEFAULTS, config.DEFAULT_NOTE_MODELS,
     ):
         assert set(registry) == approved
-    assert config.NOTE_JSON_OBJECT_PROVIDERS == {"avalai", "openrouter"}
+    assert config.NOTE_JSON_OBJECT_PROVIDERS == {"avalai", "openrouter", "openai_compatible"}
     names = {field.name for field in fields(config.Settings)}
     for prefix in ("nara", "deepseek", "groq", "cerebras", "anthropic"):
         assert not any(name.startswith(prefix + "_") for name in names)

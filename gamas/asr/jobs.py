@@ -30,10 +30,94 @@ from .routing import (
     ProviderCandidate,
     choose_provider,
     eligible_providers,
+    explicit_asr_selection,
+    provider_timeout,
 )
 from .storage import MediaStorage, _require_inside
 
 _SLOT_POLL_SECONDS = 2.0
+
+#: Attempt-plan step kinds: try the local slot without waiting, call one
+#: external provider, or wait for the local slot as the last resort.
+_LOCAL_TRY = "local_try"
+_EXTERNAL = "external"
+_LOCAL_WAIT = "local_wait"
+
+
+async def _execute_plan(
+    ctx: JobContext,
+    steps: list[tuple[str, str]],
+    slot: LocalSlot,
+    run: Any,
+) -> tuple[Transcript, str] | None:
+    """Run the plan's attempts in order; the first transcript wins.
+
+    The local slot is held only while the local model runs and is always
+    released, whatever the outcome.
+    """
+    try:
+        local_tried = False
+        for step, name in steps:
+            transcript = None
+            if step == _LOCAL_TRY:
+                if not slot.try_acquire():
+                    continue
+                local_tried = True
+                transcript = await run(name)
+                slot.release()
+            elif step == _EXTERNAL:
+                transcript = await run(name)
+            elif not local_tried:  # _LOCAL_WAIT
+                await ctx.report_progress(
+                    14, stage="waiting_for_transcriber", message="در انتظار آزاد شدن مدل"
+                )
+                while not slot.try_acquire():
+                    ctx.ensure_active()
+                    await asyncio.sleep(_SLOT_POLL_SECONDS)
+                local_tried = True
+                transcript = await run(name)
+            if transcript is not None:
+                return transcript, name
+    finally:
+        slot.release()
+    return None
+
+
+def _attempt_plan(
+    settings: Any,
+    *,
+    local: bool,
+    external: list[ProviderCandidate],
+    rng: random.Random,
+) -> list[tuple[str, str]]:
+    """The ordered provider attempts for one recording.
+
+    Historic policy (no ``ASR_PROVIDER``): the local model first when its slot
+    is free, then consented external providers by weight, then wait for the
+    local slot. Explicit ``ASR_PROVIDER``/``ASR_FALLBACK``: exactly that order;
+    a busy local slot is skipped while a later eligible provider exists and is
+    waited for only when nothing else succeeded.
+    """
+    eligible_external = {candidate.name for candidate in external}
+    if explicit_asr_selection(settings):
+        plan: list[tuple[str, str]] = []
+        for name in settings.asr_providers:
+            if name == "tinyasr" and local:
+                plan.append((_LOCAL_TRY, name))
+            elif name in eligible_external:
+                plan.append((_EXTERNAL, name))
+        if local:
+            plan.append((_LOCAL_WAIT, "tinyasr"))
+        return plan
+    plan = [(_LOCAL_TRY, "tinyasr")] if local else []
+    remaining = list(external)
+    while remaining:
+        name = choose_provider(remaining, rng=rng)
+        remaining = [c for c in remaining if c.name != name]
+        plan.append((_EXTERNAL, name))
+    if local:
+        plan.append((_LOCAL_WAIT, "tinyasr"))
+    return plan
 
 
 class MediaTranscriptionProcessor(TextBookletProcessor):
@@ -160,7 +244,9 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
         attempt_index = len(await repo.attempts_for_submission(ctx.submission_id or 0))
         last_error: AsrError | None = None
         slot = LocalSlot(storage.root)
-        rng = random.Random(ctx.job_id)
+        steps = _attempt_plan(
+            settings, local=local, external=external, rng=random.Random(ctx.job_id)
+        )
 
         async def run(name: str) -> Transcript | None:
             nonlocal attempt_index, last_error
@@ -179,7 +265,7 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
                 )
                 result = await adapter.transcribe(
                     prepared, language=language, model=None, request_id=request_id,
-                    timeout=settings.asr_external_request_timeout,
+                    timeout=provider_timeout(settings, name),
                     session=self._http_session, settings=settings,
                 )
             except AsrError as exc:
@@ -201,36 +287,14 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
                 await health.note_success(name)
             return result.transcript
 
-        try:
-            local_tried = False
-            if local and slot.try_acquire():
-                local_tried = True
-                transcript = await run("tinyasr")
-                slot.release()
-                if transcript is not None:
-                    return transcript, "tinyasr"
+        outcome = await _execute_plan(ctx, steps, slot, run)
+        if outcome is not None:
+            return outcome
 
-            while external:
-                name = choose_provider(external, rng=rng)
-                external = [c for c in external if c.name != name]
-                transcript = await run(name)
-                if transcript is not None:
-                    return transcript, name
-
-            if local and not local_tried:
-                await ctx.report_progress(
-                    14, stage="waiting_for_transcriber", message="در انتظار آزاد شدن مدل"
-                )
-                while not slot.try_acquire():
-                    ctx.ensure_active()
-                    await asyncio.sleep(_SLOT_POLL_SECONDS)
-                transcript = await run("tinyasr")
-                if transcript is not None:
-                    return transcript, "tinyasr"
-        finally:
-            slot.release()
-
-        assert last_error is not None  # every path above attempted a provider
+        if last_error is None:  # pragma: no cover - every plan attempts a provider
+            raise ProviderNotConfiguredError(
+                safe_message="سرویس تبدیل گفتار به متن اکنون در دسترس نیست.",
+            )
         if isinstance(last_error, AmbiguousOutcomeError):
             last_error.transient = False  # never resubmit automatically
         raise last_error

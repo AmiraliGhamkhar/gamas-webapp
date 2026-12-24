@@ -3,6 +3,7 @@ import { useAsync } from "../../lib/useAsync";
 import { toFa } from "../../lib/format";
 import { ScreenHeader, SectionTitle, Stat } from "../../ui/primitives";
 import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { ProviderStatusSection } from "./ProviderStatusSection";
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${toFa(Math.round(bytes / 1024 / 1024))} مگابایت`;
@@ -84,6 +85,8 @@ export function AdminStatusPage() {
               </span>
             </p>
           </section>
+
+          {data.providers && <ProviderStatusSection providers={data.providers} />}
 
           <section className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-card border border-line bg-surface p-4 space-y-2">

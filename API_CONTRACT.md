@@ -305,7 +305,7 @@ is `400 invalid_period`.
 | Route | Response |
 | --- | --- |
 | `GET /api/v1/admin/overview?period=` | `{period, users, processing, payments, health, queue, blog, pending_review_payments}` |
-| `GET /api/v1/admin/status` | `{health, queue, runtime_metrics, blog, pending_review_payments, schema_version}` |
+| `GET /api/v1/admin/status` | `{health, queue, runtime_metrics, blog, pending_review_payments, schema_version, providers}`; `providers` is `{llm: {mode, primary, fallback, order, providers, problems}, asr: {mode, primary, fallback, order, external_transfer_allowed, consent_required, providers}}` — slugs, models, hostnames, booleans, limits and ASR health only, never a key, header value or full base URL (`null` when unavailable). |
 
 ### Users (role & moderation)
 

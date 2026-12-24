@@ -14,6 +14,8 @@ Configuration only — eligibility, capacity, health and selection logic live in
 
 from __future__ import annotations
 
+import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +43,57 @@ DEFAULT_ASR_RETRY_MAX_ATTEMPTS = 3
 DEFAULT_ASR_MAX_CONCURRENT_UPLOADS = 2
 DEFAULT_ASR_RETAINED_AUDIO_DAYS = 0  # 0 = keep indefinitely (the product default)
 DEFAULT_SPEECHMATICS_OPERATING_POINT = "enhanced"
+#: ``enhanced`` takes an explicit ``language`` code (``fa`` for Persian); the
+#: multilingual Melia/Oak models do not, so they are not used.
+#: Deepgram's pre-recorded Persian (``fa``) support is Nova-3 (and Whisper);
+#: Nova-2 has no Persian. https://developers.deepgram.com/docs/models-languages-overview
+DEFAULT_DEEPGRAM_MODEL = "nova-3"
+DEFAULT_DEEPGRAM_BASE_URL = "https://api.deepgram.com"
+#: Speechmatics Batch SaaS regional endpoint for all customers (EU1).
+#: https://docs.speechmatics.com/get-started/authentication#supported-endpoints
+DEFAULT_SPEECHMATICS_BASE_URL = "https://eu1.asr.api.speechmatics.com/v2"
+
+logger = logging.getLogger("gamas.config")
+
+
+def _clean_secret(value: str) -> str:
+    """Strip whitespace and an accidentally pasted ``Bearer``/``Token`` scheme."""
+    return re.sub(r"^(?:bearer|token)\s+", "", (value or "").strip(), flags=re.IGNORECASE).strip()
+
+
+def parse_asr_provider(raw: str) -> str:
+    """Resolve ``ASR_PROVIDER`` to a known provider or ``""`` (historic policy)."""
+    name = (raw or "").strip().lower()
+    if not name:
+        return ""
+    if name not in VALID_ASR_PROVIDERS:
+        logger.warning(
+            "Unsupported ASR_PROVIDER ignored; supported providers: %s",
+            ",".join(DEFAULT_ASR_PROVIDERS),
+        )
+        return ""
+    return name
+
+
+def parse_asr_fallback(raw: str, primary: str) -> tuple[str, ...]:
+    """``ASR_FALLBACK``: ordered known providers after ``primary`` (``none`` = no fallback)."""
+    text = (raw or "").strip().lower()
+    if not text or text == "none":
+        return ()
+    out: list[str] = []
+    for part in re.split(r"[,\s]+", text):
+        name = part.strip()
+        if not name:
+            continue
+        if name not in VALID_ASR_PROVIDERS:
+            logger.warning(
+                "Unsupported provider in ASR_FALLBACK ignored; supported providers: %s",
+                ",".join(DEFAULT_ASR_PROVIDERS),
+            )
+            continue
+        if name != primary and name not in out:
+            out.append(name)
+    return tuple(out)
 
 
 def _parse_provider_list(raw: str) -> tuple[str, ...]:
@@ -106,6 +159,13 @@ class AsrSettings(DomainFieldsMixin):
     asr_max_concurrent_uploads: int
     asr_max_file_size_bytes: int
     asr_retained_audio_days: int
+    #: Explicit selection (``ASR_PROVIDER`` + ``ASR_FALLBACK``); ``""`` keeps
+    #: the historic local-first, weighted ``ASR_PROVIDERS`` policy.
+    asr_provider: str = ""
+    asr_fallback: tuple[str, ...] = ()
+    #: Per-provider request deadlines; ``0`` uses ASR_EXTERNAL_REQUEST_TIMEOUT.
+    deepgram_timeout: float = 0.0
+    speechmatics_timeout: float = 0.0
 
     @classmethod
     def from_env(cls, primitives: Primitives, mode: EnvMode) -> AsrSettings:
@@ -122,6 +182,20 @@ class AsrSettings(DomainFieldsMixin):
         tinyasr_enabled = primitives.env_bool("TINYASR_ENABLED", False)
         deepgram_enabled = primitives.env_bool("DEEPGRAM_ENABLED", False)
         speechmatics_enabled = primitives.env_bool("SPEECHMATICS_ENABLED", False)
+
+        # ASR_PROVIDER is an explicit opt-in: the named primary and fallbacks
+        # are the exact order and count as enabled. External providers still
+        # need their key, ASR_ALLOW_EXTERNAL_TRANSFER and per-request consent.
+        asr_provider = parse_asr_provider(primitives.env("ASR_PROVIDER"))
+        asr_fallback = (
+            parse_asr_fallback(primitives.env("ASR_FALLBACK"), asr_provider)
+            if asr_provider else ()
+        )
+        if asr_provider:
+            providers = (asr_provider, *asr_fallback)
+            tinyasr_enabled = "tinyasr" in providers
+            deepgram_enabled = "deepgram" in providers
+            speechmatics_enabled = "speechmatics" in providers
 
         # Even if a provider is in the list, it cannot be selected unless enabled.
         providers = tuple(
@@ -158,16 +232,19 @@ class AsrSettings(DomainFieldsMixin):
                 maximum=12 * 60 * 60,
             ),
             deepgram_enabled=deepgram_enabled,
-            deepgram_api_key=primitives.env("DEEPGRAM_API_KEY", ""),
+            deepgram_api_key=_clean_secret(primitives.env("DEEPGRAM_API_KEY", "")),
             deepgram_base_url=primitives.env(
-                "DEEPGRAM_BASE_URL", "https://api.deepgram.com"
-            ),
-            deepgram_model=primitives.env("DEEPGRAM_MODEL", "nova-2").strip() or "nova-2",
+                "DEEPGRAM_BASE_URL", DEFAULT_DEEPGRAM_BASE_URL
+            ).rstrip("/"),
+            deepgram_model=primitives.env("DEEPGRAM_MODEL", DEFAULT_DEEPGRAM_MODEL).strip()
+            or DEFAULT_DEEPGRAM_MODEL,
             speechmatics_enabled=speechmatics_enabled,
-            speechmatics_api_key=primitives.env("SPEECHMATICS_API_KEY", ""),
+            speechmatics_api_key=_clean_secret(primitives.env("SPEECHMATICS_API_KEY", "")),
             speechmatics_base_url=primitives.env(
-                "SPEECHMATICS_BASE_URL", "https://asr.api.speechmatics.com/v2"
-            ),
+                "SPEECHMATICS_BASE_URL", DEFAULT_SPEECHMATICS_BASE_URL
+            ).rstrip("/"),
+            # Pinned: the operating point is not an operator setting (a removed
+            # legacy variable); ``enhanced`` takes the explicit ``fa`` code.
             speechmatics_operating_point=DEFAULT_SPEECHMATICS_OPERATING_POINT,
             asr_allow_external_transfer=primitives.env_bool(
                 "ASR_ALLOW_EXTERNAL_TRANSFER", False
@@ -228,4 +305,13 @@ class AsrSettings(DomainFieldsMixin):
                 DEFAULT_ASR_RETAINED_AUDIO_DAYS,
                 minimum=0,
             ),
+            asr_provider=asr_provider,
+            asr_fallback=asr_fallback,
+            deepgram_timeout=primitives.env_float(
+                "DEEPGRAM_TIMEOUT_SECONDS", 0.0, minimum=0.0, maximum=14400.0
+            ),
+            speechmatics_timeout=primitives.env_float(
+                "SPEECHMATICS_TIMEOUT_SECONDS", 0.0, minimum=0.0, maximum=14400.0
+            ),
         )
+

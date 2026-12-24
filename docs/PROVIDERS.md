@@ -5,25 +5,95 @@
 For the results-screen and billing behavior after transcription, see
 [Features](FEATURES.md) and [Billing](BILLING.md#web-booklet-charges).
 
-Only **Gemini**, **AvalAI** and **OpenRouter** are routable. Shared
-OpenAI-compatible HTTP/schema code serves AvalAI and OpenRouter; it does not
-register a fourth provider. Speech recognition is a separate pipeline
-documented below.
+Four providers are routable: **Gemini**, **AvalAI**, **OpenRouter** and the
+generic **OpenAI-compatible** gateway (`openai_compatible`: any
+`POST {base}/chat/completions` server such as OpenAI, OpenRouter, a local vLLM
+or Ollama). The shared OpenAI-compatible HTTP/schema code serves AvalAI,
+OpenRouter and the generic gateway; Gemini keeps its native contract. Speech
+recognition is a separate pipeline documented below.
 
-The routable providers are Gemini, AvalAI and OpenRouter. Their environment
-variable names, defaults and API-base overrides are listed once in
-[`.env.example`](../.env.example). Missing keys skip a route. Removed/unknown
-slugs and retired credentials are ignored with safe warnings from `.env` or the
-process environment; they cannot activate a provider or brick startup. Generic
-`NOTE_PROVIDER`, `NOTE_API_KEY`, `NOTE_BASE_URL` and `NOTE_MODEL` variables do
-not select a route. See [Configuration](CONFIGURATION.md) for the setup map.
+Their environment variable names, defaults and API-base overrides are listed
+once in [`.env.example`](../.env.example). Missing keys skip a hosted route;
+the generic gateway is routable only once `OPENAI_COMPAT_BASE_URL` and
+`OPENAI_COMPAT_MODEL` are set (its key is optional for a local server, and it
+never defaults to a third-party host). Removed/unknown slugs and retired
+credentials (`OPENAI_API_KEY`, `NOTE_API_KEY`, …) are ignored with safe
+warnings from `.env` or the process environment; they cannot activate a
+provider or brick startup. See [Configuration](CONFIGURATION.md) for the setup
+map.
+
+### Choosing the provider: `LLM_PROVIDER` and `LLM_FALLBACK`
+
+`LLM_PROVIDER=gemini|avalai|openrouter|openai_compatible` pins the primary
+provider for **every** task, and `LLM_FALLBACK` (comma list, or `none`) the
+ordered fallbacks. In this explicit mode the configured order is used exactly:
+the task priorities below, `prefer_provider`/`NOTE_COMPILE_PROVIDER` and the
+OpenRouter-last rule do not reorder it. A selected provider that cannot route
+(missing key, base URL or model) is skipped and reported by name in
+`--check`/startup diagnostics and on the admin status page. An unknown
+`LLM_PROVIDER` is ignored with a names-only warning and the policy mode
+applies.
+
+```env
+# Local Ollama first, Gemini as the fallback
+LLM_PROVIDER=openai_compatible
+LLM_FALLBACK=gemini
+OPENAI_COMPAT_BASE_URL=http://127.0.0.1:11434/v1
+OPENAI_COMPAT_MODEL=qwen3:32b
+OPENAI_COMPAT_CONTEXT_TOKENS=131072
+OPENAI_COMPAT_MAX_OUTPUT_TOKENS=16384
+GEMINI_API_KEY=...
+```
+
+Without `LLM_PROVIDER`, `NOTE_PROVIDERS` and the task priorities apply exactly
+as before.
+
+### The generic OpenAI-compatible gateway
+
+- **Wire contract:** `POST {OPENAI_COMPAT_BASE_URL}/chat/completions` with
+  `Authorization: Bearer {OPENAI_COMPAT_API_KEY}` (omitted when no key is set),
+  `messages` with a system role, `max_tokens` and `temperature`. A pasted full
+  endpoint (`…/v1/chat/completions`) is healed to its base. Include the API
+  version in the base URL (`https://api.openai.com/v1`,
+  `https://openrouter.ai/api/v1`, `http://127.0.0.1:8000/v1`).
+- **Structured output:** `OPENAI_COMPAT_STRUCTURED_OUTPUT=json_object`
+  (default, the most portable), `json_schema` (non-strict
+  `response_format.json_schema`), or `none` for a server that rejects
+  `response_format`. The existing bounded compatibility ladder still applies:
+  a documented rejection of `json_schema`, `max_tokens` (renamed to
+  `max_completion_tokens`) or `temperature` is answered by one adjusted retry,
+  and every answer passes the same local JSON/domain validation as the other
+  providers. `stream_options`, reasoning fields and provider-routing fields are
+  never sent.
+- **Capacity:** no reference limits are assumed for an operator-named model.
+  Declare `OPENAI_COMPAT_CONTEXT_TOKENS` and `OPENAI_COMPAT_MAX_OUTPUT_TOKENS`;
+  otherwise the conservative `NOTE_UNKNOWN_MODEL_*` ceilings (32,768 / 4,096)
+  drive chunking and the output budget.
+- **Headers and timeouts:** `OPENAI_COMPAT_HEADERS` is a bounded JSON object
+  (at most 16 headers, values ≤ 2,048 characters; `Authorization`,
+  `Content-Type`, `Host` and other transport headers are reserved). Any invalid
+  entry makes the whole value ignored with a warning naming only the variable.
+  Header values are treated as secrets: redacted from logs, never shown on the
+  admin page. `OPENAI_COMPAT_TIMEOUT_SECONDS` overrides
+  `NOTE_REQUEST_TIMEOUT_SECONDS` for this route only.
+- **Quotas and retries:** `OPENAI_COMPAT_RPM_LIMIT`/`_TPM_LIMIT`/`_RPD_LIMIT`
+  and `OPENAI_COMPAT_MAX_IN_FLIGHT` feed the same shared quota ledger, circuit
+  breaker, bounded rate-limit retry with capped exponential backoff and
+  `Retry-After` handling as the hosted providers.
+- **Transport safety:** credentials in the URL (`https://user:pass@…`) refuse
+  startup. Plain `http://` is accepted only for loopback, private-network,
+  `.internal` or single-label (Docker service) hosts; a public host must use
+  HTTPS.
 
 ### Task priorities
 
+These priorities apply in the `NOTE_PROVIDERS` policy mode (no
+`LLM_PROVIDER`):
+
 | Task | Eligible attempt order |
 | --- | --- |
-| Booklet generation, repair, compile; 20-question and difficult quizzes | AvalAI → Gemini → OpenRouter |
-| Key points, compact notes, smaller quizzes, Office tables/slides/documents | Gemini → AvalAI → OpenRouter |
+| Booklet generation, repair, compile; 20-question and difficult quizzes | AvalAI → Gemini → OpenAI-compatible → OpenRouter |
+| Key points, compact notes, smaller quizzes, Office tables/slides/documents | Gemini → AvalAI → OpenAI-compatible → OpenRouter |
 | Unspecified/custom task | Configured approved primaries, then OpenRouter |
 
 Task policy takes priority over list ordering and preferences. OpenRouter is
@@ -260,18 +330,71 @@ routine CI. Never paste keys, private text or provider bodies into a report.
 
 ## Speech recognition boundary
 
-TinyASR in the browser is the only supported speech recognizer. Audio/video is
-decoded and transcribed on-device; source media is not submitted to the backend
-for recognition. Transcript text reaches booklet generation only after the
-user reviews and explicitly submits it. The Persian/English recognizer, model
-storage and offline behavior are documented in [TinyASR](TINYASR.md).
+TinyASR in the browser is the only supported speech recognizer that runs on
+the user's device: audio/video is decoded and transcribed on-device and is not
+uploaded from that path, and transcript text reaches booklet generation only
+after the user reviews and explicitly submits it. The Persian/English
+recognizer, model storage and offline behavior are documented in
+[TinyASR](TINYASR.md).
 
-Server transcription (`gamas/asr/`) runs TinyASR locally first. Deepgram or
-Speechmatics receive audio only with per-request consent and
-`ASR_ALLOW_EXTERNAL_TRANSFER=true`; see
-[cPanel: speech recognition](CPANEL.md#speech-recognition). Provider adapters
-have been exercised only with test doubles, not against the live services.
+## Server speech-to-text providers
+
+Server transcription (`/app/media`, `gamas/asr/`) supports three providers:
+`tinyasr` (local, never transfers audio), `deepgram` and `speechmatics`.
+External providers receive audio only with `ASR_ALLOW_EXTERNAL_TRANSFER=true`,
+their server-side key and the user's per-request consent; see
+[cPanel: speech recognition](CPANEL.md#speech-recognition).
+
+### Selection
+
+- **Policy mode (default):** `ASR_PROVIDERS` + the `*_ENABLED` flags. The local
+  model runs first when its single slot is free; consented external providers
+  follow by `ASR_PROVIDER_WEIGHTS`; otherwise the job waits for the local slot.
+- **Explicit mode:** `ASR_PROVIDER=tinyasr|deepgram|speechmatics` and
+  `ASR_FALLBACK` (comma list or `none`) give the exact attempt order; the named
+  providers count as enabled. A busy local slot is skipped while a later
+  eligible provider exists and is waited for only when nothing else succeeded.
+  An external provider without its key, without the transfer switch or without
+  consent is skipped; `--check` and the admin status page name the cause
+  (`DEEPGRAM_API_KEY is empty`, `ASR_ALLOW_EXTERNAL_TRANSFER is off`).
+
+A provider is also skipped when its model cannot take the language, when the
+file exceeds `ASR_MAX_FILE_SIZE_BYTES` or the provider's documented upload cap,
+or when it is in its shared health cooldown. Ambiguous outcomes (a timeout or
+disconnect after the upload started) are never resubmitted automatically.
+
+### Wire contracts (checked against the official references)
+
+| Provider | Request | Persian | Limits |
+| --- | --- | --- | --- |
+| Deepgram | `POST {DEEPGRAM_BASE_URL}/v1/listen?model=…&language=fa&diarize=true&punctuate=true&smart_format=true`, `Authorization: Token …`, binary WAV body | `nova-3` (default) or `whisper*`; **Nova-2 has no Persian** and is refused for `fa` | 2 GB per file; processing over 10 minutes answers 504 (not retried) |
+| Speechmatics | `POST {SPEECHMATICS_BASE_URL}/jobs` multipart `config` (`{"type":"transcription","transcription_config":{"language":"fa","operating_point":"enhanced","diarization":"speaker"}}`) + `data_file`; poll `GET /jobs/{id}` (`job.status`); `GET /jobs/{id}/transcript?format=json-v2` | `language: fa` with the `enhanced` operating point | file in the POST body must be < 1 GB; default host `eu1.asr.api.speechmatics.com` |
+
+References: [Deepgram models & languages](https://developers.deepgram.com/docs/models-languages-overview),
+[Deepgram pre-recorded limits](https://developers.deepgram.com/docs/pre-recorded-audio),
+[Speechmatics create job](https://docs.speechmatics.com/api-ref/batch/create-a-new-job),
+[job details](https://docs.speechmatics.com/api-ref/batch/get-job-details),
+[transcript](https://docs.speechmatics.com/api-ref/batch/get-the-transcript-for-a-transcription-job),
+[batch limits](https://docs.speechmatics.com/speech-to-text/batch/limits),
+[endpoints](https://docs.speechmatics.com/get-started/authentication#supported-endpoints).
+
+`DEEPGRAM_TIMEOUT_SECONDS` / `SPEECHMATICS_TIMEOUT_SECONDS` override
+`ASR_EXTERNAL_REQUEST_TIMEOUT` per provider (the Speechmatics deadline covers
+upload, polling and download). Provider JSON responses are read under a 64 MiB
+ceiling and refused, never truncated, beyond it. Keys are read only from the
+environment, stripped of a pasted `Token`/`Bearer` prefix, redacted from logs
+and never sent to the browser. The adapters are verified with mocked HTTP only;
+a live call against each service is a separate operator validation.
 
 The LLM routes above are the external services that receive user content: they
 get the study text that users submit. See
 [Media, privacy and retention](../ARCHITECTURE.md#media-privacy-and-retention).
+
+## Provider status (admin)
+
+`GET /api/v1/admin/status` includes a credential-free `providers` block, shown
+on the admin **وضعیت** page: the LLM selection mode, effective order, each
+provider's model and hostname and whether it is configured, plus each ASR
+provider's position, model, credential presence (boolean), limits, problems and
+shared health (consecutive failures, last error code). No key, header value,
+full base URL or user content is included.

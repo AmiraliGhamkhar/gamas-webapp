@@ -106,11 +106,14 @@ from .settings.providers import (
     _normalize_api_key,
     _parse_note_providers,
     avalai_main_api_problem,
+    explicit_llm_selection,
     normalize_note_base_url,
     note_route_order,
+    note_route_problems,
     note_route_summary,
     note_routes,
     note_slot_credentials,
+    openai_compat_url_problem,
 )
 from .settings.auth import AuthSettings, _parse_admin_ids
 from .settings.asr import AsrSettings
@@ -236,11 +239,14 @@ REEXPORTED_FROM_SETTINGS = (
     _plan_value,
     _project_path,
     avalai_main_api_problem,
+    explicit_llm_selection,
     format_payment_card,
     normalize_note_base_url,
     normalize_note_compile_provider,
     note_route_order,
+    note_route_problems,
     note_route_summary,
+    openai_compat_url_problem,
     note_routes,
     note_slot_credentials,
     resolve_audio_format_policy,
@@ -444,6 +450,10 @@ class Settings(DomainViews, DomainFields):
     openrouter_tpm_limit: int = 0
     openrouter_rpd_limit: int = 15
     openrouter_max_in_flight: int = 1
+    openai_compatible_rpm_limit: int = 0
+    openai_compatible_tpm_limit: int = 0
+    openai_compatible_rpd_limit: int = 0
+    openai_compatible_max_in_flight: int = 2
     llm_token_estimation_chars_per_token: float = 1.5
     dedup_window_seconds: float = DEFAULT_DEDUP_WINDOW_SECONDS
     #: Maximum concurrently active free Office build/note/delivery operations.
@@ -542,10 +552,10 @@ class Settings(DomainViews, DomainFields):
     deepgram_enabled: bool = False
     deepgram_api_key: str = ""
     deepgram_base_url: str = "https://api.deepgram.com"
-    deepgram_model: str = "nova-2"
+    deepgram_model: str = "nova-3"
     speechmatics_enabled: bool = False
     speechmatics_api_key: str = ""
-    speechmatics_base_url: str = "https://asr.api.speechmatics.com/v2"
+    speechmatics_base_url: str = "https://eu1.asr.api.speechmatics.com/v2"
     speechmatics_operating_point: str = "enhanced"
     #: Master switch: external providers receive audio only when True AND the
     #: per-request user consent record exists. TinyASR (local) never transfers.
@@ -561,6 +571,24 @@ class Settings(DomainViews, DomainFields):
     asr_max_concurrent_uploads: int = 2
     asr_max_file_size_bytes: int = 500 * 1024 * 1024
     asr_retained_audio_days: int = 0
+    #: Explicit ASR selection: ``ASR_PROVIDER`` (``""`` keeps the historic
+    #: local-first weighted policy) and its ordered ``ASR_FALLBACK``.
+    asr_provider: str = ""
+    asr_fallback: tuple[str, ...] = ()
+    #: Per-provider request deadlines (``0`` uses ASR_EXTERNAL_REQUEST_TIMEOUT).
+    deepgram_timeout: float = 0.0
+    speechmatics_timeout: float = 0.0
+    # --- Explicit LLM selection and the generic OpenAI-compatible gateway ---
+    llm_provider: str = ""
+    llm_fallback: tuple[str, ...] = ()
+    openai_compat_api_key: str = ""
+    openai_compat_base_url: str = ""
+    openai_compat_model: str = ""
+    openai_compat_headers: tuple[tuple[str, str], ...] = ()
+    openai_compat_timeout: float = 0.0
+    openai_compat_structured_output: str = "json_object"
+    openai_compat_context_tokens: int = 0
+    openai_compat_max_output_tokens: int = 0
     # ------------------------------------------------------------------ views
     @property
     def openrouter_configured(self) -> bool:
@@ -734,7 +762,14 @@ def _check_note_settings(settings: Settings) -> list[ConfigDiagnostic]:
             )
         )
     configured_routes = note_routes(settings)
+    for problem in note_route_problems(settings):
+        items.append(ConfigDiagnostic(problem, advisory=True))
     for route in configured_routes:
+        if route.slug == "openai_compatible":
+            compat_problem = openai_compat_url_problem(route.base_url)
+            if compat_problem:
+                items.append(ConfigDiagnostic(compat_problem))
+            continue
         if route.slug != "avalai":
             continue
         avalai_problem = avalai_main_api_problem(route.base_url)
@@ -876,10 +911,18 @@ def _check_durable_job_settings(settings: Settings) -> list[ConfigDiagnostic]:
     return items
 
 
+def _check_asr_settings(settings: Settings) -> list[ConfigDiagnostic]:
+    """Explicit ``ASR_PROVIDER`` selections that would be skipped at runtime."""
+    from .asr.routing import asr_config_problems  # local: asr.routing imports config
+
+    return [ConfigDiagnostic(problem, advisory=True) for problem in asr_config_problems(settings)]
+
+
 #: Ordered validation pipeline (OCP: add a new rule without editing ``check``).
 CONFIG_CHECK_RULES: tuple[ConfigCheckRule, ...] = (
     _check_logging_settings,
     _check_note_settings,
+    _check_asr_settings,
     _check_media_deadlines,
     _check_tariff_overrides,
     _check_durable_job_settings,
@@ -904,6 +947,7 @@ def check_web_diagnostics(settings: Settings) -> list[ConfigDiagnostic]:
     rules: tuple[ConfigCheckRule, ...] = (
         _check_logging_settings,
         _check_note_settings,
+        _check_asr_settings,
         _check_tariff_overrides,
         _check_durable_job_settings,
     )

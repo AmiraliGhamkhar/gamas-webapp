@@ -6,6 +6,31 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Provider selection for booklet generation and speech-to-text. New
+  first-class `openai_compatible` LLM provider (any OpenAI-compatible
+  `chat/completions` API: OpenAI, OpenRouter, local vLLM/Ollama) with
+  `OPENAI_COMPAT_BASE_URL`/`_API_KEY`/`_MODEL`, bounded `OPENAI_COMPAT_HEADERS`,
+  per-route timeout, structured-output mode, declared model limits and
+  quotas. `LLM_PROVIDER` + `LLM_FALLBACK` pin an explicit order for every task;
+  unset keeps the `NOTE_PROVIDERS` task policy (the generic gateway sits before
+  OpenRouter there). `ASR_PROVIDER` + `ASR_FALLBACK` do the same for server
+  transcription; per-provider `DEEPGRAM_TIMEOUT_SECONDS` /
+  `SPEECHMATICS_TIMEOUT_SECONDS`. The admin status API/page gains a
+  credential-free `providers` view (order, models, configuration problems,
+  ASR health). Fixes found while checking the official references: the
+  Speechmatics adapter now sends the documented multipart `config` +
+  `data_file` with `transcription_config.language` (it sent
+  `transcription_config` + `audio` with `language_code`), reads `job.status`
+  and the JSON-v2 `alternatives[0].content` items, and requests
+  `format=json-v2`; the default Speechmatics host is the documented
+  `eu1.asr.api.speechmatics.com`; the default Deepgram model is `nova-3`
+  because Nova-2 has no Persian (a `nova-2` + `fa` request is now refused with
+  a clear reason); Deepgram uses `punctuated_word`. Timeouts and disconnects
+  after an upload started are now ambiguous (never auto-resubmitted) instead of
+  being classified as retryable connection errors; Deepgram 504 (10-minute
+  processing cap) is not retried; provider JSON bodies are bounded (64 MiB) and
+  prepared files are checked against each provider's upload cap. Deepgram and
+  Speechmatics keys are now included in log redaction. No migrations.
 - Card-to-card (کارت به کارت) checkout in the web wallet: server-priced manual
   orders with the destination card/holder/bank/SHEBA and exact Toman/Rial
   amount, multipart receipt upload (signature check, canonical JPEG re-encode,

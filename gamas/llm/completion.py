@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from ..config import NoteRoute, Settings, note_routes
+from ..config import NoteRoute, Settings, explicit_llm_selection, note_routes
 from ..http.provider_errors import sanitize_error_text as _sanitize_error_text
 from ..llm_profiles import (
     find_provider_profile,
@@ -255,7 +255,11 @@ async def _prepare_route_attempt(
         allow_streaming=model_profile.supports_streaming,
         include_stream_options=profile.supports_stream_options(route),
         allow_json_object_fallback=profile.supports_response_format(route),
-        timeout_seconds=float(settings.note_request_timeout or 0) or LLM_REQUEST_TIMEOUT_SECONDS,
+        timeout_seconds=(
+            float(getattr(route, "timeout_seconds", 0.0) or 0.0)
+            or float(settings.note_request_timeout or 0)
+            or LLM_REQUEST_TIMEOUT_SECONDS
+        ),
     )
 
 
@@ -649,7 +653,9 @@ async def complete(
 ) -> str:
     """Text completion through the configured provider chain and quota ledger."""
     configured_routes = note_routes(settings)
-    routes = _task_ordered_routes(configured_routes, task)
+    routes = _task_ordered_routes(
+        configured_routes, task, explicit=explicit_llm_selection(settings)
+    )
     if not routes:
         raise LLMAuthError("هیچ ارائه‌دهندهٔ مجاز و دارای کلید پیکربندی نشده است.")
 
@@ -758,11 +764,15 @@ async def complete_json(
     if requested_output != settings.note_max_output_tokens:
         settings = replace(settings, note_max_output_tokens=requested_output)
     configured_routes = note_routes(settings)
-    routes = _ordered_routes(configured_routes, prefer_provider, task=task)
+    routes = _ordered_routes(
+        configured_routes, prefer_provider, task=task,
+        explicit=explicit_llm_selection(settings),
+    )
     if not routes:
         raise LLMAuthError(
             "هیچ ارائه‌دهندهٔ مجاز و دارای کلید پیکربندی نشده است "
-            "(GEMINI_API_KEY / AVALAI_API_KEY / OPENROUTER_API_KEY)."
+            "(LLM_PROVIDER / GEMINI_API_KEY / AVALAI_API_KEY / OPENROUTER_API_KEY / "
+            "OPENAI_COMPAT_BASE_URL)."
         )
 
     async def _call_json(route: NoteRoute, is_last: bool) -> dict:

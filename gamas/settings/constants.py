@@ -28,28 +28,36 @@ USED_NAMES = (Path, dataclass, FREE_PLAN_HOURS, PAID_PLAN_SPECS, TRUTHY)
 #: compatibility with previously archived booklets.
 RAW_TEXT_PROFILES = ("plain", "timestamped")
 
-#: The three approved LLM providers, with the request style each one speaks.
-#: ``openrouter``/``avalai`` are OpenAI-compatible chat-completions APIs;
-#: ``gemini`` has its own contract. This frozenset is the single authoritative
-#: provider allowlist: nothing outside it can ever route a request, regardless
-#: of which environment variables or settings an operator sets.
-APPROVED_LLM_PROVIDERS = frozenset({"gemini", "avalai", "openrouter"})
-NOTE_PROVIDER_SLUGS = ("gemini", "avalai", "openrouter")
+#: The approved LLM providers, with the request style each one speaks.
+#: ``openrouter``/``avalai``/``openai_compatible`` are OpenAI-compatible
+#: chat-completions APIs; ``gemini`` has its own contract. This frozenset is the
+#: single authoritative provider allowlist: nothing outside it can ever route a
+#: request, regardless of which environment variables or settings an operator
+#: sets. ``openai_compatible`` is the operator-configured generic gateway
+#: (OpenAI, OpenRouter, a local vLLM/Ollama, …): it has no default base URL or
+#: model, so it can only route once ``OPENAI_COMPAT_BASE_URL`` and
+#: ``OPENAI_COMPAT_MODEL`` are set explicitly.
+APPROVED_LLM_PROVIDERS = frozenset({"gemini", "avalai", "openrouter", "openai_compatible"})
+NOTE_PROVIDER_SLUGS = ("gemini", "avalai", "openrouter", "openai_compatible")
 
 NOTE_REQUEST_STYLE = {
     "openrouter": "openai",
     "gemini": "gemini",
     "avalai": "openai",
+    "openai_compatible": "openai",
 }
 NOTE_PROVIDER_LABELS = {
     "openrouter": "OpenRouter",
     "gemini": "Gemini",
     "avalai": "AvalAI",
+    "openai_compatible": "OpenAI-compatible",
 }
 #: OpenAI ``response_format`` JSON mode is only sent to providers whose public
 #: API documents it, so asking for it elsewhere would be an unsupported
-#: parameter.
-NOTE_JSON_OBJECT_PROVIDERS = frozenset({"openrouter", "avalai"})
+#: parameter. The generic gateway's structured-output mode is chosen by
+#: ``OPENAI_COMPAT_STRUCTURED_OUTPUT`` (``json_object`` by default, ``none``
+#: for a server that rejects ``response_format``).
+NOTE_JSON_OBJECT_PROVIDERS = frozenset({"openrouter", "avalai", "openai_compatible"})
 #: Documented API defaults per provider. Each default pins one active model
 #: whose endpoint limits and wire contract are explicitly registered in
 #: :mod:`gamas.llm_profiles` (overridable via environment variables).
@@ -73,6 +81,8 @@ NOTE_BASE_URL_DEFAULTS = {
     "openrouter": DEFAULT_OPENROUTER_BASE_URL,
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "avalai": DEFAULT_AVALAI_BASE_URL,
+    # Deliberately empty: a generic gateway never defaults to a third party.
+    "openai_compatible": "",
 }
 
 #: Default note failover order: AvalAI first, then Gemini, then OpenRouter as
@@ -90,7 +100,25 @@ DEFAULT_NOTE_MODELS = {
     "gemini": DEFAULT_GEMINI_MODEL,
     "openrouter": DEFAULT_OPENROUTER_MODEL,
     "avalai": DEFAULT_AVALAI_MODEL,
+    # No default model: the operator names the model their gateway serves.
+    "openai_compatible": "",
 }
+
+#: ``OPENAI_COMPAT_STRUCTURED_OUTPUT`` values: the OpenAI ``response_format``
+#: the generic gateway receives when a JSON schema is available.
+OPENAI_COMPAT_STRUCTURED_OUTPUT_MODES = ("json_object", "json_schema", "none")
+DEFAULT_OPENAI_COMPAT_STRUCTURED_OUTPUT = "json_object"
+#: Bounds of ``OPENAI_COMPAT_HEADERS`` (a JSON object of extra request headers).
+#: Overflow is refused (the whole setting is ignored with a warning naming only
+#: the variable), never truncated.
+MAX_OPENAI_COMPAT_HEADERS = 16
+MAX_OPENAI_COMPAT_HEADER_VALUE_CHARS = 2048
+MAX_OPENAI_COMPAT_HEADERS_RAW_CHARS = 16384
+#: Headers the application owns; an operator header may not replace them.
+RESERVED_OPENAI_COMPAT_HEADERS = frozenset(
+    {"authorization", "content-type", "content-length", "host", "accept",
+     "accept-encoding", "connection", "transfer-encoding"}
+)
 
 #: Context window assumed for one note request when the operator does not say.
 #: It is the *smallest* window among the configured models that matters, because

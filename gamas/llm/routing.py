@@ -439,21 +439,27 @@ async def _dispatch_across_routes(
     _raise_all_routes_failed(state, preserve_budget_failure=preserve_budget_failure)
 
 
+_BOOKLET_ORDER = ("avalai", "gemini", "openai_compatible", "openrouter")
+_LIGHT_ORDER = ("gemini", "avalai", "openai_compatible", "openrouter")
+
+#: Task priorities for the ``NOTE_PROVIDERS`` policy mode. The generic
+#: ``openai_compatible`` gateway sits after the hosted primaries and before the
+#: OpenRouter last resort. An explicit ``LLM_PROVIDER`` bypasses this table.
 TASK_PROVIDER_ORDER = {
-    "BOOKLET_PLAN": ("avalai", "gemini", "openrouter"),
-    "BOOKLET_GENERATION": ("avalai", "gemini", "openrouter"),
-    "BOOKLET_REPAIR": ("avalai", "gemini", "openrouter"),
-    "BOOKLET_VERIFY": ("avalai", "gemini", "openrouter"),
-    "BOOKLET_COMPILE": ("avalai", "gemini", "openrouter"),
-    "BOOKLET_REVIEW_PLAN": ("avalai", "gemini", "openrouter"),
-    "KEY_POINTS": ("gemini", "avalai", "openrouter"),
-    "COMPACT_NOTES": ("gemini", "avalai", "openrouter"),
-    "QUIZ_GENERATION": ("gemini", "avalai", "openrouter"),
-    "QUIZ_20": ("avalai", "gemini", "openrouter"),
-    "QUIZ_DIFFICULT": ("avalai", "gemini", "openrouter"),
-    "OFFICE_TABLE_GENERATION": ("gemini", "avalai", "openrouter"),
-    "OFFICE_SLIDE_PLANNING": ("gemini", "avalai", "openrouter"),
-    "OFFICE_DOCUMENT_GENERATION": ("gemini", "avalai", "openrouter"),
+    "BOOKLET_PLAN": _BOOKLET_ORDER,
+    "BOOKLET_GENERATION": _BOOKLET_ORDER,
+    "BOOKLET_REPAIR": _BOOKLET_ORDER,
+    "BOOKLET_VERIFY": _BOOKLET_ORDER,
+    "BOOKLET_COMPILE": _BOOKLET_ORDER,
+    "BOOKLET_REVIEW_PLAN": _BOOKLET_ORDER,
+    "KEY_POINTS": _LIGHT_ORDER,
+    "COMPACT_NOTES": _LIGHT_ORDER,
+    "QUIZ_GENERATION": _LIGHT_ORDER,
+    "QUIZ_20": _BOOKLET_ORDER,
+    "QUIZ_DIFFICULT": _BOOKLET_ORDER,
+    "OFFICE_TABLE_GENERATION": _LIGHT_ORDER,
+    "OFFICE_SLIDE_PLANNING": _LIGHT_ORDER,
+    "OFFICE_DOCUMENT_GENERATION": _LIGHT_ORDER,
 }
 
 
@@ -463,9 +469,17 @@ def _is_last_resort(slug: str) -> bool:
     return profile is not None and profile.last_resort_route
 
 
-def _task_ordered_routes(routes: tuple[NoteRoute, ...], task: str) -> tuple[NoteRoute, ...]:
-    """Enforce the allowlist and task priorities; OpenRouter is always last."""
+def _task_ordered_routes(
+    routes: tuple[NoteRoute, ...], task: str, *, explicit: bool = False
+) -> tuple[NoteRoute, ...]:
+    """Enforce the allowlist and task priorities; OpenRouter is always last.
+
+    ``explicit`` (an ``LLM_PROVIDER`` selection) keeps the configured order
+    exactly, for every task: the operator chose the primary and its fallbacks.
+    """
     by_slug = {route.slug: route for route in routes if route.slug in APPROVED_LLM_PROVIDERS}
+    if explicit:
+        return tuple(by_slug.values())
     order = TASK_PROVIDER_ORDER.get((task or "").strip().upper())
     if order:
         return tuple(by_slug[slug] for slug in order if slug in by_slug)
@@ -475,11 +489,14 @@ def _task_ordered_routes(routes: tuple[NoteRoute, ...], task: str) -> tuple[Note
 
 
 def _ordered_routes(
-    routes: tuple[NoteRoute, ...], prefer: str, *, task: str = ""
+    routes: tuple[NoteRoute, ...], prefer: str, *, task: str = "", explicit: bool = False
 ) -> tuple[NoteRoute, ...]:
-    """A preference may reorder ordinary primaries, never task policy/fallback."""
-    routes = _task_ordered_routes(routes, task)
-    if (task or "").strip().upper() in TASK_PROVIDER_ORDER:
+    """A preference may reorder ordinary primaries, never task policy/fallback.
+
+    An explicit ``LLM_PROVIDER`` order is never reordered by a preference.
+    """
+    routes = _task_ordered_routes(routes, task, explicit=explicit)
+    if explicit or (task or "").strip().upper() in TASK_PROVIDER_ORDER:
         return routes
     slug = (prefer or "").strip().lower()
     if slug not in APPROVED_LLM_PROVIDERS or _is_last_resort(slug):
