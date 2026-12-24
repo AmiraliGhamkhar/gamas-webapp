@@ -75,7 +75,7 @@ include = ["gamas", "gamas.*", "migrations", "migrations.*"]
 # SQL files ship inside the wheel next to ``gamas``; ``gamas/db_core.py``
 # resolves ``MIGRATIONS_DIR`` to ``<site-packages>/migrations/v3``. Adding
 # ``__init__.py`` files is intentionally avoided so the migration history and
-# file layout stay untouched (see REFACTOR_LOG.md PHASE 8, item 5).
+# file layout stay untouched (see docs/archive/REFACTOR_LOG.md PHASE 8, item 5).
 namespaces = true
 
 [tool.setuptools.package-data]
@@ -133,7 +133,7 @@ warn_unused_ignores = true
 
 # Per-package stricter gates. These are enabled only where the code already
 # passes (annotation-only fixes only, no logic changes) so the gate tightens
-# incrementally instead of breaking the whole build. See REFACTOR_LOG.md
+# incrementally instead of breaking the whole build. See docs/archive/REFACTOR_LOG.md
 # PHASE 8 for the plan covering the remaining packages.
 [[tool.mypy.overrides]]
 module = ["gamas.web", "gamas.web.*"]
