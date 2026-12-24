@@ -14,7 +14,6 @@ import {
   toFa,
 } from "../../lib/format";
 import { navigateToPaymentGateway } from "../../lib/navigation";
-import { openExternal } from "../../lib/share";
 import { describeError, useAsync } from "../../lib/useAsync";
 import {
   Banner,

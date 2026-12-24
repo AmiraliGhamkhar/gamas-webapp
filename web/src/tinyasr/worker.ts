@@ -41,7 +41,6 @@ let version = 0;
 let threads = 1;
 let modelHandle = 0;
 let modelKey: string | null = null;
-let modelLangs: string[] = [];
 let errPtr = 0;
 let fileJob: FileJob | null = null;
 let sessionJob: SessionJob | null = null;
@@ -151,7 +150,6 @@ function freeModel(): void {
     modelHandle = 0;
   }
   modelKey = null;
-  modelLangs = [];
   if (errPtr) {
     glue.dealloc(errPtr, ERR_BUFFER);
     errPtr = 0;
@@ -202,7 +200,6 @@ async function loadModel(
     if (!handle) throw new Error(readError() || "مدل قابل بارگذاری نیست");
     modelHandle = handle;
     modelKey = key;
-    modelLangs = langs;
     if (paraData) {
       const ok = glue.exports.tinyasr_set_para(
         handle,

@@ -89,6 +89,8 @@ function safeFilename(disposition: string | null): string | null {
       /* use ordinary filename */
     }
   }
+  // Control characters are stripped on purpose (filename sanitizing).
+  // eslint-disable-next-line no-control-regex
   value = value.replace(/[\x00-\x1f\x7f/\\]/g, "_").replace(/^\.+/, "").trim().slice(0, 200);
   return value || null;
 }
