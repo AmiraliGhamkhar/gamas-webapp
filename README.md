@@ -46,3 +46,7 @@ cd web && npm test && npm run build
 ```
 
 See [Testing](docs/TESTING.md) and [`.github/workflows/tests.yml`](.github/workflows/tests.yml) for the full verification pipeline.
+
+## License
+
+Proprietary — all rights reserved. See [LICENSE](LICENSE) (`LicenseRef-Proprietary` in `pyproject.toml`).

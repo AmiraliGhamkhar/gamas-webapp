@@ -23,7 +23,7 @@ The CI workflow additionally builds and installs a wheel into a clean virtual
 environment, imports the WSGI/API/worker/booklet components without Telegram
 packages, performs a one-shot worker smoke run against a temporary database,
 checks fresh migration/table integrity, and runs the frontend TypeScript,
-production build and test gates. `npm test` uses Vitest/jsdom and mocks browser
+production build, test and ESLint (`npm run lint`) gates. `npm test` uses Vitest/jsdom and mocks browser
 APIs; it is not live WSGI or real-device execution. The frontend suite includes
 TinyASR storage, asset-integrity, worker, offline-route and transcript-only
 submission contracts.
@@ -35,8 +35,11 @@ migration directory and compares application tables with `APPLICATION_TABLES`.
 `requirements.txt` matches `[project].dependencies` in `pyproject.toml`.
 
 Provider HTTP is mocked in regression tests; use no live keys, paid quota or
-real personal documents. The workflow's `pip-audit` step is advisory and
-network-dependent, so report it as a separate result. Network metadata probes
+real personal documents. The workflow's dependency audits are blocking and
+network-dependent, so report them as a separate result: `python -m
+scripts.pip_audit_gate` fails on any known vulnerability not listed with a
+justification in `docs/quality/pip-audit-ignore.txt`, and the frontend job runs
+`npm audit --omit=dev --audit-level=high`. Network metadata probes
 and generation tests consume external resources and are not routine CI.
 
 ## What automated tests do not prove

@@ -23,7 +23,6 @@ import {
   saveDraft,
   type TranscriptDraft,
 } from "./drafts";
-import type { Transcript } from "./protocol";
 import {
   decodeToMono16k,
   inspectMedia,
@@ -169,7 +168,7 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
   );
 
   const verifyModel = useCallback(
-    async (modelId: string) => {
+    async (_modelId: string) => {
       const current = sessionRef.current;
       if (!current) return;
       await refreshModels(current, manifest.models, setModels);

@@ -12,6 +12,7 @@ current code. Use the [current documentation index](../README.md) instead.
 | `PRODUCTION_READINESS.md`, `AUDIT_PHASE_8_ROLLOUT.md`, `TELEGRAM_REMOVAL_FINAL_REPORT.md` | Historical verification snapshots with the exact test/deployment checks reported at the time. The Telegram-removal report predates later code and test changes; none establish current readiness. |
 | `AUDIT_CAPACITY_PLAN.md` | Prior capacity measurements and proposals. Treat its estimates as historical, not current sizing advice. |
 | `BOOKLET_COMPREHENSIVENESS_REPORT.md`, `PROMPT_1_OUTLINE_AUTHORITATIVE_REPORT.md`, `PROMPT_2_CONTENT_LOSS_REPORT.md` | Implementation rationale and regression evidence for the booklet pipeline. Current contracts are in [Booklet pipeline](../BOOKLET_PIPELINE.md). |
+| `REFACTOR_LOG.md` | Phase-by-phase refactor record (baselines, radon metrics, commits, risks) for refactor phases 1–9. Referenced from code comments for rationale; the root `REFACTOR_LOG.md` is a short pointer. |
 | `CHANGELOG_HISTORY.md` | Earlier detailed implementation history; current configuration and behavior are documented elsewhere. |
 
 The reports contain historical findings that may have since been fixed, superseded

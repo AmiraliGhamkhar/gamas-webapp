@@ -260,8 +260,6 @@ function visit(path: string) {
   return render(<WebApp />);
 }
 
-const nav = (name: string) => screen.getByRole("link", { name });
-
 describe("Gamas workspace", () => {
   it("shows server credits on the dashboard with quick links", async () => {
     installFetch();
@@ -478,7 +476,6 @@ describe("Gamas workspace", () => {
 
   it("shows server prices and payment history without fabricating purchases", async () => {
     installFetch();
-    const user = userEvent.setup();
     visit("/app/wallet");
     expect(await screen.findByText("بسته‌های اعتبار")).toBeTruthy();
     // Purchase options come from /plans; the price is never computed here.
@@ -533,9 +530,8 @@ describe("Gamas workspace", () => {
     const failing = new Set(["/api/v1/me"]);
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        const method = init?.method ?? "GET";
         if (url === "/api/v1/auth/session") {
           return Response.json({
             authenticated: true,

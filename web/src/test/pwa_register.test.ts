@@ -5,8 +5,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerServiceWorker, requestServiceWorkerUpdate } from "../pwa/register";
 
-type Message = { type: string };
-
 function fakeRegistration() {
   const installingListeners: (() => void)[] = [];
   const registration = {

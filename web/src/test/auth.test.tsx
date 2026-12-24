@@ -282,7 +282,7 @@ describe("web session authentication", () => {
     await screen.findByText("اعتبار گاماس");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/v1/auth/session") {
           return Response.json({

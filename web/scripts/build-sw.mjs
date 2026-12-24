@@ -95,7 +95,7 @@ const REQUIRED_MANIFEST_FIELDS = [
 ];
 
 /** Throws with a precise message when the built manifest is not installable. */
-export function validateManifest(manifest, distDir) {
+export function validateManifest(manifest, _distDir) {
   for (const field of REQUIRED_MANIFEST_FIELDS) {
     if (manifest[field] === undefined || manifest[field] === null || manifest[field] === "") {
       throw new Error(`manifest.webmanifest is missing "${field}"`);

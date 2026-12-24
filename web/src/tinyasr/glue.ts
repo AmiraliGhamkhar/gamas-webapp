@@ -112,6 +112,8 @@ export async function instantiateGlue(
     options.memory ??
     new WebAssembly.Memory({ initial: 1024, maximum: 16384, shared: true });
   const ctl = new Int32Array(new SharedArrayBuffer(64));
+  // Assigned after the helper closures below are created; they capture it by reference.
+  // eslint-disable-next-line prefer-const
   let exports: TinyAsrExports;
   let helperCount = 0;
   let helpersDead = false;

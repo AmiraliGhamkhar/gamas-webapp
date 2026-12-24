@@ -3,7 +3,7 @@ import { api } from "../../services/api";
 import { useAuth } from "../../auth/AuthContext";
 import { describeError, useAsync } from "../../lib/useAsync";
 import { toFa } from "../../lib/format";
-import { Button, ScreenHeader, SectionTitle, Stat } from "../../ui/primitives";
+import { Button, ScreenHeader, SectionTitle } from "../../ui/primitives";
 import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
 /**
