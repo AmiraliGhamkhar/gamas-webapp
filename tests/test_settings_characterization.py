@@ -553,6 +553,8 @@ EXPECTED_DEFAULT_SNAPSHOT: dict[str, object] = {
     "question_request_timeout": 0.0,
     "question_evidence_match": 0.85,
     "question_answer_overlap": 0.6,
+    "booklet_export_keep": 5,
+    "editor_writes_per_minute": 120,
     "document_retention_days": 0,
     "learning_retention_days": 0,
     "audit_retention_days": 0,

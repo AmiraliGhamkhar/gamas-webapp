@@ -163,6 +163,14 @@ class ValidationTests(unittest.TestCase):
         self.assertIn("ب) دو", notes.practice_questions[-1].answer)
 
 
+def docx_xml(content: bytes) -> str:
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        return archive.read("word/document.xml").decode("utf-8")
+
+
 class FakeModel:
     """Answers from the real prompt: first round partly invalid, then valid."""
 
@@ -187,11 +195,16 @@ class FakeModel:
         return {"questions": items}
 
 
-class EditorJourneyTests(unittest.TestCase):
+class EditorHarness(unittest.TestCase):
+    """A registered user with one structured booklet; no tests of its own."""
+
+    settings_overrides: dict = {}
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        self.settings = make_settings(db_path=root / "db.sqlite", temp_dir=root / "tmp")
+        self.settings = make_settings(db_path=root / "db.sqlite", temp_dir=root / "tmp",
+                                      **self.settings_overrides)
         self.app = make_wsgi_app(self.settings, otp_sender=RecordingSender())
         self.browser = self._register(REG_BODY)
         self.user_id = self._last_user
@@ -245,9 +258,12 @@ class EditorJourneyTests(unittest.TestCase):
     def balance(self):
         return self.database(lambda db: db.available_seconds(self.user_id))
 
+
+class EditorJourneyTests(EditorHarness):
     def test_paths_are_known(self):
         for suffix in ("editor", "export", "questions", "questions/reorder", "questions/generate",
-                       "sections/3", "questions/9", "questions/9/regenerate"):
+                       "sections/3", "questions/9", "questions/9/regenerate", "sections",
+                       "sections/reorder", "exports", "exports/4/download"):
             self.assertTrue(known_api_path(f"/api/v1/booklets/5/{suffix}"), suffix)
         self.assertFalse(known_api_path("/api/v1/booklets/5/other"))
 
@@ -354,15 +370,11 @@ class EditorJourneyTests(unittest.TestCase):
         pack = self.browser.get(f"/api/v1/library/{self.pack_id}").json
         self.assertEqual(pack["pack"]["status"], "ready")
 
-        async def docx_text(db):
-            artifact = await db.binary_artifact(pack["pack"]["submission_id"], self.user_id, "docx")
-            return artifact["content"]
-        import io
-        import zipfile
-        content = self.database(docx_text)
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            xml = archive.read("word/document.xml").decode("utf-8")
-        self.assertIn("توضیح تازه", xml)
+        exports = self.browser.get(f"{self.base}/exports").json
+        self.assertEqual(exports["latest"]["export_no"], 1)
+        export_id = exports["latest"]["files"][0]["export_id"]
+        content = self.browser.get(f"{self.base}/exports/{export_id}/download").body
+        self.assertIn("توضیح تازه", docx_xml(content))
         deleted = self.send("DELETE", f"{self.base}/questions/{q1['question_id']}")
         self.assertEqual(deleted.code, 200)
         self.assertEqual(self.send("DELETE", f"{self.base}/questions/{q1['question_id']}").code, 404)

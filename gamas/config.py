@@ -500,6 +500,10 @@ class Settings(DomainViews, DomainFields):
     question_request_timeout: float = 0.0
     question_evidence_match: float = 0.85
     question_answer_overlap: float = 0.6
+    #: Booklet editor: versioned exports kept per pack (1-50) and the per-user
+    #: editor write budget per minute (1-1000; ``429`` with ``Retry-After``).
+    booklet_export_keep: int = 5
+    editor_writes_per_minute: int = 120
     document_retention_days: int = 0
     learning_retention_days: int = 0
     audit_retention_days: int = 0

@@ -31,6 +31,10 @@ class LearningSettings(DomainFieldsMixin):
     #: changing what is accepted.
     question_evidence_match: float = 0.85
     question_answer_overlap: float = 0.6
+    #: Booklet editor: versioned exports kept per pack (older ones are
+    #: pruned) and the per-user budget of editor write requests per minute.
+    booklet_export_keep: int = 5
+    editor_writes_per_minute: int = 120
 
     @classmethod
     def from_env(cls, primitives: Primitives, mode: EnvMode) -> LearningSettings:
@@ -77,6 +81,12 @@ class LearningSettings(DomainFieldsMixin):
         question_answer_overlap = primitives.env_float(
             "QUESTION_ANSWER_OVERLAP", 0.6, minimum=-math.inf
         )
+        booklet_export_keep = primitives.env_int(
+            "BOOKLET_EXPORT_KEEP", 5, minimum=1, maximum=50
+        )
+        editor_writes_per_minute = primitives.env_int(
+            "EDITOR_WRITES_PER_MINUTE", 120, minimum=1, maximum=1000
+        )
         return cls(
             quiz_cost_seconds_per_question=quiz_cost_seconds_per_question,
             quiz_max_active_hours=quiz_max_active_hours,
@@ -88,4 +98,6 @@ class LearningSettings(DomainFieldsMixin):
             question_request_timeout=question_request_timeout,
             question_evidence_match=question_evidence_match,
             question_answer_overlap=question_answer_overlap,
+            booklet_export_keep=booklet_export_keep,
+            editor_writes_per_minute=editor_writes_per_minute,
         )

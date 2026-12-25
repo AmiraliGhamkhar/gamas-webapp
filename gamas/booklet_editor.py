@@ -14,11 +14,20 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
-from .booklet.models import StructuredNotes
+from .booklet.models import TABLE_CELL_MAX_CHARS, NoteTable, StructuredNotes
 from .question_gen import QuestionInputError, SourceSection
 
 MAX_HEADING_CHARS = 200
 MAX_BODY_CHARS = 40_000
+#: Editor bounds on one booklet's structure; more is refused, never trimmed.
+MAX_SECTIONS_PER_PACK = 200
+MAX_TABLES_PER_SECTION = 10
+MAX_TABLE_COLUMNS = 12
+MAX_TABLE_ROWS = 100
+MAX_TABLE_CAPTION_CHARS = 200
+MAX_TABLE_HEADER_CHARS = 200
+MAX_TABLE_CELL_CHARS = TABLE_CELL_MAX_CHARS
+_TABLE_KEYS = ("table", "tables")
 _EDITABLE_KEYS = ("heading", "paragraphs", "bullets")
 _BULLET_PREFIXES = ("- ", "* ", "• ")
 _PERSIAN_LETTERS = "الف ب ج د".split()
@@ -102,6 +111,84 @@ def validate_section_edit(heading: Any, body_md: Any) -> tuple[str, str]:
     if len(clean_heading) > MAX_HEADING_CHARS or len(body_md) > MAX_BODY_CHARS:
         raise QuestionInputError("field_too_long")
     return clean_heading, body_md.replace("\r\n", "\n").strip()
+
+
+def _clean_cell(value: Any, limit: int, code: str) -> str:
+    if not isinstance(value, str) or "\x00" in value:
+        raise QuestionInputError("invalid_table")
+    clean = " ".join(value.split())
+    if len(clean) > limit:
+        raise QuestionInputError(code)
+    return clean
+
+
+def _validate_table(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise QuestionInputError("invalid_table")
+    headers, rows = raw.get("headers"), raw.get("rows")
+    if not isinstance(headers, list) or not isinstance(rows, list):
+        raise QuestionInputError("invalid_table")
+    if not headers or not rows:
+        raise QuestionInputError("table_empty")
+    if len(headers) > MAX_TABLE_COLUMNS or len(rows) > MAX_TABLE_ROWS:
+        raise QuestionInputError("table_too_large")
+    clean_headers = [_clean_cell(item, MAX_TABLE_HEADER_CHARS, "field_too_long") for item in headers]
+    if not all(clean_headers):
+        # An empty header would be dropped by the renderer and shift columns.
+        raise QuestionInputError("table_header_required")
+    clean_rows: list[list[str]] = []
+    for row in rows:
+        if not isinstance(row, list) or len(row) != len(clean_headers):
+            raise QuestionInputError("invalid_table")
+        clean_rows.append([_clean_cell(cell, MAX_TABLE_CELL_CHARS, "field_too_long") for cell in row])
+    caption = _clean_cell(raw.get("caption", ""), MAX_TABLE_CAPTION_CHARS, "field_too_long")
+    return {"caption": caption, "headers": clean_headers, "rows": clean_rows}
+
+
+def validate_tables(raw: Any) -> list[dict[str, Any]]:
+    """Refuse (never truncate) an invalid or oversized list of section tables."""
+    if not isinstance(raw, list):
+        raise QuestionInputError("invalid_table")
+    if len(raw) > MAX_TABLES_PER_SECTION:
+        raise QuestionInputError("table_too_large")
+    return [_validate_table(item) for item in raw]
+
+
+def _extra(extra_json: str) -> dict[str, Any]:
+    try:
+        extra = json.loads(extra_json or "{}")
+    except ValueError:
+        return {}
+    return extra if isinstance(extra, dict) else {}
+
+
+def section_tables(extra_json: str) -> list[dict[str, Any]]:
+    """The section's tables as the renderer will read them (primary first)."""
+    extra = _extra(extra_json)
+    raw: list[Any] = [extra.get("table")] if extra.get("table") is not None else []
+    more = extra.get("tables")
+    raw.extend([more] if isinstance(more, dict) else more if isinstance(more, list) else [])
+    tables: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw:
+        table = NoteTable.from_payload(item)
+        if table is None:
+            continue
+        payload = {"caption": table.caption, "headers": list(table.headers),
+                   "rows": [list(row) for row in table.rows]}
+        identity = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        if identity not in seen:
+            seen.add(identity)
+            tables.append(payload)
+    return tables
+
+
+def with_tables(extra_json: str, tables: list[dict[str, Any]]) -> str:
+    """``extra_json`` with its tables replaced by ``tables`` (already validated)."""
+    extra = {key: value for key, value in _extra(extra_json).items() if key not in _TABLE_KEYS}
+    if tables:
+        extra["tables"] = tables
+    return json.dumps(extra, ensure_ascii=False)
 
 
 def source_section(row: dict[str, Any]) -> SourceSection:

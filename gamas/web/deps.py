@@ -31,7 +31,7 @@ from gamas.db import Database
 from gamas.db_broker import db_reuse_enabled, get_broker
 
 from .client_ip import TrustedProxies, resolve_client_ip, trusted_proxies_from_env
-from .limiters import Limiter, build_limiters
+from .limiters import Limiter, build_editor_limiter, build_limiters
 from .settings import get_settings as _resolve_settings
 
 _DEFAULT_SETTINGS = lambda: _resolve_settings(None)  # noqa: E731
@@ -64,6 +64,7 @@ class AppContext:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._guards: tuple[tuple[Limiter, Limiter, Limiter], TrustedProxies] | None = None
         self._guards_lock = threading.Lock()
+        self._editor_limiter: Limiter | None = None
 
     def _request_guards(self) -> tuple[tuple[Limiter, Limiter, Limiter], TrustedProxies]:
         # Built on first use: resolving settings is what loads ``.env``, and
@@ -85,6 +86,17 @@ class AppContext:
     @property
     def payment_limiter(self) -> Limiter:
         return self._request_guards()[0][2]
+
+    @property
+    def editor_limiter(self) -> Limiter:
+        """Per-user booklet editor write budget, built on first use."""
+        with self._guards_lock:
+            if self._editor_limiter is None:
+                settings = self.settings
+                self._editor_limiter = build_editor_limiter(
+                    settings.db_path, int(getattr(settings, "editor_writes_per_minute", 120))
+                )
+            return self._editor_limiter
 
     def client_ip(self, environ: dict[str, Any]) -> str:
         """The address per-IP budgets are keyed on (see client_ip.py)."""

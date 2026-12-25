@@ -159,6 +159,8 @@ DOCUMENTED_DEFAULTS: tuple[tuple[str, str, str], ...] = (
     ("QUESTION_MAX_OUTPUT_TOKENS", "question_max_output_tokens", "int"),
     ("QUESTION_REQUEST_TIMEOUT_SECONDS", "question_request_timeout", "float"),
     ("QUESTION_EVIDENCE_MATCH", "question_evidence_match", "float"),
+    ("BOOKLET_EXPORT_KEEP", "booklet_export_keep", "int"),
+    ("EDITOR_WRITES_PER_MINUTE", "editor_writes_per_minute", "int"),
     ("QUESTION_ANSWER_OVERLAP", "question_answer_overlap", "float"),
     ("OFFICE_ENABLED", "office_enabled", "bool"),
     ("OFFICE_MAX_INPUT_BYTES", "office_max_input_bytes", "int"),
