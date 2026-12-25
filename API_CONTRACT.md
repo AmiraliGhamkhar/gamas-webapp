@@ -167,18 +167,26 @@ No response names a recognition provider or lists attempts.
 
 | Route | Body → response |
 | --- | --- |
-| `GET /api/v1/media/info` | `{available, local_available, external_available, max_file_size_bytes, max_duration_seconds, local_max_duration_seconds, extensions, price_seconds}` |
+| `GET /api/v1/media/info` | `{available, media_available, local_available, external_available, max_file_size_bytes, max_duration_seconds, local_max_duration_seconds, extensions, kinds, document_max_pages, document_max_chars, price_seconds}`. `available` is always `true` (documents need no speech service); use `media_available` for audio/video. `kinds` lists per kind (`audio`, `video`, `presentation`, `document`) its extensions, size limit and availability. |
 | `POST /api/v1/media/uploads` | `{filename, mime_type, total_bytes}` → `201 {upload_id, chunk_size, chunk_count}` |
 | `PUT /api/v1/media/uploads/{id}/chunks/{index}` | raw bytes → `{received_bytes}`; replaying a chunk is safe |
-| `POST /api/v1/media/uploads/{id}/commit` | validates the media; replay-safe |
+| `POST /api/v1/media/uploads/{id}/commit` | detects the kind from the bytes (extension only claims it; `content_mismatch` otherwise), checks archive bombs for ZIP formats, refuses a video with no audio; returns `kind`; replay-safe |
 | `POST /api/v1/media/uploads/{id}/abandon` | discards an unsubmitted upload |
 | `POST /api/v1/media/transcribe` | `{upload_id, language: "fa"\|"en", title, output_formats: ["pdf","docx"], external_consent: bool}` → `{job, deduplicated}` |
 | `GET /api/v1/media/jobs/{job_id}/transcript` | `{text}`, or `404` until it exists |
 
 `language` is the spoken language; the booklet is written in Persian. The job is
 a `media_transcription` job: read, cancel and retry it through `/api/v1/jobs`.
-Stages `preparing_audio`, `waiting_for_transcriber` and `transcribing` precede
-the booklet stages. The price is the flat booklet tariff, reserved at admission.
+Stages `extracting_audio` (video), `extracting_text` (documents and decks),
+`preparing_audio`, `waiting_for_transcriber` and `transcribing` precede the
+booklet stages. Speech consent and speech-service availability are required only
+for audio, video and decks with embedded media. Documents: PDF (text layer only;
+refused when more than half the pages have no text), DOCX, TXT, MD, HTML, RTF,
+ODT, EPUB; legacy `.doc`/`.odp`/`.pps`/`.ppsx` are refused. Legacy `.ppt` is
+converted to pptx. A deck becomes slide text, speaker notes and the transcript
+of each slide's embedded audio/video, in slide order. Over-limit sources are
+refused (`input_too_large`), never truncated. Every kind costs the flat booklet
+tariff, reserved at admission.
 
 ## Account
 

@@ -6,6 +6,20 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Any input to booklet: the `/api/v1/media/*` upload accepts video (audio
+  extracted with PyAV, silent videos refused), PowerPoint decks (slide text,
+  notes and per-slide narration transcribed in slide order; legacy `.ppt`
+  converted with the existing ppt2pptx converter) and text-layer documents
+  (PDF, DOCX, TXT, MD, HTML, RTF, ODT, EPUB) extracted in a bounded child
+  process. Kind is decided by magic bytes; ZIP formats get archive-bomb checks.
+  PDFs with more than half their pages textless are refused (no OCR). Every kind
+  costs the flat booklet tariff; page and character limits bound document cost.
+  `/media/info` `available` is now always true; clients use `media_available`
+  for audio/video. Migration `058_any_input_uploads.sql`; new
+  `DOCUMENT_MAX_FILE_SIZE_BYTES`, `DOCUMENT_MAX_PAGES`, `DOCUMENT_MAX_CHARS`,
+  `DOCUMENT_EXTRACT_TIMEOUT_SECONDS`.
+- Security: pypdf raised to `>=7.2,<8.0` (fixes CVE-2026-150312, memory
+  exhaustion from a crafted PDF); its pip-audit ignore entry is removed.
 - Provider selection for booklet generation and speech-to-text. New
   first-class `openai_compatible` LLM provider (any OpenAI-compatible
   `chat/completions` API: OpenAI, OpenRouter, local vLLM/Ollama) with
