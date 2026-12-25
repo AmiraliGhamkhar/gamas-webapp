@@ -110,9 +110,9 @@ ENVIRONMENT_MATRIX: dict[str, dict[str, str]] = {
         "JOB_MAX_PENDING_PER_USER": "2",
         "JOB_MAX_PAYLOAD_BYTES": "131072",
         "JOB_SHUTDOWN_GRACE_SECONDS": "10",
-        "PLAN_3_PRICE_TOMAN": "123000",
-        "PLAN_3_ORIGINAL_PRICE_TOMAN": "150000",
-        "PLAN_3_VALIDITY_DAYS": "45",
+        "PLAN_1000_PRICE_TOMAN": "123000",
+        "PLAN_1000_ORIGINAL_PRICE_TOMAN": "150000",
+        "PLAN_1000_VALIDITY_DAYS": "45",
     },
     # 3. Payments: a full card + retention + receipts; no LLM credential.
     "payments_only": {
@@ -265,8 +265,8 @@ ENVIRONMENT_MATRIX: dict[str, dict[str, str]] = {
         "QUIZ_COST_SECONDS_PER_QUESTION": "0",
         "SUPPORT_TICKET_COOLDOWN_SECONDS": "99999999",
         "DEDUP_WINDOW_SECONDS": "-4",
-        "PLAN_3_PRICE_TOMAN": "not-a-number",
-        "PLAN_3_ORIGINAL_PRICE_TOMAN": "0",
+        "PLAN_1000_PRICE_TOMAN": "not-a-number",
+        "PLAN_1000_ORIGINAL_PRICE_TOMAN": "0",
     },
     # 8. Free/local providers only (a private OpenAI-compatible proxy on
     #    localhost) with every worker/queue knob set to its floor.
@@ -553,31 +553,15 @@ EXPECTED_DEFAULT_SNAPSHOT: dict[str, object] = {
     "plan_values": (
         "dict",
         (
-            ("free_plan_hours", 1),
-            ("plan_10_hours", 10),
-            ("plan_10_original_price_toman", 220000),
-            ("plan_10_price_toman", 109000),
-            ("plan_10_validity_days", 30),
-            ("plan_20_hours", 20),
-            ("plan_20_original_price_toman", 360000),
-            ("plan_20_price_toman", 179000),
-            ("plan_20_validity_days", 30),
-            ("plan_26_hours", 26),
-            ("plan_26_original_price_toman", 460000),
-            ("plan_26_price_toman", 229000),
-            ("plan_26_validity_days", 30),
-            ("plan_30_hours", 30),
-            ("plan_30_original_price_toman", 600000),
-            ("plan_30_price_toman", 299000),
-            ("plan_30_validity_days", 30),
-            ("plan_3_hours", 3),
-            ("plan_3_original_price_toman", 160000),
-            ("plan_3_price_toman", 79000),
-            ("plan_3_validity_days", 30),
-            ("plan_6_hours", 6),
-            ("plan_6_original_price_toman", 200000),
-            ("plan_6_price_toman", 99000),
-            ("plan_6_validity_days", 30),
+            ("free_plan_credits", 600),
+            ("plan_10000_credits", 10000),
+            ("plan_10000_original_price_toman", 0),
+            ("plan_10000_price_toman", 0),
+            ("plan_10000_validity_days", 30),
+            ("plan_1000_credits", 1000),
+            ("plan_1000_original_price_toman", 0),
+            ("plan_1000_price_toman", 0),
+            ("plan_1000_validity_days", 30),
         ),
     ),
     "llm_connector_limit": 32,
@@ -613,14 +597,14 @@ EXPECTED_DEFAULT_SNAPSHOT: dict[str, object] = {
 #: (``plan_values`` is one mapping, so it is pinned key by key).
 EXPECTED_PLAN_OVERRIDES: dict[str, dict[str, int]] = {
     "production_like": {
-        "plan_3_original_price_toman": 150000,
-        "plan_3_price_toman": 123000,
-        "plan_3_validity_days": 45,
+        "plan_1000_original_price_toman": 150000,
+        "plan_1000_price_toman": 123000,
+        "plan_1000_validity_days": 45,
     },
-    # An unparsable tariff string and an explicit zero stop being clamps and
-    # are reported by ``check()`` instead, so they survive into the snapshot.
+    # An unparsable tariff string falls back to the default (0 = not sold) and
+    # an explicit zero survives into the snapshot; ``check()`` reports both.
     "invalid_values": {
-        "plan_3_original_price_toman": 0,
+        "plan_1000_original_price_toman": 0,
     },
 }
 
@@ -1094,8 +1078,8 @@ def test_tariff_values_is_a_copy_of_plan_values() -> None:
     settings = load({})
     tariffs = settings.tariff_values()
     assert tariffs == dict(settings.plan_values)
-    tariffs["plan_3_hours"] = 999
-    assert settings.plan_values["plan_3_hours"] == 3
+    tariffs["plan_1000_credits"] = 999
+    assert settings.plan_values["plan_1000_credits"] == 1000
 
 
 def test_every_derived_view_is_a_read_only_property() -> None:
@@ -1123,7 +1107,7 @@ def test_settings_equality_ignores_nothing_it_used_to_ignore() -> None:
     """``plan_values`` keeps ``compare=False``: it never affects equality."""
     base = load({})
     other = dataclasses.replace(
-        base, plan_values={**base.plan_values, "plan_3_hours": 999}
+        base, plan_values={**base.plan_values, "plan_1000_credits": 999}
     )
     assert other == base
 
@@ -1171,7 +1155,7 @@ IMPORTABLE_FROM_CONFIG = (
     "DEFAULT_PRESENTATION_MAX_TEMP_BYTES",
     "DEFAULT_PRESENTATION_MAX_UNPACKED_BYTES",
     "DEFAULT_TEMP_MIN_FREE_BYTES",
-    "FREE_PLAN_HOURS",
+    "FREE_PLAN_CREDITS",
     "GEMINI_THINKING_LEVELS",
     "MAX_NOTE_REPAIR_BUDGET",
     "MIN_NOTE_INPUT_TOKENS",

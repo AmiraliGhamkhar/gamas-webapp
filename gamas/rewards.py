@@ -21,7 +21,7 @@ from typing import Any
 REWARD_CATALOG: list[dict[str, Any]] = [
     {"code": "theme_ocean", "category": "theme", "title": "تم اقیانوسی مینی‌اپ", "cost_points": 30, "credit_seconds": 0, "enabled": True, "expires_at": None, "max_per_user": 1},
     {"code": "badge_scholar", "category": "badge", "title": "نشان پژوهشگر برتر", "cost_points": 40, "credit_seconds": 0, "enabled": True, "expires_at": None, "max_per_user": 1},
-    {"code": "credit_5m", "category": "credit_bonus", "title": "۵ دقیقه اعتبار گاماس", "cost_points": 50, "credit_seconds": 300, "enabled": True, "expires_at": None, "max_per_user": 5},
+    {"code": "credit_5m", "category": "credit_bonus", "title": "۵۰ اعتبار گاماس", "cost_points": 50, "credit_seconds": 300, "enabled": True, "expires_at": None, "max_per_user": 5},
     {"code": "discount_10", "category": "discount", "title": "کد تخفیف ۱۰٪", "cost_points": 80, "credit_seconds": 0, "enabled": True, "expires_at": None, "max_per_user": 2},
 ]
 

@@ -319,10 +319,12 @@ class CreditAndPaymentTests(AdminHarness):
 
         granted = self.call(
             self.root, "POST", "/api/v1/admin/credits/grant",
-            {"user_id": self.alice_id, "seconds": 3600, "note": "support top-up"},
+            {"user_id": self.alice_id, "credits": 600, "note": "support top-up"},
         )
         self.assertEqual(granted.code, 200)
+        self.assertEqual(granted.json["credits"], 600)
         self.assertEqual(granted.json["seconds"], 3600)
+        self.assertGreaterEqual(granted.json["available_credits"], 600)
         self.assertGreaterEqual(granted.json["available_seconds"], 3600)
         self.assertIn("grant_credit", self.audit_actions())
 
@@ -333,6 +335,29 @@ class CreditAndPaymentTests(AdminHarness):
         self.assertTrue(
             any(int(row["amount_seconds"]) == 3600 for row in events.json["events"])
         )
+        self.assertTrue(
+            any(int(row["amount_credits"]) == 600 for row in events.json["events"])
+        )
+
+    def test_credit_grant_validates_whole_credits(self) -> None:
+        for body in (
+            {"credits": 0},
+            {"credits": "x"},
+            {"seconds": 7},  # deprecated field: only whole credits are accepted
+        ):
+            with self.subTest(body=body):
+                refused = self.call(
+                    self.root, "POST", "/api/v1/admin/credits/grant",
+                    {"user_id": self.alice_id, "note": "n", **body},
+                )
+                self.assertEqual(refused.code, 400)
+                self.assertEqual(refused.json["error"], "invalid_credits")
+        legacy = self.call(
+            self.root, "POST", "/api/v1/admin/credits/grant",
+            {"user_id": self.alice_id, "seconds": 60, "note": "old client"},
+        )
+        self.assertEqual(legacy.code, 200)
+        self.assertEqual(legacy.json["credits"], 10)
 
     def test_credit_grant_validates_input(self) -> None:
         for body in (

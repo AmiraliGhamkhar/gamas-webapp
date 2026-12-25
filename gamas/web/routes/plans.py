@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from gamas.billing import plan_row_seconds
+from gamas.credits import seconds_to_credits
 from gamas.http.wsgi import json_response
 
 from ..deps import AppDependencies
@@ -19,6 +21,10 @@ async def _plans(db: Any) -> dict[str, Any]:
         "plans": [
             {
                 "code": row["code"],
+                "credits": seconds_to_credits(
+                    plan_row_seconds(row.get("credits"), row["hours"])
+                ),
+                # Deprecated (API_CONTRACT): a pack is sized in credits.
                 "hours": row["hours"],
                 "price": int(row["price"]),
                 "original_price": (

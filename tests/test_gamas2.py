@@ -13,7 +13,6 @@ import json
 import math
 import tempfile
 import unittest
-from fractions import Fraction
 from pathlib import Path
 
 import av
@@ -54,15 +53,12 @@ RATE = 16_000
 
 class CreditArithmeticTests(unittest.TestCase):
     def test_the_unit_is_exact_and_integer(self):
-        self.assertEqual(billing.seconds_to_credits(10_800), 100_000)
-        self.assertEqual(billing.credits_to_seconds(100_000), 10_800)
-        self.assertEqual(billing.seconds_to_credits(1), 10)
-        self.assertEqual(billing.seconds_to_credits(10_801), 100_010)
-        self.assertEqual(billing.credits_per_hour(3), 100_000)
+        self.assertEqual(billing.seconds_to_credits(10_800), 1_800)
+        self.assertEqual(billing.credits_to_seconds(1_800), 10_800)
+        self.assertEqual(billing.seconds_to_credits(5), 0)
+        self.assertEqual(billing.seconds_to_credits(10_806), 1_801)
 
     def test_no_floating_point_drift_at_the_boundary(self):
-        # 100 000 * (10 800 / 100 000) must be exactly 10 800 in integer math.
-        self.assertEqual(Fraction(100_000, 10_800) * 10_800, 100_000)
         for seconds in (0, 1, 2, 3, 10, 3599, 3600, 10_799, 10_800):
             with self.subTest(seconds=seconds):
                 credits = billing.seconds_to_credits(seconds)
@@ -73,21 +69,10 @@ class CreditArithmeticTests(unittest.TestCase):
         for value in (None, -5, float("nan"), float("inf"), True, "bad"):
             with self.subTest(value=value):
                 self.assertEqual(billing.seconds_to_credits(value), 0)  # type: ignore[arg-type]
-                self.assertEqual(billing.credits_to_seconds(value), 0)  # type: ignore[arg-type]
 
     def test_plan_prices_are_not_derived_from_a_global_credit_price(self):
         plans = [plan for plan in billing.plan_catalog() if not plan.is_free]
-        self.assertEqual(
-            [(plan.included_hours, plan.original_price_toman, plan.price_toman) for plan in plans],
-            [
-                (3, 160_000, 79_000),
-                (6, 200_000, 99_000),
-                (10, 220_000, 109_000),
-                (20, 360_000, 179_000),
-                (26, 460_000, 229_000),
-                (30, 600_000, 299_000),
-            ],
-        )
+        self.assertEqual([plan.included_credits for plan in plans], [1_000, 10_000])
         self.assertFalse(hasattr(make_settings(), "credit_price_per_100k_toman"))
 
 

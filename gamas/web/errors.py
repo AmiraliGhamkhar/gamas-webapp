@@ -23,6 +23,7 @@ from gamas.db_blog import BlogError
 from gamas.db_core import InsufficientBalanceError, OpenPaymentError, UserBannedError
 from gamas.db_jobs import JobNotFoundError, JobQueueError, QueueCapacityError
 from gamas.http.wsgi import json_response
+from gamas.credits import BOOKLET_GENERATION_CREDITS, seconds_to_credits, seconds_to_credits_ceil
 from gamas.job_service import booklet_price_seconds
 from gamas.payment_gateway import PaymentGatewayError
 from gamas.asr.errors import AsrError
@@ -75,6 +76,10 @@ def _balance_402_create(exc: BaseException) -> Decision:
     balance = cast(InsufficientBalanceError, exc)
     return "402 Payment Required", {
         "error": "insufficient_balance",
+        "required_credits": seconds_to_credits_ceil(balance.required_seconds),
+        "available_credits": seconds_to_credits(balance.available_seconds),
+        "price_credits": BOOKLET_GENERATION_CREDITS,
+        # Deprecated ledger-second mirrors (API_CONTRACT); prefer *_credits.
         "required_seconds": balance.required_seconds,
         "available_seconds": balance.available_seconds,
         "price_seconds": booklet_price_seconds(),

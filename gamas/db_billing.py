@@ -9,6 +9,7 @@ from typing import Any
 
 import aiosqlite
 
+from .credits import signed_seconds_to_credits
 from .metrics import METRICS
 from .db_core import InsufficientBalanceError, UserBannedError, _rows, iso
 
@@ -1067,7 +1068,7 @@ class BillingRepository:
             "ORDER BY created_at DESC, event_id DESC LIMIT ? OFFSET ?",
             (int(user_id), max(1, min(500, int(limit))), max(0, int(offset))),
         )
-        return [dict(row) for row in rows]
+        return [_with_credits(dict(row)) for row in rows]
 
     async def admin_financial_events(
         self,
@@ -1091,7 +1092,13 @@ class BillingRepository:
             "ORDER BY created_at DESC, event_id DESC LIMIT ? OFFSET ?",
             (*params, max(1, min(500, int(limit))), max(0, int(offset))),
         )
-        return [dict(row) for row in rows]
+        return [_with_credits(dict(row)) for row in rows]
+
+
+def _with_credits(event: dict[str, Any]) -> dict[str, Any]:
+    """Add the user-facing ``amount_credits`` beside the ledger seconds."""
+    event["amount_credits"] = signed_seconds_to_credits(event.get("amount_seconds"))
+    return event
 
 
 # ---------------------------------------------------------------------------

@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 from . import web_rbac
+from .credits import SECONDS_PER_CREDIT, credits_to_seconds, seconds_to_credits
 from .db import Database
 from .db_blog import BlogError
 from .db_core import PaymentSnapshotError, _rows
@@ -166,6 +167,7 @@ async def _user_rows(
                 if int(row[0]) in admin_set
                 else (str(row[9]) if row[9] in web_rbac.ROLES else web_rbac.ROLE_USER)
             ),
+            "available_credits": seconds_to_credits(int(row[10] or 0)),
             "available_seconds": int(row[10] or 0),
         }
         for row in rows
@@ -191,6 +193,7 @@ def _payment_projection(row: dict[str, Any]) -> dict[str, Any]:
         "plan_code": str(row.get("plan_code") or ""),
         "status": str(row.get("status") or ""),
         "payment_channel": str(row.get("payment_channel") or "manual"),
+        "purchased_credits": seconds_to_credits(int(row.get("purchased_seconds") or 0)),
         "purchased_seconds": int(row.get("purchased_seconds") or 0),
         "purchased_price": int(row.get("purchased_price") or 0),
         "currency": str(row.get("currency") or ""),
@@ -445,15 +448,34 @@ async def _h_credit_events(ctx: _Context, db: Database) -> tuple[str, dict[str, 
     }
 
 
+#: Upper bound of one manual grant: the old one-year-of-seconds ceiling.
+MAX_MANUAL_GRANT_CREDITS = (86_400 * 365) // SECONDS_PER_CREDIT
+
+
+def _grant_seconds(body: dict[str, Any]) -> int:
+    """Ledger seconds of a manual grant given in ``credits``.
+
+    The deprecated ``seconds`` field is still accepted from older admin
+    clients, but only when it is a whole number of credits.
+    """
+    if body.get("credits") not in (None, ""):
+        credits = _int(body.get("credits"), "invalid_credits")
+        if not 1 <= credits <= MAX_MANUAL_GRANT_CREDITS:
+            raise _RouteError("invalid_credits")
+        return credits_to_seconds(credits)
+    seconds = _int(body.get("seconds"), "invalid_credits")
+    if not 1 <= seconds <= 86_400 * 365 or seconds % SECONDS_PER_CREDIT:
+        raise _RouteError("invalid_credits")
+    return seconds
+
+
 async def _h_credit_grant(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
     target = _int(ctx.body.get("user_id"))
-    seconds = _int(ctx.body.get("seconds"))
+    seconds = _grant_seconds(ctx.body)
     note = " ".join(str(ctx.body.get("note") or "").split())
     validity: int | None = None
     if ctx.body.get("validity_days") not in (None, ""):
         validity = _int(ctx.body.get("validity_days"))
-    if not 1 <= seconds <= 86_400 * 365:
-        raise _RouteError("invalid_seconds")
     if not note or len(note) > 200:
         raise _RouteError("invalid_note")
     if validity is not None and not 1 <= validity <= 3650:
@@ -463,10 +485,13 @@ async def _h_credit_grant(ctx: _Context, db: Database) -> tuple[str, dict[str, A
     await db.add_credit(
         target, seconds, note=note, validity_days=validity, admin_id=int(ctx.user_id)
     )
+    available = int(await db.available_seconds(target))
     return "200 OK", {
         "user_id": target,
+        "credits": seconds_to_credits(seconds),
+        "available_credits": seconds_to_credits(available),
         "seconds": seconds,
-        "available_seconds": int(await db.available_seconds(target)),
+        "available_seconds": available,
     }
 
 

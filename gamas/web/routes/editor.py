@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Awaitable
 from typing import Any, Callable
 
+from gamas.credits import QUESTION_GENERATION_CREDITS, seconds_to_credits, seconds_to_credits_ceil
 from gamas.db_core import InsufficientBalanceError, UserBannedError
 from gamas.db_editor import MAX_QUESTIONS_PER_PACK, QuestionLimitError
 from gamas.db_jobs import (
@@ -110,6 +111,8 @@ def _limits() -> dict[str, Any]:
         "max_per_type": MAX_PER_TYPE, "max_total": MAX_TOTAL_QUESTIONS,
         "max_questions_per_booklet": MAX_QUESTIONS_PER_PACK,
         "max_source_chars": MAX_SOURCE_CHARS,
+        "price_per_question_credits": QUESTION_GENERATION_CREDITS,
+        # Deprecated ledger-second mirror (API_CONTRACT); prefer the credits field.
         "price_per_question_seconds": QUESTION_PRICE_SECONDS,
     }
 
@@ -289,7 +292,11 @@ async def _enqueue(
             reserved_seconds=price,
         )
     except InsufficientBalanceError as exc:
-        raise _Reply(402, "insufficient_balance", required_seconds=exc.required_seconds,
+        raise _Reply(402, "insufficient_balance",
+                     required_credits=seconds_to_credits_ceil(exc.required_seconds),
+                     available_credits=seconds_to_credits(exc.available_seconds),
+                     price_credits=seconds_to_credits_ceil(price),
+                     required_seconds=exc.required_seconds,
                      available_seconds=exc.available_seconds, price_seconds=price) from exc
     except UserBannedError as exc:
         raise _Reply(403, "user_banned") from exc
@@ -316,7 +323,7 @@ async def _admit_generation(
         filename=f"questions-{request.pack_id}.json",
     )
     return {"job": job_payload(result.job), "deduplicated": bool(result.deduplicated),
-            "price_seconds": price}
+            "price_credits": seconds_to_credits_ceil(price), "price_seconds": price}
 
 
 def _generate(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:

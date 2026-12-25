@@ -71,7 +71,7 @@ from .settings.constants import (
     DEFAULT_PRESENTATION_MAX_UNPACKED_BYTES,
     DEFAULT_TEMP_MIN_FREE_BYTES,
     LEGACY_LLM_ENV_VARS,
-    FREE_PLAN_HOURS,
+    FREE_PLAN_CREDITS,
     GEMINI_THINKING_LEVELS,
     MAX_NOTE_REPAIR_BUDGET,
     MIN_NOTE_INPUT_TOKENS,
@@ -195,7 +195,7 @@ REEXPORTED_FROM_SETTINGS = (
     DEFAULT_TEMP_MIN_FREE_BYTES,
     DomainViews,
     EnvMode,
-    FREE_PLAN_HOURS,
+    FREE_PLAN_CREDITS,
     GEMINI_THINKING_LEVELS,
     LEGACY_LLM_ENV_VARS,
     LLMSettings,
@@ -716,6 +716,7 @@ ADVISORY_PROBLEMS = (
     "will wait for a transcription slot",
     "will wait for a note-provider slot",
     "is short for a multi-hour lecture",
+    "is not sold until the owner sets its Toman price",
 )
 
 
@@ -854,8 +855,15 @@ def _check_tariff_overrides(settings: Settings) -> list[ConfigDiagnostic]:
     if not settings.plan_values:
         return []
     items: list[ConfigDiagnostic] = []
+    optional_prices = {
+        f"{spec.key}_{suffix}"
+        for spec in PAID_PLAN_SPECS
+        for suffix in ("price_toman", "original_price_toman")
+    }
     for name, attribute, default in PLAN_ENV_FIELDS:
         value = settings.plan_values.get(attribute)
+        if attribute in optional_prices and value is not None and value <= 0 and default <= 0:
+            continue
         if value is None or value <= 0:
             items.append(
                 ConfigDiagnostic(
@@ -866,11 +874,19 @@ def _check_tariff_overrides(settings: Settings) -> list[ConfigDiagnostic]:
     for spec in PAID_PLAN_SPECS:
         original = settings.plan_values.get(f"{spec.key}_original_price_toman")
         sale = settings.plan_values.get(f"{spec.key}_price_toman")
-        if original is not None and sale is not None and original > 0 and sale > 0 and original <= sale:
+        if sale is None or sale <= 0:
             items.append(
                 ConfigDiagnostic(
-                    f"PLAN_{spec.hours}_ORIGINAL_PRICE_TOMAN must exceed "
-                    f"PLAN_{spec.hours}_PRICE_TOMAN; review the list and sale prices."
+                    f"{spec.env}_PRICE_TOMAN is not set; the {spec.credits}-credit pack "
+                    f"({spec.code}) is not sold until the owner sets its Toman price.",
+                    advisory=True,
+                )
+            )
+        elif original is not None and original > 0 and original <= sale:
+            items.append(
+                ConfigDiagnostic(
+                    f"{spec.env}_ORIGINAL_PRICE_TOMAN must exceed "
+                    f"{spec.env}_PRICE_TOMAN; review the list and sale prices."
                 )
             )
     return items

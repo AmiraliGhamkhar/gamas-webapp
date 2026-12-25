@@ -22,6 +22,7 @@ import json
 import re
 from typing import Any
 
+from .credits import QUESTION_GENERATION_CREDITS, credits_to_seconds, question_price_seconds
 from .textnorm import normalize_display, normalize_for_compare
 
 QUESTION_TYPES: tuple[str, ...] = ("mcq", "true_false", "short_answer", "essay", "fill_blank")
@@ -47,9 +48,11 @@ MAX_EVIDENCE_CHARS = 500
 MCQ_OPTION_COUNT = 4
 TRUE_FALSE_OPTIONS: tuple[str, str] = ("درست", "نادرست")
 
-#: Server-side tariff: ledger seconds per accepted question. The worker reserves
+#: Server-side tariff: ledger seconds per accepted question, derived from the
+#: credit tariff in :mod:`gamas.credits` (5 credits). The worker reserves
 #: ``price_seconds(requested)`` at admission and settles only accepted items.
-QUESTION_PRICE_SECONDS = 15
+QUESTION_PRICE_CREDITS = QUESTION_GENERATION_CREDITS
+QUESTION_PRICE_SECONDS = credits_to_seconds(QUESTION_GENERATION_CREDITS)
 
 #: Minimum share of letters that must be Persian/Arabic script.
 _MIN_PERSIAN_LETTER_SHARE = 0.5
@@ -127,7 +130,7 @@ class ValidationOutcome:
 
 def price_seconds(total_questions: int) -> int:
     """The server tariff for ``total_questions`` generated questions."""
-    return max(0, int(total_questions)) * QUESTION_PRICE_SECONDS
+    return question_price_seconds(total_questions)
 
 
 # ---------------------------------------------------------------- request

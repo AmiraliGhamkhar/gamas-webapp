@@ -1,134 +1,151 @@
-"""The credit currency: one ratio, one catalogue, no screen-level arithmetic."""
+"""The credit unit: one rate, round tariffs, credit packs, no screen arithmetic."""
 
 from __future__ import annotations
 
+import sqlite3
 import unittest
+from pathlib import Path
 
+from gamas import credits
 from gamas.billing import (
-    CREDITS_PER_HOUR,
-    CREDITS_PER_SECOND,
-    CREDITS_PER_UNIT,
-    HOURS_PER_UNIT,
-    SECONDS_PER_HOUR,
+    PACK_1000_CODE,
+    PACK_10000_CODE,
     format_plan_price,
-    credits_per_hour,
-    credits_to_seconds,
-    format_credits,
-    format_credits_number,
-    format_credits_with_hours,
-    format_credit_duration,
-    format_seconds_as_credits,
     plan_catalog,
-    seconds_to_credits,
+    plan_row_seconds,
 )
 from gamas.config import PLAN_ENV_FIELDS
+from gamas.job_service import DEFAULT_BOOKLET_CREDIT_SECONDS, booklet_price_seconds
+from gamas.question_gen import QUESTION_PRICE_SECONDS, price_seconds
 
 
-class CurrencyTests(unittest.TestCase):
-    def test_the_usage_conversion_unit_is_exact(self):
-        # 100,000 credits are three hours of audio; this is not a price rule.
-        self.assertEqual(CREDITS_PER_UNIT, 100_000)
-        self.assertEqual(HOURS_PER_UNIT, 3)
-        self.assertAlmostEqual(CREDITS_PER_HOUR, 100_000 / 3)
-        self.assertAlmostEqual(CREDITS_PER_SECOND * SECONDS_PER_HOUR, CREDITS_PER_HOUR)
-        self.assertEqual(credits_per_hour(3), CREDITS_PER_UNIT)
-        self.assertEqual(credits_per_hour(9), 300_000)
+class UnitTests(unittest.TestCase):
+    def test_one_credit_is_six_ledger_seconds(self):
+        self.assertEqual(credits.SECONDS_PER_CREDIT, 6)
+        self.assertEqual(credits.credits_to_seconds(100), 600)
+        self.assertEqual(credits.seconds_to_credits(3600), 600)
 
-    def test_seconds_and_credits_round_in_the_safe_direction(self):
-        self.assertEqual(seconds_to_credits(3600), 33_334)
-        self.assertEqual(seconds_to_credits(10_800), 100_000)
-        self.assertEqual(seconds_to_credits(1), 10)
-        # A partial second costs a whole credit; credits never buy more time.
-        self.assertEqual(seconds_to_credits(0.01), 1)
-        self.assertEqual(credits_to_seconds(100_000), 10_800)
-        self.assertEqual(credits_to_seconds(99), 10)
-        # The pair never overstates a balance.
-        self.assertGreaterEqual(
-            seconds_to_credits(credits_to_seconds(100_000)), 100_000
-        )
-        self.assertEqual(seconds_to_credits(None), 0)
-        self.assertEqual(credits_to_seconds(None), 0)
+    def test_existing_balances_convert_at_the_same_rate_without_loss(self):
+        # Balances floor (never overstated); costs ceil (never understated).
+        self.assertEqual(credits.seconds_to_credits(10_800), 1_800)
+        self.assertEqual(credits.seconds_to_credits(10_805), 1_800)
+        self.assertEqual(credits.seconds_to_credits_ceil(10_805), 1_801)
+        self.assertEqual(credits.seconds_to_credits(5), 0)
+        for whole in (0, 1, 5, 100, 1_000, 10_000):
+            with self.subTest(credits=whole):
+                self.assertEqual(
+                    credits.seconds_to_credits(credits.credits_to_seconds(whole)), whole
+                )
 
+    def test_signed_movements_never_flatter_the_user(self):
+        self.assertEqual(credits.signed_seconds_to_credits(605), 100)
+        self.assertEqual(credits.signed_seconds_to_credits(-15), -3)
+        self.assertEqual(credits.signed_seconds_to_credits(-600), -100)
+        self.assertEqual(credits.signed_seconds_to_credits(None), 0)
+
+    def test_bad_values_degrade_to_zero(self):
+        for value in (None, -5, float("nan"), float("inf"), True, "bad"):
+            with self.subTest(value=value):
+                self.assertEqual(credits.seconds_to_credits(value), 0)  # type: ignore[arg-type]
+                self.assertEqual(credits.seconds_to_credits_ceil(value), 0)  # type: ignore[arg-type]
+        self.assertEqual(credits.credits_to_seconds(None), 0)
+        self.assertEqual(credits.credits_to_seconds(-3), 0)
+
+
+class TariffTests(unittest.TestCase):
+    def test_round_tariffs(self):
+        self.assertEqual(credits.BOOKLET_GENERATION_CREDITS, 100)
+        self.assertEqual(credits.QUESTION_GENERATION_CREDITS, 5)
+        self.assertEqual(credits.EXPORT_CREDITS, 0)
+
+    def test_ledger_reservations_derive_from_the_credit_tariffs(self):
+        self.assertEqual(booklet_price_seconds(), 600)
+        self.assertEqual(DEFAULT_BOOKLET_CREDIT_SECONDS, 600)
+        self.assertEqual(QUESTION_PRICE_SECONDS, 30)
+        self.assertEqual(price_seconds(3), 90)
+        self.assertEqual(credits.seconds_to_credits_ceil(price_seconds(7)), 35)
+
+
+class FormatTests(unittest.TestCase):
     def test_unknown_balance_is_not_zero(self):
-        self.assertEqual(format_credits(None), "نامشخص")
-        self.assertEqual(format_credits(0), "۰ اعتبار")
+        self.assertEqual(credits.format_credits(None), "نامشخص")
+        self.assertEqual(credits.format_credits(0), "۰ اعتبار")
 
-    def test_display_helpers_are_persian_and_grouped(self):
-        self.assertEqual(format_credits(100_000), "۱۰۰٬۰۰۰ اعتبار")
-        self.assertEqual(format_credits_number(100_000), "۱۰۰٬۰۰۰")
-        self.assertEqual(format_seconds_as_credits(10_800), "۱۰۰٬۰۰۰ اعتبار")
-        self.assertEqual(
-            format_credits_with_hours(100_000, 3), "۱۰۰٬۰۰۰ اعتبار (۳ ساعت)"
-        )
-
-    def test_a_measured_file_shows_both_units(self):
-        rendered = format_credit_duration(10_800)
-        self.assertIn("۳ ساعت", rendered)
-        self.assertIn("۱۰۰٬۰۰۰ اعتبار", rendered)
+    def test_persian_digits_and_thousands_separator(self):
+        self.assertEqual(credits.format_credits(10_000), "۱۰٬۰۰۰ اعتبار")
+        self.assertEqual(credits.format_credits_number(1_000), "۱٬۰۰۰")
+        self.assertEqual(credits.format_seconds_as_credits(600), "۱۰۰ اعتبار")
 
 
 class CatalogueTests(unittest.TestCase):
-    def test_exact_six_plan_catalog_and_original_sale_prices(self):
+    def test_two_credit_packs(self):
         paid = [plan for plan in plan_catalog() if not plan.is_free]
-        self.assertEqual(
-            [
-                (
-                    plan.included_hours,
-                    plan.original_price_toman,
-                    plan.price_toman,
-                    plan.validity_days,
-                )
-                for plan in paid
-            ],
-            [
-                (3, 160_000, 79_000, 30),
-                (6, 200_000, 99_000, 30),
-                (10, 220_000, 109_000, 30),
-                (20, 360_000, 179_000, 30),
-                (26, 460_000, 229_000, 30),
-                (30, 600_000, 299_000, 30),
-            ],
-        )
-        self.assertNotIn("paid_60h_30d", {plan.code for plan in paid})
-        self.assertNotIn("paid_50h_30d", {plan.code for plan in paid})
+        self.assertEqual([plan.code for plan in paid], [PACK_1000_CODE, PACK_10000_CODE])
+        self.assertEqual([plan.included_credits for plan in paid], [1_000, 10_000])
+        self.assertEqual([plan.included_seconds for plan in paid], [6_000, 60_000])
+        self.assertEqual(paid[0].name, "بستهٔ ۱٬۰۰۰ اعتباری")
 
-    def test_free_plan_uses_the_same_ceil_conversion_as_paid_plans(self):
-        free = next(plan for plan in plan_catalog() if plan.is_free)
-        self.assertEqual(free.included_seconds, 3600)
-        self.assertEqual(free.included_credits, 33_334)
-
-    def test_credit_amounts_are_derived_from_seconds_not_plan_prices(self):
+    def test_packs_are_not_sold_until_the_owner_sets_a_price(self):
         paid = [plan for plan in plan_catalog() if not plan.is_free]
-        self.assertEqual(
-            [plan.included_credits for plan in paid],
-            [100_000, 200_000, 333_334, 666_667, 866_667, 1_000_000],
-        )
-        self.assertEqual(paid[0].included_seconds, 3 * SECONDS_PER_HOUR)
+        self.assertTrue(all(plan.price_toman == 0 for plan in paid))
+        self.assertFalse(any(plan.purchase_available for plan in paid))
 
-    def test_original_and_sale_price_overrides_reach_the_catalogue(self):
+    def test_owner_prices_and_overrides_reach_the_catalogue(self):
         values = {attribute: default for _n, attribute, default in PLAN_ENV_FIELDS}
-        values["plan_3_hours"] = 6
-        values["plan_3_original_price_toman"] = 210_000
-        values["plan_3_price_toman"] = 99_000
-        plan = next(p for p in plan_catalog(values) if p.code == "paid_3h_30d")
+        values["plan_1000_price_toman"] = 50_000
+        values["plan_1000_original_price_toman"] = 70_000
+        values["plan_10000_price_toman"] = 400_000
+        values["plan_10000_credits"] = 12_000
+        small, large = [p for p in plan_catalog(values) if not p.is_free]
         self.assertEqual(
-            (plan.included_hours, plan.original_price_toman, plan.price_toman),
-            (6, 210_000, 99_000),
+            (small.price_toman, small.original_price_toman, small.purchase_available),
+            (50_000, 70_000, True),
         )
-        self.assertEqual(plan.included_credits, 6 * CREDITS_PER_HOUR)
+        self.assertEqual((large.included_credits, large.original_price_toman), (12_000, None))
 
-    def test_non_positive_override_falls_back_to_explicit_default(self):
-        plan = next(
-            p for p in plan_catalog({"plan_3_price_toman": 0}) if p.code == "paid_3h_30d"
-        )
-        self.assertEqual(plan.price_toman, 79_000)
+    def test_free_grant_is_six_hundred_credits(self):
+        free = next(plan for plan in plan_catalog() if plan.is_free)
+        self.assertEqual((free.included_credits, free.included_seconds), (600, 3600))
 
-    def test_wallet_price_label_uses_both_prices_when_discounted(self):
+    def test_env_names_are_credit_based(self):
+        names = {name for name, _attribute, _default in PLAN_ENV_FIELDS}
+        self.assertIn("PLAN_1000_PRICE_TOMAN", names)
+        self.assertIn("PLAN_10000_CREDITS", names)
+        self.assertIn("FREE_PLAN_CREDITS", names)
+        self.assertFalse(any(name.endswith("_HOURS") for name in names))
+
+    def test_plan_rows_prefer_credits_over_legacy_hours(self):
+        self.assertEqual(plan_row_seconds(1_000, 99), 6_000)
+        self.assertEqual(plan_row_seconds(None, 3), 10_800)
+        self.assertEqual(plan_row_seconds(0, 0.5), 1_800)
+
+    def test_checkout_price_label_uses_both_prices_when_discounted(self):
         self.assertEqual(
             format_plan_price(79_000, 160_000),
             "قیمت اصلی: ۱۶۰٬۰۰۰ تومان | قیمت نهایی: ۷۹٬۰۰۰ تومان",
         )
         self.assertEqual(format_plan_price(50_000, 50_000), "مبلغ: ۵۰٬۰۰۰ تومان")
+
+
+class MigrationBackfillTests(unittest.TestCase):
+    def test_existing_plans_get_credits_at_the_same_rate(self):
+        sql = (
+            Path(__file__).resolve().parents[1] / "migrations" / "v3" / "060_plan_credits.sql"
+        ).read_text(encoding="utf-8")
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("CREATE TABLE plans (code TEXT PRIMARY KEY, hours REAL NOT NULL)")
+            conn.executemany(
+                "INSERT INTO plans VALUES (?, ?)",
+                [("paid_3h_30d", 3), ("paid_30h_30d", 30), ("custom_half", 0.5)],
+            )
+            conn.executescript(sql)
+            rows = dict(conn.execute("SELECT code, credits FROM plans").fetchall())
+        finally:
+            conn.close()
+        self.assertEqual(
+            rows, {"paid_3h_30d": 1_800, "paid_30h_30d": 18_000, "custom_half": 300}
+        )
 
 
 if __name__ == "__main__":

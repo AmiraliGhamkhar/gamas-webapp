@@ -11,7 +11,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..billing import FREE_PLAN_HOURS, PAID_PLAN_SPECS
+from ..billing import FREE_PLAN_CREDITS, PAID_PLAN_SPECS
 from .primitives import TRUTHY
 
 logger = logging.getLogger("gamas.config")
@@ -19,7 +19,7 @@ logger = logging.getLogger("gamas.config")
 # Re-exported so ``gamas.config`` keeps exposing the names the historic module
 # imported for its own type/field work (``Path``, ``dataclass``, the plan
 # catalogue values). Nothing here reads the environment.
-USED_NAMES = (Path, dataclass, FREE_PLAN_HOURS, PAID_PLAN_SPECS, TRUTHY)
+USED_NAMES = (Path, dataclass, FREE_PLAN_CREDITS, PAID_PLAN_SPECS, TRUTHY)
 
 
 #: CR-3: the booklet is always produced in FULL (class-replacement) mode.
@@ -166,27 +166,28 @@ MIN_NOTE_INPUT_TOKENS = 4096
 MIN_NOTE_PROMPT_TOKENS = 4096
 
 #: Environment variable -> resolved Settings attribute -> canonical default.
-#: Plan amounts are derived from the one catalog in ``billing.PAID_PLAN_SPECS``;
-#: configuration parsing cannot drift to a second set of prices.
+#: Pack sizes are derived from the one catalog in ``billing.PAID_PLAN_SPECS``;
+#: configuration parsing cannot drift to a second set of amounts. Prices
+#: default to ``0`` (not configured → the pack is not sold).
 PLAN_ENV_FIELDS: tuple[tuple[str, str, int], ...] = (
-    (("FREE_PLAN_HOURS", "free_plan_hours", FREE_PLAN_HOURS),)
+    (("FREE_PLAN_CREDITS", "free_plan_credits", FREE_PLAN_CREDITS),)
     + tuple(
         field
         for spec in PAID_PLAN_SPECS
         for field in (
-            (f"PLAN_{spec.hours}_HOURS", f"{spec.key}_hours", spec.hours),
+            (f"{spec.env}_CREDITS", f"{spec.key}_credits", spec.credits),
             (
-                f"PLAN_{spec.hours}_ORIGINAL_PRICE_TOMAN",
+                f"{spec.env}_ORIGINAL_PRICE_TOMAN",
                 f"{spec.key}_original_price_toman",
                 spec.original_price_toman,
             ),
             (
-                f"PLAN_{spec.hours}_PRICE_TOMAN",
+                f"{spec.env}_PRICE_TOMAN",
                 f"{spec.key}_price_toman",
                 spec.price_toman,
             ),
             (
-                f"PLAN_{spec.hours}_VALIDITY_DAYS",
+                f"{spec.env}_VALIDITY_DAYS",
                 f"{spec.key}_validity_days",
                 spec.validity_days,
             ),

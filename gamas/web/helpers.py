@@ -12,6 +12,7 @@ from typing import Any
 
 from gamas import payment_gateway
 from gamas.config import Settings
+from gamas.credits import seconds_to_credits, seconds_to_credits_ceil
 
 _INT64_MIN = -(1 << 63)
 _INT64_MAX = (1 << 63) - 1
@@ -80,6 +81,7 @@ def job_payload(record: Any) -> dict[str, Any]:
         "created_at": record.created_at,
         "updated_at": record.updated_at,
         "finished_at": record.finished_at,
+        "reserved_credits": seconds_to_credits_ceil(int(record.reserved_seconds or 0)),
         "reserved_seconds": int(record.reserved_seconds or 0),
         "billing_status": record.billing_status,
     }
@@ -116,6 +118,11 @@ def sanitize_payment(row: dict[str, Any]) -> dict[str, Any]:
         "amount_toman": amount_toman,
         # Rial is always derived from the frozen Toman snapshot (1 Toman = 10 Rial).
         "amount_rial": amount_toman * 10,
+        "purchased_credits": (
+            seconds_to_credits(int(row["purchased_seconds"]))
+            if row.get("purchased_seconds") is not None
+            else None
+        ),
         "purchased_seconds": row.get("purchased_seconds"),
         "purchased_validity_days": row.get("purchased_validity_days"),
         "payment_channel": channel,

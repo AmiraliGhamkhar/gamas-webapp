@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Settings
+from ..credits import BOOKLET_GENERATION_CREDITS
 from ..db_core import InsufficientBalanceError, UserBannedError
 from ..job_service import (
     JOB_TYPE_MEDIA_TRANSCRIPTION,
@@ -113,6 +114,8 @@ class MediaTranscriptionService:
             "kinds": kinds,
             "document_max_pages": int(settings.document_max_pages),
             "document_max_chars": int(settings.document_max_chars),
+            "price_credits": BOOKLET_GENERATION_CREDITS,
+            # Deprecated ledger-second mirror (API_CONTRACT).
             "price_seconds": booklet_price_seconds(),
         }
 
