@@ -48,6 +48,13 @@ export interface ApiOptions {
   timeoutMs?: number;
   /** Explicit override; otherwise the managed CSRF token is attached. */
   csrf?: CsrfToken;
+  /**
+   * Let the request outlive the page (`fetch` keepalive) for a last save on
+   * `pagehide`/route change. Cookie auth and the CSRF header still apply; the
+   * browser caps keepalive bodies at about 64 KiB, so callers keep a local
+   * draft for anything larger.
+   */
+  keepalive?: boolean;
 }
 
 export const CSRF_HEADER = "X-CSRF-Token";
@@ -169,6 +176,7 @@ export class ApiClient {
         body,
         signal: deadline?.signal ?? options.signal,
         credentials: "include",
+        ...(options.keepalive ? { keepalive: true } : {}),
       });
     } catch (error) {
       if (options.signal?.aborted) throw error;

@@ -60,7 +60,9 @@ import type {
   RewardCatalogItem,
   SessionResponse,
   BookletEditorResponse,
+  BookletExportsResponse,
   EditorQuestion,
+  EditorTable,
   EditorSection,
   GenerateQuestionsRequest,
   QuestionFields,
@@ -82,14 +84,44 @@ const editorBase = (packId: number) => `/api/v1/booklets/${encodeURIComponent(St
 export const api = {
   getBookletEditor: (packId: number, signal?: AbortSignal) =>
     apiClient.json<BookletEditorResponse>(`${editorBase(packId)}/editor`, { signal, timeoutMs: 30000 }),
-  saveSection: (packId: number, section: Pick<EditorSection, "section_id" | "heading" | "body_md" | "version">) =>
+  saveSection: (
+    packId: number,
+    section: Pick<EditorSection, "section_id" | "heading" | "body_md" | "version"> & { tables?: EditorTable[] },
+    options: { keepalive?: boolean } = {},
+  ) =>
     apiClient.json<{ section: EditorSection }>(`${editorBase(packId)}/sections/${section.section_id}`, {
-      method: "PUT", body: { heading: section.heading, body_md: section.body_md, version: section.version }, timeoutMs: 30000,
+      method: "PUT",
+      body: {
+        heading: section.heading, body_md: section.body_md, version: section.version,
+        ...(section.tables ? { tables: section.tables } : {}),
+      },
+      ...(options.keepalive ? { keepalive: true } : { timeoutMs: 30000 }),
     }),
+  createSection: (packId: number, body: { heading: string; body_md?: string; after_section_id?: number | null }) =>
+    apiClient.json<{ section: EditorSection; sections: EditorSection[] }>(`${editorBase(packId)}/sections`, {
+      method: "POST",
+      body: { heading: body.heading, body_md: body.body_md ?? "", ...(body.after_section_id ? { after_section_id: body.after_section_id } : {}) },
+      timeoutMs: 30000,
+    }),
+  deleteSection: (packId: number, sectionId: number, version: number) =>
+    apiClient.json<{ deleted: boolean; section_id: number; detached_questions: number }>(
+      `${editorBase(packId)}/sections/${sectionId}?version=${encodeURIComponent(String(version))}`,
+      { method: "DELETE", timeoutMs: 30000 },
+    ),
+  reorderSections: (packId: number, sectionIds: number[]) =>
+    apiClient.json<{ sections: EditorSection[] }>(`${editorBase(packId)}/sections/reorder`, {
+      method: "POST", body: { section_ids: sectionIds }, timeoutMs: 30000,
+    }),
+  listExports: (packId: number, signal?: AbortSignal) =>
+    apiClient.json<BookletExportsResponse>(`${editorBase(packId)}/exports`, { signal, timeoutMs: 30000 }),
+  downloadExport: (packId: number, exportId: number, signal?: AbortSignal) =>
+    apiClient.download(`${editorBase(packId)}/exports/${exportId}/download`, signal),
   createQuestion: (packId: number, fields: QuestionFields) =>
     apiClient.json<{ question: EditorQuestion }>(`${editorBase(packId)}/questions`, { method: "POST", body: fields, timeoutMs: 30000 }),
-  saveQuestion: (packId: number, questionId: number, fields: QuestionFields & { version: number }) =>
-    apiClient.json<{ question: EditorQuestion }>(`${editorBase(packId)}/questions/${questionId}`, { method: "PUT", body: fields, timeoutMs: 30000 }),
+  saveQuestion: (packId: number, questionId: number, fields: QuestionFields & { version: number }, options: { keepalive?: boolean } = {}) =>
+    apiClient.json<{ question: EditorQuestion }>(`${editorBase(packId)}/questions/${questionId}`, {
+      method: "PUT", body: fields, ...(options.keepalive ? { keepalive: true } : { timeoutMs: 30000 }),
+    }),
   deleteQuestion: (packId: number, questionId: number) =>
     apiClient.json<{ deleted: boolean }>(`${editorBase(packId)}/questions/${questionId}`, { method: "DELETE", timeoutMs: 30000 }),
   reorderQuestions: (packId: number, questionIds: number[]) =>

@@ -7,7 +7,7 @@ import { api, ApiError, type BookletEditorResponse, type BookletJob } from "../s
 const editorData = (): BookletEditorResponse => ({
   pack: { pack_id: 9, title: "الگوریتم", status: "ready" },
   sections: [
-    { section_id: 3, position: 0, heading: "مقدمه", body_md: "متن بخش\n\n- نکته", version: 1, updated_at: "now" },
+    { section_id: 3, position: 0, heading: "مقدمه", body_md: "متن بخش\n\n- نکته", version: 1, updated_at: "now", tables: [] },
   ],
   questions: [
     {
@@ -54,7 +54,7 @@ it("renders RTL sections with preview and autosaves edits with the base version"
   fireEvent.change(heading, { target: { value: "مقدمهٔ تازه" } });
   expect(screen.getAllByText("تغییرات ذخیره نشده").length).toBeGreaterThan(0);
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 3000 });
-  expect(save.mock.calls[0][1]).toEqual({ section_id: 3, heading: "مقدمهٔ تازه", body_md: "متن بخش\n\n- نکته", version: 1 });
+  expect(save.mock.calls[0][1]).toEqual({ section_id: 3, heading: "مقدمهٔ تازه", body_md: "متن بخش\n\n- نکته", version: 1, tables: [] });
   await screen.findByText("ذخیره شد");
   fireEvent.click(screen.getByRole("button", { name: "پیش‌نمایش" }));
   expect(screen.getByText("نکته").closest("li")).toBeTruthy();

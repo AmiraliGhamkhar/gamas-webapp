@@ -17,3 +17,7 @@ export const SAVE_LABELS: Record<SaveState, string> = {
   error: "ذخیره انجام نشد",
 };
 
+
+export const CONFLICT_NOTICE =
+  "این بخش در جای دیگری (برگه یا دستگاه دیگر) تغییر کرده است. نسخهٔ شما نگه داشته شد؛ نسخهٔ تازه را بارگذاری کنید یا نسخهٔ خودتان را جایگزین کنید.";
+export const RESTORED_NOTICE = "تغییرات ذخیره‌نشدهٔ قبلی شما بازیابی شد و در حال ذخیره است.";
