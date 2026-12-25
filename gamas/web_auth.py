@@ -43,8 +43,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from . import db_web_auth as repo
 from . import web_rbac
 from .db import Database
+from .persistence.session import transaction
 from .otp_delivery import (
     DevOutboxSender as DevOutboxSender,
     OtpSender,
@@ -258,17 +260,13 @@ async def create_session(
         created_at=_utc_now(),
         expires_at=_utc_after(SESSION_TTL_DAYS * 86_400),
     )
-    await db._write(
-        "INSERT INTO web_sessions(token_hash, csrf_hash, user_id, created_at,"
-        " last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (
-            token_digest(token),
-            session.csrf_hash,
-            session.user_id,
-            session.created_at,
-            session.created_at,
-            session.expires_at,
-        ),
+    await repo.web_session_insert(
+        db,
+        token_hash=token_digest(token),
+        csrf_hash=session.csrf_hash,
+        user_id=session.user_id,
+        created_at=session.created_at,
+        expires_at=session.expires_at,
     )
     return token, csrf, session
 
@@ -277,14 +275,7 @@ async def load_session(db: Database, raw_token: str) -> Session | None:
     """The live session behind a cookie secret, or ``None`` (never raises)."""
     if not raw_token:
         return None
-    rows = await db.db.execute_fetchall(
-        "SELECT s.user_id, s.csrf_hash, s.created_at, s.last_seen_at, s.expires_at,"
-        " s.revoked_at, u.banned"
-        " FROM web_sessions s JOIN users u ON u.telegram_id = s.user_id"
-        " WHERE s.token_hash = ?",
-        (token_digest(raw_token),),
-    )
-    row = next(iter(rows), None)
+    row = await repo.web_session_lookup(db, token_digest(raw_token))
     if row is None:
         return None
     if row["revoked_at"] or row["banned"]:
@@ -295,10 +286,7 @@ async def load_session(db: Database, raw_token: str) -> Session | None:
         return None
     touched = _parse_time(row["last_seen_at"])
     if touched is None or (now - touched).total_seconds() > SESSION_TOUCH_SECONDS:
-        await db._write(
-            "UPDATE web_sessions SET last_seen_at = ? WHERE token_hash = ?",
-            (_utc_now(), token_digest(raw_token)),
-        )
+        await repo.web_session_touch(db, token_digest(raw_token), _utc_now())
     return Session(
         user_id=int(row["user_id"]),
         csrf_hash=str(row["csrf_hash"]),
@@ -308,19 +296,13 @@ async def load_session(db: Database, raw_token: str) -> Session | None:
 
 
 async def revoke_session(db: Database, raw_token: str) -> None:
-    await db._write(
-        "UPDATE web_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
-        (_utc_now(), token_digest(raw_token)),
-    )
+    await repo.web_session_revoke(db, token_digest(raw_token), _utc_now())
 
 
 async def rotate_session_csrf(db: Database, raw_token: str) -> str:
     """Mint a new CSRF token and bind its digest to the active session row."""
     csrf = new_token()
-    await db._write(
-        "UPDATE web_sessions SET csrf_hash = ? WHERE token_hash = ? AND revoked_at IS NULL",
-        (token_digest(csrf), token_digest(raw_token)),
-    )
+    await repo.web_session_set_csrf(db, token_digest(raw_token), token_digest(csrf))
     return csrf
 
 
@@ -329,15 +311,10 @@ async def revoke_user_sessions(
 ) -> None:
     """Revoke every session of an account (optionally keeping one)."""
     if keep_token is None:
-        await db._write(
-            "UPDATE web_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
-            (_utc_now(), int(user_id)),
-        )
+        await repo.web_sessions_revoke_all(db, int(user_id), _utc_now())
         return
-    await db._write(
-        "UPDATE web_sessions SET revoked_at = ? WHERE user_id = ?"
-        " AND token_hash != ? AND revoked_at IS NULL",
-        (_utc_now(), int(user_id), token_digest(keep_token)),
+    await repo.web_sessions_revoke_others(
+        db, int(user_id), token_digest(keep_token), _utc_now()
     )
 
 
@@ -369,13 +346,7 @@ async def web_user_payload(
     role combined with ``ADMIN_IDS`` — so every consumer (session restore,
     payment flows, the admin dispatcher) sees the same authorization facts.
     """
-    rows = await db.db.execute_fetchall(
-        "SELECT w.email, w.email_verified_at, u.first_name"
-        " FROM web_accounts w JOIN users u ON u.telegram_id = w.user_id"
-        " WHERE w.user_id = ?",
-        (int(user_id),),
-    )
-    row = next(iter(rows), None)
+    row = await repo.web_account_profile(db, int(user_id))
     if row is None:
         return None
     role = await web_rbac.effective_role(db, int(user_id), admin_ids=admin_ids)
@@ -410,36 +381,17 @@ async def create_web_account(
     password_hash = hash_password(password_norm)
     now = _utc_now()
 
-    async with db._transaction():
-        existing = await db.db.execute_fetchall(
-            "SELECT 1 FROM web_accounts WHERE email = ?", (email_norm,)
-        )
-        if existing:
+    async with transaction(db) as tx:
+        if await repo.web_account_email_exists(tx, email_norm):
             raise AuthError("email_taken", 409)
-        rows = await db.db.execute_fetchall(
-            "SELECT MIN(telegram_id) AS smallest FROM users"
-        )
-        smallest = next(iter(rows), None)
-        low = int(smallest["smallest"]) if smallest and smallest["smallest"] is not None else 0
-        legacy_id = min(0, low) - 1
-        await db.db.execute(
-            "INSERT INTO users(telegram_id, joined_at, last_seen_at, first_name)"
-            " VALUES (?, ?, ?, ?)",
-            (legacy_id, now, now, name),
-        )
-        await db.db.execute(
-            "INSERT INTO internal_users(legacy_user_id, created_at) VALUES (?, ?)",
-            (legacy_id, now),
-        )
-        await db.db.execute(
-            "INSERT INTO user_identities(user_id, provider, subject, created_at)"
-            " SELECT id, 'web', ?, ? FROM internal_users WHERE legacy_user_id = ?",
-            (email_norm, now, legacy_id),
-        )
-        await db.db.execute(
-            "INSERT INTO web_accounts(user_id, email, password_hash,"
-            " failed_attempts, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
-            (legacy_id, email_norm, password_hash, now, now),
+        legacy_id = await repo.web_account_next_legacy_id(tx)
+        await repo.web_account_insert(
+            tx,
+            legacy_id=legacy_id,
+            email=email_norm,
+            password_hash=password_hash,
+            display_name=name,
+            now=now,
         )
         user = _user_payload(legacy_id, email_norm, name, False, False)
 
@@ -492,11 +444,7 @@ async def password_hash_to_check(db: Database, email: Any) -> str | None:
         email_norm = normalize_email(email)
     except AuthError:
         email_norm = ""
-    rows = await db.db.execute_fetchall(
-        "SELECT password_hash, locked_until FROM web_accounts WHERE email = ?",
-        (email_norm,),
-    )
-    row = next(iter(rows), None)
+    row = await repo.web_account_password_and_lock(db, email_norm)
     if row is None:
         return _dummy_code_hash()
     locked_until = _parse_time(row["locked_until"])
@@ -541,14 +489,7 @@ async def authenticate_password(
     except AuthError:
         email_norm = ""
     password_norm = str(password if password is not None else "")
-    rows = await db.db.execute_fetchall(
-        "SELECT w.user_id, w.password_hash, w.failed_attempts, w.locked_until,"
-        " w.email_verified_at, u.first_name, u.banned"
-        " FROM web_accounts w JOIN users u ON u.telegram_id = w.user_id"
-        " WHERE w.email = ?",
-        (email_norm,),
-    )
-    row = next(iter(rows), None)
+    row = await repo.web_account_login_row(db, email_norm)
     if row is None:
         # Equalize the unknown-email timing path with one scrypt verification
         # against a cached dummy digest (avoids double-hashing per probe).
@@ -561,12 +502,8 @@ async def authenticate_password(
         raise AuthError("locked", 429)
 
     if not matches(password_norm, str(row["password_hash"])):
-        async with db._transaction():
-            cur_rows = await db.db.execute_fetchall(
-                "SELECT failed_attempts, locked_until FROM web_accounts WHERE user_id = ?",
-                (int(row["user_id"]),),
-            )
-            cur = next(iter(cur_rows), None)
+        async with transaction(db) as tx:
+            cur = await repo.web_account_lock_state(tx, int(row["user_id"]))
             prev_lock = _parse_time(cur["locked_until"]) if cur else None
             # After a lockout expires, start a fresh attempt window instead of
             # locking again on the very first mistyped password forever.
@@ -577,21 +514,15 @@ async def authenticate_password(
             )
             attempts = base + 1
             lock = _utc_after(LOGIN_LOCK_SECONDS) if attempts >= MAX_FAILED_LOGINS else None
-            await db.db.execute(
-                "UPDATE web_accounts SET failed_attempts = ?, locked_until = ?, updated_at = ?"
-                " WHERE user_id = ?",
-                (attempts, lock, _utc_now(), int(row["user_id"])),
+            await repo.web_account_record_failure(
+                tx, int(row["user_id"]), attempts=attempts, locked_until=lock, now=_utc_now()
             )
         raise AuthError("invalid_credentials", 401)
 
     if row["banned"]:
         raise AuthError("user_banned", 403)
 
-    await db._write(
-        "UPDATE web_accounts SET failed_attempts = 0, locked_until = NULL, updated_at = ?"
-        " WHERE user_id = ?",
-        (_utc_now(), int(row["user_id"])),
-    )
+    await repo.web_account_clear_failures(db, int(row["user_id"]), _utc_now())
     return _user_payload(
         int(row["user_id"]),
         email_norm,
@@ -603,29 +534,21 @@ async def authenticate_password(
 
 async def update_password(db: Database, user_id: int, new_password: Any) -> None:
     password_norm = validate_password(new_password)
-    await db._write(
-        "UPDATE web_accounts SET password_hash = ?, updated_at = ? WHERE user_id = ?",
-        (hash_password(password_norm), _utc_now(), int(user_id)),
+    await repo.web_account_set_password(
+        db, int(user_id), hash_password(password_norm), _utc_now()
     )
 
 
 async def verify_user_password(db: Database, user_id: int, password: Any) -> bool:
     """Check a password against one account's stored digest (no side effects)."""
-    rows = await db.db.execute_fetchall(
-        "SELECT password_hash FROM web_accounts WHERE user_id = ?", (int(user_id),)
-    )
-    row = next(iter(rows), None)
+    row = await repo.web_account_password_hash(db, int(user_id))
     if row is None:
         return False
     return verify_password(str(password if password is not None else ""), str(row["password_hash"]))
 
 
 async def mark_email_verified(db: Database, user_id: int) -> None:
-    await db._write(
-        "UPDATE web_accounts SET email_verified_at = ?, updated_at = ?"
-        " WHERE user_id = ? AND email_verified_at IS NULL",
-        (_utc_now(), _utc_now(), int(user_id)),
-    )
+    await repo.web_account_mark_verified(db, int(user_id), _utc_now())
 
 
 # ----------------------------------------------------------------------- OTP
@@ -657,50 +580,35 @@ async def prepare_otp(
     window_start = (now_dt - timedelta(seconds=OTP_ISSUE_WINDOW_SECONDS)).isoformat()
     expires = (now_dt + timedelta(seconds=OTP_TTL_SECONDS)).isoformat()
 
-    async with db._transaction():
+    async with transaction(db) as tx:
         if cooldown:
-            rows = await db.db.execute_fetchall(
-                "SELECT created_at FROM web_otp_codes WHERE purpose = ? AND identifier = ?"
-                " AND consumed_at IS NULL ORDER BY otp_id DESC LIMIT 1",
-                (purpose, identifier_norm),
-            )
-            latest = next(iter(rows), None)
+            latest = await repo.web_otp_latest_open_created(tx, purpose, identifier_norm)
             created = _parse_time(latest["created_at"]) if latest else None
             if created is not None and (
                 now_dt - created
             ).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
                 return None
 
-        rows = await db.db.execute_fetchall(
-            "SELECT COUNT(*) AS recent FROM web_otp_codes WHERE purpose = ?"
-            " AND identifier = ? AND created_at >= ?",
-            (purpose, identifier_norm, window_start),
-        )
-        recent = next(iter(rows), None)
+        recent = await repo.web_otp_recent_count(tx, purpose, identifier_norm, window_start)
         if recent is not None and int(recent["recent"] or 0) >= OTP_MAX_ISSUES_PER_HOUR:
             logger.warning("otp issue budget exhausted (purpose=%s)", purpose)
             return None
 
-        await db.db.execute(
-            "UPDATE web_otp_codes SET consumed_at = ? WHERE purpose = ?"
-            " AND identifier = ? AND consumed_at IS NULL",
-            (now, purpose, identifier_norm),
+        await repo.web_otp_consume_open(tx, purpose, identifier_norm, now)
+        otp_id = await repo.web_otp_insert(
+            tx,
+            purpose=purpose,
+            identifier=identifier_norm,
+            code_hash=code_hash,
+            created_at=now,
+            expires_at=expires,
         )
-        cur = await db.db.execute(
-            "INSERT INTO web_otp_codes(purpose, identifier, code_hash, created_at,"
-            " expires_at) VALUES (?, ?, ?, ?, ?)",
-            (purpose, identifier_norm, code_hash, now, expires),
-        )
-        otp_id = int(cur.lastrowid or 0)
     return otp_id, code
 
 
 async def cancel_undelivered_otp(db: Database, otp_id: int) -> None:
     """Invalidate an OTP whose outbound delivery failed so it does not trigger cooldown."""
-    await db._write(
-        "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ? AND consumed_at IS NULL",
-        (_utc_now(), int(otp_id)),
-    )
+    await repo.web_otp_cancel(db, int(otp_id), _utc_now())
 
 
 def deliver_otp_sync(
@@ -771,13 +679,7 @@ async def verify_otp(
     """
     identifier_norm = str(identifier or "").strip().lower()
     submitted = str(code or "").strip()
-    rows = await db.db.execute_fetchall(
-        "SELECT otp_id, code_hash, expires_at, attempts FROM web_otp_codes"
-        " WHERE purpose = ? AND identifier = ? AND consumed_at IS NULL"
-        " ORDER BY otp_id DESC LIMIT 1",
-        (purpose, identifier_norm),
-    )
-    row = next(iter(rows), None)
+    row = await repo.web_otp_latest_open(db, purpose, identifier_norm)
     if row is None:
         _verify_secret(submitted or "x", _dummy_code_hash())
         return False
@@ -785,35 +687,18 @@ async def verify_otp(
     expires = _parse_time(row["expires_at"])
     if expires is None or expires <= now:
         # Expired codes can never verify again; burn the row outright.
-        await db._write(
-            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?"
-            " AND consumed_at IS NULL",
-            (_utc_now(), int(row["otp_id"])),
-        )
+        await repo.web_otp_burn(db, int(row["otp_id"]), _utc_now())
         return False
     attempts = int(row["attempts"] or 0)
     if attempts >= OTP_MAX_ATTEMPTS:
-        await db._write(
-            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?"
-            " AND consumed_at IS NULL",
-            (_utc_now(), int(row["otp_id"])),
-        )
+        await repo.web_otp_burn(db, int(row["otp_id"]), _utc_now())
         return False
     if not _verify_secret(submitted, str(row["code_hash"])):
         # Atomic increment: concurrent guesses can never race past the cap.
-        await db._write(
-            "UPDATE web_otp_codes SET attempts = attempts + 1 WHERE otp_id = ?"
-            " AND consumed_at IS NULL AND attempts < ?",
-            (int(row["otp_id"]), OTP_MAX_ATTEMPTS),
-        )
+        await repo.web_otp_count_attempt(db, int(row["otp_id"]), OTP_MAX_ATTEMPTS)
         return False
-    async with db._transaction():
-        cur = await db.db.execute(
-            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?"
-            " AND consumed_at IS NULL",
-            (_utc_now(), int(row["otp_id"])),
-        )
-        claimed = cur.rowcount == 1
+    async with transaction(db) as tx:
+        claimed = await repo.web_otp_claim(tx, int(row["otp_id"]), _utc_now())
     return claimed
 
 
@@ -822,22 +707,15 @@ async def issue_reset_grant(db: Database, *, email: str) -> str:
     identifier_norm = str(email or "").strip().lower()
     token = new_token()
     now = _utc_now()
-    async with db._transaction():
-        await db.db.execute(
-            "UPDATE web_otp_codes SET consumed_at = ? WHERE purpose = ?"
-            " AND identifier = ? AND consumed_at IS NULL",
-            (now, PURPOSE_RESET_GRANT, identifier_norm),
-        )
-        await db.db.execute(
-            "INSERT INTO web_otp_codes(purpose, identifier, code_hash, created_at,"
-            " expires_at) VALUES (?, ?, ?, ?, ?)",
-            (
-                PURPOSE_RESET_GRANT,
-                identifier_norm,
-                token_digest(token),
-                now,
-                _utc_after(RESET_GRANT_TTL_SECONDS),
-            ),
+    async with transaction(db) as tx:
+        await repo.web_otp_consume_open(tx, PURPOSE_RESET_GRANT, identifier_norm, now)
+        await repo.web_otp_insert(
+            tx,
+            purpose=PURPOSE_RESET_GRANT,
+            identifier=identifier_norm,
+            code_hash=token_digest(token),
+            created_at=now,
+            expires_at=_utc_after(RESET_GRANT_TTL_SECONDS),
         )
     return token
 
@@ -851,32 +729,17 @@ async def consume_reset_grant(db: Database, token: Any) -> str | None:
     raw = str(token or "").strip()
     if not raw:
         return None
-    rows = await db.db.execute_fetchall(
-        "SELECT otp_id, identifier, expires_at FROM web_otp_codes"
-        " WHERE purpose = ? AND code_hash = ? AND consumed_at IS NULL"
-        " ORDER BY otp_id DESC LIMIT 1",
-        (PURPOSE_RESET_GRANT, token_digest(raw)),
-    )
-    row = next(iter(rows), None)
+    row = await repo.web_otp_open_by_hash(db, PURPOSE_RESET_GRANT, token_digest(raw))
     if row is None:
         return None
     expires = _parse_time(row["expires_at"])
     if expires is None or expires <= datetime.now(timezone.utc):
         return None
-    async with db._transaction():
-        cur = await db.db.execute(
-            "UPDATE web_otp_codes SET consumed_at = ? WHERE otp_id = ?"
-            " AND consumed_at IS NULL",
-            (_utc_now(), int(row["otp_id"])),
-        )
-        claimed = cur.rowcount == 1
+    async with transaction(db) as tx:
+        claimed = await repo.web_otp_claim(tx, int(row["otp_id"]), _utc_now())
     return str(row["identifier"]) if claimed else None
 
 
 async def user_id_for_email(db: Database, email: str) -> int | None:
-    rows = await db.db.execute_fetchall(
-        "SELECT user_id FROM web_accounts WHERE email = ?",
-        (str(email or "").strip().lower(),),
-    )
-    row = next(iter(rows), None)
+    row = await repo.web_account_user_id(db, str(email or "").strip().lower())
     return int(row["user_id"]) if row is not None else None

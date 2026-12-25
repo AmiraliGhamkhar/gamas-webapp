@@ -15,7 +15,7 @@ editing callers. Behaviour today is unchanged: SQLite WAL, one serialized
 | Connection & transactions (main DB) | `gamas/db_core.py` (`DatabaseCore`) | Writer + query-only WAL connections (`busy_timeout=5000`, `aiosqlite.Row` factory, `foreign_keys=ON`), migrations, permission hardening, and the single serialized writer `_transaction()` (asyncio lock → `BEGIN IMMEDIATE` with bounded lock retry → balance-cache flush → commit; rollback on any exception). |
 | Session API (main DB) | `gamas/persistence/session.py` | The sanctioned way for code outside repositories to touch the main DB: `read_rows`/`read_one` (query-only connection), `primary_rows`/`primary_one` (writer connection, read-your-writes) and **`transaction(db)`**, the one write path, yielding a `WriteSession` (`execute` → `ExecResult(rowcount, lastrowid)`, `rows`, `one`). Pure delegation to `DatabaseCore`; no new connection or lock. |
 | Side stores | `gamas/persistence/sync.py` | Blocking per-call connections (`open_sync_connection`, autocommit) and `write_transaction()` (`BEGIN IMMEDIATE`/commit/rollback) for the separate SQLite files: LLM quota ledger (`gamas/llm_quota.py`) and shared rate-limit windows (`gamas/web/limiters.py`). |
-| Repositories | `gamas/db_*.py`, `gamas/asr/db.py`, facade `gamas/db.py` | Domain SQL. `Database` is the compatibility facade whose surface and SQL text are frozen by `tests/test_phase5_facade_surface.py`. |
+| Repositories | `gamas/db_*.py`, `gamas/asr/db.py`, facade `gamas/db.py` | Domain SQL. `Database` is the compatibility facade whose surface and SQL text are frozen by `tests/test_phase5_facade_surface.py`. Module-level repositories built on the session API: `db_web_auth.py` (web sessions, accounts, OTP/reset grants, roles), `db_admin_views.py` (admin console counts/pages, explore moderation, daily job report), `db_explore_seed.py` (explore bank seeding). |
 | WSGI bridge | `gamas/db_broker.py` | Runs facade coroutines for WSGI threads on one dedicated loop. Unchanged. |
 
 ### Rules (enforced by `tests/test_db_layer_boundary.py`)
@@ -25,8 +25,9 @@ editing callers. Behaviour today is unchanged: SQLite WAL, one serialized
    that operate on SQLite files (backup API, read-only URIs, legacy import,
    benchmark instrumentation) are an explicit allowlist.
 2. No raw connection access outside the layer (`x.db.execute*`, `x.read_db`,
-   `x._transaction()`, importing `_rows`). Modules not yet moved are listed in
-   a shrink-only ratchet (`RAW_ACCESS_PENDING`); a stale entry fails the test.
+   `x._transaction()`, `x._write(_many)()`, importing `_rows`). The
+   shrink-only ratchet (`RAW_ACCESS_PENDING`) is empty since PR 2 and a test
+   keeps it empty.
 3. Writes that must be atomic (receipt/card approval + credit + audit, holds,
    refunds, referral rewards) run in **one** `_transaction()`/`transaction()`
    block; raising inside it rolls back every statement.
@@ -50,11 +51,11 @@ Raw SQL on the shared connections outside repositories (statement sites):
 
 | File | Sites | Domain | Resolution |
 | --- | --- | --- | --- |
-| `gamas/web_auth.py` | ~43 | web sessions, accounts, OTP, reset grants | PR 2: `db_web_auth.py` repository |
-| `gamas/web_admin.py` | ~17 | admin lists/counts (read-only connection), blog stats, role audit | PR 2: `db_admin_views.py` repository |
-| `gamas/web_rbac.py` | 5 | stored role reads, role change + audit (one txn) | PR 2: repository |
-| `gamas/explore_seed.py` | 9 | explore bank seeding (one txn, dry-run rollback) | PR 2: repository |
-| `gamas/jobs_report.py` | 1 | daily submissions report | PR 2: repository |
+| `gamas/web_auth.py` | ~43 | web sessions, accounts, OTP, reset grants | PR 2: `db_web_auth.py` |
+| `gamas/web_admin.py` | ~17 | admin lists/counts (read-only connection), blog stats, explore moderation + audit | PR 2: `db_admin_views.py` |
+| `gamas/web_rbac.py` | 5 | stored role reads, role change + audit (one txn) | PR 2: `db_web_auth.py` |
+| `gamas/explore_seed.py` | 9 | explore bank seeding (one txn, dry-run rollback) | PR 2: `db_explore_seed.py` |
+| `gamas/jobs_report.py` | 1 | daily submissions report | PR 2: `db_admin_views.py` |
 | `gamas/asr/db.py` | 31 | media uploads/attempts/audio/provider health | already a repository (`AsrRepository`); stays |
 
 Everything else (`gamas/maintenance.py`, routes, services) already uses facade
@@ -68,10 +69,21 @@ methods.
    `persistence.errors`. Add the boundary guard with the raw-access ratchet.
    No SQL text changes; no facade changes.
 2. **PR 2 — repositories.** Move the SQL from the ratchet modules into
-   repository modules (same statements, same transaction boundaries, built on
-   `persistence.session`) and empty the ratchet. New repository functions are
-   added to the frozen SQL digest table deliberately. Add tests proving card
-   approval + credit + audit commit together and roll back together.
+   repository modules (same statements, same connection choice, same
+   transaction boundaries, built on `persistence.session`) and empty the
+   ratchet. The 54 new repository functions were *added* to the frozen SQL
+   digest table; no existing digest changed. Two triple-quoted explore-seed
+   statements lost only leading indentation. Policy (lockout, cooldown,
+   timing equalization, escalation guards) stays in the callers.
+   `tests/test_db_layer_atomicity.py` injects failures (TEMP triggers aborting
+   the audit or ledger insert, a failing referral step) into card and manual
+   receipt approval and role changes, and proves status, ledger credit, cached
+   balance and audit roll back together, then succeed exactly once.
+
+   Inside a caller-owned transaction, explore seeding's reads now use the
+   plain writer read (`WriteSession.rows`) instead of the lock-retrying
+   `_rows`; the transaction already holds the write lock, so lock contention
+   on those reads cannot occur.
 3. **PR 3 — dialect conformance.** A conformance suite that every `Dialect`
    implementation must pass, run against SQLite (placeholders, upsert,
    `RETURNING`, `now_utc`, JSON extraction, write-lock semantics).
