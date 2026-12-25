@@ -7,6 +7,14 @@ import { EmptyState, ErrorState, ListSkeleton } from "../../ui/states";
 
 type StatusFilter = "" | "queued" | "running" | "retry_wait" | "completed" | "failed" | "cancelled";
 
+/** Persian labels for durable job types; unknown types show their raw name. */
+const JOB_TYPE_LABEL: Record<string, string> = {
+  text_booklet: "جزوه از متن",
+  media_transcription: "جزوه از صوت/ویدیو",
+  document_ingestion: "جزوه از سند/ارائه",
+  question_generation: "ساخت سؤال",
+  booklet_export: "خروجی جزوه",
+};
 const STATUS_TONE: Record<string, "neutral" | "brand" | "ok" | "bad"> = {
   queued: "neutral",
   running: "brand",
@@ -83,8 +91,8 @@ export function AdminJobsPage() {
                 {data.jobs.map((job) => (
                   <tr key={job.job_id} className="border-b border-line/60 last:border-0">
                     <td className="px-3 py-2.5">
-                      <span className="block truncate font-medium text-text" dir="ltr">
-                        {job.job_type}
+                      <span className="block truncate font-medium text-text">
+                        {JOB_TYPE_LABEL[job.job_type] ?? job.job_type}
                       </span>
                       <span className="block truncate text-[10px] text-faint" dir="ltr">
                         {job.stage}

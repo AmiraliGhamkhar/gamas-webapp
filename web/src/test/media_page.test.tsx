@@ -232,3 +232,46 @@ it.each([
   page("/app/media?job=job-media");
   await screen.findByText(label);
 });
+
+it("restores an active document_ingestion job too", async () => {
+  vi.mocked(api.listJobs).mockResolvedValue({
+    jobs: [{ ...job, job_type: "document_ingestion" }], limit: 25, offset: 0,
+  });
+  page();
+  await screen.findByText("در صف پردازش");
+  expect(screen.queryByLabelText(/فایل درس/)).toBeNull();
+});
+
+it("warns about image-only pages that no text was read from", async () => {
+  vi.mocked(api.getJob).mockResolvedValue({ job: {
+    ...job, job_type: "document_ingestion", status: "completed", stage: "completed",
+    result_reference: {
+      pack_id: 9,
+      skipped_image_pages: {
+        unit: "page", count: 3, pages: [2, 5, 9],
+        message: "۳ صفحه فقط تصویر بود و متنی از آن خوانده نشد",
+      },
+      source_warnings: [
+        { code: "skipped_image_pages", message: "۳ صفحه فقط تصویر بود و متنی از آن خوانده نشد" },
+        { code: "legacy_media_omitted", message: "صدای ارائهٔ قدیمی خوانده نشد" },
+      ],
+    },
+  } });
+  vi.spyOn(api.media, "transcript").mockResolvedValue({ text: "متن سند" });
+  vi.spyOn(api, "getPack").mockResolvedValue({ pack: { pack_id: 9, user_id: 1, title: "درس", source_type: "document", status: "ready", created_at: job.created_at, updated_at: job.updated_at }, question_count: 0, assets: [] });
+  page("/app/media?job=job-media");
+  const note = await screen.findByRole("note");
+  expect(note.textContent).toContain("۳ صفحه فقط تصویر بود و متنی از آن خوانده نشد");
+  expect(note.textContent).toContain("۲، ۵، ۹");
+  expect(note.textContent).toContain("صدای ارائهٔ قدیمی خوانده نشد");
+  // The image-only notice is shown once, not repeated from source_warnings.
+  expect(note.textContent?.match(/فقط تصویر بود/g)).toHaveLength(1);
+});
+
+it("explains a legacy ppt with embedded sound", async () => {
+  vi.mocked(api.media.commit).mockRejectedValueOnce(new ApiError("http", 400, "legacy_presentation_audio"));
+  page();
+  await choose("lecture.mp3");
+  fireEvent.click(start());
+  await screen.findByText(/قالب pptx ذخیره/);
+});

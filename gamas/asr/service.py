@@ -15,6 +15,7 @@ from ..config import Settings
 from ..credits import BOOKLET_GENERATION_CREDITS
 from ..db_core import InsufficientBalanceError, UserBannedError
 from ..job_service import (
+    JOB_TYPE_DOCUMENT_INGESTION,
     JOB_TYPE_MEDIA_TRANSCRIPTION,
     JobSubmissionService,
     booklet_price_seconds,
@@ -29,6 +30,7 @@ from ..upload_kinds import (
     UploadRejected,
     classify_extension,
     extensions_by_kind,
+    legacy_presentation_has_audio,
     presentation_has_media,
     sniff_upload,
 )
@@ -41,6 +43,10 @@ from .storage import MediaStorage
 #: extension -> upload kind (audio, video, document, presentation).
 ALLOWED_EXTENSIONS: dict[str, str] = {suffix: kind for suffix, (kind, _fmt) in EXTENSIONS.items()}
 LANGUAGES = ("fa", "en")
+LEGACY_PRESENTATION_AUDIO_MESSAGE = (
+    "این ارائهٔ قدیمی (ppt) صدا یا گفتار جاسازی‌شده دارد که از قالب ppt به متن تبدیل نمی‌شود؛ "
+    "ارائه را در PowerPoint با قالب pptx ذخیره و دوباره بارگذاری کنید."
+)
 
 
 def _rejected(code: str, safe_message: str) -> MediaStorageError:
@@ -263,6 +269,14 @@ class MediaTranscriptionService:
             raise _rejected(exc.code, exc.message) from exc
         except OSError as exc:
             raise _rejected("unreadable_document", "فایل خوانده نشد.") from exc
+        if fmt == "ppt" and await run_file_io(
+            legacy_presentation_has_audio, path,
+            max_bytes=self.max_file_size(KIND_PRESENTATION),
+        ):
+            # Its narration needs speech recognition, but the legacy converter
+            # drops embedded sound: refuse now rather than fail (or silently
+            # lose the narration) in the worker.
+            raise _rejected("legacy_presentation_audio", LEGACY_PRESENTATION_AUDIO_MESSAGE)
         return None
 
     async def _inspect_media(self, path: Path, kind: str) -> float | None:
@@ -316,9 +330,17 @@ class MediaTranscriptionService:
         service = JobSubmissionService.from_settings(
             self._db, self._settings, text_storage_dir=self._settings.db_path.parent / "job_inputs"
         )
+        # Recordings are transcribed; documents and decks are read in the worker
+        # under their own job type (``media_transcription`` rows admitted before
+        # it existed keep working, see gamas.asr.jobs).
+        job_type = (
+            JOB_TYPE_MEDIA_TRANSCRIPTION
+            if record["media_type"] in MEDIA_KINDS
+            else JOB_TYPE_DOCUMENT_INGESTION
+        )
         result = await service.submit_job(
             user_id=user_id,
-            job_type=JOB_TYPE_MEDIA_TRANSCRIPTION,
+            job_type=job_type,
             payload={
                 "upload_id": upload_id,
                 "title": title,
@@ -331,7 +353,7 @@ class MediaTranscriptionService:
             source="web",
             idempotency_key=f"media:{upload_id}",
             create_submission=True,
-            submission_kind=JOB_TYPE_MEDIA_TRANSCRIPTION,
+            submission_kind=job_type,
             create_study_pack=True,
             study_pack_source_type=(
                 "media" if record["media_type"] in MEDIA_KINDS else str(record["media_type"])

@@ -58,13 +58,17 @@ tables are marked):
   counted under the library's other/legacy content rather than offered as a
   current workflow.
 
-## Queue, transcripts and media (migrations 048, 053–056)
+## Queue, transcripts and media (migrations 048, 053–056, 063)
 
 - `jobs` (048) admits only `text_booklet`. `053` installed the guard triggers
   `trg_jobs_supported_type_insert`/`_update`; `054` widened them to include
   `media_transcription`; `055` narrowed them to `text_booklet`; `056` admits
   both `text_booklet` and `media_transcription` again; `059` adds
-  `question_generation` and `booklet_export`. Existing rows are kept;
+  `question_generation` and `booklet_export`; `063` adds
+  `document_ingestion` (uploaded documents and decks; recordings stay
+  `media_transcription`). `063` rewrites no row: document jobs admitted as
+  `media_transcription` before it keep that type and run on the same
+  processor. Existing rows are kept;
   the worker cancels still-queued unsupported jobs and releases their
   reservations.
 - `booklet_sections` (059) is the owner's editable copy of a pack's booklet

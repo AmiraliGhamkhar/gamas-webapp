@@ -853,7 +853,23 @@ export interface BookletJob {
     question_ids?: number[]; requested?: number; generated?: number;
     /** Question-generation counters; also present on a failed `question_generation` job. */
     quality?: QuestionQuality;
+    /** Pages/slides with no text layer that ingestion could not read (no OCR). */
+    skipped_image_pages?: SkippedImagePages;
+    /** Short Persian notices about source content the booklet does not include. */
+    source_warnings?: SourceWarning[];
   } | null;
+}
+/** Image-only pages or slides of an uploaded document/deck (count is exact, pages bounded). */
+export interface SkippedImagePages {
+  unit: "page" | "slide";
+  count: number;
+  pages: number[];
+  /** e.g. «۳ صفحه فقط تصویر بود و متنی از آن خوانده نشد». */
+  message: string;
+}
+export interface SourceWarning {
+  code: string;
+  message: string;
 }
 /** Accepted/rejected model items of one question-generation job (counts only). */
 export interface QuestionQuality {

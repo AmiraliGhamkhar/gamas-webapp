@@ -236,12 +236,54 @@ def sniff_upload(
     raise UploadRejected("unsupported_media_type", "این نوع فایل پشتیبانی نمی‌شود.")
 
 
+#: Legacy PowerPoint binary records (MS-PPT): the document-level sound
+#: collection and the embedded sound inside it.
+_PPT_DOCUMENT = 0x03E8
+_PPT_SOUND_COLLECTION = 0x07E4
+_PPT_SOUND = 0x07E6
+
+
+def legacy_presentation_has_audio(path: Path, *, max_bytes: int) -> bool:
+    """True when a legacy ``.ppt`` embeds sound (narration or other audio).
+
+    The legacy converter drops embedded sound, so such a deck can never have
+    its narration transcribed; admission refuses it with a "save as pptx"
+    message instead of silently building a booklet without the narration.
+    Only the document container's sound collection is read (bounded by the
+    upload cap); a file the scanner cannot parse reports ``False`` and is left
+    to the worker's converter, which refuses unreadable decks itself.
+    """
+    import struct
+
+    from ppt2pptx.cfb import CompoundFile, Limits
+    from ppt2pptx.errors import Ppt2PptxError
+    from ppt2pptx.ppt import records
+
+    try:
+        compound = CompoundFile.from_path(
+            path, Limits(max_input_bytes=max_bytes, max_stream_bytes=max_bytes)
+        )
+        stream = compound.open_stream("PowerPoint Document")
+        for record in records(stream):
+            if record.type != _PPT_DOCUMENT:
+                continue
+            for child in records(record.payload):
+                if child.type == _PPT_SOUND_COLLECTION and any(
+                    sound.type == _PPT_SOUND for sound in records(child.payload)
+                ):
+                    return True
+    except (Ppt2PptxError, struct.error, KeyError, ValueError, IndexError, OSError):
+        return False
+    return False
+
+
 def presentation_has_media(path: Path, fmt: str) -> bool:
     """True when a pptx package carries embedded audio/video parts.
 
     A cheap central-directory check used at admission to decide whether the
-    deck needs speech recognition. A legacy ``ppt`` is only known after
-    conversion in the worker, so it reports ``False`` here.
+    deck needs speech recognition. A legacy ``ppt`` never reaches recognition
+    (its converter drops embedded sound; see
+    :func:`legacy_presentation_has_audio`), so it reports ``False`` here.
     """
     if fmt != "pptx":
         return False

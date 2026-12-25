@@ -19,6 +19,24 @@ function validateJob(job: BookletJob): void {
         !result.asset_ids.every(id => Number.isSafeInteger(id) && id > 0))))) {
     throw new ApiError("invalid_response");
   }
+  // Ingestion notices are informational: a malformed one is dropped, never fatal.
+  if (result && result.skipped_image_pages !== undefined && !validSkipped(result.skipped_image_pages)) {
+    delete result.skipped_image_pages;
+  }
+  if (result && result.source_warnings !== undefined) {
+    result.source_warnings = Array.isArray(result.source_warnings)
+      ? result.source_warnings.filter((item) => !!item && typeof item === "object" &&
+          typeof item.code === "string" && typeof item.message === "string")
+      : [];
+  }
+}
+function validSkipped(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (item.unit === "page" || item.unit === "slide") &&
+    Number.isSafeInteger(item.count) && (item.count as number) > 0 &&
+    typeof item.message === "string" && Array.isArray(item.pages) &&
+    item.pages.every((page) => Number.isSafeInteger(page) && (page as number) > 0);
 }
 export function jobResponse<T extends JobResponse>(response: T): T {
   if (!response || typeof response !== "object") throw new ApiError("invalid_response");

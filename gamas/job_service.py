@@ -33,10 +33,12 @@ from .db_jobs import (
     normalize_source,
     BOOKLET_JOB_TYPES,
     JOB_TYPE_BOOKLET_EXPORT,
+    JOB_TYPE_DOCUMENT_INGESTION,
     JOB_TYPE_MEDIA_TRANSCRIPTION,
     JOB_TYPE_QUESTION_GENERATION,
     JOB_TYPE_TEXT_BOOKLET,
     SUPPORTED_JOB_TYPES,
+    UPLOAD_JOB_TYPES,
     UnsupportedJobTypeError,
 )
 from .job_worker import (
@@ -266,7 +268,9 @@ def validate_text_booklet_payload(
 
 
 def validate_media_transcription_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Normalize a ``media_transcription`` payload (built by the server only).
+    """Normalize a ``media_transcription``/``document_ingestion`` payload.
+
+    Both are built by the server only from a committed upload.
 
     It carries the upload reference, never text, paths, providers or a price.
     """
@@ -297,6 +301,8 @@ def validate_media_transcription_payload(payload: dict[str, Any]) -> dict[str, A
 PAYLOAD_VALIDATORS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     JOB_TYPE_TEXT_BOOKLET: validate_text_booklet_payload,
     JOB_TYPE_MEDIA_TRANSCRIPTION: validate_media_transcription_payload,
+    # Same server-built upload payload; only the stored upload's kind differs.
+    JOB_TYPE_DOCUMENT_INGESTION: validate_media_transcription_payload,
     JOB_TYPE_QUESTION_GENERATION: validate_question_generation_payload,
     JOB_TYPE_BOOKLET_EXPORT: validate_booklet_export_payload,
 }
@@ -437,6 +443,10 @@ class TextBookletProcessor:
 
         return await run_file_io(self._load_text, ctx.payload)
 
+    async def _result_extras(self, ctx: JobContext) -> dict[str, Any]:
+        """Extra client-safe result fields (e.g. pages ingestion could not read)."""
+        return {}
+
     async def __call__(self, ctx: JobContext) -> dict[str, Any]:
         from .booklet_service import generate_transcript_booklet
         from .document_model import NormalizedDocument
@@ -553,6 +563,8 @@ class TextBookletProcessor:
             file_name=file_name, output_formats=request.output_formats,
             pdf_engine=getattr(self._settings, "note_pdf_engine", "typst"),
         )
+        # Read before settlement: it never raises, and nothing follows the charge.
+        extras = await self._result_extras(ctx)
         ctx.ensure_active()
         if billed_seconds > 0 and hold_state in {"reserved", "held"}:
             await ctx.db.settle_hold_for_job(
@@ -572,6 +584,7 @@ class TextBookletProcessor:
         await ctx.db.set_submission_status(submission_id, "done")
 
         return {
+            **extras,
             **outputs,
             "kind": ctx.job_type,
             "submission_id": submission_id,
@@ -602,11 +615,19 @@ def register_default_handlers(
         validator=validate_text_booklet_payload,
         replace=replace,
     )
-    from .asr.jobs import MediaTranscriptionProcessor
+    from .asr.jobs import DocumentIngestionProcessor, MediaTranscriptionProcessor
 
+    # Existing ``media_transcription`` rows (documents and decks included, from
+    # before ``document_ingestion``) keep running on the same processor.
     registry.register(
         JOB_TYPE_MEDIA_TRANSCRIPTION,
         MediaTranscriptionProcessor(settings, http_session),
+        validator=validate_media_transcription_payload,
+        replace=replace,
+    )
+    registry.register(
+        JOB_TYPE_DOCUMENT_INGESTION,
+        DocumentIngestionProcessor(settings, http_session),
         validator=validate_media_transcription_payload,
         replace=replace,
     )
@@ -657,6 +678,19 @@ def _write_private_text(directory: Path, job_id: str, text: str) -> Path:
             pass
         raise
     return target
+
+
+def _retry_pack_source_type(job: JobRecord) -> str:
+    """The Study Pack source type a retried upload job had at admission."""
+    if job.job_type != JOB_TYPE_DOCUMENT_INGESTION:
+        return "media"
+    from .upload_kinds import KIND_PRESENTATION, UploadRejected, classify_extension
+
+    try:
+        kind, _fmt = classify_extension(str(job.payload.get("file_name") or ""))
+    except UploadRejected:
+        return "document"
+    return KIND_PRESENTATION if kind == KIND_PRESENTATION else "document"
 
 
 def can_retry_booklet(job: JobRecord) -> bool:
@@ -952,8 +986,8 @@ class JobSubmissionService:
             payload=job.payload, source="web", create_submission=True,
             submission_kind=job.job_type,
             submission_filename=job.payload.get("file_name"),
-            create_study_pack=job.job_type == JOB_TYPE_MEDIA_TRANSCRIPTION,
-            study_pack_source_type="media",
+            create_study_pack=job.job_type in UPLOAD_JOB_TYPES,
+            study_pack_source_type=_retry_pack_source_type(job),
             idempotency_key=f"retry:{job.job_id}",
         )
 

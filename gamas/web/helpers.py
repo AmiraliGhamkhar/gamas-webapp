@@ -44,6 +44,8 @@ _COMPLETED_RESULT_KEYS = (
     "pack_id", "asset_ids", "submission_id", "title",
     "question_ids", "requested", "generated", "quality",
     "export_no", "formats", "pruned_exports",
+    # What document/deck ingestion could not read (see gamas.ingest_warnings).
+    "skipped_image_pages", "source_warnings",
 )
 _FAILED_RESULT_KEYS = ("quality",)
 
