@@ -56,15 +56,18 @@ gamas/logging_config.py
 gamas/media_worker.py
     F 317:0 _transcode - E (35)
     F 615:0 main - E (32)
-gamas/notes.py
-    F 2381:0 _structure_piece - F (61)
-    M 1917:4 SectionCheckpoint.from_payload - F (51)
-    F 2075:0 _section_prompt_metadata - F (46)
-    F 1472:0 _scrub_text - E (38)
-    F 1569:0 scrub_unsupported_content - E (38)
-    F 1762:0 ensure_structured_booklet - D (27)
-    F 2685:0 _structure_booklet - D (26)
-    F 3161:0 _presentation_pieces - D (23)
+gamas/notes/_pipeline.py
+    F 73:0 _structure_piece - F (61)
+    F 377:0 _structure_booklet - D (26)
+gamas/notes/_presentation.py
+    F 152:0 _presentation_pieces - D (23)
+gamas/notes/_repair.py
+    F 373:0 _scrub_text - E (38)
+    F 470:0 scrub_unsupported_content - E (38)
+gamas/notes/_sections.py
+    M 205:4 SectionCheckpoint.from_payload - F (51)
+    F 363:0 _section_prompt_metadata - F (46)
+    F 50:0 ensure_structured_booklet - D (27)
 gamas/notes_pdf.py
     F 463:0 _column_widths - D (25)
 gamas/office.py
@@ -118,13 +121,13 @@ gamas/web/routes/library.py
 # gamas/learning.py:675:5: C901 `parse_quiz_payload` is too complex (17 > 15)
 # gamas/media_worker.py:317:5: C901 `_transcode` is too complex (26 > 15)
 # gamas/media_worker.py:615:5: C901 `main` is too complex (17 > 15)
-# gamas/notes.py:1472:5: C901 `_scrub_text` is too complex (16 > 15)
-# gamas/notes.py:1569:5: C901 `scrub_unsupported_content` is too complex (20 > 15)
-# gamas/notes.py:1917:9: C901 `from_payload` is too complex (16 > 15)
-# gamas/notes.py:2075:5: C901 `_section_prompt_metadata` is too complex (21 > 15)
-# gamas/notes.py:2381:11: C901 `_structure_piece` is too complex (28 > 15)
-# gamas/notes.py:2685:11: C901 `_structure_booklet` is too complex (40 > 15)
-# gamas/notes.py:3161:5: C901 `_presentation_pieces` is too complex (16 > 15)
+# gamas/notes/_repair.py:373:5: C901 `_scrub_text` is too complex (16 > 15)
+# gamas/notes/_repair.py:470:5: C901 `scrub_unsupported_content` is too complex (20 > 15)
+# gamas/notes/_sections.py:205:9: C901 `from_payload` is too complex (16 > 15)
+# gamas/notes/_sections.py:363:5: C901 `_section_prompt_metadata` is too complex (21 > 15)
+# gamas/notes/_pipeline.py:73:11: C901 `_structure_piece` is too complex (28 > 15)
+# gamas/notes/_pipeline.py:377:11: C901 `_structure_booklet` is too complex (40 > 15)
+# gamas/notes/_presentation.py:152:5: C901 `_presentation_pieces` is too complex (16 > 15)
 # gamas/office.py:254:5: C901 `fallback_slides` is too complex (16 > 15)
 # gamas/office_ai.py:326:11: C901 `plan_deck` is too complex (18 > 15)
 # gamas/office_notes.py:488:11: C901 `generate_full_booklet` is too complex (16 > 15)
