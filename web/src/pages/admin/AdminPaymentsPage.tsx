@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { api, type AdminPaymentItem } from "../../services/api";
 import { describeError, useAsync } from "../../lib/useAsync";
-import { formatDate, formatNumber, toFa } from "../../lib/format";
+import { formatCredits, formatDate, formatNumber, toFa } from "../../lib/format";
 import { Button, Chip, ScreenHeader, SectionTitle, Segmented } from "../../ui/primitives";
 import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
@@ -238,7 +238,7 @@ export function AdminPaymentsPage() {
                   <span className="nums" dir="ltr">{item.plan_code}</span> ·{" "}
                   {formatNumber(item.purchased_price)} تومان
                   {item.amount_rial ? ` (${formatNumber(item.amount_rial)} ریال)` : ""} برای{" "}
-                  {toFa(Math.round(item.purchased_seconds / 3600))} ساعت
+                  {formatCredits(item.purchased_credits)}
                 </p>
                 {item.payment_channel === "manual" && item.has_receipt && (
                   <p className="text-[11px] text-muted">

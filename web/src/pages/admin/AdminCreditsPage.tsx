@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../../services/api";
 import { useAuth } from "../../auth/AuthContext";
 import { describeError, useAsync } from "../../lib/useAsync";
-import { toFa } from "../../lib/format";
+import { formatCredits, formatNumber, toFa } from "../../lib/format";
 import { Button, ScreenHeader, SectionTitle } from "../../ui/primitives";
 import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
@@ -22,7 +22,7 @@ export function AdminCreditsPage() {
     [applied],
   );
 
-  const [grant, setGrant] = useState({ user_id: "", seconds: "3600", note: "" });
+  const [grant, setGrant] = useState({ user_id: "", credits: "100", note: "" });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,13 +35,13 @@ export function AdminCreditsPage() {
     try {
       const result = await api.admin.grantCredit({
         user_id: Number(grant.user_id),
-        seconds: Number(grant.seconds),
+        credits: Number(grant.credits),
         note: grant.note.trim(),
       });
       setNote(
-        `${toFa(result.seconds)} ثانیه به کاربر ${toFa(result.user_id)} اضافه شد؛ ماندهٔ فعلی ${toFa(result.available_seconds)} ثانیه.`,
+        `${formatCredits(result.credits)} به کاربر ${toFa(result.user_id)} اضافه شد؛ ماندهٔ فعلی ${formatCredits(result.available_credits)}.`,
       );
-      setGrant({ user_id: "", seconds: "3600", note: "" });
+      setGrant({ user_id: "", credits: "100", note: "" });
       events.reload();
     } catch (err) {
       setError(describeError(err));
@@ -78,12 +78,12 @@ export function AdminCreditsPage() {
               dir="ltr"
             />
             <input
-              value={grant.seconds}
+              value={grant.credits}
               onChange={(event) =>
-                setGrant({ ...grant, seconds: event.target.value.replace(/\D/g, "") })
+                setGrant({ ...grant, credits: event.target.value.replace(/\D/g, "") })
               }
-              placeholder="ثانیه"
-              aria-label="ثانیه"
+              placeholder="اعتبار"
+              aria-label="اعتبار"
               className="nums min-h-[44px] rounded-field border border-line bg-surface px-3 text-sm focus:border-brand/50 focus:outline-none"
               dir="ltr"
             />
@@ -99,7 +99,7 @@ export function AdminCreditsPage() {
               disabled={
                 busy ||
                 !grant.user_id ||
-                !grant.seconds ||
+                !grant.credits ||
                 !grant.note.trim()
               }
               onClick={() => void submitGrant()}
@@ -154,7 +154,7 @@ export function AdminCreditsPage() {
               <thead>
                 <tr className="border-b border-line text-faint">
                   <th className="px-3 py-2 text-start font-medium">کاربر</th>
-                  <th className="px-3 py-2 text-start font-medium">مبلغ</th>
+                  <th className="px-3 py-2 text-start font-medium">اعتبار</th>
                   <th className="px-3 py-2 text-start font-medium">نوع</th>
                   <th className="px-3 py-2 text-start font-medium">شرح</th>
                   <th className="px-3 py-2 text-start font-medium">زمان</th>
@@ -166,11 +166,11 @@ export function AdminCreditsPage() {
                     <td className="nums px-3 py-2.5 text-muted">{toFa(event.user_id)}</td>
                     <td
                       className={`nums px-3 py-2.5 font-medium ${
-                        event.amount_seconds >= 0 ? "text-ok" : "text-bad"
+                        event.amount_credits >= 0 ? "text-ok" : "text-bad"
                       }`}
                     >
-                      {event.amount_seconds >= 0 ? "+" : ""}
-                      {toFa(event.amount_seconds)}
+                      {event.amount_credits >= 0 ? "+" : "−"}
+                      {formatNumber(Math.abs(event.amount_credits))}
                     </td>
                     <td className="px-3 py-2.5 text-muted" dir="ltr">
                       {event.transaction_type}

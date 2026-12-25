@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { api, RedeemResponse } from "../../services/api";
-import { formatDate, formatNumber, toFa } from "../../lib/format";
+import { formatCredits, formatDate, formatNumber } from "../../lib/format";
 import { describeError, useAsync } from "../../lib/useAsync";
 import {
   Banner,
@@ -15,7 +15,7 @@ import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/state
 
 /**
  * Rewards catalog and redemption. The balance, the catalog, the cost and the
- * credited seconds all come from the server's committed ledger rows — the
+ * credited credits all come from the server's committed ledger rows — the
  * client only reports what the API says happened.
  */
 export function RewardsPage() {
@@ -49,13 +49,13 @@ export function RewardsPage() {
       const res: RedeemResponse = await api.redeemReward(code, key);
       // The key produced a committed redemption; the next one is a new attempt.
       redeemKeys.current.delete(code);
-      const minutes = Math.floor(res.credit_seconds_granted / 60);
+      const granted = res.credits_granted;
       setRedeemState({
         code,
         ok: true,
         message:
-          minutes > 0
-            ? `${toFa(minutes)} دقیقه اعتبار به حساب شما اضافه شد.`
+          granted > 0
+            ? `${formatCredits(granted)} به حساب شما اضافه شد.`
             : "جایزه در حساب شما فعال شد.",
       });
       balance.reload();
@@ -97,7 +97,7 @@ export function RewardsPage() {
             <div className="text-left">
               <p className="text-xs text-muted">اعتبار فعلی</p>
               <p className="nums mt-1 text-sm font-semibold text-text">
-                {formatNumber(Math.floor(me.data.credit_seconds / 60))} دقیقه
+                {formatCredits(me.data.credits)}
               </p>
             </div>
           )}
@@ -139,10 +139,8 @@ export function RewardsPage() {
                   title={
                     <span className="flex items-center gap-2">
                       {item.title}
-                      {item.credit_seconds > 0 && (
-                        <Chip tone="brand">
-                          {toFa(Math.floor(item.credit_seconds / 60))} دقیقه اعتبار
-                        </Chip>
+                      {item.credits > 0 && (
+                        <Chip tone="brand">{formatCredits(item.credits)}</Chip>
                       )}
                     </span>
                   }

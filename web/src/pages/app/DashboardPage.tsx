@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type BookletJob, type MeResponse, type PlanSummaryResponse } from "../../services/api";
-import { formatDate, formatNumber, splitCredit, toFa } from "../../lib/format";
+import { formatCredits, formatDate, formatNumber, packLabel, splitCredits, toFa } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
 import { BentoCard, BentoGrid } from "../../ui/BentoGrid";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -41,7 +41,7 @@ export function DashboardPage() {
   }
 
   const user = me.data;
-  const credit = splitCredit(user.credit_seconds);
+  const credit = splitCredits(user.credits);
   const unlimited = Boolean(plan.data?.unlimited);
 
   return (
@@ -72,10 +72,7 @@ export function DashboardPage() {
             <p className="dashboard-credit-value">
               <span className="nums">{unlimited ? "نامحدود" : credit.value}</span>
               {!unlimited && (
-                <span className="dashboard-credit-unit">
-                  {credit.unit}
-                  {credit.rest ? ` و ${credit.rest}` : ""}
-                </span>
+                <span className="dashboard-credit-unit">{credit.unit}</span>
               )}
             </p>
           </div>
@@ -96,7 +93,7 @@ export function DashboardPage() {
             <>
               <span aria-hidden="true">·</span>
               <span>
-                بستهٔ <bdi className="nums">{toFa(plan.data.plan.hours ?? 0)}</bdi> ساعته
+                <bdi className="nums">{packLabel(plan.data.plan.credits ?? 0)}</bdi>
               </span>
             </>
           )}
@@ -125,7 +122,7 @@ export function DashboardPage() {
               plan.data
                 ? unlimited
                   ? "نامحدود"
-                  : `${formatNumber(Math.floor(plan.data.credit_seconds / 60))} دقیقه`
+                  : formatCredits(plan.data.credits)
                 : "—"
             }
           />

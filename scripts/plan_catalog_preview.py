@@ -1,7 +1,7 @@
 """Print the active plan catalog and optionally inspect a database read-only.
 
-The credit conversion is a usage-unit relation, not a price rule. Original/list
-and final/sale prices are explicit values from the catalog. This command makes
+Plans are credit packs (one credit = 6 ledger seconds, see gamas.credits).
+Original/list and final/sale Toman prices are owner-configured values. This command makes
 no writes.
 
 Usage::
@@ -18,12 +18,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from gamas.billing import (
-    CREDITS_PER_UNIT,
-    HOURS_PER_UNIT,
-    SECONDS_PER_UNIT,
-    plan_catalog,
-)
+from gamas.billing import plan_catalog
+from gamas.credits import SECONDS_PER_CREDIT
 
 
 def live_plans(db_path: str | None) -> list[dict[str, Any]] | None:
@@ -42,8 +38,9 @@ def live_plans(db_path: str | None) -> list[dict[str, Any]] | None:
         if not columns:
             return None
         original_expr = "original_price" if "original_price" in columns else "price"
+        credits_expr = "credits" if "credits" in columns else "NULL"
         rows = connection.execute(
-            "SELECT code, hours, price, "
+            f"SELECT code, hours, {credits_expr} AS credits, price, "
             f"{original_expr} AS original_price, is_custom, active "
             "FROM plans ORDER BY code"
         ).fetchall()
@@ -53,10 +50,11 @@ def live_plans(db_path: str | None) -> list[dict[str, Any]] | None:
         {
             "code": str(row[0]),
             "hours": float(row[1]),
-            "sale_price_toman": int(row[2]),
-            "original_price_toman": int(row[3]),
-            "is_custom": bool(row[4]),
-            "active": bool(row[5]),
+            "credits": None if row[2] is None else int(row[2]),
+            "sale_price_toman": int(row[3]),
+            "original_price_toman": int(row[4]),
+            "is_custom": bool(row[5]),
+            "active": bool(row[6]),
         }
         for row in rows
     ]
@@ -73,7 +71,6 @@ def main(argv: list[str] | None = None) -> int:
         {
             "code": plan.code,
             "name": plan.name,
-            "hours": plan.included_hours,
             "credits": plan.included_credits,
             "original_price_toman": plan.original_price_toman,
             "sale_price_toman": plan.price_toman,
@@ -85,9 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     output = {
         "usage_unit": {
-            "credits": CREDITS_PER_UNIT,
-            "seconds": SECONDS_PER_UNIT,
-            "hours": HOURS_PER_UNIT,
+            "seconds_per_credit": SECONDS_PER_CREDIT,
             "price_rule": None,
         },
         "catalogue": catalogue,

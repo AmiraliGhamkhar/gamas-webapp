@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 import uuid
 
+from .credits import booklet_price_seconds as _credit_booklet_price_seconds
 from .db_core import InsufficientBalanceError, UserBannedError
 from .db_jobs import (
     DEFAULT_MAX_ATTEMPTS,
@@ -55,7 +56,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger("gamas.job_service")
 
 VALID_OUTPUT_FORMATS: frozenset[str] = frozenset({"pdf", "docx", "md", "html", "txt"})
-DEFAULT_BOOKLET_CREDIT_SECONDS = 600
+#: Flat booklet tariff in ledger seconds, derived from the credit tariff
+#: (``credits.BOOKLET_GENERATION_CREDITS`` = 100 credits = 600 s).
+DEFAULT_BOOKLET_CREDIT_SECONDS = _credit_booklet_price_seconds()
 
 
 def booklet_price_seconds(payload: dict[str, Any] | None = None) -> int:

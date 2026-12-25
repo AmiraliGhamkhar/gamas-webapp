@@ -23,7 +23,7 @@ from gamas.config import (
     DEFAULT_OPENROUTER_MODEL,
     Settings,
 )
-from gamas.billing import FREE_PLAN_HOURS, PAID_PLAN_SPECS
+from gamas.billing import FREE_PLAN_CREDITS, PAID_PLAN_SPECS
 
 
 AUDIO_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio"
@@ -83,11 +83,11 @@ def docx_text(docx_bytes: bytes) -> str:
 
 
 def _default_plan_settings() -> dict[str, int]:
-    values = {"free_plan_hours": FREE_PLAN_HOURS}
+    values = {"free_plan_credits": FREE_PLAN_CREDITS}
     for spec in PAID_PLAN_SPECS:
         values.update(
             {
-                f"{spec.key}_hours": spec.hours,
+                f"{spec.key}_credits": spec.credits,
                 f"{spec.key}_original_price_toman": spec.original_price_toman,
                 f"{spec.key}_price_toman": spec.price_toman,
                 f"{spec.key}_validity_days": spec.validity_days,

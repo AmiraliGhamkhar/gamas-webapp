@@ -3,16 +3,19 @@ import { useSearchParams } from "react-router-dom";
 import {
   api,
   CheckoutMethod,
+  CreditTariffs,
   MeResponse,
   PaymentItem,
   PlanOption,
 } from "../../services/api";
 import { CardOrderPanel } from "../../features/payments/CardToCardPayment";
 import {
+  formatCredits,
   formatDate,
   formatMoney,
   formatNumber,
-  splitCredit,
+  packLabel,
+  splitCredits,
   toFa,
 } from "../../lib/format";
 import { navigateToPaymentGateway } from "../../lib/navigation";
@@ -56,8 +59,15 @@ const OPEN_STATUSES = new Set([
 ]);
 const FAILED_STATUSES = new Set(["failed", "rejected", "cancelled", "canceled", "expired"]);
 
-function planLabel(plan: PlanOption): string {
-  return `بستهٔ ${toFa(plan.hours)} ساعته`;
+function planLabel(plan: Pick<PlanOption, "credits">): string {
+  return packLabel(plan.credits);
+}
+
+function tariffHint(tariffs: CreditTariffs | undefined): string {
+  if (!tariffs) return "اعتبار هر بسته و هزینهٔ هر کار را سرور گاماس تعیین می‌کند.";
+  const exportText =
+    tariffs.export_credits > 0 ? `خروجی ${formatCredits(tariffs.export_credits)}` : "خروجی گرفتن رایگان است";
+  return `ساخت هر کتابچه ${formatCredits(tariffs.booklet_credits)} و هر سؤال ${formatCredits(tariffs.question_credits)}؛ ${exportText}.`;
 }
 
 function validityLabel(days: number | null | undefined): string {
@@ -66,9 +76,8 @@ function validityLabel(days: number | null | undefined): string {
 }
 
 function planTitle(payment: PaymentItem, options: PlanOption[]): string {
-  if (payment.purchased_seconds && payment.purchased_seconds > 0) {
-    const hours = Math.round(payment.purchased_seconds / 3600);
-    if (hours > 0) return `بستهٔ ${toFa(hours)} ساعته`;
+  if (payment.purchased_credits && payment.purchased_credits > 0) {
+    return packLabel(payment.purchased_credits);
   }
   const matched = options.find((opt) => opt.code === payment.plan_code);
   if (matched) return planLabel(matched);
@@ -192,12 +201,12 @@ export function WalletPage() {
         if (cancelled) return;
         const p = res.payment;
         if (p.status === "approved") {
-          const hrs = p.purchased_seconds ? Math.floor(p.purchased_seconds / 3600) : null;
+          const granted = p.purchased_credits ?? null;
           setCallbackBanner({
             tone: "ok",
             title: "پرداخت با موفقیت تأیید شد",
-            body: hrs
-              ? `بستهٔ ${toFa(hrs)} ساعته به اعتبار کیف پول شما افزوده شد.`
+            body: granted
+              ? `${formatCredits(granted)} به کیف پول شما افزوده شد.`
               : "اعتبار بستهٔ خریداری‌شده به حساب شما افزوده شد.",
             refId: p.gateway_ref_id,
             paymentId: p.payment_id,
@@ -428,7 +437,7 @@ export function WalletPage() {
     );
   }
 
-  const credit = splitCredit(me.data.credit_seconds);
+  const credit = splitCredits(me.data.credits);
   const unlimited = Boolean(plan.data?.unlimited);
   const currentPlan = plan.data?.plan ?? null;
 
@@ -488,10 +497,7 @@ export function WalletPage() {
                 {unlimited ? "نامحدود" : credit.value}
               </span>
               {!unlimited && (
-                <span className="text-xs text-muted">
-                  {credit.unit}
-                  {credit.rest ? ` و ${credit.rest}` : ""}
-                </span>
+                <span className="text-xs text-muted">{credit.unit}</span>
               )}
             </p>
           </div>
@@ -649,13 +655,7 @@ export function WalletPage() {
               unlimited
                 ? "اشتراک نامحدود"
                 : currentPlan
-                  ? planLabel({
-                      code: currentPlan.code ?? "",
-                      hours: currentPlan.hours ?? 0,
-                      price: currentPlan.price ?? 0,
-                      original_price: currentPlan.original_price,
-                      validity_days: currentPlan.validity_days,
-                    })
+                  ? planLabel({ credits: currentPlan.credits ?? 0 })
                   : "بدون بستهٔ فعال"
             }
             meta={
@@ -671,7 +671,7 @@ export function WalletPage() {
       <section className="space-y-2.5">
         <SectionTitle
           title="بسته‌های اعتبار"
-          hint="مبلغ نهایی و اعتبار هر بسته مستقیماً توسط سرور گاماس محاسبه و تأیید می‌شود."
+          hint={tariffHint(plans.data?.tariffs)}
           action={
             gatewaySandbox ? (
               <Chip tone="brand">محیط آزمایشی (Sandbox)</Chip>
@@ -729,27 +729,31 @@ export function WalletPage() {
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium text-text">
-                        {planLabel(option)}
+                      <span className="nums block text-lg font-semibold leading-tight text-text">
+                        {formatCredits(option.credits)}
                       </span>
                       <span className="mt-0.5 block text-[11px] text-faint">
                         {validityLabel(option.validity_days)}
                       </span>
                     </span>
-                    <span className="shrink-0 text-left">
-                      <span className="nums block text-sm font-semibold text-text">
-                        {formatMoney(option.price)}
-                      </span>
-                      {option.original_price && option.original_price > option.price && (
-                        <span className="nums block text-[10px] text-faint line-through">
-                          {formatMoney(option.original_price)}
-                        </span>
-                      )}
-                    </span>
                   </button>
                 );
               })}
             </div>
+
+            {chosenPlan && (
+              <p className="flex flex-wrap items-baseline justify-between gap-2 px-1 text-xs text-muted">
+                <span>مبلغ قابل پرداخت برای {planLabel(chosenPlan)}</span>
+                <span className="nums">
+                  {chosenPlan.original_price && chosenPlan.original_price > chosenPlan.price && (
+                    <span className="me-1.5 text-[10px] text-faint line-through">
+                      {formatMoney(chosenPlan.original_price)}
+                    </span>
+                  )}
+                  <span className="font-semibold text-text">{formatMoney(chosenPlan.price)}</span>
+                </span>
+              </p>
+            )}
 
             {methods.length > 1 && (
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -866,12 +870,10 @@ export function WalletPage() {
                   meta={
                     <>
                       <span className="nums">{formatMoney(payment.amount_toman)}</span>
-                      {payment.purchased_seconds !== null && (
+                      {payment.purchased_credits != null && payment.purchased_credits > 0 && (
                         <>
                           {" · "}
-                          <span className="nums">
-                            {toFa(Math.floor(payment.purchased_seconds / 3600))} ساعت اعتبار
-                          </span>
+                          <span className="nums">{formatCredits(payment.purchased_credits)}</span>
                         </>
                       )}
                       {payment.gateway_ref_id && (

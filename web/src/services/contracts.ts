@@ -55,7 +55,10 @@ export interface ResetTokenResponse {
 // ------------------------------------------------------------------ account
 export interface MeResponse {
   user_id: number;
-  credit_seconds: number;
+  /** Balance in credits («اعتبار»), floored by the server. */
+  credits: number;
+  /** @deprecated internal ledger seconds; use `credits`. */
+  credit_seconds?: number;
   reward_points: number;
   free_uses: { quiz?: boolean };
   banned: boolean;
@@ -75,7 +78,10 @@ export interface PaymentItem {
   currency?: string | null;
   status: string;
   created_at: string;
-  purchased_seconds: number | null;
+  /** Credits the order grants (server-derived). */
+  purchased_credits?: number | null;
+  /** @deprecated internal ledger seconds; use `purchased_credits`. */
+  purchased_seconds?: number | null;
   purchased_validity_days?: number | null;
   payment_channel?: "manual" | "gateway" | string;
   gateway_provider?: string | null;
@@ -138,31 +144,48 @@ export interface CreatePaymentOrderResponse {
 
 export interface PaymentDetailResponse {
   payment: PaymentItem;
-  credit_seconds: number;
+  credits: number;
+  /** @deprecated */
+  credit_seconds?: number;
 }
 
 export interface PaymentVerifyResponse {
   payment: PaymentItem;
   result: string;
   credited: boolean;
-  credit_seconds: number;
+  credits: number;
+  /** @deprecated */
+  credit_seconds?: number;
 }
 
 export interface PlanOption {
   code: string;
-  hours: number;
+  /** Credits the pack grants. */
+  credits: number;
+  /** @deprecated pack size in hours; use `credits`. */
+  hours?: number;
   price: number;
   original_price: number | null;
   validity_days: number | null;
 }
 
+/** Operation costs in credits, published by the server. */
+export interface CreditTariffs {
+  booklet_credits: number;
+  question_credits: number;
+  export_credits: number;
+}
+
 export interface PlansResponse {
   plans: PlanOption[];
+  tariffs?: CreditTariffs;
 }
 
 export interface CurrentPlan {
   code: string | null;
-  hours: number | null;
+  credits: number | null;
+  /** @deprecated */
+  hours?: number | null;
   price: number | null;
   original_price: number | null;
   validity_days: number | null;
@@ -171,13 +194,17 @@ export interface CurrentPlan {
 
 export interface PlanSummaryResponse {
   unlimited: boolean;
-  credit_seconds: number;
+  credits: number;
+  /** @deprecated */
+  credit_seconds?: number;
   expires_at: string | null;
   plan: CurrentPlan | null;
 }
 
 export interface CreditsResponse {
-  credit_seconds: number;
+  credits: number;
+  /** @deprecated */
+  credit_seconds?: number;
   free_uses: { quiz?: boolean };
 }
 
@@ -186,7 +213,10 @@ export interface RewardCatalogItem {
   code: string;
   title: string;
   cost_points: number;
-  credit_seconds: number;
+  /** Credits the reward grants (0 for cosmetic rewards). */
+  credits: number;
+  /** @deprecated */
+  credit_seconds?: number;
 }
 
 export interface RewardHistoryEntry {
@@ -203,16 +233,20 @@ export interface RewardsBalanceResponse {
 }
 
 // What the server actually committed. `credited` is false for catalog entries
-// that grant no processing credit, and `credit_seconds_granted` is only
+// that grant no processing credit, and `credits_granted` is only
 // non-zero once the credit ledger row exists.
 export interface RedeemResponse {
   balance: number;
-  credit_seconds_granted: number;
+  credits_granted: number;
+  /** @deprecated */
+  credit_seconds_granted?: number;
   credited: boolean;
   reward_code: string;
   redemption_id: number;
   ledger_id: number | null;
-  available_seconds: number;
+  available_credits: number;
+  /** @deprecated */
+  available_seconds?: number;
   idempotent: boolean;
 }
 
@@ -451,7 +485,9 @@ export interface AdminUserItem {
   display_name: string;
   email: string;
   role: UserRole;
-  available_seconds: number;
+  available_credits: number;
+  /** @deprecated */
+  available_seconds?: number;
 }
 
 export interface AdminUsersResponse {
@@ -503,7 +539,9 @@ export interface AdminPaymentItem {
   plan_code: string;
   status: string;
   payment_channel: string;
-  purchased_seconds: number;
+  purchased_credits: number;
+  /** @deprecated */
+  purchased_seconds?: number;
   purchased_price: number;
   currency: string;
   created_at: string;
@@ -534,7 +572,10 @@ export interface AdminCreditEvent {
   event_id: number;
   source: string;
   user_id: number;
-  amount_seconds: number;
+  /** Signed credits (additions floored, deductions rounded up). */
+  amount_credits: number;
+  /** @deprecated */
+  amount_seconds?: number;
   transaction_type: string;
   reference_kind: string | null;
   reference_id: number | null;
@@ -552,8 +593,12 @@ export interface AdminCreditEventsResponse {
 
 export interface AdminGrantCreditResponse {
   user_id: number;
-  seconds: number;
-  available_seconds: number;
+  credits: number;
+  available_credits: number;
+  /** @deprecated */
+  seconds?: number;
+  /** @deprecated */
+  available_seconds?: number;
 }
 
 export interface AdminAuditEntry {
@@ -796,6 +841,8 @@ export interface BookletJob {
   safe_error_message: string | null;
   submission_id: number | null;
   reserved_seconds: number;
+  /** Credits held for this job (server-derived). */
+  reserved_credits?: number;
   billing_status: string;
   can_retry: boolean;
   result_reference: {
@@ -812,7 +859,12 @@ export interface CreateBookletRequest {
   idempotency_key: string;
 }
 export interface JobResponse { job: BookletJob }
-export interface JobAdmissionResponse extends JobResponse { deduplicated: boolean; price_seconds: number }
+export interface JobAdmissionResponse extends JobResponse {
+  deduplicated: boolean;
+  price_credits: number;
+  /** @deprecated */
+  price_seconds?: number;
+}
 export interface JobListResponse { jobs: BookletJob[]; limit: number; offset: number }
 
 /** What the any-input upload area accepts; the server confirms the kind from the bytes. */
@@ -836,7 +888,10 @@ export interface MediaInfo {
   kinds?: Record<UploadKind, UploadKindInfo>;
   document_max_pages?: number;
   document_max_chars?: number;
-  price_seconds: number;
+  /** Booklet generation tariff in credits. */
+  price_credits: number;
+  /** @deprecated */
+  price_seconds?: number;
 }
 export interface MediaUploadSession { upload_id: string; chunk_size: number; chunk_count: number }
 export interface MediaTranscribeRequest {
@@ -885,7 +940,9 @@ export interface EditorLimits {
   max_total: number;
   max_questions_per_booklet: number;
   max_source_chars: number;
-  price_per_question_seconds: number;
+  price_per_question_credits: number;
+  /** @deprecated */
+  price_per_question_seconds?: number;
 }
 
 export interface BookletEditorResponse {

@@ -24,7 +24,7 @@ const editorData = (): BookletEditorResponse => ({
   limits: {
     question_types: ["mcq", "true_false", "short_answer", "essay", "fill_blank"],
     difficulties: ["easy", "medium", "hard"], max_per_type: 20, max_total: 40,
-    max_questions_per_booklet: 500, max_source_chars: 48000, price_per_question_seconds: 15,
+    max_questions_per_booklet: 500, max_source_chars: 48000, price_per_question_credits: 5,
   },
 });
 
@@ -32,7 +32,7 @@ const job: BookletJob = {
   job_id: "job-q", job_type: "question_generation", status: "queued", stage: "queued",
   progress: 0, progress_message: "", attempts: 0, max_attempts: 3, created_at: "now", updated_at: "now",
   started_at: null, finished_at: null, error_code: null, safe_error_message: null,
-  submission_id: 5, reserved_seconds: 75, billing_status: "reserved", can_retry: false, result_reference: null,
+  submission_id: 5, reserved_seconds: 75, reserved_credits: 13, billing_status: "reserved", can_retry: false, result_reference: null,
 };
 
 function mount() {
@@ -88,7 +88,7 @@ it("edits the correct answer, reorders and deletes questions", async () => {
 });
 
 it("submits a generation request and refreshes when the durable job completes", async () => {
-  const generate = vi.spyOn(api, "generateQuestions").mockResolvedValue({ job, deduplicated: false, price_seconds: 75 });
+  const generate = vi.spyOn(api, "generateQuestions").mockResolvedValue({ job, deduplicated: false, price_credits: 15 });
   vi.spyOn(api, "getJob").mockResolvedValue({
     job: { ...job, status: "completed", result_reference: { pack_id: 9, generated: 5, requested: 5 } },
   });

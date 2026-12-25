@@ -12,6 +12,7 @@ from typing import Any, Callable, cast
 
 import logging
 
+from gamas.credits import seconds_to_credits
 from gamas.db_core import UserBannedError
 from gamas.http.wsgi import json_response
 from gamas.rewards import REWARD_CATALOG as _REWARD_CATALOG
@@ -39,7 +40,13 @@ def _catalog(ctx: RequestContext, deps: AppDependencies, start_response: Callabl
     return json_response(
         start_response,
         "200 OK",
-        {"catalog": [c for c in _REWARD_CATALOG if c.get("enabled", True)]},
+        {
+            "catalog": [
+                {**c, "credits": seconds_to_credits(int(c.get("credit_seconds") or 0))}
+                for c in _REWARD_CATALOG
+                if c.get("enabled", True)
+            ]
+        },
     )
 
 
@@ -107,11 +114,13 @@ def _redeem(ctx: RequestContext, deps: AppDependencies, start_response: Callable
 
     payload = {
         "balance": int(result["reward_points"]),
+        "credits_granted": seconds_to_credits(int(result["credit_seconds_granted"])),
         "credit_seconds_granted": int(result["credit_seconds_granted"]),
         "credited": bool(result.get("credited")),
         "reward_code": str(result["reward_code"]),
         "redemption_id": int(result["redemption_id"]),
         "ledger_id": result.get("ledger_id"),
+        "available_credits": seconds_to_credits(int(result.get("available_seconds") or 0)),
         "available_seconds": int(result.get("available_seconds") or 0),
         "idempotent": bool(result.get("idempotent")),
     }

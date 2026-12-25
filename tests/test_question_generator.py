@@ -256,6 +256,7 @@ class EditorJourneyTests(unittest.TestCase):
         section = editor["sections"][0]
         self.assertIn(SENTENCE_A, section["body_md"])
         self.assertEqual(editor["limits"]["price_per_question_seconds"], QUESTION_PRICE_SECONDS)
+        self.assertEqual(editor["limits"]["price_per_question_credits"], 5)
         path = f"{self.base}/sections/{section['section_id']}"
         saved = self.send("PUT", path, {"heading": "مقدمه", "body_md": TEXT + "\n\n- نکتهٔ تازه", "version": 1})
         self.assertEqual(saved.code, 200, saved.json)
@@ -279,6 +280,7 @@ class EditorJourneyTests(unittest.TestCase):
                              "idempotency_key": "generate-1"})
         self.assertEqual(created.code, 201, created.json)
         self.assertEqual(created.json["price_seconds"], 3 * QUESTION_PRICE_SECONDS)
+        self.assertEqual(created.json["price_credits"], 15)
         self.assertEqual(self.send("POST", f"{self.base}/questions/generate",
                                    {"counts": {"mcq": 2, "short_answer": 1}, "difficulty": "hard",
                                     "idempotency_key": "generate-1"}).code, 200)

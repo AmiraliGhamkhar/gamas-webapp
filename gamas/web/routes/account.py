@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from gamas.credits import seconds_to_credits
 from gamas.http.wsgi import json_response, paging
 
 from ..context import RequestContext
@@ -24,6 +25,7 @@ def _me(ctx: RequestContext, deps: AppDependencies, start_response: Callable) ->
         pts = await db.study_packs.reward_points_balance(user_id)
         return {
             "user_id": user_id,
+            "credits": seconds_to_credits(bal),
             "credit_seconds": bal,
             "reward_points": int(pts),
             "free_uses": ident.get("free_uses", {"quiz": True}),
@@ -49,6 +51,7 @@ def _plan(ctx: RequestContext, deps: AppDependencies, start_response: Callable) 
         plan = await db.current_plan(user_id)
         return {
             "unlimited": unlimited,
+            "credits": seconds_to_credits(credit),
             "credit_seconds": credit,
             "expires_at": expires_at,
             "plan": plan,
@@ -62,8 +65,10 @@ def _credits(ctx: RequestContext, deps: AppDependencies, start_response: Callabl
 
     async def _payload(db: Any) -> dict[str, Any]:
         ident = await db.user_identity(user_id) or {}
+        balance = int(await db.available_seconds(user_id))
         return {
-            "credit_seconds": int(await db.available_seconds(user_id)),
+            "credits": seconds_to_credits(balance),
+            "credit_seconds": balance,
             "free_uses": ident.get("free_uses", {"quiz": True}),
         }
 

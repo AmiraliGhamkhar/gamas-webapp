@@ -15,16 +15,16 @@ const USER = {
 
 const BASE_PLANS = [
   {
-    code: "paid_6h_30d",
-    hours: 6,
+    code: "pack_1000",
+    credits: 1_000,
     price: 99_000,
     original_price: 200_000,
     validity_days: 30,
     is_custom: false,
   },
   {
-    code: "paid_10h_30d",
-    hours: 10,
+    code: "pack_10000",
+    credits: 10_000,
     price: 109_000,
     original_price: 220_000,
     validity_days: 30,
@@ -35,7 +35,7 @@ const BASE_PLANS = [
 function makePayment(overrides: Partial<PaymentItem> = {}): PaymentItem {
   return {
     payment_id: 501,
-    plan_code: "paid_6h_30d",
+    plan_code: "pack_1000",
     status: "processing",
     payment_channel: "gateway",
     gateway_provider: "zarinpal",
@@ -44,7 +44,7 @@ function makePayment(overrides: Partial<PaymentItem> = {}): PaymentItem {
     amount_toman: 99_000,
     amount_rial: 990_000,
     currency: "IRR",
-    purchased_seconds: 21_600,
+    purchased_credits: 1_000,
     purchased_validity_days: 30,
     created_at: "2026-12-06T10:00:00+00:00",
     expires_at: "2026-12-06T10:20:00+00:00",
@@ -59,7 +59,7 @@ function makePayment(overrides: Partial<PaymentItem> = {}): PaymentItem {
 }
 
 interface MockWalletEnv {
-  creditSeconds?: number;
+  credits?: number;
   gatewayEnabled?: boolean;
   gatewayProvider?: string | null;
   gatewaySandbox?: boolean;
@@ -71,7 +71,7 @@ interface MockWalletEnv {
 }
 
 function setupWalletMocks(env: MockWalletEnv = {}) {
-  let creditSeconds = env.creditSeconds ?? 3600;
+  let credits = env.credits ?? 600;
   let payments = [...(env.payments ?? [])];
   const createdBodies: Record<string, unknown>[] = [];
   const navigatedUrls: string[] = [];
@@ -96,7 +96,7 @@ function setupWalletMocks(env: MockWalletEnv = {}) {
     if (path === "/api/v1/me") {
       return Response.json({
         user_id: USER.user_id,
-        credit_seconds: creditSeconds,
+        credits,
         reward_points: 0,
         free_uses: { quiz: false },
         banned: false,
@@ -112,7 +112,7 @@ function setupWalletMocks(env: MockWalletEnv = {}) {
     if (path === "/api/v1/me/plan") {
       return Response.json({
         unlimited: false,
-        credit_seconds: creditSeconds,
+        credits,
         expires_at: null,
         plan: null,
       });
@@ -164,7 +164,7 @@ function setupWalletMocks(env: MockWalletEnv = {}) {
       if (env.onDetail) return env.onDetail(pid);
       const found = payments.find((p) => p.payment_id === pid);
       if (!found) return Response.json({ error: "not_found" }, { status: 404 });
-      return Response.json({ payment: found, credit_seconds: creditSeconds });
+      return Response.json({ payment: found, credits });
     }
 
     const cancelMatch = path.match(/^\/api\/v1\/me\/payments\/(\d+)\/cancel$/);
@@ -184,7 +184,7 @@ function setupWalletMocks(env: MockWalletEnv = {}) {
     if (method === "POST" && verifyMatch) {
       const pid = Number(verifyMatch[1]);
       if (env.onVerify) return env.onVerify(pid);
-      creditSeconds += 21_600;
+      credits += 1_000;
       payments = payments.map((p) =>
         p.payment_id === pid
           ? {
@@ -202,7 +202,7 @@ function setupWalletMocks(env: MockWalletEnv = {}) {
         payment: updated,
         result: "paid",
         credited: true,
-        credit_seconds: creditSeconds,
+        credits,
       });
     }
 
@@ -234,7 +234,7 @@ describe("wallet web payment checkout & history", () => {
 
     expect(await screen.findByText("محیط آزمایشی (Sandbox)")).toBeTruthy();
 
-    // Select the 10-hour radio option, then click the online payment CTA
+    // Select the 10,000-credit pack, then click the online payment CTA
     const radios = await screen.findAllByRole("radio");
     expect(radios).toHaveLength(2);
     await user.click(radios[1]);
@@ -247,7 +247,7 @@ describe("wallet web payment checkout & history", () => {
     });
     expect(createdBodies).toHaveLength(1);
     expect(Object.keys(createdBodies[0]).sort()).toEqual(["idempotency_key", "plan_code"]);
-    expect(createdBodies[0].plan_code).toBe("paid_10h_30d");
+    expect(createdBodies[0].plan_code).toBe("pack_10000");
     expect(String(createdBodies[0].idempotency_key).length).toBeGreaterThanOrEqual(8);
   });
 
@@ -261,7 +261,7 @@ describe("wallet web payment checkout & history", () => {
       can_verify: false,
     });
     setupWalletMocks({
-      creditSeconds: 25_200,
+      credits: 4_200,
       payments: [approved],
     });
 
@@ -283,7 +283,7 @@ describe("wallet web payment checkout & history", () => {
       can_verify: true,
     });
     setupWalletMocks({
-      creditSeconds: 3600,
+      credits: 600,
       payments: [stuck],
     });
     const user = userEvent.setup();
@@ -302,7 +302,7 @@ describe("wallet web payment checkout & history", () => {
     const openOrder = makePayment({ payment_id: 301, status: "processing" });
     const paidOrder = makePayment({
       payment_id: 300,
-      plan_code: "paid_10h_30d",
+      plan_code: "pack_10000",
       status: "approved",
       gateway_ref_id: "12345678",
       is_open: false,

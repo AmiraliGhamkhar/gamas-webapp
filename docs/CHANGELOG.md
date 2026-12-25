@@ -6,6 +6,27 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Credits («اعتبار») are the only unit users see. `gamas/credits.py` defines
+  1 credit = 6 internal ledger seconds (no storage rename, no data migration;
+  existing balances convert at this fixed rate, 1 hour = 600 credits) and the
+  round tariffs: booklet generation 100 credits, each generated question 5
+  credits (was 15 s = 2.5 credits), export free. Balances floor, prices ceil.
+  Plans are now credit packs `pack_1000` (1,000 credits) and `pack_10000`
+  (10,000 credits); their Toman prices are owner-configured
+  (`PLAN_1000_PRICE_TOMAN`, `PLAN_10000_PRICE_TOMAN`) and a pack without a
+  price is not sold. The hour-based `FREE_PLAN_HOURS`/`PLAN_<h>_*` settings
+  are replaced by `FREE_PLAN_CREDITS`/`PLAN_1000_*`/`PLAN_10000_*`; run
+  `python -m gamas.job_worker --sync-plans` to switch the catalogue. Migration
+  `060_plan_credits.sql` adds `plans.credits`, backfilled from `hours`. Every
+  API response with a balance or price adds `credits`/`price_credits`/
+  `*_credits` fields; the `*_seconds` fields and plan `hours` are deprecated
+  (see [API contract](../API_CONTRACT.md)).
+  `/api/v1/plans` publishes `tariffs`. Admin manual grants take `credits`. The
+  web app shows «۱۰۰ اعتبار»-style amounts everywhere (wallet, dashboard, pack
+  cards, upload, booklet and question-generator hints, rewards, admin pages);
+  no hours/minutes or Toman for balances or costs — Toman only as the checkout
+  amount in the wallet. The public pricing page (`/pricing`) shows packs in
+  credits only, with no Toman line.
 - Booklet editor and question generator. A ready Study Pack opens an editor
   (`/app/booklets/{id}/edit`) with RTL section editing (safe paragraph/bullet
   Markdown with preview) and a question editor (edit, reorder, delete, add,
@@ -15,7 +36,7 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
   fill-in-blank), counts, difficulty, explanations and source sections, and
   runs as the durable `question_generation` job through the configured LLM
   router with strict source-grounded validation and bounded re-requests;
-  15 ledger seconds per accepted question, priced on the server. The durable
+  5 credits (originally 15 ledger seconds) per accepted question, priced on the server. The durable
   `booklet_export` job re-renders PDF/DOCX with the edits and questions.
   Migration `059_booklet_editor_questions.sql`.
 - Any input to booklet: the `/api/v1/media/*` upload accepts video (audio

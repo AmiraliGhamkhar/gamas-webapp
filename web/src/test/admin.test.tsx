@@ -141,7 +141,7 @@ function installFetch(user: SessionUser) {
             display_name: "Alice",
             email: "alice@example.com",
             role: "user",
-            available_seconds: 3600,
+            available_credits: 600,
           },
         ],
         limit: 20,

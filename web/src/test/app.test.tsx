@@ -21,6 +21,7 @@ const USER = {
 
 const ME = {
   user_id: -3,
+  credits: 900,
   credit_seconds: 5400,
   reward_points: 120,
   free_uses: { quiz: false },
@@ -43,11 +44,11 @@ const ROUTES: Record<string, unknown> = {
   "/api/v1/me": ME,
   "/api/v1/me/plan": {
     unlimited: false,
-    credit_seconds: 5400,
+    credits: 900,
     expires_at: "2026-12-01T10:00:00Z",
     plan: {
-      code: "h5",
-      hours: 5,
+      code: "pack_1000",
+      credits: 1000,
       price: 49000,
       original_price: 59000,
       validity_days: 30,
@@ -56,9 +57,10 @@ const ROUTES: Record<string, unknown> = {
   },
   "/api/v1/plans": {
     plans: [
-      { code: "h5", hours: 5, price: 49000, original_price: 59000, validity_days: 30 },
-      { code: "h10", hours: 10, price: 89000, original_price: null, validity_days: 30 },
+      { code: "pack_1000", credits: 1000, price: 49000, original_price: 59000, validity_days: 30 },
+      { code: "pack_10000", credits: 10000, price: 89000, original_price: null, validity_days: 30 },
     ],
+    tariffs: { booklet_credits: 100, question_credits: 5, export_credits: 0 },
   },
   "/api/v1/jobs": { jobs: [], limit: 25, offset: 0 },
   "/api/v1/me/referrals": { invited_count: 3, referral_code: "ABCD2345" },
@@ -66,16 +68,16 @@ const ROUTES: Record<string, unknown> = {
     payments: [
       {
         payment_id: 31,
-        plan_code: "h5",
+        plan_code: "pack_1000",
         amount_toman: 49000,
         status: "approved",
         created_at: "2026-11-20T10:00:00Z",
-        purchased_seconds: 18000,
+        purchased_credits: 1000,
       },
     ],
   },
   "/api/v1/me/subscription": { required_channel: null, channel_url: null, required: false },
-  "/api/v1/me/credits": { credit_seconds: 5400, free_uses: { quiz: false } },
+  "/api/v1/me/credits": { credits: 900, free_uses: { quiz: false } },
   "/api/v1/rewards/balance": {
     balance: 120,
     history: [
@@ -89,7 +91,7 @@ const ROUTES: Record<string, unknown> = {
     ],
   },
   "/api/v1/rewards/catalog": {
-    catalog: [{ code: "credit_30", title: "۳۰ دقیقه اعتبار", cost_points: 100, credit_seconds: 1800 }],
+    catalog: [{ code: "credit_300", title: "۳۰۰ اعتبار گاماس", cost_points: 100, credits: 300 }],
   },
   "/api/v1/library": { packs: [PACK], limit: 50, offset: 0, total: 1 },
   "/api/v1/library/7": {
@@ -208,12 +210,12 @@ function installFetch(overrides?: Record<string, unknown>) {
       if (url === "/api/v1/rewards/redeem") {
         return Response.json({
           balance: 20,
-          credit_seconds_granted: 1800,
+          credits_granted: 300,
           credited: true,
-          reward_code: "credit_30",
+          reward_code: "credit_300",
           redemption_id: 12,
           ledger_id: 99,
-          available_seconds: 7200,
+          available_credits: 1200,
           idempotent: false,
         });
       }
@@ -265,8 +267,9 @@ describe("Gamas workspace", () => {
     installFetch();
     visit("/app");
     expect(await screen.findByText("اعتبار گاماس")).toBeTruthy();
-    // 5400s arrives from /me; the banner splits it into hours and minutes.
-    expect(await screen.findByText("ساعت و ۳۰ دقیقه")).toBeTruthy();
+    // 900 credits arrive from /me; the banner shows credits, never time units.
+    expect((await screen.findAllByText("۹۰۰")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/ساعت و|دقیقه$/)).toBeNull();
     expect(screen.getAllByText("۱۲۰", { selector: ".nums" }).length).toBeGreaterThan(0);
     // Partial results: the referrals card has its own value.
     expect(await screen.findByText("۳")).toBeTruthy();
@@ -478,9 +481,13 @@ describe("Gamas workspace", () => {
     installFetch();
     visit("/app/wallet");
     expect(await screen.findByText("بسته‌های اعتبار")).toBeTruthy();
-    // Purchase options come from /plans; the price is never computed here.
-    expect((await screen.findAllByText(/۴۹[,٬]۰۰۰ تومان/)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/۸۹[,٬]۰۰۰ تومان/).length).toBeGreaterThan(0);
+    // Pack cards lead with credits from /plans; Toman appears only for the
+    // chosen pack's checkout amount (and in payment history).
+    expect((await screen.findAllByText("۱٬۰۰۰ اعتبار")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("۱۰٬۰۰۰ اعتبار").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/۴۹[,٬]۰۰۰ تومان/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/۸۹[,٬]۰۰۰ تومان/)).toBeNull();
+    expect(screen.getByText(/ساخت هر کتابچه ۱۰۰ اعتبار و هر سؤال ۵ اعتبار/)).toBeTruthy();
     // Transaction history from /me/payments with the server's status.
     expect(await screen.findByText("تأییدشده")).toBeTruthy();
   });
@@ -490,7 +497,7 @@ describe("Gamas workspace", () => {
     const user = userEvent.setup();
     visit("/app/rewards");
     await user.click(await screen.findByRole("button", { name: "تبدیل" }));
-    expect(await screen.findByText(/۳۰ دقیقه اعتبار به حساب شما اضافه شد/)).toBeTruthy();
+    expect(await screen.findByText(/۳۰۰ اعتبار به حساب شما اضافه شد/)).toBeTruthy();
     const redeemCall = calls.find((call) => call === "POST /api/v1/rewards/redeem");
     expect(redeemCall).toBeTruthy();
   });
@@ -629,6 +636,6 @@ describe("Gamas workspace", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("سرور گاماس پاسخ نداد");
     await userEvent.setup().click(within(alert).getByRole("button", { name: "تلاش مجدد" }));
-    expect((await screen.findAllByText(/۳۰ دقیقه اعتبار/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/۳۰۰ اعتبار/)).length).toBeGreaterThan(0);
   });
 });

@@ -69,16 +69,22 @@ describe("standalone public website", () => {
         if (target === "/api/v1/plans") {
           return Response.json({
             plans: [
-              { code: "h5", hours: 5, price: 49000, original_price: 59000, validity_days: 30 },
+              { code: "pack_1000", credits: 1000, price: 49000, original_price: 59000, validity_days: 30 },
             ],
+            tariffs: { booklet_credits: 100, question_credits: 5, export_credits: 0 },
           });
         }
         return Response.json({ error: "unmapped" }, { status: 404 });
       }),
     );
     visit("/pricing");
-    expect(await screen.findByText("بستهٔ ۵ ساعته")).toBeTruthy();
-    expect(screen.getByText(/49٬000|۴۹/)).toBeTruthy();
+    expect(await screen.findByText("بستهٔ ۱٬۰۰۰ اعتباری")).toBeTruthy();
+    expect(screen.getByText("۱٬۰۰۰ اعتبار")).toBeTruthy();
+    expect(screen.getByText(/ساخت هر کتابچه: ۱۰۰ اعتبار/)).toBeTruthy();
+    expect(screen.queryByText(/ساعت/)).toBeNull();
+    // Toman appears only at checkout in the wallet, never on the public page.
+    expect(screen.queryByText(/تومان|مبلغ خرید/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/تومان/);
   });
 
   it("sends anonymous visitors from /app to the web login", async () => {

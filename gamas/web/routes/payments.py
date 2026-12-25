@@ -14,6 +14,7 @@ from typing import Any, Callable, cast
 from urllib.parse import urlencode
 
 from gamas import payment_gateway, web_auth
+from gamas.credits import format_credits_number, seconds_to_credits
 from gamas.db_core import OpenPaymentError, UserBannedError
 from gamas.http.wsgi import json_response
 
@@ -137,8 +138,8 @@ def _build_and_attach_session(
         f"{public_origin(ctx.environ)}/api/v1/payments/callback?"
         f"{urlencode({'token': cb_token})}"
     )
-    hours_num = round(int(order_row["purchased_seconds"]) / 3600)
-    description = f"خرید بسته {hours_num} ساعته گاماس — سفارش #{payment_id}"
+    pack = format_credits_number(seconds_to_credits(int(order_row["purchased_seconds"])))
+    description = f"خرید بستهٔ {pack} اعتباری گاماس — سفارش #{payment_id}"
 
     try:
         gw_session = gateway.request_payment(
@@ -243,6 +244,7 @@ def _detail(ctx: RequestContext, deps: AppDependencies, start_response: Callable
         "200 OK",
         {
             "payment": sanitize_payment(pay_row),
+            "credits": seconds_to_credits(credit_bal),
             "credit_seconds": credit_bal,
         },
     )
@@ -283,6 +285,7 @@ def _verify_action(
             "payment": sanitize_payment(settled_row),
             "result": result_code,
             "credited": newly_credited,
+            "credits": seconds_to_credits(int(credit_bal)),
             "credit_seconds": int(credit_bal),
         },
     )

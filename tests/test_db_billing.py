@@ -445,15 +445,21 @@ class AtomicityTests(DatabaseTestCase):
 class PlanTests(DatabaseTestCase):
     @staticmethod
     def catalog(*, only: tuple[str, ...] | None = None) -> list[dict[str, object]]:
+        # Owner-configured test prices for the two packs.
+        values = {
+            "plan_1000_original_price_toman": 160_000,
+            "plan_1000_price_toman": 79_000,
+            "plan_10000_price_toman": 590_000,
+        }
         return [
             {
                 "code": plan.code,
-                "hours": plan.included_seconds / 3600,
+                "credits": plan.included_credits,
                 "original_price": plan.original_price_toman,
                 "price": plan.price_toman,
                 "validity_days": plan.validity_days,
             }
-            for plan in plan_catalog()
+            for plan in plan_catalog(values)
             if not plan.is_free and (only is None or plan.code in only)
         ]
 
@@ -462,37 +468,48 @@ class PlanTests(DatabaseTestCase):
         await self.db.sync_plans(catalog)
         plans = await self.db.plans()
         codes = {plan["code"] for plan in plans}
-        self.assertEqual(len([plan for plan in plans if not plan["is_custom"]]), 7)
-        self.assertIn("paid_30h_30d", codes)
-        self.assertNotIn("paid_60h_30d", codes)
-        self.assertNotIn("paid_50h_30d", codes)
+        self.assertEqual(len([plan for plan in plans if not plan["is_custom"]]), 3)
+        self.assertEqual(codes, {"paid_5h_30d", "pack_1000", "pack_10000"})
         self.assertNotIn("free_1h", codes)  # the free plan is granted, not sold
 
-        plan = await self.db.plan("paid_3h_30d")
+        plan = await self.db.plan("pack_1000")
         assert plan is not None
         self.assertEqual((plan["original_price"], plan["price"]), (160_000, 79_000))
+        self.assertEqual(plan["credits"], 1_000)
+        large = await self.db.plan("pack_10000")
+        assert large is not None
+        # No list price configured: the sale price is stored as the list price.
+        self.assertEqual((large["original_price"], large["price"]), (590_000, 590_000))
+        self.assertEqual(large["credits"], 10_000)
+        # The legacy hours column stays consistent for older readers.
+        self.assertAlmostEqual(float(large["hours"]) * 3600, 60_000)
+
+    async def test_legacy_hour_plans_are_backfilled_to_credits(self):
+        legacy = await self.db.plan("paid_5h_30d")
+        assert legacy is not None
+        self.assertEqual(legacy["credits"], 3_000)  # 5 h at 600 credits/h
 
     async def test_payment_snapshot_and_charge_keep_the_final_sale_price(self):
-        await self.db.sync_plans(self.catalog(only=("paid_3h_30d",)))
-        payment_id = await self.db.create_payment(100, "paid_3h_30d")
+        await self.db.sync_plans(self.catalog(only=("pack_1000",)))
+        payment_id = await self.db.create_payment(100, "pack_1000")
         payment = await self.db.payment(payment_id)
         assert payment is not None
         self.assertEqual(payment["purchased_price"], 79_000)
-        self.assertEqual(payment["purchased_seconds"], 3 * 3600)
+        self.assertEqual(payment["purchased_seconds"], 6_000)
 
         # A later price change affects only future orders, not this snapshot.
         await self.db.sync_plans([
-            {"code": "paid_3h_30d", "hours": 3, "original_price": 170_000,
+            {"code": "pack_1000", "credits": 1_000, "original_price": 170_000,
              "price": 89_000, "validity_days": 30},
         ])
         unchanged = await self.db.payment(payment_id)
         assert unchanged is not None
         self.assertEqual(unchanged["purchased_price"], 79_000)
-        self.assertEqual(unchanged["purchased_seconds"], 3 * 3600)
+        self.assertEqual(unchanged["purchased_seconds"], 6_000)
 
         await self.db.set_payment_receipt(payment_id, "receipt.jpg", user_id=100)
         self.assertTrue(await self.db.review_payment(payment_id, True, 1))
-        self.assertEqual(await self.db.available_seconds(100), 3 * 3600)
+        self.assertEqual(await self.db.available_seconds(100), 6_000)
         stats = await self.db.stats()
         self.assertEqual(stats["toman_approved"], 79_000)
 

@@ -23,8 +23,8 @@ const USER = {
 const ADMIN = { ...USER, user_id: -1, email: "root@example.com", admin: true, role: "super_admin" as const };
 
 const PLANS = [
-  { code: "paid_6h_30d", hours: 6, price: 99_000, original_price: null, validity_days: 30 },
-  { code: "paid_10h_30d", hours: 10, price: 109_000, original_price: null, validity_days: 30 },
+  { code: "pack_1000", credits: 1_000, price: 99_000, original_price: null, validity_days: 30 },
+  { code: "pack_10000", credits: 10_000, price: 109_000, original_price: null, validity_days: 30 },
 ];
 
 const CARD = {
@@ -37,12 +37,12 @@ const CARD = {
 function cardPayment(overrides: Partial<PaymentItem> = {}): PaymentItem {
   return {
     payment_id: 700,
-    plan_code: "paid_6h_30d",
+    plan_code: "pack_1000",
     status: "awaiting_payment",
     payment_channel: "manual",
     amount_toman: 99_000,
     amount_rial: 990_000,
-    purchased_seconds: 21_600,
+    purchased_credits: 1_000,
     purchased_validity_days: 30,
     created_at: "2026-12-20T10:00:00+00:00",
     reviewed_at: null,
@@ -71,10 +71,10 @@ function installWallet(env: Env = {}) {
       return Response.json({ authenticated: true, user: USER, csrf_token: "tok", session_expired: false });
     }
     if (path === "/api/v1/me") {
-      return Response.json({ user_id: USER.user_id, credit_seconds: 0, reward_points: 0, free_uses: {}, banned: false });
+      return Response.json({ user_id: USER.user_id, credits: 0, reward_points: 0, free_uses: {}, banned: false });
     }
     if (path === "/api/v1/me/plan") {
-      return Response.json({ unlimited: false, credit_seconds: 0, expires_at: null, plan: null });
+      return Response.json({ unlimited: false, credits: 0, expires_at: null, plan: null });
     }
     if (path === "/api/v1/plans") return Response.json({ plans: PLANS });
     if (path === "/api/v1/me/payments" && method === "GET") {
@@ -251,7 +251,7 @@ describe("wallet card-to-card checkout", () => {
     expect((await screen.findAllByText(/مبلغ واریزی کمتر بود/)).length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "ارسال مجدد رسید" }));
     await waitFor(() => expect(env.created).toHaveLength(1));
-    expect(env.created[0]).toMatchObject({ plan_code: "paid_6h_30d", method: "card", resubmit_of: 700 });
+    expect(env.created[0]).toMatchObject({ plan_code: "pack_1000", method: "card", resubmit_of: 700 });
   });
 
   it("offers only the configured method", async () => {
@@ -267,10 +267,10 @@ describe("admin card-to-card review", () => {
   const item: AdminPaymentItem = {
     payment_id: 700,
     user_id: -11,
-    plan_code: "paid_6h_30d",
+    plan_code: "pack_1000",
     status: "pending_review",
     payment_channel: "manual",
-    purchased_seconds: 21_600,
+    purchased_credits: 1_000,
     purchased_price: 99_000,
     currency: "IRR",
     created_at: "2026-12-20T10:00:00+00:00",

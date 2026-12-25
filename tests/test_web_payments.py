@@ -38,13 +38,7 @@ import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
-from gamas.billing import (
-    PAID_PLAN_SPECS,
-    PLAN_3_CODE,
-    PLAN_6_CODE,
-    PLAN_10_CODE,
-    PLAN_20_CODE,
-)
+from gamas.billing import PACK_1000_CODE, PACK_10000_CODE
 from gamas.db import Database
 from gamas.payment_gateway import (
     PaymentGatewayConfigError,
@@ -64,6 +58,22 @@ SESSION_COOKIE = "gamas_session"
 CSRF_COOKIE = "gamas_csrf"
 TEST_MERCHANT_UUID = "1344b5d4-0048-11e8-94db-005056a205be"
 
+
+
+#: The two real credit packs plus two test-only packs, so the lifecycle tests
+#: can open distinct orders. Prices are test values (the owner configures the
+#: real ones); amounts are in credits (1 credit = 6 ledger seconds).
+PLAN_6_CODE = PACK_1000_CODE
+PLAN_20_CODE = PACK_10000_CODE
+PLAN_3_CODE = "test_pack_500"
+PLAN_10_CODE = "test_pack_2000"
+TEST_PLANS = (
+    # code, credits, original price, sale price
+    (PLAN_6_CODE, 1_000, 200_000, 99_000),
+    (PLAN_20_CODE, 10_000, 360_000, 179_000),
+    (PLAN_3_CODE, 500, 160_000, 79_000),
+    (PLAN_10_CODE, 2_000, 220_000, 109_000),
+)
 
 class _FakeGatewayState:
     """Programmable local HTTP double speaking ZarinPal v4 and Zibal v1 JSON."""
@@ -452,14 +462,13 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         await db.sync_plans(
             [
                 {
-                    "code": spec.code,
-                    "hours": spec.hours,
-                    "original_price": spec.original_price_toman,
-                    "price": spec.price_toman,
-                    "validity_days": spec.validity_days,
-                    "sort_order": spec.sort_order,
+                    "code": code,
+                    "credits": credits,
+                    "original_price": original,
+                    "price": price,
+                    "validity_days": 30,
                 }
-                for spec in PAID_PLAN_SPECS
+                for code, credits, original, price in TEST_PLANS
             ],
             full_sync=True,
         )
@@ -608,7 +617,7 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bad_plan.code, 400)
         self.assertEqual(bad_plan.json["error"], "invalid_plan")
 
-        # Valid order uses authoritative server plan catalog (6h = 99,000 Toman = 990,000 Rial = 21,600s)
+        # Valid order uses authoritative server plan catalog (1,000 credits = 99,000 Toman = 990,000 Rial = 6,000s)
         created = await self._post_auth(
             "/api/v1/me/payments",
             {"plan_code": PLAN_6_CODE, "idempotency_key": "idem-alice-1"},
@@ -618,7 +627,8 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(created.code, 201)
         payment = created.json["payment"]
         self.assertEqual(payment["amount_toman"], 99_000)
-        self.assertEqual(payment["purchased_seconds"], 21_600)
+        self.assertEqual(payment["purchased_seconds"], 6_000)
+        self.assertEqual(payment["purchased_credits"], 1_000)
         self.assertEqual(payment["status"], "processing")
         self.assertEqual(payment["payment_channel"], "gateway")
         self.assertNotIn("callback_token", payment)
@@ -696,21 +706,24 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(manual_verify.json["result"], "already_paid")
         self.assertFalse(manual_verify.json["credited"])
 
-        # Alice received 21,600s (6h) ONCE, active plan updated, financial_events shows purchase,
+        # Alice received 1,000 credits (6,000s) ONCE, active plan updated, financial_events shows purchase,
         # and Bob received his purchase referral reward ONCE.
         me_after = await self._get_auth("/api/v1/me", cookies=self.alice_cookies)
-        self.assertEqual(me_after.json["credit_seconds"], 21_600)
+        self.assertEqual(me_after.json["credit_seconds"], 6_000)
+        self.assertEqual(me_after.json["credits"], 1_000)
 
         plan_after = await self._get_auth("/api/v1/me/plan", cookies=self.alice_cookies)
         self.assertEqual(plan_after.json["plan"]["code"], PLAN_6_CODE)
-        self.assertEqual(plan_after.json["plan"]["hours"], 6)
+        self.assertEqual(plan_after.json["plan"]["credits"], 1_000)
+        self.assertEqual(plan_after.json["credits"], 1_000)
 
         events = await self._get_auth("/api/v1/me/credits/events", cookies=self.alice_cookies)
         purchase_events = [
             e for e in events.json["events"] if e["transaction_type"] == "purchase"
         ]
         self.assertEqual(len(purchase_events), 1)
-        self.assertEqual(purchase_events[0]["amount_seconds"], 21_600)
+        self.assertEqual(purchase_events[0]["amount_seconds"], 6_000)
+        self.assertEqual(purchase_events[0]["amount_credits"], 1_000)
         self.assertEqual(purchase_events[0]["reference_id"], str(pid))
 
         bob_me = await self._get_auth("/api/v1/me", cookies=self.bob_cookies)
@@ -779,7 +792,7 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_amount_manipulation_at_gateway_is_rejected_without_credit(self) -> None:
         created = await self._post_auth(
             "/api/v1/me/payments",
-            {"plan_code": "paid_10h_30d"},
+            {"plan_code": PLAN_10_CODE},
             cookies=self.alice_cookies,
             csrf=self.alice_csrf,
         )
@@ -874,7 +887,8 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered.code, 200)
         self.assertEqual(recovered.json["payment"]["status"], "approved")
         self.assertTrue(recovered.json["credited"])
-        self.assertEqual(recovered.json["credit_seconds"], 21_600)
+        self.assertEqual(recovered.json["credit_seconds"], 6_000)
+        self.assertEqual(recovered.json["credits"], 1_000)
 
     async def test_cancel_and_expiry_and_sql_state_machine_guards(self) -> None:
         created = await self._post_auth(
@@ -888,7 +902,7 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         # While processing, trying to open a different plan returns 409 open_payment_exists
         other = await self._post_auth(
             "/api/v1/me/payments",
-            {"plan_code": "paid_10h_30d"},
+            {"plan_code": PLAN_10_CODE},
             cookies=self.alice_cookies,
             csrf=self.alice_csrf,
         )
@@ -934,7 +948,7 @@ class WebPaymentSecurityAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         # After cancellation, user can open a new order; test automatic TTL expiration
         created2 = await self._post_auth(
             "/api/v1/me/payments",
-            {"plan_code": "paid_10h_30d"},
+            {"plan_code": PLAN_10_CODE},
             cookies=self.alice_cookies,
             csrf=self.alice_csrf,
         )

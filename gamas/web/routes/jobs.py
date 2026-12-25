@@ -16,6 +16,7 @@ from gamas.db_jobs import (
     QueueCapacityError,
 )
 from gamas.http.wsgi import json_response, paging
+from gamas.credits import BOOKLET_GENERATION_CREDITS
 from gamas.job_service import JobSubmissionService, booklet_price_seconds
 from gamas.metrics import METRICS
 
@@ -142,6 +143,7 @@ def _create(ctx: RequestContext, deps: AppDependencies, start_response: Callable
     payload = {
         "job": job_payload(result.job),
         "deduplicated": bool(result.deduplicated),
+        "price_credits": BOOKLET_GENERATION_CREDITS,
         "price_seconds": booklet_price_seconds(),
     }
     return json_response(
@@ -182,6 +184,7 @@ def _retry(ctx: RequestContext, deps: AppDependencies, start_response: Callable)
         {
             "job": job_payload(result.job),
             "deduplicated": result.deduplicated,
+            "price_credits": BOOKLET_GENERATION_CREDITS,
             "price_seconds": booklet_price_seconds(),
         },
     )

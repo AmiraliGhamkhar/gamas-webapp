@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type AdminUserItem, type UserRole } from "../../services/api";
 import { useAuth } from "../../auth/AuthContext";
 import { describeError, useAsync } from "../../lib/useAsync";
-import { toFa } from "../../lib/format";
+import { formatCredits, toFa } from "../../lib/format";
 import { Button, Chip, ScreenHeader, SectionTitle } from "../../ui/primitives";
 import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
@@ -129,7 +129,7 @@ export function AdminUsersPage() {
                 </div>
                 <p className="truncate text-[11px] text-faint" dir="auto">
                   {item.email} · شناسه <span className="nums">{toFa(item.user_id)}</span> ·
-                  اعتبار {toFa(Math.round(item.available_seconds / 60))} دقیقه
+                  {formatCredits(item.available_credits)}
                 </p>
               </div>
               <div className="flex items-center gap-2">

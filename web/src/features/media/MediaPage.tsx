@@ -8,7 +8,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   api, ApiError, saveBlob, type BookletJob, type MediaInfo, type StudyAsset, type UploadKind,
 } from "../../services/api";
-import { formatCredit, toFa } from "../../lib/format";
+import { formatCredits, toFa } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Button, Card, Progress, ScreenHeader, Segmented } from "../../ui/primitives";
@@ -226,7 +226,7 @@ export function MediaPage() {
           : file.size > maxBytes(kind, limits)
             ? `حجم فایل بیش از ${megabytes(maxBytes(kind, limits))} مگابایت است.`
             : "";
-  const lowCredit = !!limits && !!me.data && me.data.credit_seconds < limits.price_seconds;
+  const lowCredit = !!limits && !!me.data && me.data.credits < limits.price_credits;
   // A deck's narration is only known on the server; it asks for consent if needed.
   const consentMissing = !!limits && (kind === "audio" || kind === "video")
     && !limits.local_available && !consent;
@@ -376,8 +376,8 @@ export function MediaPage() {
             </label>
           )}
           <p className="text-sm">
-            هزینه: {formatCredit(limits.price_seconds)} اعتبار · موجودی:{" "}
-            {me.data ? formatCredit(me.data.credit_seconds) : "—"}
+            هزینه: {formatCredits(limits.price_credits)} · موجودی:{" "}
+            {me.data ? formatCredits(me.data.credits) : "—"}
           </p>
           {lowCredit && (
             <p role="alert">

@@ -8,12 +8,30 @@ import secrets
 import sqlite3
 from typing import Any
 
+from .billing import SECONDS_PER_HOUR, plan_row_seconds
+from .credits import credits_to_seconds, seconds_to_credits
 from .db_core import OpenPaymentError, PaymentSnapshotError, _rows, iso
 
 logger = logging.getLogger("gamas.db.payments")
 
 #: Default TTL for an unpaid online gateway session before it auto-expires.
 GATEWAY_ORDER_TTL_MINUTES = 20
+
+
+def _plan_amounts(plan: dict[str, Any]) -> tuple[int, float]:
+    """``(credits, hours)`` for a catalog row; ``credits`` wins over legacy ``hours``.
+
+    ``hours`` is kept consistent (credits * 6 / 3600) for older readers of the
+    ``plans`` table; new orders snapshot ``credits`` * 6 ledger seconds.
+    """
+    raw_credits = plan.get("credits")
+    if raw_credits is not None and int(raw_credits) > 0:
+        credits = int(raw_credits)
+    else:
+        credits = seconds_to_credits(round(float(plan["hours"]) * SECONDS_PER_HOUR))
+    if credits <= 0:
+        raise ValueError(f"plan {plan.get('code')!r} grants no credits")
+    return credits, credits_to_seconds(credits) / SECONDS_PER_HOUR
 
 
 def _parse_iso_utc(raw: str | None) -> datetime | None:
@@ -75,17 +93,21 @@ class PaymentsRepository:
                 original_price = (
                     sale_price if raw_original_price is None else int(raw_original_price)
                 )
+                credits, hours = _plan_amounts(plan)
                 codes.append(code)
                 await self._core.db.execute(
-                    "INSERT INTO plans(code, hours, price, validity_days, is_custom, active, original_price) "
-                    "VALUES (?, ?, ?, ?, 0, 1, ?) "
+                    "INSERT INTO plans(code, hours, credits, price, validity_days, is_custom, "
+                    "active, original_price) "
+                    "VALUES (?, ?, ?, ?, ?, 0, 1, ?) "
                     "ON CONFLICT(code) DO UPDATE SET hours = excluded.hours, "
+                    "credits = excluded.credits, "
                     "price = excluded.price, validity_days = excluded.validity_days, "
                     "original_price = excluded.original_price, active = 1 "
                     "WHERE is_custom = 0",
                     (
                         code,
-                        plan["hours"],
+                        hours,
+                        credits,
                         sale_price,
                         plan["validity_days"],
                         original_price,
@@ -107,7 +129,8 @@ class PaymentsRepository:
     async def current_plan(self, user_id: int) -> dict[str, Any] | None:
         """The user's current plan: the latest *approved* payment + its tariff.
 
-        The returned dict carries ``code``, ``hours``, ``price``,
+        The returned dict carries ``code``, ``credits`` (the purchased pack,
+        floored to whole credits), the deprecated ``hours``, ``price``,
         ``original_price``, ``validity_days`` and ``purchased_at``. Returns
         ``None`` when the user has never approved a payment.
         """
@@ -147,6 +170,11 @@ class PaymentsRepository:
         original_price = row.get("plan_original_price")
         return {
             "code": row.get("plan_code"),
+            "credits": (
+                seconds_to_credits(int(purchased_seconds))
+                if purchased_seconds is not None
+                else None
+            ),
             "hours": hours,
             "price": int(purchased_price) if purchased_price is not None else None,
             "original_price": int(original_price) if original_price is not None else None,
@@ -157,7 +185,7 @@ class PaymentsRepository:
     async def plans(self) -> list[dict[str, Any]]:
         rows = await _rows(
             self._core.read_db,
-            "SELECT code, hours, price, original_price, validity_days, is_custom, active "
+            "SELECT code, hours, credits, price, original_price, validity_days, is_custom, active "
             "FROM plans WHERE active = 1 ORDER BY price",
         )
         return [dict(row) for row in rows]
@@ -165,7 +193,7 @@ class PaymentsRepository:
     async def plan(self, code: str) -> dict[str, Any] | None:
         rows = await _rows(
             self._core.read_db,
-            "SELECT code, hours, price, original_price, validity_days, is_custom, active "
+            "SELECT code, hours, credits, price, original_price, validity_days, is_custom, active "
             "FROM plans WHERE code = ? AND active = 1",
             (code,),
         )
@@ -213,14 +241,14 @@ class PaymentsRepository:
                 raise OpenPaymentError(str(open_rows[0][1]))
             plan = await _rows(
                 self._core.db,
-                "SELECT hours, price, validity_days FROM plans "
+                "SELECT hours, price, validity_days, credits FROM plans "
                 "WHERE code = ? AND active = 1 AND price > 0",
                 (plan_code,),
             )
             if not plan:
                 raise ValueError(f"plan {plan_code} is not on sale")
-            hours, price, validity_days = plan[0]
-            seconds = int(round(float(hours) * 3600))
+            hours, price, validity_days, plan_credits = plan[0]
+            seconds = plan_row_seconds(plan_credits, hours)
             cursor = await self._core.db.execute(
                 "INSERT INTO payments(user_id, plan_code, status, created_at, "
                 "purchased_seconds, purchased_price, purchased_validity_days, payment_channel) "
@@ -301,17 +329,17 @@ class PaymentsRepository:
 
             plan_rows = await _rows(
                 self._core.db,
-                "SELECT hours, price, validity_days FROM plans "
+                "SELECT hours, price, validity_days, credits FROM plans "
                 "WHERE code = ? AND active = 1 AND price > 0",
                 (plan_code,),
             )
             if not plan_rows:
                 raise ValueError(f"plan {plan_code} is not on sale")
 
-            hours, price_toman, validity_days = plan_rows[0]
+            hours, price_toman, validity_days, plan_credits = plan_rows[0]
             price_int = int(price_toman)
             amount_rial = price_int * 10
-            seconds = int(round(float(hours) * 3600))
+            seconds = plan_row_seconds(plan_credits, hours)
             if seconds <= 0 or price_int <= 0 or amount_rial <= 0:
                 raise ValueError(f"invalid plan pricing for {plan_code}")
 
@@ -757,15 +785,15 @@ class PaymentsRepository:
             await self._check_resubmission_tx(user_id, plan_code, resubmission_of)
             plan_rows = await _rows(
                 self._core.db,
-                "SELECT hours, price, validity_days FROM plans "
+                "SELECT hours, price, validity_days, credits FROM plans "
                 "WHERE code = ? AND active = 1 AND price > 0",
                 (plan_code,),
             )
             if not plan_rows:
                 raise ValueError(f"plan {plan_code} is not on sale")
-            hours, price_toman, validity_days = plan_rows[0]
+            hours, price_toman, validity_days, plan_credits = plan_rows[0]
             price_int = int(price_toman)
-            seconds = int(round(float(hours) * 3600))
+            seconds = plan_row_seconds(plan_credits, hours)
             if seconds <= 0 or price_int <= 0:
                 raise ValueError(f"invalid plan pricing for {plan_code}")
             cursor = await self._core.db.execute(

@@ -1,194 +1,81 @@
-"""Canonical usage plans, the credit currency, and display helpers.
+"""Canonical credit packs and display helpers.
 
-Accounting is done in **integer seconds** only; the *credit* is the user-facing
-unit. The business ratio is exact and stated once: **100 000 credits are three
-hours of audio**, i.e. one hour costs :data:`CREDITS_PER_HOUR` (33 334) credits
-and one second costs exactly 100/3 credits. The ledger never stores a fraction,
-so :func:`seconds_to_credits` rounds up and :func:`credits_to_seconds` rounds
-down — the user is never charged more time than the credits they hold.
-
-That ratio is the single definition shared by the ledger, the web wallet and
-the tests; no screen may invent its own conversion.
+The user-facing unit is the credit («اعتبار»), defined once in
+:mod:`gamas.credits` (one credit = six ledger seconds; the ledger keeps storing
+integer seconds). Plans are **credit packs**: the catalogue below states how
+many credits each pack grants; its Toman sale price is owner-configured and is
+the only Toman amount a user ever sees (on the checkout itself).
 
 The catalogue in this module is the single source of truth used by the database
-seed/upsert, web pricing and wallet flows, and tests, so a price or duration
-cannot diverge between the promise and the code.
-
-An operator may still override any tariff value through the environment (see
-:data:`gamas.config.PLAN_ENV_FIELDS`); the resolved values are what the
-database rows, the UI and the entitlements use. Administrator-managed custom
-plans live in the same ``plans`` table and are deliberately outside this
-catalogue.
+plan sync, web pricing and wallet flows, and tests, so a pack size cannot
+diverge between the promise and the code. An operator configures each pack's
+price (and may override its size/validity) through the environment (see
+:data:`gamas.config.PLAN_ENV_FIELDS`). A pack without a positive sale price is
+not sold. Administrator-managed custom plans live in the same ``plans`` table
+and are deliberately outside this catalogue.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from fractions import Fraction
 
+from .credits import (
+    FREE_GRANT_CREDITS,
+    PACK_LARGE_CREDITS,
+    PACK_SMALL_CREDITS,
+    SECONDS_PER_CREDIT,
+    credits_to_seconds,
+    format_credits,
+    format_credits_number,
+    format_seconds_as_credits,
+    seconds_to_credits,
+    seconds_to_credits_ceil,
+)
 from .textnorm import to_persian_digits
 
-#: Canonical plan codes. ``free_1h`` is the lifetime free grant.
+#: Canonical plan codes. ``free_1h`` is the lifetime free grant (code kept for
+#: history; it is 600 credits).
 FREE_PLAN_CODE = "free_1h"
-PLAN_3_CODE = "paid_3h_30d"
-PLAN_6_CODE = "paid_6h_30d"
-PLAN_10_CODE = "paid_10h_30d"
-PLAN_20_CODE = "paid_20h_30d"
-PLAN_26_CODE = "paid_26h_30d"
-PLAN_30_CODE = "paid_30h_30d"
+PACK_1000_CODE = "pack_1000"
+PACK_10000_CODE = "pack_10000"
 
-# Canonical catalogue. These are defaults: an operator may override the tariff
-# through the ``FREE_PLAN_HOURS`` / ``PLAN_*`` environment variables, and the
-# resolved values are what the database rows, the UI and the entitlements use.
-FREE_PLAN_HOURS = 1
+#: Default credits of the lifetime free grant (``FREE_PLAN_CREDITS``).
+FREE_PLAN_CREDITS = FREE_GRANT_CREDITS
 
-#: User-facing name of a paid plan. The credit amount is derived from the hours
-#: at render time, so a tariff override can never desync the two numbers.
-PAID_PLAN_NAME = "{hours} ساعت / {days} روز"
+#: User-facing name of a paid pack, e.g. «بستهٔ ۱٬۰۰۰ اعتباری».
+PAID_PLAN_NAME = "بستهٔ {credits} اعتباری"
 
-#: The one free grant; never sold, never renewed by ``/start``.
+#: The one free grant; never sold, never renewed.
 FREE_PLAN_NAME = "رایگان مادام‌العمر"
 
 SECONDS_PER_HOUR = 3_600
 
-# ---------------------------------------------------------------------------
-# The credit currency
-# ---------------------------------------------------------------------------
-
-#: One exact usage-conversion unit; it is not a purchase or price unit.
-CREDITS_PER_UNIT = 100_000
-SECONDS_PER_UNIT = 10_800
-HOURS_PER_UNIT = SECONDS_PER_UNIT // SECONDS_PER_HOUR
-#: Credits per second of processed audio (100 000 / 10 800 s).
-CREDITS_PER_SECOND = Fraction(CREDITS_PER_UNIT, SECONDS_PER_UNIT)
-#: Exact rational credits per hour (100 000 / 3). Never use this as a float
-#: in accounting; conversion helpers below round with integer arithmetic.
-CREDITS_PER_HOUR = Fraction(CREDITS_PER_UNIT, HOURS_PER_UNIT)
-
-
-def _ceil_div(numerator: int, denominator: int) -> int:
-    """Integer ceiling division for non-negative integers."""
-    return -(-numerator // denominator)
-
-
-def _positive_fraction(value: object) -> Fraction | None:
-    """Return an exact positive rational without first coercing to ``float``.
-
-    Durations usually arrive as integer seconds, but media probes and public
-    helpers may carry decimal strings or Python floats.  ``str(float)`` retains
-    the caller-visible decimal value rather than importing the binary floating
-    point approximation into an accounting calculation.  Non-finite floats and
-    malformed values are rejected before any arithmetic happens.
-    """
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, float):
-        # ``nan`` / infinities have no meaningful rational representation.
-        if value != value or value in (float("inf"), float("-inf")):
-            return None
-    try:
-        fraction = Fraction(value) if isinstance(value, int) else Fraction(str(value))
-    except (TypeError, ValueError, ZeroDivisionError):
-        return None
-    return fraction if fraction > 0 else None
-
-
-def seconds_to_credits(seconds: int | float | None) -> int:
-    """Convert ledger seconds to credits, rounding up with exact arithmetic.
-
-    ``credits = ceil(seconds * CREDITS_PER_UNIT / SECONDS_PER_UNIT)``.  No
-    floating-point value participates in the multiplication or rounding.
-    """
-    fraction = _positive_fraction(seconds)
-    if fraction is None:
-        return 0
-    numerator = fraction.numerator * CREDITS_PER_UNIT
-    denominator = fraction.denominator * SECONDS_PER_UNIT
-    return _ceil_div(numerator, denominator)
-
-
-def credits_to_seconds(credits: int | float | None) -> int:
-    """Convert credits to whole ledger seconds, rounding down exactly."""
-    fraction = _positive_fraction(credits)
-    if fraction is None:
-        return 0
-    # A fractional input can only arise at an API boundary; floor it before the
-    # integer ledger conversion so a user is never promised extra audio.
-    whole_credits = fraction.numerator // fraction.denominator
-    return (whole_credits * SECONDS_PER_UNIT) // CREDITS_PER_UNIT
-
-
-def credits_per_hour(hours: int | float) -> int:
-    """Credits covering ``hours`` of audio, rounded up with exact rationals."""
-    fraction = _positive_fraction(hours)
-    if fraction is None:
-        return 0
-    numerator = fraction.numerator * CREDITS_PER_UNIT
-    denominator = fraction.denominator * HOURS_PER_UNIT
-    return _ceil_div(numerator, denominator)
-
-
-def plan_seconds(hours: int) -> int:
-    """Ledger seconds a plan's hours are worth.
-
-    Intentional approximation of one second per plan hour: the credit display
-    is derived from :func:`seconds_to_credits`, so a plan always renders as the
-    credits it actually grants (3 h → 100 000). Deriving the seconds from the
-    credits instead would drift (10 800 s rents 33 334 credits per hour, not
-    33 333) and the two numbers would stop agreeing across the whole catalogue.
-    """
-    return int(hours) * SECONDS_PER_HOUR
-
-
-def format_credits(credits: int | float | None) -> str:
-    """Render a credit amount with Persian digits and a thin thousands mark.
-
-    ``None`` renders «نامشخص»: an unknown balance must never look like zero.
-    The number is grouped with the Persian thousands separator so a six-digit
-    balance stays readable in the wallet.
-    """
-    if credits is None:
-        return "نامشخص"
-    total = max(0, int(credits))
-    grouped = f"{total:,}".replace(",", "٬")
-    return f"{to_persian_digits(grouped)} اعتبار"
-
-
-def format_seconds_as_credits(seconds: int | float | None) -> str:
-    """:func:`format_credits` for a ledger amount in seconds."""
-    return format_credits(seconds_to_credits(seconds))
-
 
 @dataclass(frozen=True, slots=True)
 class PlanSpec:
-    """One canonical plan and its configuration keys.
+    """One canonical credit pack and its configuration keys.
 
-    ``key`` is the :meth:`gamas.config.Settings.plan_values` prefix
-    (for example ``plan_3_hours``). Original and sale prices are explicit,
-    independent amounts.
+    ``key`` is the :meth:`gamas.config.Settings.plan_values` prefix (for
+    example ``plan_1000``) and ``env`` the environment prefix
+    (``PLAN_1000``). Prices default to ``0`` (= not configured, not sold): the
+    owner sets them; the code never invents a Toman price.
     """
 
     code: str
     key: str
-    hours: int
+    env: str
+    credits: int
     original_price_toman: int
     price_toman: int
     validity_days: int
     sort_order: int
 
 
-#: Explicit six-plan commercial catalog, ordered for display. List and sale
-#: prices are intentionally independent; do not derive one from hours or from
-#: the credit conversion ratio. No 50-hour tier is represented until both
-#: missing prices are confirmed.
+#: The two credit packs, ordered for display.
 PAID_PLAN_SPECS: tuple[PlanSpec, ...] = (
-    PlanSpec(PLAN_3_CODE, "plan_3", 3, 160_000, 79_000, 30, 1),
-    PlanSpec(PLAN_6_CODE, "plan_6", 6, 200_000, 99_000, 30, 2),
-    PlanSpec(PLAN_10_CODE, "plan_10", 10, 220_000, 109_000, 30, 3),
-    PlanSpec(PLAN_20_CODE, "plan_20", 20, 360_000, 179_000, 30, 4),
-    PlanSpec(PLAN_26_CODE, "plan_26", 26, 460_000, 229_000, 30, 5),
-    PlanSpec(PLAN_30_CODE, "plan_30", 30, 600_000, 299_000, 30, 6),
+    PlanSpec(PACK_1000_CODE, "plan_1000", "PLAN_1000", PACK_SMALL_CREDITS, 0, 0, 30, 1),
+    PlanSpec(PACK_10000_CODE, "plan_10000", "PLAN_10000", PACK_LARGE_CREDITS, 0, 0, 30, 2),
 )
 
 
@@ -196,7 +83,7 @@ PAID_PLAN_SPECS: tuple[PlanSpec, ...] = (
 class Plan:
     code: str
     name: str
-    included_seconds: int
+    included_credits: int
     price_toman: int
     validity_days: int | None
     sort_order: int
@@ -205,13 +92,9 @@ class Plan:
     purchase_available: bool = True
 
     @property
-    def included_credits(self) -> int:
-        """Convert the plan's granted seconds to credits, rounding up safely."""
-        return seconds_to_credits(self.included_seconds)
-
-    @property
-    def included_hours(self) -> int:
-        return int(round(self.included_seconds / SECONDS_PER_HOUR))
+    def included_seconds(self) -> int:
+        """Exact ledger seconds the pack grants."""
+        return credits_to_seconds(self.included_credits)
 
 
 def _resolved(values: Mapping[str, int] | None, key: str, default: int) -> int:
@@ -226,18 +109,18 @@ def _resolved(values: Mapping[str, int] | None, key: str, default: int) -> int:
 
 
 def plan_catalog(values: Mapping[str, int] | None = None) -> tuple[Plan, ...]:
-    """Return the authoritative catalog used by startup sync and the wallet.
+    """Return the authoritative catalog used by plan sync and the wallet.
 
     ``values`` accepts the resolved settings mapping (see
     :meth:`gamas.config.Settings.plan_values`). The free grant is present
     for display and account logic but is never synchronized as a purchase plan.
     """
-    free_seconds = _resolved(values, "free_plan_hours", FREE_PLAN_HOURS) * SECONDS_PER_HOUR
+    free_credits = _resolved(values, "free_plan_credits", FREE_PLAN_CREDITS)
     plans: list[Plan] = [
         Plan(
             FREE_PLAN_CODE,
             FREE_PLAN_NAME,
-            free_seconds,
+            free_credits,
             0,
             None,
             0,
@@ -247,28 +130,40 @@ def plan_catalog(values: Mapping[str, int] | None = None) -> tuple[Plan, ...]:
         ),
     ]
     for spec in PAID_PLAN_SPECS:
-        hours = _resolved(values, f"{spec.key}_hours", spec.hours)
+        credits = _resolved(values, f"{spec.key}_credits", spec.credits)
         days = _resolved(values, f"{spec.key}_validity_days", spec.validity_days)
         original_price = _resolved(
             values, f"{spec.key}_original_price_toman", spec.original_price_toman
         )
         price = _resolved(values, f"{spec.key}_price_toman", spec.price_toman)
-        available = original_price > 0 and price > 0
         plans.append(
             Plan(
                 spec.code,
-                PAID_PLAN_NAME.format(
-                    hours=to_persian_digits(hours), days=to_persian_digits(days)
-                ),
-                plan_seconds(hours),
+                PAID_PLAN_NAME.format(credits=format_credits_number(credits)),
+                credits,
                 price,
                 days,
                 spec.sort_order,
-                original_price_toman=original_price or None,
-                purchase_available=available,
+                original_price_toman=original_price if original_price > price > 0 else None,
+                purchase_available=price > 0,
             )
         )
     return tuple(plans)
+
+
+def plan_row_seconds(credits: object, hours: object) -> int:
+    """Ledger seconds of a ``plans`` row: ``credits`` wins, legacy ``hours`` falls back."""
+    if credits is not None:
+        try:
+            value = int(credits)  # type: ignore[call-overload]
+        except (TypeError, ValueError):
+            value = 0
+        if value > 0:
+            return credits_to_seconds(value)
+    try:
+        return int(round(float(hours) * SECONDS_PER_HOUR))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
 
 
 def format_duration(seconds: int | float | None) -> str:
@@ -314,41 +209,28 @@ def format_validity(days: int | None) -> str:
     return to_persian_digits(f"{int(days)} روز")
 
 
-def format_credit_duration(seconds: int | float | None) -> str:
-    """A measured length in both units: «۱۲ دقیقه ≈ ۷۲٬۰۰۰ اعتبار».
-
-    The duration is what the user recognises; the credit amount is what it will
-    cost. Showing only one of the two is what makes a tariff feel arbitrary.
-    """
-    if seconds is None:
-        return "نامشخص"
-    return f"{format_duration(seconds)} ≈ {format_seconds_as_credits(seconds)}"
-
-
-def round_display_credits(credits: int) -> int:
-    """Round down to one significant digit for non-authoritative plan labels."""
-    value = max(0, int(credits))
-    if value < 10:
-        return value
-    step = 10 ** (len(str(value)) - 1)
-    return value // step * step
-
-
-def format_credits_number(credits: int | float | None) -> str:
-    """The bare grouped credit number, in Persian digits, without the unit.
-
-    Compact labels can use this unit-free form when the surrounding UI already
-    supplies the unit word.
-    """
-    if credits is None:
-        return "نامشخص"
-    total = max(0, int(credits))
-    return to_persian_digits(f"{total:,}".replace(",", "٬"))
-
-
-def format_credits_with_hours(credits: int, hours: int | float) -> str:
-    """«۱٬۰۸۰٬۰۰۰ اعتبار (۳ ساعت)» — what a plan promises, in both units."""
-    # Always an int: a plan of "۲٫۵ ساعت" does not exist, and the credit table
-    # is expressed in whole hours (3, 9, 12, 24, 36, 60).
-    whole_hours = int(round(float(hours)))
-    return f"{format_credits(credits)} ({to_persian_digits(whole_hours)} ساعت)"
+__all__ = [
+    "FREE_PLAN_CODE",
+    "FREE_PLAN_CREDITS",
+    "FREE_PLAN_NAME",
+    "PACK_10000_CODE",
+    "PACK_1000_CODE",
+    "PAID_PLAN_NAME",
+    "PAID_PLAN_SPECS",
+    "Plan",
+    "PlanSpec",
+    "SECONDS_PER_CREDIT",
+    "SECONDS_PER_HOUR",
+    "credits_to_seconds",
+    "format_credits",
+    "format_credits_number",
+    "format_duration",
+    "format_plan_price",
+    "format_seconds_as_credits",
+    "format_toman",
+    "format_validity",
+    "plan_catalog",
+    "plan_row_seconds",
+    "seconds_to_credits",
+    "seconds_to_credits_ceil",
+]

@@ -1123,6 +1123,7 @@ async def sync_plans_from_settings(db: Any, settings: Settings) -> int:
     rows = [
         {
             "code": plan.code,
+            "credits": plan.included_credits,
             "hours": plan.included_seconds / 3600,
             "original_price": plan.original_price_toman,
             "price": plan.price_toman,

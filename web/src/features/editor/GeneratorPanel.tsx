@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { toFa } from "../../lib/format";
+import { formatCredits, toFa } from "../../lib/format";
 import type {
   Difficulty, EditorLimits, EditorSection, GenerateQuestionsRequest, QuestionType,
 } from "../../services/api";
@@ -34,7 +34,7 @@ export function GeneratorPanel({
 
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
   const overLimit = total > limits.max_total;
-  const priceMinutes = Math.ceil((total * limits.price_per_question_seconds) / 60);
+  const priceCredits = total * limits.price_per_question_credits;
   const toggle = (id: number) =>
     setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
 
@@ -85,7 +85,7 @@ export function GeneratorPanel({
       <p className="text-xs text-muted">
         {overLimit
           ? `حداکثر ${toFa(limits.max_total)} سؤال در هر درخواست.`
-          : `${toFa(total)} سؤال · هزینهٔ حداکثر ${toFa(priceMinutes)} دقیقه اعتبار؛ فقط سؤال‌های پذیرفته‌شده محاسبه می‌شوند.`}
+          : `${toFa(total)} سؤال · هزینهٔ حداکثر ${formatCredits(priceCredits)} (هر سؤال ${formatCredits(limits.price_per_question_credits)})؛ فقط سؤال‌های پذیرفته‌شده محاسبه می‌شوند.`}
       </p>
       <Button variant="primary" block disabled={busy || total === 0 || overLimit}
         onClick={() => onGenerate({ counts, difficulty, explanations, section_ids: selected })}>
