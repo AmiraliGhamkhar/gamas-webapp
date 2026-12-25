@@ -63,9 +63,15 @@ tables are marked):
 - `jobs` (048) admits only `text_booklet`. `053` installed the guard triggers
   `trg_jobs_supported_type_insert`/`_update`; `054` widened them to include
   `media_transcription`; `055` narrowed them to `text_booklet`; `056` admits
-  both `text_booklet` and `media_transcription` again. Existing rows are kept;
+  both `text_booklet` and `media_transcription` again; `059` adds
+  `question_generation` and `booklet_export`. Existing rows are kept;
   the worker cancels still-queued unsupported jobs and releases their
   reservations.
+- `booklet_sections` (059) is the owner's editable copy of a pack's booklet
+  sections (heading, safe Markdown body, preserved `extra_json`, `version` for
+  optimistic concurrency), seeded once from `transcriptions.notes_json`.
+  `booklet_questions` (059) holds generated and manual questions linked to a
+  section (`ON DELETE SET NULL`) and the pack (`ON DELETE CASCADE`).
 - `transcriptions` holds the **text** of a submission (`engine = direct_text`
   for web jobs) and the notes, not audio. It is subject to
   `TRANSCRIPT_RETENTION_DAYS`.

@@ -226,6 +226,57 @@ stored source label, not a guarantee that a particular output asset exists.
 Deleting a pack is a soft delete. Downloads resolve the asset inside the caller's own pack, re-check the owning row
 of every reference (artifact/transcription/document blob) and refuse path escapes.
 
+## Booklet editor and question generator (private, per Study Pack)
+
+Every route checks that the pack belongs to the session user and is not
+deleted (another user's ids answer `404`). Mutations need the CSRF header.
+Request bodies over 256 KiB are refused with `413`.
+
+| Route | Response |
+| --- | --- |
+| `GET /api/v1/booklets/{pack_id}/editor` | `{"pack": {"pack_id", "title", "status"}, "sections": [...], "questions": [...], "limits": {...}}`; sections are seeded once from the stored booklet; `409 {"error": "booklet_not_editable"}` when the pack has no structured booklet |
+| `PUT /api/v1/booklets/{pack_id}/sections/{section_id}` (`{"heading", "body_md", "version"}`) | `{"section"}`; `409 {"error": "version_conflict", "current": {...}}` when `version` is stale |
+| `POST /api/v1/booklets/{pack_id}/questions` (question fields, optional `section_id`) | `201 {"question"}`; `409 question_limit` past 500 questions |
+| `PUT /api/v1/booklets/{pack_id}/questions/{question_id}` (question fields + `version`) | `{"question"}`; `409 version_conflict` with `current` |
+| `DELETE /api/v1/booklets/{pack_id}/questions/{question_id}` | `{"deleted": true, "question_id"}` |
+| `POST /api/v1/booklets/{pack_id}/questions/reorder` (`{"question_ids": [...]}`) | `{"questions"}`; the ids must be exactly the current set, else `409 question_set_changed` |
+| `POST /api/v1/booklets/{pack_id}/questions/generate` | `201 {"job", "deduplicated", "price_seconds"}` (`200` on an idempotent replay) |
+| `POST /api/v1/booklets/{pack_id}/questions/{question_id}/regenerate` (`{"difficulty"?, "explanations"?, "idempotency_key"?}`) | same as generate, for one question replaced in place |
+| `POST /api/v1/booklets/{pack_id}/export` (`{"output_formats": ["pdf", "docx"]}`) | `201 {"job", "deduplicated"}` |
+
+Section: `{"section_id", "position", "heading", "body_md", "version", "updated_at"}`.
+`body_md` is a safe subset: blank-line separated paragraphs and `- ` bullets;
+nothing else is interpreted. Headings are at most 200 characters and bodies at
+most 40,000; longer input is refused (`400 field_too_long`), never truncated.
+Tables, definitions, formulas and other section fields are preserved unchanged.
+
+Question: `{"question_id", "pack_id", "section_id", "position", "qtype",
+"difficulty", "stem", "options", "correct_index", "answer", "explanation",
+"origin", "version", "updated_at"}`. `qtype` is `mcq`, `true_false`,
+`short_answer`, `essay` or `fill_blank`; `difficulty` is `easy`, `medium` or
+`hard`; `origin` is `generated` or `manual`. `mcq` has exactly four unique
+`options` and one `correct_index`; `true_false` options are `["درست", "نادرست"]`;
+the other types use `answer`.
+
+Generate body: `{"counts": {"mcq": 5, ...}, "difficulty": "medium",
+"explanations": true, "section_ids": [...], "idempotency_key"?}`. At most 20
+per type and 40 per request; an empty `section_ids` uses every section; the
+selected text may not exceed 48,000 characters (`413 source_too_large`). The
+price is computed on the server: 15 ledger seconds per requested question are
+reserved at admission (`402 insufficient_balance` otherwise) and only accepted
+questions are settled. The worker calls the configured LLM router, validates a
+strict JSON shape (one correct option, unique options, cited section, evidence
+quoted from that section, answer supported by the section, Persian text),
+re-requests missing items at most twice, and stores accepted questions linked
+to their section. A job that yields no valid question fails with
+`question_quality` and its reservation is released. Completed jobs expose
+`result_reference.question_ids`, `requested` and `generated`.
+
+Export re-renders the edited booklet through the existing PDF/DOCX pipeline:
+edited sections replace the stored ones and editor questions are appended to
+the practice questions. The new files replace the pack's downloads; a failed
+export keeps the pack `ready` with its previous files. Export is free.
+
 ## Review (private, per Study Pack)
 
 | Route | Response |
