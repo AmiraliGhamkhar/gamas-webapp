@@ -39,8 +39,8 @@ export function QuestionEditor({
   onConflict: () => void;
 }) {
   const [fields, setFields] = useState<QuestionFields>(() => fieldsOf(question));
-  const autosave = useAutosave(async (version) => {
-    const saved = await api.saveQuestion(packId, question.question_id, { ...fields, version });
+  const autosave = useAutosave(async (version, options) => {
+    const saved = await api.saveQuestion(packId, question.question_id, { ...fields, version }, options);
     return saved.question.version;
   }, question.version);
 
@@ -58,7 +58,9 @@ export function QuestionEditor({
         <span>{DIFFICULTY_LABELS[fields.difficulty]}</span>
         <span>{question.origin === "generated" ? "تولید خودکار" : "دستی"}</span>
         <span role="status">{SAVE_LABELS[autosave.state]}</span>
-        {autosave.state === "conflict" && <Button variant="ghost" onClick={onConflict}>بارگذاری نسخهٔ تازه</Button>}
+        {autosave.state === "conflict" && (
+          <Button variant="ghost" onClick={() => { autosave.discard(); onConflict(); }}>بارگذاری نسخهٔ تازه</Button>
+        )}
       </div>
       <label className="sr-only" htmlFor={`${prefix}-stem`}>صورت سؤال</label>
       <textarea id={`${prefix}-stem`} dir="auto" rows={2} maxLength={500} className={FIELD}

@@ -43,6 +43,7 @@ def safe_filename(name: str) -> str:
 _COMPLETED_RESULT_KEYS = (
     "pack_id", "asset_ids", "submission_id", "title",
     "question_ids", "requested", "generated", "quality",
+    "export_no", "formats", "pruned_exports",
 )
 _FAILED_RESULT_KEYS = ("quality",)
 

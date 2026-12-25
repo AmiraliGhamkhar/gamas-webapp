@@ -99,6 +99,7 @@ from .db_reporting import ReportingRepository
 from .db_rewards import RewardRepository
 from .db_review import ReviewRepository
 from .db_editor import EditorRepository
+from .db_editor_exports import ExportRepository
 from .db_study_packs import StudyPackRepository
 from .db_support import SupportRepository
 from .db_users import UsersRepository
@@ -1340,6 +1341,11 @@ class Database(DatabaseCore):
     def editor(self) -> EditorRepository:
         """Editable booklet sections and generated/manual review questions."""
         return EditorRepository(self)
+
+    @property
+    def booklet_exports(self) -> ExportRepository:
+        """Versioned editor exports of a booklet (newest N kept per pack)."""
+        return ExportRepository(self)
 
     @property
     def review(self) -> ReviewRepository:

@@ -921,6 +921,12 @@ export interface MediaTranscribeRequest {
 export type QuestionType = "mcq" | "true_false" | "short_answer" | "essay" | "fill_blank";
 export type Difficulty = "easy" | "medium" | "hard";
 
+export interface EditorTable {
+  caption: string;
+  headers: string[];
+  rows: string[][];
+}
+
 export interface EditorSection {
   section_id: number;
   position: number;
@@ -928,6 +934,31 @@ export interface EditorSection {
   body_md: string;
   version: number;
   updated_at: string;
+  /** Tables of the section as the export renders them (primary first). */
+  tables: EditorTable[];
+}
+
+export interface BookletExportFile {
+  export_id: number;
+  format: "pdf" | "docx";
+  filename: string;
+  content_type: string;
+  byte_size: number;
+  sha256: string;
+}
+
+export interface BookletExport {
+  export_no: number;
+  job_id: string;
+  created_at: string;
+  files: BookletExportFile[];
+}
+
+export interface BookletExportsResponse {
+  exports: BookletExport[];
+  latest: BookletExport | null;
+  /** How many exports the server keeps per booklet (older ones are pruned). */
+  keep: number;
 }
 
 export interface EditorQuestion {
@@ -955,6 +986,13 @@ export interface EditorLimits {
   max_questions_per_booklet: number;
   max_source_chars: number;
   price_per_question_credits: number;
+  max_sections?: number;
+  max_heading_chars?: number;
+  max_body_chars?: number;
+  max_tables_per_section?: number;
+  max_table_columns?: number;
+  max_table_rows?: number;
+  max_table_cell_chars?: number;
   /** @deprecated */
   price_per_question_seconds?: number;
 }

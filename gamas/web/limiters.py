@@ -15,6 +15,7 @@ per process until the file works again. Durable per-account protections in
 from __future__ import annotations
 
 import logging
+import math
 import os
 import random
 import sqlite3
@@ -80,6 +81,15 @@ class SlidingWindowLimiter:
     def has_room(self, key: str) -> bool:
         with self._lock:
             return len(self._live_hits(key, self._clock())) < self._limit
+
+    def retry_after(self, key: str) -> int:
+        """Whole seconds until ``key`` has room again (at least 1)."""
+        with self._lock:
+            now = self._clock()
+            hits = self._live_hits(key, now)
+            if len(hits) < self._limit:
+                return 1
+            return _whole_seconds(self._window - (now - hits[0]))
 
     def record(self, key: str) -> None:
         with self._lock:
@@ -176,6 +186,16 @@ class SharedWindowStore:
                 self._ready = True
                 return
 
+    def oldest_expiry(self, bucket: str, key: str) -> float | None:
+        """Seconds until the oldest live hit of ``key`` expires, if any."""
+        with closing(self._connect()) as conn:
+            now = self._clock()
+            row = conn.execute(
+                "SELECT MIN(expires_at) FROM hits WHERE bucket = ? AND key = ? AND expires_at > ?",
+                (bucket, key, now),
+            ).fetchone()
+        return None if row is None or row[0] is None else float(row[0]) - now
+
     def hit(self, bucket: str, key: str, limit: int, window: float) -> bool:
         """Atomically count and record one hit; ``False`` when over budget.
 
@@ -242,6 +262,14 @@ class SharedSlidingWindowLimiter:
             self._local.record(key)
         return allowed
 
+    def retry_after(self, key: str) -> int:
+        """Whole seconds until ``key`` has room again (at least 1)."""
+        try:
+            remaining = self._store.oldest_expiry(self._bucket, key)
+        except (sqlite3.Error, OSError):
+            return self._local.retry_after(key)
+        return _whole_seconds(self._window if remaining is None else remaining)
+
     def _warn(self, exc: Exception) -> None:
         now = time.monotonic()
         if now >= self._next_warning:
@@ -254,6 +282,21 @@ class SharedSlidingWindowLimiter:
 
 
 Limiter = SlidingWindowLimiter | SharedSlidingWindowLimiter
+
+
+def _whole_seconds(value: float) -> int:
+    return max(1, min(int(WINDOW_SECONDS), math.ceil(value)))
+
+
+def build_editor_limiter(db_path: Path | str, limit: int) -> Limiter:
+    """Per-user budget of booklet editor writes (``EDITOR_WRITES_PER_MINUTE``)."""
+    limit = max(1, min(MAX_CONFIGURED_LIMIT, int(limit)))
+    mode = os.environ.get("GAMAS_RATE_LIMIT_STORE", "").strip().lower() or "shared"
+    if mode == "memory" or str(db_path) in {"", ":memory:"}:
+        return SlidingWindowLimiter(limit, WINDOW_SECONDS)
+    path = Path(db_path)
+    store = SharedWindowStore(path.with_name(f"{path.name}.ratelimit.sqlite3"))
+    return SharedSlidingWindowLimiter(store, "editor", limit, WINDOW_SECONDS)
 
 
 def _configured_limit(name: str, default: int) -> int:

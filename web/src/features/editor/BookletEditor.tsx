@@ -4,8 +4,9 @@ import { describeError, useAsync } from "../../lib/useAsync";
 import { api, type BookletJob, type GenerateQuestionsRequest, type QuestionFields } from "../../services/api";
 import { Button } from "../../ui/primitives";
 import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { ExportHistory } from "./ExportHistory";
 import { GeneratorPanel } from "./GeneratorPanel";
-import { newIdempotencyKey, useJobWatch } from "./hooks";
+import { FlushRegistryContext, flushAll, newIdempotencyKey, useJobWatch, type FlushRegistry } from "./hooks";
 import { AddQuestion, QuestionEditor } from "./QuestionEditor";
 import { SectionEditor } from "./SectionEditor";
 
@@ -28,13 +29,17 @@ export function BookletEditor({ packId }: { packId: number }) {
   const [generation, setGeneration] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exportsVersion, setExportsVersion] = useState(0);
+  const [pendingSaves] = useState<FlushRegistry>(() => new Set());
   const reload = () => { editor.reload(); setGeneration((value) => value + 1); };
   const questionJob = useJobWatch((job) => { setNotice(jobMessage(job)); reload(); });
-  const exportJob = useJobWatch((job) => setNotice(jobMessage(job)));
+  const exportJob = useJobWatch((job) => { setNotice(jobMessage(job)); setExportsVersion((value) => value + 1); });
 
   const act = async (work: () => Promise<unknown>, refresh = true) => {
     setActionError(null);
     try {
+      // Structural changes reload every card: save pending edits first.
+      await flushAll(pendingSaves);
       await work();
       if (refresh) reload();
     } catch (error) {
@@ -66,6 +71,25 @@ export function BookletEditor({ packId }: { packId: number }) {
     return api.reorderQuestions(packId, order);
   });
   const add = (fields: QuestionFields) => act(() => api.createQuestion(packId, fields));
+  const sections = data.sections;
+  const moveSection = (index: number, delta: -1 | 1) => act(() => {
+    const order = sections.map((section) => section.section_id);
+    const [moved] = order.splice(index, 1);
+    order.splice(index + delta, 0, moved);
+    return api.reorderSections(packId, order);
+  });
+  const deleteSection = (sectionId: number, version: number) => {
+    if (typeof window !== "undefined" && typeof window.confirm === "function"
+      && !window.confirm("این بخش حذف شود؟ سؤال‌های آن نگه داشته می‌شوند و فقط از بخش جدا می‌شوند.")) return;
+    void act(async () => {
+      const result = await api.deleteSection(packId, sectionId, version);
+      if (result.detached_questions > 0) setNotice(`${result.detached_questions} سؤال از بخش حذف‌شده جدا و نگه داشته شد.`);
+    });
+  };
+  const addSection = () => act(() => api.createSection(packId, {
+    heading: "بخش تازه", after_section_id: sections.length ? sections[sections.length - 1].section_id : null,
+  }));
+  const maxSections = data.limits.max_sections ?? 200;
   const exportBooklet = () => act(async () => {
     const admitted = await api.exportBooklet(packId, ["pdf", "docx"]);
     setNotice("ساخت خروجی PDF و Word آغاز شد.");
@@ -73,6 +97,7 @@ export function BookletEditor({ packId }: { packId: number }) {
   }, false);
 
   return (
+    <FlushRegistryContext.Provider value={pendingSaves}>
     <div className="space-y-4" dir="rtl" key={generation}>
       <header className="space-y-1">
         <Link to="/app/library" className="text-xs text-brand">بازگشت به کتابخانه</Link>
@@ -84,9 +109,21 @@ export function BookletEditor({ packId }: { packId: number }) {
 
       <section className="space-y-3" aria-label="بخش‌های جزوه">
         <h2 className="text-base font-medium text-text">بخش‌های جزوه</h2>
-        {data.sections.map((section) => (
-          <SectionEditor key={`${section.section_id}-${section.version}`} packId={packId} section={section} onConflict={reload} />
+        {sections.map((section, index) => (
+          <SectionEditor
+            key={`${section.section_id}-${section.version}`}
+            packId={packId}
+            section={section}
+            index={index}
+            total={sections.length}
+            onConflict={reload}
+            onMove={(delta) => void moveSection(index, delta)}
+            onDelete={() => deleteSection(section.section_id, section.version)}
+          />
         ))}
+        <Button variant="ghost" disabled={sections.length >= maxSections} onClick={() => void addSection()}>
+          افزودن بخش
+        </Button>
       </section>
 
       <GeneratorPanel sections={data.sections} limits={data.limits} busy={questionJob.running} onGenerate={generate} />
@@ -114,6 +151,8 @@ export function BookletEditor({ packId }: { packId: number }) {
       <Button block icon="download" disabled={exportJob.running} onClick={() => void exportBooklet()}>
         {exportJob.running ? "در حال ساخت خروجی…" : "خروجی PDF و Word با ویرایش‌ها"}
       </Button>
+      <ExportHistory packId={packId} refreshKey={exportsVersion} />
     </div>
+    </FlushRegistryContext.Provider>
   );
 }

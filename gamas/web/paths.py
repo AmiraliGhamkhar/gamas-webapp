@@ -23,7 +23,8 @@ _V1_MEDIA_UPLOAD_OP_RE = re.compile(
 _V1_MEDIA_TRANSCRIPT_RE = re.compile(r"^/api/v1/media/jobs/([A-Za-z0-9-]{1,64})/transcript$")
 
 _V1_BOOKLET_EDITOR_RE = re.compile(
-    r"^/api/v1/booklets/(\d{1,18})/(editor|export|questions|questions/reorder|questions/generate"
+    r"^/api/v1/booklets/(\d{1,18})/(editor|export|exports|exports/\d{1,18}/download"
+    r"|sections|sections/reorder|questions|questions/reorder|questions/generate"
     r"|sections/\d{1,18}|questions/\d{1,18}|questions/\d{1,18}/regenerate)$"
 )
 

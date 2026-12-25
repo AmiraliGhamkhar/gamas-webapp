@@ -239,14 +239,22 @@ class QuestionGenerationProcessor:
 
 
 class BookletExportProcessor:
-    """Handler for ``booklet_export`` jobs (no charge)."""
+    """Handler for ``booklet_export`` jobs (no charge).
+
+    Each export is stored as a new versioned entry in ``booklet_exports``; the
+    pack's own booklet files and status are never touched, so an export (or a
+    failed one) can never replace what the user already had. The newest
+    ``BOOKLET_EXPORT_KEEP`` exports of the pack are kept.
+    """
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
     async def __call__(self, ctx: JobContext) -> dict[str, Any]:
         from .booklet_editor import export_notes
-        from .booklet_output import persist_booklet_outputs
+        from .booklet_output import render_booklet_file
+        from .db_editor_exports import ExportFile
+        from .docx_export import DocumentMeta
 
         pack_id = int(ctx.payload["pack_id"])
         formats = tuple(str(item) for item in ctx.payload["output_formats"])
@@ -263,14 +271,20 @@ class BookletExportProcessor:
         except ValueError as exc:
             raise _permanent("note_structure", "ساختار جزوهٔ ویرایش‌شده معتبر نیست.") from exc
         await ctx.report_progress(50, stage="rendering")
+        meta = DocumentMeta(reference=f"GMS-{int(pack['submission_id'])}", source_name=str(pack["title"]))
+        engine = getattr(self._settings, "note_pdf_engine", "typst")
+        files: list[ExportFile] = []
+        for fmt in formats:
+            ctx.ensure_active()
+            _kind, mime, filename, content = await render_booklet_file(notes, fmt, meta=meta, pdf_engine=engine)
+            files.append(ExportFile(format=fmt, filename=filename, content_type=mime, content=content))
+        ctx.ensure_active()
+        keep = int(getattr(self._settings, "booklet_export_keep", 5))
         try:
-            outputs = await persist_booklet_outputs(
-                ctx, notes, submission_id=int(pack["submission_id"]), title=str(pack["title"]),
-                file_name=str(pack["title"]), output_formats=formats,
-                pdf_engine=getattr(self._settings, "note_pdf_engine", "typst"),
+            number, pruned = await ctx.db.booklet_exports.add_export(
+                ctx.user_id, pack_id, job_id=ctx.job_id, files=files, keep=keep,
             )
-        finally:
-            # A failed re-export must never hide the booklet the user already
-            # had: the pack keeps its previously rendered downloads.
-            await ctx.db.study_packs.study_pack_finalize(ctx.user_id, pack_id, status="ready")
-        return {**outputs, "title": str(pack["title"])}
+        except LookupError as exc:
+            raise _permanent("booklet_not_found", "جزوه یافت نشد یا قابل خروجی‌گرفتن نیست.") from exc
+        return {"pack_id": pack_id, "export_no": number, "formats": list(formats),
+                "pruned_exports": pruned, "title": str(pack["title"])}

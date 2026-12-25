@@ -106,6 +106,8 @@ APPLICATION_TABLES: frozenset[str] = frozenset(
         # Booklet editor and generated/manual review questions (migration 059).
         "booklet_sections",
         "booklet_questions",
+        # Versioned editor exports, newest N kept per pack (migration 062).
+        "booklet_exports",
     }
 )
 

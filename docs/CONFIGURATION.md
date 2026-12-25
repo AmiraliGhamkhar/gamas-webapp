@@ -217,6 +217,17 @@ The harness replays recorded model outputs (`tests/fixtures/question_grounding`)
 through the real validator and prints accepted/rejected counts per reason; no
 model is called.
 
+## Booklet editor
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BOOKLET_EXPORT_KEEP` | `5` | Versioned editor exports kept per booklet (1–50). Each export is stored as a new version; when a new one is stored, the oldest beyond this count are deleted. Exports never replace the pack's original booklet files. |
+| `EDITOR_WRITES_PER_MINUTE` | `120` | Per-user budget of booklet editor write requests (section/question/table saves, add, delete, reorder, generate, export) in a sliding one-minute window (1–1000). Over budget is answered `429` with `Retry-After`. The budget uses the shared rate-limit store (`GAMAS_RATE_LIMIT_STORE`). |
+
+Editor bounds are fixed in code and refuse overflow (never truncate): 200
+sections per booklet, 10 tables per section, 12 columns and 100 rows per table,
+4,000 characters per cell, 200 per heading/caption, 40,000 per section body.
+
 ## Durable job queue
 
 The SQLite-backed durable queue (`jobs` table, migration `048_durable_jobs.sql`)

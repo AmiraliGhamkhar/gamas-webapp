@@ -11,6 +11,22 @@ from .fileio import run_file_io
 from .notes_pdf import build_notes_pdf, notes_pdf_filename
 
 
+async def render_booklet_file(
+    notes: Any, fmt: str, *, meta: DocumentMeta, pdf_engine: str,
+) -> tuple[str, str, str, bytes]:
+    """Render and validate one format: ``(artifact_kind, mime, filename, bytes)``."""
+    if fmt == "pdf":
+        content = await run_cpu_bound(build_notes_pdf, notes, meta=meta, engine=pdf_engine)
+        await run_file_io(validate_pdf_artifact, content)
+        return "booklet", "application/pdf", notes_pdf_filename(notes, meta.reference), content
+    if fmt == "docx":
+        content = await run_cpu_bound(build_notes_docx, notes, meta=meta)
+        await run_file_io(validate_docx_artifact, content)
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        return "docx", mime, notes_docx_filename(notes, meta.reference), content
+    raise ValueError("unsupported booklet output format")
+
+
 async def persist_booklet_outputs(
     ctx: Any, notes: Any, *, submission_id: int, title: str,
     file_name: str, output_formats: tuple[str, ...], pdf_engine: str,
@@ -34,19 +50,9 @@ async def persist_booklet_outputs(
     try:
         for fmt in output_formats:
             ctx.ensure_active()
-            if fmt == "pdf":
-                content = await run_cpu_bound(build_notes_pdf, notes, meta=meta, engine=pdf_engine)
-                await run_file_io(validate_pdf_artifact, content)
-                kind, mime = "booklet", "application/pdf"
-                filename = notes_pdf_filename(notes, reference)
-            elif fmt == "docx":
-                content = await run_cpu_bound(build_notes_docx, notes, meta=meta)
-                await run_file_io(validate_docx_artifact, content)
-                kind = "docx"
-                mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                filename = notes_docx_filename(notes, reference)
-            else:
-                raise ValueError("unsupported booklet output format")
+            kind, mime, filename, content = await render_booklet_file(
+                notes, fmt, meta=meta, pdf_engine=pdf_engine,
+            )
             ctx.ensure_active()
             await ctx.db.binary_artifact_upsert(
                 submission_id, ctx.user_id, kind,

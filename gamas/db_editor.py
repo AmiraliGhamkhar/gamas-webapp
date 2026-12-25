@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .booklet_editor import seeds_from_notes
+from .booklet_editor import MAX_SECTIONS_PER_PACK, seeds_from_notes
 from .db_core import iso
 from .question_gen import GeneratedQuestion, options_json
 
@@ -29,8 +29,21 @@ _OWNED_PACK = (
 )
 
 
+#: Positions are moved past this offset first so the unique
+#: ``(pack_id, position)`` index never sees two rows at one position mid-update.
+_POSITION_SHIFT = 1_000_000
+
+
 class QuestionLimitError(Exception):
     """The booklet already holds :data:`MAX_QUESTIONS_PER_PACK` questions."""
+
+
+class SectionLimitError(Exception):
+    """The booklet already holds :data:`MAX_SECTIONS_PER_PACK` sections."""
+
+
+class LastSectionError(Exception):
+    """A booklet keeps at least one section; deleting the last is refused."""
 
 
 def section_dict(row: Any) -> dict[str, Any]:
@@ -128,16 +141,21 @@ class EditorRepository:
 
     async def update_section(
         self, user_id: int, pack_id: int, section_id: int, *,
-        heading: str, body_md: str, expected_version: int,
+        heading: str, body_md: str, expected_version: int, extra_json: str | None = None,
     ) -> tuple[str, dict[str, Any] | None]:
-        """``("ok"|"conflict"|"not_found", row)``; conflict returns the current row."""
+        """``("ok"|"conflict"|"not_found", row)``; conflict returns the current row.
+
+        ``extra_json`` (tables edited) replaces the preserved fields only when
+        given; the whole edit is one versioned statement.
+        """
         async with self._core._transaction():
             cursor = await self._core.db.execute(
-                "UPDATE booklet_sections SET heading = ?, body_md = ?, version = version + 1, "
+                "UPDATE booklet_sections SET heading = ?, body_md = ?, "
+                "extra_json = COALESCE(?, extra_json), version = version + 1, "
                 "updated_at = ? WHERE section_id = ? AND pack_id = ? AND user_id = ? "
                 f"AND version = ? AND EXISTS ({_OWNED_PACK})",
-                (heading, body_md, self._now(), int(section_id), int(pack_id), int(user_id),
-                 int(expected_version), int(pack_id), int(user_id)),
+                (heading, body_md, extra_json, self._now(), int(section_id), int(pack_id),
+                 int(user_id), int(expected_version), int(pack_id), int(user_id)),
             )
             changed = cursor.rowcount
         current = await self._section(user_id, pack_id, section_id)
@@ -152,6 +170,118 @@ class EditorRepository:
             (int(section_id), int(pack_id), int(user_id), int(pack_id), int(user_id)),
         )
         return section_dict(rows[0]) if rows else None
+
+    async def _shift_positions(self, pack_id: int, *, from_position: int) -> None:
+        """Move every section at or after ``from_position`` one step down."""
+        await self._core.db.execute(
+            "UPDATE booklet_sections SET position = position + ? WHERE pack_id = ? AND position >= ?",
+            (_POSITION_SHIFT, int(pack_id), int(from_position)),
+        )
+        await self._core.db.execute(
+            "UPDATE booklet_sections SET position = position - ? + 1 WHERE pack_id = ? AND position >= ?",
+            (_POSITION_SHIFT, int(pack_id), _POSITION_SHIFT),
+        )
+
+    async def create_section(
+        self, user_id: int, pack_id: int, *, heading: str, body_md: str, after_section_id: int | None,
+    ) -> dict[str, Any] | None:
+        """Insert a section after ``after_section_id`` (``None``: at the start).
+
+        Returns ``None`` when the pack or the anchor section is not the user's.
+        """
+        now = self._now()
+        async with self._core._transaction():
+            rows = await self._fetch(
+                "SELECT section_id, position FROM booklet_sections s WHERE s.pack_id = ? "
+                f"AND s.user_id = ? AND EXISTS ({_OWNED_PACK})",
+                (int(pack_id), int(user_id), int(pack_id), int(user_id)),
+            )
+            if not rows:
+                return None
+            if len(rows) >= MAX_SECTIONS_PER_PACK:
+                raise SectionLimitError()
+            positions = {int(row["section_id"]): int(row["position"]) for row in rows}
+            if after_section_id is not None and int(after_section_id) not in positions:
+                return None
+            position = 0 if after_section_id is None else positions[int(after_section_id)] + 1
+            await self._shift_positions(pack_id, from_position=position)
+            cursor = await self._core.db.execute(
+                "INSERT INTO booklet_sections(pack_id, user_id, position, heading, body_md, "
+                "extra_json, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '{}', 1, ?, ?)",
+                (int(pack_id), int(user_id), position, heading, body_md, now, now),
+            )
+            section_id = int(cursor.lastrowid or 0)
+        return await self._section(user_id, pack_id, section_id)
+
+    async def delete_section(
+        self, user_id: int, pack_id: int, section_id: int, *, expected_version: int,
+    ) -> tuple[str, dict[str, Any] | None, int]:
+        """``("ok"|"conflict"|"not_found", row, detached_questions)``.
+
+        Questions linked to the section are kept and detached (``section_id``
+        becomes ``NULL``); they stay in the booklet's question list and export.
+        The last section of a booklet is never deleted.
+        """
+        async with self._core._transaction():
+            current = await self._section(user_id, pack_id, section_id)
+            if current is None:
+                return "not_found", None, 0
+            if current["version"] != int(expected_version):
+                return "conflict", current, 0
+            count = await self._fetch(
+                "SELECT COUNT(*) AS n FROM booklet_sections WHERE pack_id = ?", (int(pack_id),)
+            )
+            if int(count[0]["n"]) <= 1:
+                raise LastSectionError()
+            detached = await self._core.db.execute(
+                "UPDATE booklet_questions SET section_id = NULL, version = version + 1, updated_at = ? "
+                "WHERE section_id = ? AND pack_id = ? AND user_id = ?",
+                (self._now(), int(section_id), int(pack_id), int(user_id)),
+            )
+            await self._core.db.execute(
+                "DELETE FROM booklet_sections WHERE section_id = ? AND pack_id = ? AND user_id = ?",
+                (int(section_id), int(pack_id), int(user_id)),
+            )
+            await self._compact_positions(pack_id)
+        return "ok", current, int(detached.rowcount or 0)
+
+    async def _compact_positions(self, pack_id: int, ordered_ids: list[int] | None = None) -> None:
+        """Renumber sections 0..n-1 in ``ordered_ids`` order (default: current order)."""
+        if ordered_ids is None:
+            rows = await self._fetch(
+                "SELECT section_id FROM booklet_sections WHERE pack_id = ? ORDER BY position",
+                (int(pack_id),),
+            )
+            ordered_ids = [int(row["section_id"]) for row in rows]
+        await self._core.db.execute(
+            "UPDATE booklet_sections SET position = position + ? WHERE pack_id = ?",
+            (_POSITION_SHIFT, int(pack_id)),
+        )
+        for position, section_id in enumerate(ordered_ids):
+            await self._core.db.execute(
+                "UPDATE booklet_sections SET position = ? WHERE section_id = ? AND pack_id = ?",
+                (position, int(section_id), int(pack_id)),
+            )
+
+    async def reorder_sections(
+        self, user_id: int, pack_id: int, ordered_ids: list[int]
+    ) -> list[dict[str, Any]] | None:
+        """Apply a full new section order; ``None`` when the id set is not the current set.
+
+        Order is not content, so section versions are unchanged and an open
+        editor's pending text edit is never turned into a conflict by a move.
+        """
+        async with self._core._transaction():
+            rows = await self._fetch(
+                "SELECT section_id FROM booklet_sections s WHERE s.pack_id = ? AND s.user_id = ? "
+                f"AND EXISTS ({_OWNED_PACK})",
+                (int(pack_id), int(user_id), int(pack_id), int(user_id)),
+            )
+            current = {int(row["section_id"]) for row in rows}
+            if not current or current != set(ordered_ids) or len(ordered_ids) != len(current):
+                return None
+            await self._compact_positions(pack_id, list(ordered_ids))
+        return await self.list_sections(user_id, pack_id)
 
     # ----------------------------------------------------------- questions
 

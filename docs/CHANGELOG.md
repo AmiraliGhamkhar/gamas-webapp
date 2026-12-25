@@ -6,6 +6,25 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Booklet editor completeness. Autosave no longer loses edits: pending
+  changes are flushed on route change/unmount, when the tab is hidden and on
+  `pagehide`/`beforeunload` with `fetch` keepalive (cookie session + CSRF
+  header; `sendBeacon` is not used because it cannot send the CSRF header or a
+  `PUT`), every pending edit is mirrored to a `sessionStorage` draft that is
+  restored on return, and a `409` keeps the local edit with a Persian notice
+  offering «بارگذاری نسخهٔ تازه» or «جایگزینی با نسخهٔ من». Sections can be
+  added, deleted (questions are kept and detached, never deleted; the last
+  section cannot be removed) and moved up/down
+  (`POST/DELETE /api/v1/booklets/{pack_id}/sections…`, `POST …/sections/reorder`).
+  Section tables are editable (cells, caption, column titles, add/remove rows,
+  columns and tables) as part of the versioned section save, bounded and
+  rendered by the PDF/DOCX export. Exports are versioned (migration
+  `062_booklet_export_history.sql`, table `booklet_exports`): each export is a
+  new numbered version in private storage, the pack's original booklet files
+  are never replaced, the newest `BOOKLET_EXPORT_KEEP` (default 5) are kept,
+  and `GET …/exports` + `…/exports/{export_id}/download` back the editor's
+  «latest + history» downloads. Editor writes have a per-user budget
+  `EDITOR_WRITES_PER_MINUTE` (default 120) answered `429` with `Retry-After`.
 - Question generator hardening (booklet editor). `QUESTION_GENERATION` joins
   the task routing table (Gemini → AvalAI → OpenAI-compatible → OpenRouter in
   the `NOTE_PROVIDERS` policy; an explicit `LLM_PROVIDER`/`LLM_FALLBACK`
