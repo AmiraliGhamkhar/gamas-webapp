@@ -1,6 +1,6 @@
 # Gamas Web Application
 
-Gamas is a Persian-first study workspace. Users can paste study text or transcribe recordings in the browser, generate source-grounded booklets, review questions, explore learning material, manage credits and payments, and use the account and support features available in the web application. TinyASR speech recognition can run in the browser without uploading anything; alternatively, users can upload audio/video for server-side transcription into a booklet. Text the user submits for a booklet is stored on the server and sent to the configured LLM provider; see [Media, privacy and retention](ARCHITECTURE.md#media-privacy-and-retention).
+Gamas is a Persian-first study workspace. Users can paste study text or transcribe recordings in the browser, generate source-grounded booklets, review questions, explore learning material, manage credits and payments, and use the account and support features available in the web application. TinyASR speech recognition can run in the browser without uploading anything; alternatively, users can upload audio, video, PowerPoint decks (with or without narration) or text-layer documents (PDF, DOCX, TXT, MD, HTML, RTF, ODT, EPUB) and turn them into a booklet. Text the user submits for a booklet is stored on the server and sent to the configured LLM provider; see [Media, privacy and retention](ARCHITECTURE.md#media-privacy-and-retention).
 
 ## Architecture
 
@@ -14,7 +14,7 @@ There is no Telegram client, bot startup process, session, intake/delivery worke
 
 ## Providers and inputs
 
-LLM provider routing supports Gemini, AvalAI and OpenRouter. Configure provider credentials and application paths in `.env`; see [Configuration](docs/CONFIGURATION.md) and [Providers](docs/PROVIDERS.md). The web queue accepts booklet text and audio/video transcription jobs. There is no document upload route.
+LLM provider routing supports Gemini, AvalAI and OpenRouter. Configure provider credentials and application paths in `.env`; see [Configuration](docs/CONFIGURATION.md) and [Providers](docs/PROVIDERS.md). LLM routing also supports a generic OpenAI-compatible provider. The web queue accepts booklet text and any-input upload jobs (audio, video, presentations, documents) through the `/api/v1/media/*` routes; scanned PDFs are refused because there is no OCR.
 
 ## Local development
 

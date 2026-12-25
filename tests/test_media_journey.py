@@ -301,7 +301,9 @@ class MediaJourneyTests(unittest.TestCase):
 
     def test_nothing_configured_is_reported_before_upload(self):
         self.reconfigure(tinyasr_enabled=False, asr_providers=())
-        self.assertFalse(self.browser.get("/api/v1/media/info").json["available"])
+        info = self.browser.get("/api/v1/media/info").json
+        # Documents need no recognition, so the upload area itself stays open.
+        self.assertEqual((info["available"], info["media_available"]), (True, False))
         response = self.create()
         self.assertEqual((response.code, response.json["error"]), (503, "provider_not_configured"))
 

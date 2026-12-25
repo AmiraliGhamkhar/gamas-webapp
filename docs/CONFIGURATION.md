@@ -206,6 +206,19 @@ tuning variables (all have safe defaults for a 2 GB cPanel/shared Linux host):
   standalone worker (`python -m gamas.job_worker`) waits for in-flight jobs
   before cancelling and releasing their leases back to `queued`.
 
+## Document uploads
+
+Text-layer documents uploaded through `/api/v1/media/*` are extracted in a
+child process with a memory cap and a kill timeout:
+
+- `DOCUMENT_MAX_FILE_SIZE_BYTES` (default 50 MiB): upload size limit for documents.
+- `DOCUMENT_MAX_PAGES` (default `500`): page limit; larger PDFs are refused before text is read.
+- `DOCUMENT_MAX_CHARS` (default `600000`): extracted character limit; refused, never truncated.
+- `DOCUMENT_EXTRACT_TIMEOUT_SECONDS` (default `300`): extraction deadline.
+
+Video audio is extracted with the bundled PyAV media worker (no system ffmpeg).
+Presentation narration is capped by `MAX_MEDIA_DURATION_SECONDS`.
+
 ## Checkout methods and card-to-card payments
 
 - `PAYMENT_METHODS` (default `gateway,card`): which checkout methods the web

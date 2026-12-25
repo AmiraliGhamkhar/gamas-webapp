@@ -18,18 +18,27 @@ from ..job_service import (
     JobSubmissionService,
     booklet_price_seconds,
 )
+from ..fileio import run_file_io
 from ..media import MediaToolError, probe_media
+from ..upload_kinds import (
+    EXTENSIONS,
+    KIND_PRESENTATION,
+    MEDIA_KINDS,
+    PackageLimits,
+    UploadRejected,
+    classify_extension,
+    extensions_by_kind,
+    presentation_has_media,
+    sniff_upload,
+)
 from .db import AsrRepository
 from .errors import AsrError, ConsentRequiredError, MediaStorageError, ProviderNotConfiguredError
 from .local import local_available
 from .routing import EXTERNAL_PROVIDERS, eligible_providers
 from .storage import MediaStorage
 
-ALLOWED_EXTENSIONS: dict[str, str] = {
-    ".mp3": "audio", ".wav": "audio", ".m4a": "audio", ".aac": "audio",
-    ".ogg": "audio", ".opus": "audio", ".flac": "audio",
-    ".mp4": "video", ".mov": "video", ".mkv": "video", ".webm": "video",
-}
+#: extension -> upload kind (audio, video, document, presentation).
+ALLOWED_EXTENSIONS: dict[str, str] = {suffix: kind for suffix, (kind, _fmt) in EXTENSIONS.items()}
 LANGUAGES = ("fa", "en")
 
 
@@ -74,16 +83,51 @@ class MediaTranscriptionService:
     def capabilities(self) -> dict[str, Any]:
         local = local_available(self._settings)
         external = bool(self.external_providers("fa"))
+        media = local or external
+        settings = self._settings
+        by_kind = extensions_by_kind()
+        kinds = {
+            kind: {
+                "extensions": by_kind[kind],
+                "max_file_size_bytes": self.max_file_size(kind),
+                # Documents need no speech recognition; a narrated deck does
+                # (checked at admission), its slide text alone does not.
+                "available": media if kind in MEDIA_KINDS else True,
+            }
+            for kind in by_kind
+        }
         return {
-            "available": local or external,
+            # Kept for older clients: true when *some* kind can be processed.
+            "available": True,
+            "media_available": media,
             "local_available": local,
             "external_available": external,
-            "max_file_size_bytes": self._settings.asr_max_file_size_bytes,
-            "max_duration_seconds": int(self._settings.max_media_duration_seconds),
-            "local_max_duration_seconds": int(self._settings.tinyasr_max_duration_seconds),
-            "extensions": sorted(ALLOWED_EXTENSIONS),
+            "max_file_size_bytes": settings.asr_max_file_size_bytes,
+            "max_duration_seconds": int(settings.max_media_duration_seconds),
+            "local_max_duration_seconds": int(settings.tinyasr_max_duration_seconds),
+            "extensions": sorted(
+                suffix for kind, values in by_kind.items()
+                if kind not in MEDIA_KINDS or media
+                for suffix in values
+            ),
+            "kinds": kinds,
+            "document_max_pages": int(settings.document_max_pages),
+            "document_max_chars": int(settings.document_max_chars),
             "price_seconds": booklet_price_seconds(),
         }
+
+    def max_file_size(self, kind: str) -> int:
+        """Per-kind upload ceiling; documents are parsed, so they get a smaller one."""
+        if kind in MEDIA_KINDS or kind == KIND_PRESENTATION:
+            return int(self._settings.asr_max_file_size_bytes)
+        return int(self._settings.document_max_file_size_bytes)
+
+    def _package_limits(self) -> tuple[PackageLimits, PackageLimits]:
+        document = PackageLimits()
+        deck = PackageLimits(
+            max_unpacked_bytes=int(self._settings.presentation_max_unpacked_bytes)
+        )
+        return document, deck
 
     # -- resumable upload ------------------------------------------------
     async def create_upload_session(
@@ -95,14 +139,18 @@ class MediaTranscriptionService:
         total_bytes: int,
         upload_ttl_seconds: int = 86400,
     ) -> dict[str, Any]:
-        media_type = ALLOWED_EXTENSIONS.get(Path(filename).suffix.lower())
+        try:
+            media_type, _fmt = classify_extension(filename)
+        except UploadRejected as exc:
+            raise _rejected(exc.code, exc.message) from exc
         declared = mime_type.split("/", 1)[0].lower()
-        if media_type is None or declared not in {"", "audio", "video", "application"}:
+        # The browser's MIME type is only a hint (the bytes decide at commit),
+        # but an image or font claimed under a document name is refused early.
+        if declared not in {"", "audio", "video", "application", "text"}:
             raise _rejected("unsupported_media_type", "این نوع فایل پشتیبانی نمی‌شود.")
-        if total_bytes <= 0 or total_bytes > self._settings.asr_max_file_size_bytes:
+        if total_bytes <= 0 or total_bytes > self.max_file_size(media_type):
             raise _rejected("file_too_large", "حجم فایل خارج از محدودهٔ مجاز است.")
-        capability = self.capabilities()
-        if not capability["available"]:
+        if media_type in MEDIA_KINDS and not self.capabilities()["media_available"]:
             raise ProviderNotConfiguredError()
         # Refuse before the user spends bandwidth on a job they cannot admit.
         if await self._db.is_banned(user_id):
@@ -182,7 +230,7 @@ class MediaTranscriptionService:
             expected_size=record["total_bytes"],
         )
         try:
-            await self._inspect(path)
+            await self._inspect(path, record)
         except AsrError:
             await self._discard(user_id, upload_id, "rejected_media")
             raise
@@ -191,13 +239,40 @@ class MediaTranscriptionService:
         )
         return await self._owned_upload(user_id, upload_id)
 
-    async def _inspect(self, path: Path) -> float | None:
-        """Decode the container: it must be real media with sound, within limits."""
+    async def _inspect(self, path: Path, record: dict[str, Any]) -> float | None:
+        """Validate the committed bytes for the upload's kind.
+
+        Media is decoded (it must be real media with sound, within limits);
+        documents and decks are checked by magic bytes and a bounded package
+        scan. Nothing heavy runs here: text extraction happens in the worker.
+        """
+        kind = str(record["media_type"])
+        if kind in MEDIA_KINDS:
+            return await self._inspect_media(path, kind)
+        _kind, fmt = classify_extension(str(record["filename"] or ""))
+        document, deck = self._package_limits()
+        try:
+            await run_file_io(
+                sniff_upload, path, fmt,
+                document_limits=document, presentation_limits=deck,
+            )
+        except UploadRejected as exc:
+            raise _rejected(exc.code, exc.message) from exc
+        except OSError as exc:
+            raise _rejected("unreadable_document", "فایل خوانده نشد.") from exc
+        return None
+
+    async def _inspect_media(self, path: Path, kind: str) -> float | None:
         try:
             info = await probe_media(path, self._settings)
         except MediaToolError as exc:
             raise _rejected("unreadable_media", "فایل رسانه‌ای خوانده نشد.") from exc
         if not info.has_audio:
+            if kind == "video":
+                raise _rejected(
+                    "media_no_audio",
+                    "این ویدیو صدا ندارد؛ برای ساخت جزوه، ویدیوی دارای صدای درس را بارگذاری کنید.",
+                )
             raise _rejected("media_no_audio", "فایل رسانه‌ای فاقد صدا است.")
         if info.duration and info.duration > self._settings.max_media_duration_seconds:
             raise _rejected("media_too_long", "مدت زمان فایل بیش از حد مجاز است.")
@@ -231,17 +306,10 @@ class MediaTranscriptionService:
         if record["status"] != "committed":
             raise _rejected("upload_not_committed", "بارگذاری فایل کامل نشده است.")
         path = self._storage.root / record["storage_path"]
-        duration = await self._inspect(path)
-        local = local_available(self._settings) and (
-            duration is None or duration <= self._settings.tinyasr_max_duration_seconds
+        duration = await self._inspect(path, record)
+        consented = await self._speech_consent(
+            record, path, language=language, duration=duration, external_consent=external_consent
         )
-        external = self.external_providers(language, record["total_bytes"], duration)
-        if not local and not external:
-            raise ProviderNotConfiguredError()
-        if not local and not external_consent:
-            raise ConsentRequiredError()
-        consented = external if external_consent else []
-
         service = JobSubmissionService.from_settings(
             self._db, self._settings, text_storage_dir=self._settings.db_path.parent / "job_inputs"
         )
@@ -262,7 +330,9 @@ class MediaTranscriptionService:
             create_submission=True,
             submission_kind=JOB_TYPE_MEDIA_TRANSCRIPTION,
             create_study_pack=True,
-            study_pack_source_type="media",
+            study_pack_source_type=(
+                "media" if record["media_type"] in MEDIA_KINDS else str(record["media_type"])
+            ),
         )
         submission_id = result.job.submission_id
         if result.created and submission_id is not None:
@@ -273,3 +343,41 @@ class MediaTranscriptionService:
             )
             await self._repo.link_upload(submission_id, upload_id, language)
         return result
+
+    async def _needs_speech(self, record: dict[str, Any], path: Path) -> bool:
+        kind = str(record["media_type"])
+        if kind in MEDIA_KINDS:
+            return True
+        if kind != KIND_PRESENTATION:
+            return False
+        _kind, fmt = classify_extension(str(record["filename"] or ""))
+        try:
+            return await run_file_io(presentation_has_media, path, fmt)
+        except (OSError, ValueError) as exc:
+            raise _rejected("unreadable_document", "فایل ارائه خوانده نشد.") from exc
+
+    async def _speech_consent(
+        self,
+        record: dict[str, Any],
+        path: Path,
+        *,
+        language: str,
+        duration: float | None,
+        external_consent: bool,
+    ) -> list[str]:
+        """External providers this job may use; refuses when speech cannot run.
+
+        A document needs no recognition; a narrated deck and every recording
+        follow the same local-first, consent-gated provider policy.
+        """
+        if not await self._needs_speech(record, path):
+            return []
+        local = local_available(self._settings) and (
+            duration is None or duration <= self._settings.tinyasr_max_duration_seconds
+        )
+        external = self.external_providers(language, record["total_bytes"], duration)
+        if not local and not external:
+            raise ProviderNotConfiguredError()
+        if not local and not external_consent:
+            raise ConsentRequiredError()
+        return external if external_consent else []

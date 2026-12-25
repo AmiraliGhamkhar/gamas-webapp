@@ -1,7 +1,11 @@
-"""The durable ``media_transcription`` job: media in, ordinary booklet out.
+"""The durable ``media_transcription`` job: any upload in, ordinary booklet out.
 
-Only obtaining the text differs from a text booklet, so billing, rendering,
-the Library, retry and cancel are inherited unchanged.
+The job takes every kind the upload area accepts — a recording, a video (its
+audio track is extracted by the PyAV media worker), a document (text layer,
+extracted in a bounded child process) or a PowerPoint deck (slide text and
+notes plus per-slide narration transcribed by ASR). Only obtaining the text
+differs from a text booklet, so billing, rendering, the Library, retry and
+cancel are inherited unchanged.
 
 Provider policy: the local model is primary. An external provider is used only
 with the user's recorded consent, and only when the local model is busy, cannot
@@ -12,12 +16,19 @@ from __future__ import annotations
 
 import asyncio
 import random
-import wave
+import secrets
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from ..document_ingest import DocumentRejected, extract_document_text
+from ..fileio import run_file_io
 from ..job_service import TextBookletProcessor
 from ..job_worker import JobContext, PermanentJobError
+from ..media import MediaToolError, convert_to_pptx
+from ..presentations import PresentationContent, PresentationError, load_presentation
+from ..textnorm import to_persian_digits
+from ..upload_kinds import KIND_DOCUMENT, KIND_PRESENTATION, KIND_VIDEO, classify_extension
 from .adapters import BaseProviderAdapter, build_adapter
 from .db import AsrRepository
 from .errors import AmbiguousOutcomeError, AsrError, ProviderNotConfiguredError
@@ -34,6 +45,7 @@ from .routing import (
     provider_timeout,
 )
 from .storage import MediaStorage, _require_inside
+from .upload_sources import compose_presentation_source, link_or_copy, remove_tree, wav_duration
 
 _SLOT_POLL_SECONDS = 2.0
 
@@ -135,14 +147,13 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
         self._adapters = adapters or {}
 
     async def _obtain_text(self, ctx: JobContext, submission_id: int) -> str:
-        # A later attempt reuses the stored transcript: no second provider charge.
+        # A later attempt reuses the stored source: no second provider charge.
         prior = await ctx.db.transcription(submission_id)
         if prior and str(prior.get("text") or "").strip():
             return str(prior["text"])
 
-        settings = self._settings
         repo = AsrRepository(ctx.db)
-        storage = MediaStorage(settings.asr_media_dir)
+        storage = MediaStorage(self._settings.asr_media_dir)
         upload_id = str(ctx.payload.get("upload_id") or "")
         language = str(ctx.payload.get("language") or "fa")
         record = await repo.get_upload(upload_id, ctx.user_id)
@@ -155,15 +166,54 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
                 error_code="missing_input_file",
                 safe_message="فایل بارگذاری‌شده یافت نشد یا حذف شده است.",
             )
+        kind = str(record["media_type"])
+        if kind == KIND_DOCUMENT:
+            text = await self._document_text(ctx, storage, source, record)
+        elif kind == KIND_PRESENTATION:
+            text = await self._presentation_text(
+                ctx, repo, storage, source, record, upload_id=upload_id, language=language
+            )
+        else:
+            text = await self._recording_text(
+                ctx, repo, storage, source, record,
+                submission_id=submission_id, upload_id=upload_id, language=language,
+            )
+        return self._bounded_source(text)
 
-        await ctx.report_progress(12, stage="preparing_audio", message="آماده‌سازی صدا")
+    def _bounded_source(self, text: str) -> str:
+        """Refuse (never cut) a source larger than the booklet input cap."""
+        if len(text.encode("utf-8")) > self._max_text_bytes:
+            raise PermanentJobError(
+                "source text exceeds the booklet input cap",
+                error_code="input_too_large",
+                safe_message="متن استخراج‌شده از این فایل از سقف ورودی جزوه بیشتر است؛ "
+                "فایل را به چند بخش تقسیم کنید.",
+            )
+        return text
+
+    async def _recording_text(
+        self,
+        ctx: JobContext,
+        repo: AsrRepository,
+        storage: MediaStorage,
+        source: Path,
+        record: dict[str, Any],
+        *,
+        submission_id: int,
+        upload_id: str,
+        language: str,
+    ) -> str:
+        settings = self._settings
+        if record["media_type"] == KIND_VIDEO:
+            await ctx.report_progress(12, stage="extracting_audio", message="استخراج صدا از ویدیو")
+        else:
+            await ctx.report_progress(12, stage="preparing_audio", message="آماده‌سازی صدا")
         prepared, _ = await prepare_audio(
             source, settings=settings, work_dir=storage.root / "prep",
             media_type=record["media_type"],
         )
         try:
-            with wave.open(str(prepared), "rb") as audio:
-                duration = audio.getnframes() / audio.getframerate()
+            duration = await run_file_io(wav_duration, prepared)
             if duration > settings.max_media_duration_seconds:
                 raise PermanentJobError(
                     "media too long",
@@ -187,6 +237,175 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
                 upload_id=upload_id, provider=provider, language=language, duration=duration,
             )
             return text
+        finally:
+            prepared.unlink(missing_ok=True)
+
+    # -- documents and decks -----------------------------------------------
+    async def _document_text(
+        self, ctx: JobContext, storage: MediaStorage, source: Path, record: dict[str, Any]
+    ) -> str:
+        await ctx.report_progress(12, stage="extracting_text", message="استخراج متن سند")
+        _kind, fmt = classify_extension(str(record["filename"] or ""))
+        try:
+            return await extract_document_text(source, fmt, self._settings, storage.root / "prep")
+        except DocumentRejected as exc:
+            raise PermanentJobError(
+                f"document refused: {exc.code}", error_code=exc.code, safe_message=str(exc)
+            ) from exc
+
+    async def _presentation_text(
+        self,
+        ctx: JobContext,
+        repo: AsrRepository,
+        storage: MediaStorage,
+        source: Path,
+        record: dict[str, Any],
+        *,
+        upload_id: str,
+        language: str,
+    ) -> str:
+        settings = self._settings
+        await ctx.report_progress(12, stage="extracting_text", message="استخراج متن اسلایدها")
+        work = storage.root / "prep" / f"deck_{secrets.token_hex(8)}"
+        try:
+            content = await self._read_deck(source, record, work)
+            narration = await self._narrate_deck(
+                ctx, repo, storage, content, work, upload_id=upload_id, language=language
+            )
+        finally:
+            await run_file_io(remove_tree, [work])
+        text = compose_presentation_source(content.slides, narration)
+        if not text:
+            raise PermanentJobError(
+                "deck has no text or narration",
+                error_code="document_no_text",
+                safe_message="در این ارائه نه متن قابل‌انتخاب پیدا شد و نه گفتار؛ "
+                "نسخهٔ دارای متن یا صدای روایت را بارگذاری کنید.",
+            )
+        if len(text) > settings.document_max_chars:
+            raise PermanentJobError(
+                "deck text exceeds DOCUMENT_MAX_CHARS",
+                error_code="document_too_long",
+                safe_message=f"متن این ارائه از سقف {to_persian_digits(settings.document_max_chars)} "
+                "نویسه بیشتر است؛ آن را به چند بخش تقسیم کنید.",
+            )
+        return text
+
+    async def _read_deck(
+        self, source: Path, record: dict[str, Any], work: Path
+    ) -> PresentationContent:
+        """Slides and slide-linked media of a deck (legacy ppt converted first)."""
+        settings = self._settings
+        _kind, fmt = classify_extension(str(record["filename"] or ""))
+        # A private working copy: the deck reader budgets its whole directory.
+        deck = await run_file_io(link_or_copy, source, work / "deck" / f"source.{fmt}")
+        if fmt == "ppt":
+            try:
+                deck = await convert_to_pptx(deck, work / "converted", settings)
+            except MediaToolError as exc:
+                raise PermanentJobError(
+                    "legacy deck conversion failed",
+                    error_code="legacy_presentation",
+                    safe_message="تبدیل فایل قدیمی PowerPoint (ppt) ناموفق بود؛ "
+                    "ارائه را با قالب pptx ذخیره و دوباره بارگذاری کنید.",
+                ) from exc
+        deck_settings = replace(
+            settings,
+            presentation_include_slide_text=True,
+            presentation_include_video_audio=True,
+            presentation_include_unreferenced_media=False,
+        )
+        try:
+            content = await load_presentation(deck, work / "media", deck_settings)
+        except PresentationError as exc:
+            raise PermanentJobError(
+                "deck unreadable", error_code="unreadable_presentation", safe_message=str(exc)
+            ) from exc
+        if content.slide_count > settings.document_max_pages:
+            raise PermanentJobError(
+                "deck exceeds DOCUMENT_MAX_PAGES",
+                error_code="document_too_many_pages",
+                safe_message=f"این ارائه {to_persian_digits(content.slide_count)} اسلاید دارد و از سقف "
+                f"{to_persian_digits(settings.document_max_pages)} اسلاید بیشتر است.",
+            )
+        return content
+
+    async def _narrate_deck(
+        self,
+        ctx: JobContext,
+        repo: AsrRepository,
+        storage: MediaStorage,
+        content: PresentationContent,
+        work: Path,
+        *,
+        upload_id: str,
+        language: str,
+    ) -> dict[int, list[str]]:
+        """Transcribe each slide's embedded narration, in slide order.
+
+        A silent embedded video is skipped (it carries no narration); the sum
+        of narration is bounded by MAX_MEDIA_DURATION_SECONDS and refused above.
+        """
+        narration: dict[int, list[str]] = {}
+        spoken_by_part: dict[Path, str] = {}
+        total = 0.0
+        for clip in content.clips:
+            if clip.slide_number is None:
+                continue
+            ctx.ensure_active()
+            if clip.path not in spoken_by_part:
+                await ctx.report_progress(
+                    13, stage="extracting_audio",
+                    message=f"استخراج صدای اسلاید {to_persian_digits(clip.slide_number)}",
+                )
+                spoken, seconds = await self._transcribe_clip(
+                    ctx, repo, storage, clip.path, clip.kind, work,
+                    upload_id=upload_id, language=language, total=total,
+                )
+                total += seconds
+                spoken_by_part[clip.path] = spoken
+            if spoken_by_part[clip.path]:
+                narration.setdefault(clip.slide_number, []).append(spoken_by_part[clip.path])
+        return narration
+
+    async def _transcribe_clip(
+        self,
+        ctx: JobContext,
+        repo: AsrRepository,
+        storage: MediaStorage,
+        clip_path: Path,
+        kind: str,
+        work: Path,
+        *,
+        upload_id: str,
+        language: str,
+        total: float,
+    ) -> tuple[str, float]:
+        settings = self._settings
+        try:
+            prepared, _ = await prepare_audio(
+                clip_path, settings=settings, work_dir=work / "prep", media_type=kind
+            )
+        except AsrError as exc:
+            if exc.error_code == "media_no_audio":
+                return "", 0.0
+            raise
+        try:
+            duration = await run_file_io(wav_duration, prepared)
+            if duration < settings.presentation_min_clip_seconds:
+                return "", 0.0
+            if total + duration > settings.max_media_duration_seconds:
+                raise PermanentJobError(
+                    "deck narration exceeds MAX_MEDIA_DURATION_SECONDS",
+                    error_code="media_too_long",
+                    safe_message="مدت کل صدای روایت این ارائه بیش از حد مجاز است.",
+                )
+            size = await run_file_io(lambda: prepared.stat().st_size)
+            transcript, _provider = await self._transcribe(
+                ctx, repo, storage, prepared,
+                upload_id=upload_id, language=language, file_size=size, duration=duration,
+            )
+            return transcript.to_text().strip(), duration
         finally:
             prepared.unlink(missing_ok=True)
 

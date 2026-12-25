@@ -578,6 +578,11 @@ class Settings(DomainViews, DomainFields):
     #: Per-provider request deadlines (``0`` uses ASR_EXTERNAL_REQUEST_TIMEOUT).
     deepgram_timeout: float = 0.0
     speechmatics_timeout: float = 0.0
+    #: Any-input booklet uploads: document ceilings (refused above, never cut).
+    document_max_file_size_bytes: int = 50 * 1024 * 1024
+    document_max_pages: int = 500
+    document_max_chars: int = 600_000
+    document_extract_timeout: float = 300.0
     # --- Explicit LLM selection and the generic OpenAI-compatible gateway ---
     llm_provider: str = ""
     llm_fallback: tuple[str, ...] = ()

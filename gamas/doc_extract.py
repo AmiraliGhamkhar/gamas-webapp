@@ -102,6 +102,10 @@ class ScannedPdfError(DocExtractError):
     """Raised when a PDF has no usable text layer (a scan)."""
 
 
+class PdfPageLimitError(DocExtractError):
+    """A PDF has more pages than the caller allows; refused, never truncated."""
+
+
 class EmptyPresentationTextError(DocExtractError):
     """A valid presentation has no slide text, but may still contain audio."""
 
@@ -206,11 +210,12 @@ def looks_scanned(sections: Iterable[DocSection], page_count: int) -> bool:
     return total < threshold
 
 
-def _read_pdf_pages(path: Path) -> list[str]:
+def _read_pdf_pages(path: Path, *, max_pages: int | None = None) -> list[str]:
     """Cleaned text of every PDF page, index 0 holding page 1.
 
     Empty strings are kept (one entry per page) so the scanned-document guard
-    can see exactly which pages carry no text layer.
+    can see exactly which pages carry no text layer. ``max_pages`` refuses a
+    longer document before any page text is extracted.
     """
     try:
         from pypdf import PdfReader
@@ -231,6 +236,15 @@ def _read_pdf_pages(path: Path) -> list[str]:
             raise DocExtractError(
                 "این PDF با رمز محافظت شده است؛ نسخهٔ بدون رمز را بفرستید."
             )
+    try:
+        page_count = len(reader.pages)
+    except Exception as exc:
+        raise DocExtractError("خواندن صفحه‌های PDF ناموفق بود.") from exc
+    if max_pages is not None and page_count > max_pages:
+        raise PdfPageLimitError(
+            f"این PDF {to_persian_digits(page_count)} صفحه دارد و از سقف "
+            f"{to_persian_digits(max_pages)} صفحه بیشتر است؛ آن را به چند بخش تقسیم کنید."
+        )
     try:
         pages = list(reader.pages)
     except Exception as exc:
@@ -466,12 +480,16 @@ def extract_document(
     *,
     max_chars: int = MAX_MODEL_INPUT_CHARS,
     max_unpacked_bytes: int = OFFICE_UNPACKED_MAX_BYTES,
+    max_pages: int | None = None,
 ) -> ExtractedDoc:
-    """Extract a PDF/DOCX/PPTX into locator-tagged sections (blocking)."""
+    """Extract a PDF/DOCX/PPTX into locator-tagged sections (blocking).
+
+    ``max_pages`` bounds a PDF's page count (refused above it).
+    """
     source_type = (source_type or "").strip().lower()
     pages_without_text: tuple[int, ...] = ()
     if source_type == "pdf":
-        page_texts = _read_pdf_pages(path)
+        page_texts = _read_pdf_pages(path, max_pages=max_pages)
         sections = _pdf_sections_from_pages(page_texts)
         page_count = len(page_texts)
         pages_without_text = tuple(i for i, text in enumerate(page_texts, 1) if not text)

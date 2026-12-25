@@ -1,4 +1,7 @@
-"""Audio/video upload, transcription admission and transcript preview.
+"""Any-input upload (audio, video, documents, decks), booklet admission, source preview.
+
+The upload kind is decided by the server from the file name and confirmed from
+the bytes at commit; ``/media/transcribe`` admits a booklet job for every kind.
 
 Status, cancel and retry are the ordinary ``/api/v1/jobs`` routes. Responses
 never name a provider or expose a storage path.
@@ -90,7 +93,7 @@ def _commit(ctx: RequestContext, deps: AppDependencies, start_response: Callable
 
     async def action(service: MediaTranscriptionService) -> Any:
         record = await service.commit_upload(user_id, upload_id)
-        return {"upload_id": upload_id, "status": record["status"]}
+        return {"upload_id": upload_id, "status": record["status"], "kind": record["media_type"]}
 
     return _reply(ctx, deps, start_response, action)
 

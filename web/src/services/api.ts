@@ -11,7 +11,7 @@ import { jobResponse, jobListResponse } from "./jobContract";
 import type {
   AcceptedResponse,
   CreateBookletRequest, JobResponse, JobAdmissionResponse, JobListResponse,
-  MediaInfo, MediaTranscribeRequest, MediaUploadSession,
+  MediaInfo, MediaTranscribeRequest, MediaUploadSession, UploadKind,
   AdminArticlePayload,
   AdminAuditResponse,
   AdminBlogArticleResponse,
@@ -82,7 +82,7 @@ export const api = {
     apiClient.json<JobResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {}, signal, timeoutMs: 30000 }).then(jobResponse),
   retryJob: (jobId: string, signal?: AbortSignal) =>
     apiClient.json<JobAdmissionResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}/retry`, { method: "POST", body: {}, signal, timeoutMs: 30000 }).then(jobResponse),
-  // --------------------------------------------- audio/video transcription
+  // ------------------------- any-input uploads (audio, video, documents, decks)
   media: {
     info: (signal?: AbortSignal) => apiClient.json<MediaInfo>("/api/v1/media/info", { signal, timeoutMs: 30000 }),
     createUpload: (body: { filename: string; mime_type: string; total_bytes: number }, signal?: AbortSignal) =>
@@ -93,7 +93,7 @@ export const api = {
         { method: "PUT", body: chunk, signal },
       ),
     commit: (uploadId: string, signal?: AbortSignal) =>
-      apiClient.json<{ upload_id: string; status: string }>(
+      apiClient.json<{ upload_id: string; status: string; kind?: UploadKind }>(
         `/api/v1/media/uploads/${encodeURIComponent(uploadId)}/commit`,
         { method: "POST", body: {}, signal },
       ),

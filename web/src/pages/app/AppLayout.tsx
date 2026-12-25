@@ -14,7 +14,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/app/library", label: "کتابخانه", icon: "library" },
   { to: "/app/review", label: "مرور", icon: "review" },
   { to: "/app/explore", label: "اکسپلور", icon: "explore" },
-  { to: "/app/media", label: "صوت به جزوه", icon: "audio" },
+  { to: "/app/media", label: "فایل به جزوه", icon: "doc" },
   { to: "/app/tinyasr", label: "گفتار محلی", icon: "audio" },
   { to: "/app/wallet", label: "کیف پول", icon: "wallet" },
   { to: "/app/rewards", label: "جوایز", icon: "gift" },

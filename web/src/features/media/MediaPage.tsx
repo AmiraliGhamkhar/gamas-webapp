@@ -1,9 +1,16 @@
-/** Audio/video → server transcription → booklet. Tracking uses the ordinary job API. */
+/**
+ * Any study file → booklet: audio, video (its sound is extracted), documents
+ * (text layer only) and PowerPoint decks (slide text, notes and narration).
+ * The server decides the kind from the bytes; tracking uses the ordinary job API.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, ApiError, saveBlob, type BookletJob, type StudyAsset } from "../../services/api";
+import {
+  api, ApiError, saveBlob, type BookletJob, type MediaInfo, type StudyAsset, type UploadKind,
+} from "../../services/api";
 import { formatCredit, toFa } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
+import { Icon, type IconName } from "../../ui/Icon";
 import { Button, Card, Progress, ScreenHeader, Segmented } from "../../ui/primitives";
 import { openSession, sendFile, type UploadSession } from "./upload";
 
@@ -21,6 +28,9 @@ const STATUS: Record<string, string> = {
   cancelled: "لغو شد",
 };
 const STAGE: Record<string, string> = {
+  loading_input: "خواندن فایل",
+  extracting_audio: "استخراج صدا",
+  extracting_text: "استخراج متن",
   preparing_audio: "آماده‌سازی صدا",
   waiting_for_transcriber: "در انتظار آزاد شدن مدل تشخیص گفتار",
   transcribing: "تبدیل گفتار به متن",
@@ -34,7 +44,8 @@ const STAGE: Record<string, string> = {
   saving_result: "ذخیرهٔ خروجی",
 };
 const BEFORE_TRANSCRIPT = new Set([
-  "queued", "loading_input", "preparing_audio", "waiting_for_transcriber", "transcribing",
+  "queued", "loading_input", "extracting_audio", "extracting_text", "preparing_audio",
+  "waiting_for_transcriber", "transcribing",
 ]);
 const ERRORS: Record<string, string> = {
   insufficient_balance: "اعتبار کافی نیست. لطفاً اعتبار حساب را افزایش دهید.",
@@ -44,14 +55,97 @@ const ERRORS: Record<string, string> = {
   provider_not_configured: "سرویس تبدیل گفتار به متن اکنون در دسترس نیست.",
   unsupported_media_type: "این نوع فایل پشتیبانی نمی‌شود.",
   file_too_large: "حجم فایل بیش از حد مجاز است.",
-  unreadable_media: "فایل خوانده نشد. یک فایل صوتی یا تصویری سالم انتخاب کنید.",
-  media_no_audio: "این فایل صدا ندارد.",
+  unreadable_media: "فایل خوانده نشد. یک فایل صوتی یا ویدیویی سالم انتخاب کنید.",
+  media_no_audio: "این فایل صدا ندارد؛ برای ساخت جزوه، فایل دارای صدای درس را بارگذاری کنید.",
+  content_mismatch: "محتوای فایل با پسوند آن هم‌خوانی ندارد؛ فایل اصلی را بدون تغییر پسوند بارگذاری کنید.",
+  legacy_word: "قالب قدیمی Word (doc) پشتیبانی نمی‌شود؛ فایل را با قالب docx ذخیره کنید.",
+  unsupported_presentation: "این قالب ارائه پشتیبانی نمی‌شود؛ ارائه را با قالب pptx ذخیره کنید.",
+  archive_too_large: "حجم بازشدهٔ این فایل بیش از حد مجاز است.",
+  encrypted_document: "فایل رمزدار است؛ نسخهٔ بدون رمز را بارگذاری کنید.",
+  unreadable_document: "فایل خوانده نشد یا آسیب دیده است.",
+  empty_file: "فایل خالی است.",
   media_too_long: "مدت فایل بیش از حد مجاز است.",
   storage_full: "فضای سرور کافی نیست؛ بعداً دوباره تلاش کنید.",
   upload_not_found: "بارگذاری قبلی منقضی شده است. دوباره تلاش کنید.",
   upload_finalized: "بارگذاری قبلی معتبر نیست. دوباره تلاش کنید.",
 };
-const SESSION_LOST = new Set(["upload_not_found", "upload_finalized", "unreadable_media", "media_no_audio", "media_too_long"]);
+const SESSION_LOST = new Set([
+  "upload_not_found", "upload_finalized", "unreadable_media", "media_no_audio", "media_too_long",
+  "content_mismatch", "legacy_word", "unsupported_presentation", "archive_too_large",
+  "encrypted_document", "unreadable_document", "empty_file",
+]);
+
+const KIND_LABEL: Record<UploadKind, string> = {
+  audio: "صوت",
+  video: "ویدیو",
+  document: "سند",
+  presentation: "ارائهٔ پاورپوینت",
+};
+const KIND_ICON: Record<UploadKind, IconName> = {
+  audio: "audio",
+  video: "video",
+  document: "doc",
+  presentation: "sheet",
+};
+const KIND_ORDER: UploadKind[] = ["audio", "video", "document", "presentation"];
+/** Kinds whose spoken language matters (a deck may carry narration). */
+const SPEECH: ReadonlySet<UploadKind> = new Set(["audio", "video", "presentation"]);
+const OLD_VIDEO = new Set([".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"]);
+
+const fileExtension = (name: string) => {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot).toLowerCase();
+};
+
+/** The kind an extension claims; older servers only list media extensions. */
+function kindOf(extension: string, limits: MediaInfo): UploadKind | null {
+  if (limits.kinds) {
+    for (const kind of KIND_ORDER) {
+      if (limits.kinds[kind]?.extensions.includes(extension)) return kind;
+    }
+    return null;
+  }
+  if (!limits.extensions.includes(extension)) return null;
+  return OLD_VIDEO.has(extension) ? "video" : "audio";
+}
+
+function maxBytes(kind: UploadKind, limits: MediaInfo): number {
+  return limits.kinds?.[kind]?.max_file_size_bytes ?? limits.max_file_size_bytes;
+}
+
+const megabytes = (bytes: number) => toFa(Math.floor(bytes / MB));
+const extList = (extensions: string[]) => extensions.map((item) => item.slice(1)).join("، ");
+
+function kindHint(kind: UploadKind, limits: MediaInfo): string {
+  const size = `حداکثر ${megabytes(maxBytes(kind, limits))} مگابایت`;
+  const minutes = toFa(Math.floor(limits.max_duration_seconds / 60));
+  if (kind === "audio") return `${size} و ${minutes} دقیقه.`;
+  if (kind === "video") return `${size} و ${minutes} دقیقه؛ صدای ویدیو جدا و به متن تبدیل می‌شود.`;
+  if (kind === "presentation") {
+    return `${size}؛ متن اسلایدها، یادداشت‌های گوینده و صدای روایت هر اسلاید به ترتیب اسلاید در جزوه می‌آید.`;
+  }
+  const pages = limits.document_max_pages ? `، ${toFa(limits.document_max_pages)} صفحه` : "";
+  const chars = limits.document_max_chars ? ` و ${toFa(limits.document_max_chars)} نویسه` : "";
+  return `${size}${pages}${chars}. فقط متن قابل‌انتخاب خوانده می‌شود؛ PDF اسکن‌شده یا تصویری پذیرفته نمی‌شود.`;
+}
+
+function SupportedFormats({ limits }: { limits: MediaInfo }) {
+  const kinds = KIND_ORDER.filter((kind) =>
+    limits.kinds ? limits.kinds[kind]?.available : kind === "audio" || kind === "video");
+  return (
+    <ul className="space-y-2 text-sm leading-6" aria-label="قالب‌های پشتیبانی‌شده">
+      {kinds.map((kind) => (
+        <li key={kind} className="flex items-start gap-2">
+          <Icon name={KIND_ICON[kind]} size={18} className="mt-1 shrink-0" />
+          <span>
+            <span className="font-medium">{KIND_LABEL[kind]}</span>
+            {limits.kinds && <> ({extList(limits.kinds[kind].extensions)})</>}: {kindHint(kind, limits)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -119,18 +213,23 @@ export function MediaPage() {
   }
 
   const limits = info.data;
-  const extension = file ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
+  const kind = file && limits ? kindOf(fileExtension(file.name), limits) : null;
+  const speech = !!kind && SPEECH.has(kind);
   const invalid = !file || !limits
     ? ""
-    : !limits.extensions.includes(extension)
+    : !kind
       ? ERRORS.unsupported_media_type
-      : file.size === 0
-        ? "فایل خالی است."
-        : file.size > limits.max_file_size_bytes
-          ? `حجم فایل بیش از ${toFa(Math.floor(limits.max_file_size_bytes / MB))} مگابایت است.`
-          : "";
+      : limits.kinds && !limits.kinds[kind].available
+        ? ERRORS.provider_not_configured
+        : file.size === 0
+          ? ERRORS.empty_file
+          : file.size > maxBytes(kind, limits)
+            ? `حجم فایل بیش از ${megabytes(maxBytes(kind, limits))} مگابایت است.`
+            : "";
   const lowCredit = !!limits && !!me.data && me.data.credit_seconds < limits.price_seconds;
-  const consentMissing = !!limits && !limits.local_available && !consent;
+  // A deck's narration is only known on the server; it asks for consent if needed.
+  const consentMissing = !!limits && (kind === "audio" || kind === "video")
+    && !limits.local_available && !consent;
 
   async function start() {
     if (!file || invalid || lowCredit || consentMissing || locked.current) return;
@@ -153,10 +252,10 @@ export function MediaPage() {
       const { job } = await api.media.transcribe(
         {
           upload_id: upload.uploadId,
-          language,
+          language: speech ? language : "fa",
           title: title.trim(),
           output_formats: [format],
-          external_consent: consent,
+          external_consent: speech && consent,
         },
         controller.signal,
       );
@@ -187,8 +286,8 @@ export function MediaPage() {
   return (
     <div className="space-y-4">
       <ScreenHeader
-        title="صوت و ویدیو به جزوه"
-        subtitle="فایل درس را بارگذاری کنید؛ متن آن استخراج و جزوه ساخته می‌شود."
+        title="هر فایل درسی به جزوه"
+        subtitle="صوت، ویدیو، سند یا ارائهٔ درس را بارگذاری کنید؛ متن آن استخراج و جزوه ساخته می‌شود."
       />
       {jobId ? (
         <JobTracker key={jobId} jobId={jobId} onJob={showJob} onSettled={me.reload} />
@@ -201,18 +300,19 @@ export function MediaPage() {
         </Card>
       ) : !limits.available ? (
         <Card className="space-y-2">
-          <p role="status">تبدیل گفتار روی سرور اکنون در دسترس نیست.</p>
+          <p role="status">پردازش فایل روی سرور اکنون در دسترس نیست.</p>
           <Link to="/app/tinyasr">تبدیل گفتار در مرورگر خودتان</Link>
         </Card>
       ) : (
         <Card className="space-y-3">
           <p className="text-sm leading-6 text-muted">
-            فایل شما به سرور گاماس بارگذاری می‌شود و آن‌جا به متن تبدیل می‌شود. فایل و صدای استخراج‌شده به‌صورت
-            خصوصی روی سرور نگه داشته می‌شوند. متن برای ساخت جزوه به سرویس هوش مصنوعی فرستاده می‌شود.
+            فایل شما به سرور گاماس بارگذاری می‌شود و آن‌جا متنش استخراج یا گفتارش به متن تبدیل می‌شود. فایل و
+            صدای استخراج‌شده به‌صورت خصوصی روی سرور نگه داشته می‌شوند. متن برای ساخت جزوه به سرویس هوش مصنوعی
+            فرستاده می‌شود.
           </p>
+          <SupportedFormats limits={limits} />
           <label className="block text-sm font-medium" htmlFor="media-file">
-            فایل صوتی یا تصویری (حداکثر {toFa(Math.floor(limits.max_file_size_bytes / MB))} مگابایت و{" "}
-            {toFa(Math.floor(limits.max_duration_seconds / 60))} دقیقه)
+            فایل درس (صوت، ویدیو، سند یا ارائه)
           </label>
           <input
             id="media-file"
@@ -227,6 +327,12 @@ export function MediaPage() {
               setFile(next);
             }}
           />
+          {file && kind && (
+            <p className="flex items-center gap-2 text-sm" data-kind={kind}>
+              <Icon name={KIND_ICON[kind]} size={18} />
+              <span>نوع فایل: {KIND_LABEL[kind]}</span>
+            </p>
+          )}
           {invalid && <p role="alert">{invalid}</p>}
           <label className="block text-sm font-medium" htmlFor="media-title">عنوان جزوه (اختیاری)</label>
           <input
@@ -238,12 +344,14 @@ export function MediaPage() {
             onChange={(event) => setTitle(event.target.value)}
           />
           <div className="flex flex-wrap gap-2">
-            <Segmented<"fa" | "en">
-              ariaLabel="زبان گفتار"
-              value={language}
-              onChange={setLanguage}
-              options={[{ value: "fa", label: "گفتار فارسی" }, { value: "en", label: "گفتار انگلیسی" }]}
-            />
+            {(!kind || speech) && (
+              <Segmented<"fa" | "en">
+                ariaLabel="زبان گفتار"
+                value={language}
+                onChange={setLanguage}
+                options={[{ value: "fa", label: "گفتار فارسی" }, { value: "en", label: "گفتار انگلیسی" }]}
+              />
+            )}
             <Segmented<"pdf" | "docx">
               ariaLabel="قالب جزوه"
               value={format}
@@ -251,7 +359,7 @@ export function MediaPage() {
               options={[{ value: "pdf", label: "PDF" }, { value: "docx", label: "DOCX" }]}
             />
           </div>
-          {limits.external_available && (
+          {limits.external_available && (!kind || speech) && (
             <label className="flex items-start gap-2 text-sm leading-6">
               <input
                 type="checkbox"
@@ -402,7 +510,7 @@ function JobTracker({ jobId, onJob, onSettled }: {
       {error && <p role="alert">{error}</p>}
       {transcript && (
         <details>
-          <summary className="min-h-[44px] cursor-pointer text-sm font-medium">پیش‌نمایش متن گفتار</summary>
+          <summary className="min-h-[44px] cursor-pointer text-sm font-medium">پیش‌نمایش متن منبع</summary>
           <p dir="auto" className="max-h-72 overflow-y-auto whitespace-pre-wrap text-sm leading-7">{transcript}</p>
         </details>
       )}
