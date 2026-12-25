@@ -496,10 +496,13 @@ def validate_items(
     explanations: bool,
     existing_stems: set[str],
     thresholds: GroundingThresholds | None = None,
+    trace: list[str] | None = None,
 ) -> ValidationOutcome:
     """Accept valid, non-duplicate items up to the per-type ``wanted`` counts.
 
     ``existing_stems`` (compare forms) is extended in place with accepted stems.
+    ``trace``, when given, receives ``"accepted"`` or the rejection reason for
+    each examined item in order (offline evaluation).
     """
     outcome = ValidationOutcome()
     items = payload.get("questions") if isinstance(payload, dict) else None
@@ -512,19 +515,20 @@ def validate_items(
             raw, sections=sections, difficulty=difficulty, explanations=explanations,
             thresholds=thresholds,
         )
+        if not isinstance(result, str):
+            key = _compare_form(result.stem)
+            if remaining.get(result.qtype, 0) <= 0:
+                result = "unrequested_type"
+            elif key in existing_stems:
+                result = "duplicate_stem"
+            else:
+                existing_stems.add(key)
+                remaining[result.qtype] -= 1
+                outcome.accepted.append(result)
         if isinstance(result, str):
             outcome.reject(result)
-            continue
-        if remaining.get(result.qtype, 0) <= 0:
-            outcome.reject("unrequested_type")
-            continue
-        key = _compare_form(result.stem)
-        if key in existing_stems:
-            outcome.reject("duplicate_stem")
-            continue
-        existing_stems.add(key)
-        remaining[result.qtype] -= 1
-        outcome.accepted.append(result)
+        if trace is not None:
+            trace.append(result if isinstance(result, str) else "accepted")
     return outcome
 
 

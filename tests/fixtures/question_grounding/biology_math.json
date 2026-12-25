@@ -1,0 +1,164 @@
+{
+  "name": "biology_math",
+  "description": "Persian biology and calculus sections with abbreviations (DNA, pH), Persian decimal digits and formulas; includes threshold-sensitive paraphrases.",
+  "sections": [
+    {
+      "section_id": 21,
+      "heading": "مادهٔ وراثتی و خون",
+      "text": "ماده وراثتی بیشتر جانداران DNA است که از دو رشتهٔ مکمل ساخته شده است. pH طبیعی خون انسان حدود ۷٫۴ است و کاهش آن به اسیدوز می‌انجامد. میتوکندری محل تنفس یاخته‌ای است و ATP تولید می‌کند."
+    },
+    {
+      "section_id": 22,
+      "heading": "مشتق و انتگرال",
+      "text": "مشتق تابع x^2 برابر 2x است. انتگرال تابع ثابت k نسبت به x برابر kx + C است که در آن C ثابت انتگرال‌گیری است."
+    }
+  ],
+  "responses": [
+    {
+      "name": "round-1",
+      "wanted": {"mcq": 3, "short_answer": 4, "fill_blank": 1, "true_false": 1},
+      "explanations": true,
+      "payload": {
+        "questions": [
+          {
+            "label": "abbreviation options",
+            "expected": "accepted",
+            "type": "mcq", "section_id": 21,
+            "stem": "ماده وراثتی بیشتر جانداران چیست؟",
+            "options": [
+              {"text": "DNA", "correct": true},
+              {"text": "RNA", "correct": false},
+              {"text": "ATP", "correct": false},
+              {"text": "NADH", "correct": false}
+            ],
+            "explanation": "طبق متن، ماده وراثتی بیشتر جانداران DNA است.",
+            "evidence": "ماده وراثتي بيشتر جانداران DNA است كه از دو رشته مكمل ساخته شده است."
+          },
+          {
+            "label": "unit answer with Latin digits against Persian digits in the source",
+            "expected": "accepted",
+            "type": "short_answer", "section_id": 21,
+            "stem": "pH طبیعی خون انسان حدوداً چقدر است؟",
+            "answer": "pH 7.4",
+            "explanation": "متن مقدار ۷٫۴ را ذکر می‌کند.",
+            "evidence": "pH طبیعی خون انسان حدود 7.4 است"
+          },
+          {
+            "label": "fill-in formula answer",
+            "expected": "accepted",
+            "type": "fill_blank", "section_id": 22,
+            "stem": "مشتق تابع x^2 برابر ____ است.",
+            "answer": "2x",
+            "explanation": "در متن آمده است.",
+            "evidence": "مشتق تابع x^2 برابر 2x است."
+          },
+          {
+            "label": "formula options with a Persian stem",
+            "expected": "accepted",
+            "type": "mcq", "section_id": 22,
+            "stem": "انتگرال تابع ثابت k نسبت به x کدام است؟",
+            "options": [
+              {"text": "kx + C", "correct": true},
+              {"text": "k^2", "correct": false},
+              {"text": "x/k + C", "correct": false},
+              {"text": "0", "correct": false}
+            ],
+            "explanation": "طبق متن انتگرال تابع ثابت k برابر kx + C است.",
+            "evidence": "انتگرال تابع ثابت k نسبت به x برابر kx + C است"
+          },
+          {
+            "label": "true/false with ZWNJ written as a space",
+            "expected": "accepted",
+            "type": "true_false", "section_id": 21,
+            "stem": "کاهش pH خون به اسیدوز می‌انجامد.",
+            "is_true": true,
+            "explanation": "متن همین را می‌گوید.",
+            "evidence": "pH طبیعی خون انسان حدود ۷٫۴ است و کاهش آن به اسیدوز می انجامد"
+          },
+          {
+            "label": "answer overlap 3/4: passes the 0.6 default",
+            "expected": "accepted",
+            "type": "short_answer", "section_id": 21,
+            "stem": "DNA از چه ساخته شده است؟",
+            "answer": "دو رشتهٔ مکمل پیچیده",
+            "explanation": "متن می‌گوید DNA از دو رشتهٔ مکمل ساخته شده است.",
+            "evidence": "ماده وراثتی بیشتر جانداران DNA است که از دو رشتهٔ مکمل ساخته شده است."
+          },
+          {
+            "label": "evidence paraphrase 10/13 tokens: below the 0.85 default",
+            "expected": "evidence_not_in_source",
+            "type": "short_answer", "section_id": 21,
+            "stem": "ماده ژنتیکی اغلب موجودات چیست؟",
+            "answer": "DNA",
+            "explanation": "متن می‌گوید ماده وراثتی DNA است.",
+            "evidence": "ماده ژنتیکی اغلب موجودات DNA است که از دو رشتهٔ مکمل ساخته شده است."
+          },
+          {
+            "label": "answer wholly in English",
+            "expected": "not_persian",
+            "type": "short_answer", "section_id": 21,
+            "stem": "نام کامل ماده وراثتی چیست؟",
+            "answer": "deoxyribonucleic acid",
+            "explanation": "ماده وراثتی DNA است.",
+            "evidence": "ماده وراثتی بیشتر جانداران DNA است که از دو رشتهٔ مکمل ساخته شده است."
+          },
+          {
+            "label": "one English sentence among Persian options",
+            "expected": "not_persian",
+            "type": "mcq", "section_id": 21,
+            "stem": "محل تنفس یاخته‌ای کجاست؟",
+            "options": [
+              {"text": "میتوکندری", "correct": true},
+              {"text": "هسته", "correct": false},
+              {"text": "The cell membrane", "correct": false},
+              {"text": "ریبوزوم", "correct": false}
+            ],
+            "explanation": "متن می‌گوید میتوکندری محل تنفس یاخته‌ای است.",
+            "evidence": "میتوکندری محل تنفس یاخته‌ای است و ATP تولید می‌کند."
+          },
+          {
+            "label": "an essay was not requested",
+            "expected": "unrequested_type",
+            "type": "essay", "section_id": 21,
+            "stem": "نقش میتوکندری را شرح دهید.",
+            "answer": "میتوکندری محل تنفس یاخته‌ای است و ATP تولید می‌کند.",
+            "explanation": "در متن آمده است.",
+            "evidence": "میتوکندری محل تنفس یاخته‌ای است و ATP تولید می‌کند."
+          },
+          {
+            "label": "fill-in without a blank",
+            "expected": "blank_missing",
+            "type": "fill_blank", "section_id": 22,
+            "stem": "مشتق تابع x^2 چیست؟",
+            "answer": "2x",
+            "explanation": "در متن آمده است.",
+            "evidence": "مشتق تابع x^2 برابر 2x است."
+          }
+        ]
+      }
+    },
+    {
+      "name": "round-2",
+      "wanted": {"short_answer": 2},
+      "explanations": false,
+      "payload": {
+        "questions": [
+          {
+            "label": "answer overlap 2/3: passes the 0.6 default only",
+            "expected": "accepted",
+            "type": "short_answer", "section_id": 21,
+            "stem": "ساختار DNA چگونه است؟",
+            "answer": "دو رشتهٔ موازی",
+            "evidence": "ماده وراثتی بیشتر جانداران DNA است که از دو رشتهٔ مکمل ساخته شده است."
+          }
+        ]
+      }
+    },
+    {
+      "name": "round-3-malformed",
+      "wanted": {"short_answer": 1},
+      "explanations": false,
+      "payload": {"items": []}
+    }
+  ]
+}

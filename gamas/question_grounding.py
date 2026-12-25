@@ -182,7 +182,8 @@ def language_profile(text: str) -> LanguageProfile:
     A whitespace token that contains Persian script counts as Persian. A token
     carrying digits or formula/code characters is technical. In the rest, a
     letter run of at least :data:`MIN_NATURAL_WORD_CHARS` letters that is not
-    all upper case (an acronym such as ``DNA``) is a foreign word.
+    all upper case (an acronym such as ``DNA``) is foreign; each whitespace
+    token holding such runs counts as one foreign word.
     """
     persian = foreign = words = 0
     for token in text.split():
@@ -192,10 +193,14 @@ def language_profile(text: str) -> LanguageProfile:
             continue
         if _is_technical_token(token):
             continue
-        for run in _LETTER_RUN_RE.findall(token):
-            if len(run) >= MIN_NATURAL_WORD_CHARS and not run.isupper():
-                foreign += len(run)
-                words += 1
+        natural = [
+            run for run in _LETTER_RUN_RE.findall(token)
+            if len(run) >= MIN_NATURAL_WORD_CHARS and not run.isupper()
+        ]
+        if natural:
+            # A hyphenated name (``Bellman-Ford``) is one term, not two words.
+            foreign += sum(len(run) for run in natural)
+            words += 1
     return LanguageProfile(persian, foreign, words, any(ch.isalnum() for ch in text))
 
 
