@@ -59,6 +59,11 @@ import type {
   RedeemResponse,
   RewardCatalogItem,
   SessionResponse,
+  BookletEditorResponse,
+  EditorQuestion,
+  EditorSection,
+  GenerateQuestionsRequest,
+  QuestionFields,
 } from "./contracts";
 
 export * from "./contracts";
@@ -72,7 +77,33 @@ function packListPath(limit?: number, offset?: number): string {
     : `/api/v1/library?limit=${limit}&offset=${offset ?? 0}`;
 }
 
+const editorBase = (packId: number) => `/api/v1/booklets/${encodeURIComponent(String(packId))}`;
+
 export const api = {
+  getBookletEditor: (packId: number, signal?: AbortSignal) =>
+    apiClient.json<BookletEditorResponse>(`${editorBase(packId)}/editor`, { signal, timeoutMs: 30000 }),
+  saveSection: (packId: number, section: Pick<EditorSection, "section_id" | "heading" | "body_md" | "version">) =>
+    apiClient.json<{ section: EditorSection }>(`${editorBase(packId)}/sections/${section.section_id}`, {
+      method: "PUT", body: { heading: section.heading, body_md: section.body_md, version: section.version }, timeoutMs: 30000,
+    }),
+  createQuestion: (packId: number, fields: QuestionFields) =>
+    apiClient.json<{ question: EditorQuestion }>(`${editorBase(packId)}/questions`, { method: "POST", body: fields, timeoutMs: 30000 }),
+  saveQuestion: (packId: number, questionId: number, fields: QuestionFields & { version: number }) =>
+    apiClient.json<{ question: EditorQuestion }>(`${editorBase(packId)}/questions/${questionId}`, { method: "PUT", body: fields, timeoutMs: 30000 }),
+  deleteQuestion: (packId: number, questionId: number) =>
+    apiClient.json<{ deleted: boolean }>(`${editorBase(packId)}/questions/${questionId}`, { method: "DELETE", timeoutMs: 30000 }),
+  reorderQuestions: (packId: number, questionIds: number[]) =>
+    apiClient.json<{ questions: EditorQuestion[] }>(`${editorBase(packId)}/questions/reorder`, {
+      method: "POST", body: { question_ids: questionIds }, timeoutMs: 30000,
+    }),
+  generateQuestions: (packId: number, body: GenerateQuestionsRequest) =>
+    apiClient.json<JobAdmissionResponse>(`${editorBase(packId)}/questions/generate`, { method: "POST", body, timeoutMs: 30000 }).then(jobResponse),
+  regenerateQuestion: (packId: number, questionId: number, body: { idempotency_key?: string } = {}) =>
+    apiClient.json<JobAdmissionResponse>(`${editorBase(packId)}/questions/${questionId}/regenerate`, { method: "POST", body, timeoutMs: 30000 }).then(jobResponse),
+  exportBooklet: (packId: number, outputFormats: ("pdf" | "docx")[]) =>
+    apiClient.json<JobResponse & { deduplicated: boolean }>(`${editorBase(packId)}/export`, {
+      method: "POST", body: { output_formats: outputFormats }, timeoutMs: 30000,
+    }).then(jobResponse),
   createBookletJob: (body: CreateBookletRequest, signal?: AbortSignal) =>
     apiClient.json<JobAdmissionResponse>("/api/v1/jobs", { method: "POST", body, signal, timeoutMs: 30000 }).then(jobResponse),
   getJob: (jobId: string, signal?: AbortSignal) =>

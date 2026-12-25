@@ -192,10 +192,12 @@ function PackDetail({
   packId,
   onBack,
   onOpenReview,
+  onOpenEditor,
 }: {
   packId: number;
   onBack: () => void;
   onOpenReview: (packId: number) => void;
+  onOpenEditor?: (packId: number) => void;
 }) {
   const detail = useAsync(() => api.getPack(packId), [packId]);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -325,6 +327,12 @@ function PackDetail({
             )}
           </Group>
 
+          {onOpenEditor && pack?.status === "ready" && (
+            <Button block icon="doc" onClick={() => onOpenEditor(packId)}>
+              ویرایش جزوه و ساخت سؤال
+            </Button>
+          )}
+
           {questionCount > 0 && (
             <Button
               block
@@ -439,7 +447,13 @@ function CreatePackForm({
   );
 }
 
-export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) => void }) {
+export function LibraryTab({
+  onOpenReview,
+  onOpenEditor,
+}: {
+  onOpenReview: (packId: number) => void;
+  onOpenEditor?: (packId: number) => void;
+}) {
   const packs = useAsync(api.listPacks, []);
   const [openPackId, setOpenPackId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
@@ -526,6 +540,7 @@ export function LibraryTab({ onOpenReview }: { onOpenReview: (packId: number) =>
           setOpenPackId(null);
           onOpenReview(packId);
         }}
+        onOpenEditor={onOpenEditor}
       />
     );
   }

@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { BookletEditor } from "../../features/editor/BookletEditor";
 import { ExploreTab } from "../../features/explore/ExploreTab";
 import { LibraryTab } from "../../features/library/LibraryTab";
 import { ReviewTab } from "../../features/review/ReviewTab";
@@ -7,7 +8,20 @@ import { ReviewTab } from "../../features/review/ReviewTab";
 /** Study Packs: creation (ingestion jobs), outputs and downloads. */
 export function LibraryPage() {
   const navigate = useNavigate();
-  return <LibraryTab onOpenReview={(packId) => navigate(`/app/review?pack=${packId}`)} />;
+  return (
+    <LibraryTab
+      onOpenReview={(packId) => navigate(`/app/review?pack=${packId}`)}
+      onOpenEditor={(packId) => navigate(`/app/booklets/${packId}/edit`)}
+    />
+  );
+}
+
+/** Booklet section editor and question generator/editor for one owned pack. */
+export function BookletEditorPage() {
+  const { packId } = useParams();
+  const id = packId && /^\d{1,15}$/.test(packId) ? Number(packId) : null;
+  if (id === null) return <p className="text-sm text-muted">جزوه یافت نشد.</p>;
+  return <BookletEditor packId={id} />;
 }
 
 /** Review questions grouped by Study Pack, with answering and sharing. */
