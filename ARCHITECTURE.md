@@ -120,7 +120,11 @@ The worker does not run retention maintenance on its own. Schedule
   differences live in `llm_profiles.ProviderCapabilityProfile`; `gamas.llm`
   re-exports the historic public and private names.
 - **Persistence and private files** — `db.py` and `db_*` repositories use
-  versioned SQL migrations and SQLite WAL. Database, uploads, payment receipts,
+  versioned SQL migrations and SQLite WAL. `persistence/` is the thin db layer
+  (driver error aliases, SQL dialect, async session API over `db_core`, and
+  blocking helpers for the side-store files); nothing outside it and the
+  repositories imports the driver or touches raw connections — see
+  [DB layer](docs/DB_LAYER.md). Database, uploads, payment receipts,
   job inputs and generated artifacts must remain outside public document roots.
 - **Frontend/PWA** — `web/` is the React/TypeScript/Vite browser client.
   Public pages, authenticated study/library/review/account screens and

@@ -25,6 +25,7 @@ from typing import Any
 import aiosqlite
 
 from .metrics import METRICS
+from .persistence.errors import is_transient_lock
 
 logger = logging.getLogger("gamas.db.core")
 
@@ -125,10 +126,7 @@ ADD_COLUMN_RE = re.compile(
 
 def _is_transient_sqlite_lock(exc: BaseException) -> bool:
     """True when *exc* represents transient SQLite lock/busy contention."""
-    if not isinstance(exc, sqlite3.OperationalError):
-        return False
-    msg = str(exc).lower()
-    return "locked" in msg or "busy" in msg
+    return is_transient_lock(exc)
 
 
 async def _rows(

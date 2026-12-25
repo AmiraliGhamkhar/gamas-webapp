@@ -8,11 +8,13 @@ when provider usage cannot be reconciled by the public completion API.
 from __future__ import annotations
 from .errors import GamasError
 
-import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+
+from .persistence.errors import OperationalError
+from .persistence.sync import SyncConnection, open_sync_connection, write_transaction
 
 
 class QuotaUnavailable(GamasError, RuntimeError):
@@ -42,13 +44,13 @@ def estimate_tokens(text: str, *, chars_per_token: float = 1.5) -> int:
     return max(1, int(len(text or "") / ratio + 0.999))
 
 
-def _connect(db_path: str) -> sqlite3.Connection:
+def _connect(db_path: str) -> SyncConnection:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=15.0, isolation_level=None)
+    conn = open_sync_connection(path, timeout=15.0)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
-    except sqlite3.OperationalError as exc:
+    except OperationalError as exc:
         # Concurrent first opens can race while SQLite changes the journal
         # mode. The winner enables WAL; this connection still uses busy_timeout
         # and BEGIN IMMEDIATE for its transactional reservation.
@@ -84,85 +86,81 @@ def reserve(
     attempts = max(1, min(4, int(attempts)))
     conn = _connect(db_path)
     try:
-        conn.execute("BEGIN IMMEDIATE")
-        # If a process died after dispatch, account the held estimate rather
-        # than refunding tokens that the provider may have consumed.
-        conn.execute(
-            "UPDATE llm_quota_requests SET tokens=(SELECT reserved_tokens FROM llm_quota_reservations r WHERE r.token=llm_quota_requests.token) "
-            "WHERE token IN (SELECT token FROM llm_quota_reservations WHERE expires < ?)",
-            (now,),
-        )
-        conn.execute("DELETE FROM llm_quota_reservations WHERE expires < ?", (now,))
-        conn.execute("DELETE FROM llm_quota_requests WHERE started < ?", (now - 86400,))
-        conn.execute("DELETE FROM llm_quota_health WHERE happened < ?", (now - 86400,))
-        circuit = conn.execute(
-            "SELECT open_until, probe_token FROM llm_quota_circuit WHERE provider=?",
-            (provider,),
-        ).fetchone()
-        is_probe = bool(circuit and circuit[0] > 0)
-        if circuit and circuit[0] > now:
-            raise QuotaUnavailable(f"{provider} circuit breaker open")
-        if is_probe and circuit[1]:
-            probe_active = conn.execute(
-                "SELECT 1 FROM llm_quota_reservations WHERE token=? AND expires >= ?",
-                (circuit[1], now),
+        with write_transaction(conn):
+            # If a process died after dispatch, account the held estimate rather
+            # than refunding tokens that the provider may have consumed.
+            conn.execute(
+                "UPDATE llm_quota_requests SET tokens=(SELECT reserved_tokens FROM llm_quota_reservations r WHERE r.token=llm_quota_requests.token) "
+                "WHERE token IN (SELECT token FROM llm_quota_reservations WHERE expires < ?)",
+                (now,),
+            )
+            conn.execute("DELETE FROM llm_quota_reservations WHERE expires < ?", (now,))
+            conn.execute("DELETE FROM llm_quota_requests WHERE started < ?", (now - 86400,))
+            conn.execute("DELETE FROM llm_quota_health WHERE happened < ?", (now - 86400,))
+            circuit = conn.execute(
+                "SELECT open_until, probe_token FROM llm_quota_circuit WHERE provider=?",
+                (provider,),
             ).fetchone()
-            if probe_active:
-                raise QuotaUnavailable(f"{provider} circuit probe already in flight")
-        requests_minute = conn.execute(
-            "SELECT COUNT(*) FROM llm_quota_requests WHERE provider=? AND started >= ?",
-            (provider, now - 60),
-        ).fetchone()[0]
-        requests_day = conn.execute(
-            "SELECT COUNT(*) FROM llm_quota_requests WHERE provider=? AND started >= ?",
-            (provider, now - 86400),
-        ).fetchone()[0]
-        inflight = conn.execute(
-            "SELECT COUNT(*) FROM llm_quota_reservations WHERE provider=? AND expires >= ?",
-            (provider, now),
-        ).fetchone()[0]
-        used_tokens = conn.execute(
-            "SELECT COALESCE(SUM(tokens),0) FROM llm_quota_requests WHERE provider=? AND started >= ?",
-            (provider, now - 60),
-        ).fetchone()[0]
-        held_tokens = conn.execute(
-            "SELECT COALESCE(SUM(reserved_tokens),0) FROM llm_quota_reservations WHERE provider=? AND expires >= ?",
-            (provider, now),
-        ).fetchone()[0]
-        if budget.rpm and requests_minute + 1 > budget.rpm:
-            raise QuotaUnavailable(f"{provider} RPM budget exhausted")
-        if budget.rpd and requests_day + 1 > budget.rpd:
-            raise QuotaUnavailable(f"{provider} daily request budget exhausted")
-        if budget.rpm:
-            attempts = min(attempts, budget.rpm - requests_minute)
-        if budget.rpd:
-            attempts = min(attempts, budget.rpd - requests_day)
-        if budget.tpm and used_tokens + held_tokens + tokens > budget.tpm:
-            raise QuotaUnavailable(f"{provider} TPM budget exhausted")
-        if budget.max_in_flight and inflight >= budget.max_in_flight:
-            raise QuotaUnavailable(f"{provider} in-flight budget exhausted")
-        conn.execute(
-            "INSERT INTO llm_quota_reservations VALUES(?,?,?,?,?,?)",
-            (token, provider, now, tokens, "reserved", now + 1800),
-        )
-        if is_probe:
+            is_probe = bool(circuit and circuit[0] > 0)
+            if circuit and circuit[0] > now:
+                raise QuotaUnavailable(f"{provider} circuit breaker open")
+            if is_probe and circuit[1]:
+                probe_active = conn.execute(
+                    "SELECT 1 FROM llm_quota_reservations WHERE token=? AND expires >= ?",
+                    (circuit[1], now),
+                ).fetchone()
+                if probe_active:
+                    raise QuotaUnavailable(f"{provider} circuit probe already in flight")
+            requests_minute = conn.execute(
+                "SELECT COUNT(*) FROM llm_quota_requests WHERE provider=? AND started >= ?",
+                (provider, now - 60),
+            ).fetchone()[0]
+            requests_day = conn.execute(
+                "SELECT COUNT(*) FROM llm_quota_requests WHERE provider=? AND started >= ?",
+                (provider, now - 86400),
+            ).fetchone()[0]
+            inflight = conn.execute(
+                "SELECT COUNT(*) FROM llm_quota_reservations WHERE provider=? AND expires >= ?",
+                (provider, now),
+            ).fetchone()[0]
+            used_tokens = conn.execute(
+                "SELECT COALESCE(SUM(tokens),0) FROM llm_quota_requests WHERE provider=? AND started >= ?",
+                (provider, now - 60),
+            ).fetchone()[0]
+            held_tokens = conn.execute(
+                "SELECT COALESCE(SUM(reserved_tokens),0) FROM llm_quota_reservations WHERE provider=? AND expires >= ?",
+                (provider, now),
+            ).fetchone()[0]
+            if budget.rpm and requests_minute + 1 > budget.rpm:
+                raise QuotaUnavailable(f"{provider} RPM budget exhausted")
+            if budget.rpd and requests_day + 1 > budget.rpd:
+                raise QuotaUnavailable(f"{provider} daily request budget exhausted")
+            if budget.rpm:
+                attempts = min(attempts, budget.rpm - requests_minute)
+            if budget.rpd:
+                attempts = min(attempts, budget.rpd - requests_day)
+            if budget.tpm and used_tokens + held_tokens + tokens > budget.tpm:
+                raise QuotaUnavailable(f"{provider} TPM budget exhausted")
+            if budget.max_in_flight and inflight >= budget.max_in_flight:
+                raise QuotaUnavailable(f"{provider} in-flight budget exhausted")
             conn.execute(
-                "INSERT INTO llm_quota_circuit(provider,open_until,probe_token) VALUES(?,?,?) "
-                "ON CONFLICT(provider) DO UPDATE SET probe_token=excluded.probe_token",
-                (provider, circuit[0], token),
+                "INSERT INTO llm_quota_reservations VALUES(?,?,?,?,?,?)",
+                (token, provider, now, tokens, "reserved", now + 1800),
             )
-        # Count the dispatch conservatively, including a failure after the
-        # provider may already have received the request (important for free RPD).
-        for attempt_index in range(attempts):
-            conn.execute(
-                "INSERT INTO llm_quota_requests VALUES(?,?,?,?,?)",
-                (token if attempt_index == 0 else f"{token}:{attempt_index}", provider, now, 0, 0),
-            )
-        conn.commit()
+            if is_probe:
+                conn.execute(
+                    "INSERT INTO llm_quota_circuit(provider,open_until,probe_token) VALUES(?,?,?) "
+                    "ON CONFLICT(provider) DO UPDATE SET probe_token=excluded.probe_token",
+                    (provider, circuit[0], token),
+                )
+            # Count the dispatch conservatively, including a failure after the
+            # provider may already have received the request (important for free RPD).
+            for attempt_index in range(attempts):
+                conn.execute(
+                    "INSERT INTO llm_quota_requests VALUES(?,?,?,?,?)",
+                    (token if attempt_index == 0 else f"{token}:{attempt_index}", provider, now, 0, 0),
+                )
         return Reservation(token, provider, db_path, tokens, attempts)
-    except BaseException:
-        conn.rollback()
-        raise
     finally:
         conn.close()
 
@@ -243,57 +241,53 @@ def finish(
 ) -> None:
     conn = _connect(reservation.db_path)
     try:
-        conn.execute("BEGIN IMMEDIATE")
-        if actual_tokens is not None:
-            charged = max(0, int(actual_tokens))
-        elif succeeded:
-            # No provider usage envelope: retain the full reservation conservatively.
-            charged = reservation.reserved_tokens
-        else:
-            charged = 0
-        conn.execute(
-            "UPDATE llm_quota_requests SET tokens=?, succeeded=? WHERE token=?",
-            (charged, int(succeeded), reservation.token),
-        )
-        if attempts_used is not None and reservation.attempts > 1:
-            used = max(1, min(reservation.attempts, int(attempts_used)))
-            for unused_index in range(used, reservation.attempts):
-                conn.execute(
-                    "DELETE FROM llm_quota_requests WHERE token=?",
-                    (f"{reservation.token}:{unused_index}",),
-                )
-        now = time.time()
-        failed_health_check = (not succeeded) if circuit_failure is None else circuit_failure
-        health_success = not failed_health_check
-        conn.execute(
-            "INSERT INTO llm_quota_health(provider,happened,succeeded) VALUES(?,?,?)",
-            (reservation.provider, now, int(health_success)),
-        )
-        circuit = conn.execute(
-            "SELECT open_until,probe_token FROM llm_quota_circuit WHERE provider=?",
-            (reservation.provider,),
-        ).fetchone()
-        if circuit and circuit[1] == reservation.token:
+        with write_transaction(conn):
+            if actual_tokens is not None:
+                charged = max(0, int(actual_tokens))
+            elif succeeded:
+                # No provider usage envelope: retain the full reservation conservatively.
+                charged = reservation.reserved_tokens
+            else:
+                charged = 0
             conn.execute(
-                "UPDATE llm_quota_circuit SET open_until=?,probe_token='' WHERE provider=?",
-                (0 if health_success else now + 60, reservation.provider),
+                "UPDATE llm_quota_requests SET tokens=?, succeeded=? WHERE token=?",
+                (charged, int(succeeded), reservation.token),
             )
-        elif failed_health_check:
-            recent = conn.execute(
-                "SELECT succeeded,happened FROM llm_quota_health WHERE provider=? "
-                "ORDER BY happened DESC,id DESC LIMIT 3",
+            if attempts_used is not None and reservation.attempts > 1:
+                used = max(1, min(reservation.attempts, int(attempts_used)))
+                for unused_index in range(used, reservation.attempts):
+                    conn.execute(
+                        "DELETE FROM llm_quota_requests WHERE token=?",
+                        (f"{reservation.token}:{unused_index}",),
+                    )
+            now = time.time()
+            failed_health_check = (not succeeded) if circuit_failure is None else circuit_failure
+            health_success = not failed_health_check
+            conn.execute(
+                "INSERT INTO llm_quota_health(provider,happened,succeeded) VALUES(?,?,?)",
+                (reservation.provider, now, int(health_success)),
+            )
+            circuit = conn.execute(
+                "SELECT open_until,probe_token FROM llm_quota_circuit WHERE provider=?",
                 (reservation.provider,),
-            ).fetchall()
-            if len(recent) == 3 and all(not row[0] for row in recent) and now - recent[-1][1] <= 60:
+            ).fetchone()
+            if circuit and circuit[1] == reservation.token:
                 conn.execute(
-                    "INSERT INTO llm_quota_circuit(provider,open_until,probe_token) VALUES(?,?, '') "
-                    "ON CONFLICT(provider) DO UPDATE SET open_until=excluded.open_until,probe_token=''",
-                    (reservation.provider, now + 60),
+                    "UPDATE llm_quota_circuit SET open_until=?,probe_token='' WHERE provider=?",
+                    (0 if health_success else now + 60, reservation.provider),
                 )
-        conn.execute("DELETE FROM llm_quota_reservations WHERE token=?", (reservation.token,))
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
+            elif failed_health_check:
+                recent = conn.execute(
+                    "SELECT succeeded,happened FROM llm_quota_health WHERE provider=? "
+                    "ORDER BY happened DESC,id DESC LIMIT 3",
+                    (reservation.provider,),
+                ).fetchall()
+                if len(recent) == 3 and all(not row[0] for row in recent) and now - recent[-1][1] <= 60:
+                    conn.execute(
+                        "INSERT INTO llm_quota_circuit(provider,open_until,probe_token) VALUES(?,?, '') "
+                        "ON CONFLICT(provider) DO UPDATE SET open_until=excluded.open_until,probe_token=''",
+                        (reservation.provider, now + 60),
+                    )
+            conn.execute("DELETE FROM llm_quota_reservations WHERE token=?", (reservation.token,))
     finally:
         conn.close()

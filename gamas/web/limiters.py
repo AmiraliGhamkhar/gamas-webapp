@@ -18,13 +18,15 @@ import logging
 import math
 import os
 import random
-import sqlite3
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+
+from ..persistence.errors import DatabaseError, OperationalError
+from ..persistence.sync import SyncConnection, open_sync_connection, write_transaction
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +150,7 @@ class SharedWindowStore:
         self._max_pages = int(max_pages)
         self._ready = False
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self) -> SyncConnection:
         # A connection per call: nothing to share across threads or forks, and
         # a deleted or repaired file is picked up without a restart.
         if not self.path.exists():
@@ -156,9 +158,7 @@ class SharedWindowStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             # SQLite gives its -wal/-shm files the same mode as the database.
             os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600))
-        conn = sqlite3.connect(
-            self.path, timeout=self._busy_timeout, isolation_level=None
-        )
+        conn = open_sync_connection(self.path, timeout=self._busy_timeout)
         try:
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute(f"PRAGMA max_page_count={self._max_pages}")
@@ -169,7 +169,7 @@ class SharedWindowStore:
             raise
         return conn
 
-    def _initialise(self, conn: sqlite3.Connection) -> None:
+    def _initialise(self, conn: SyncConnection) -> None:
         # SQLite can refuse the switch to WAL at once, without consulting the
         # busy timeout, when several processes create the file together.
         deadline = time.monotonic() + self._busy_timeout
@@ -178,7 +178,7 @@ class SharedWindowStore:
                 conn.execute("PRAGMA journal_mode=WAL")
                 for statement in _SCHEMA:
                     conn.execute(statement)
-            except sqlite3.OperationalError as exc:
+            except OperationalError as exc:
                 if "locked" not in str(exc) or time.monotonic() >= deadline:
                     raise
                 time.sleep(random.uniform(0.002, 0.01))
@@ -199,7 +199,7 @@ class SharedWindowStore:
     def hit(self, bucket: str, key: str, limit: int, window: float) -> bool:
         """Atomically count and record one hit; ``False`` when over budget.
 
-        Raises ``sqlite3.Error`` or ``OSError`` when the store is unusable.
+        Raises ``DatabaseError`` (``sqlite3.Error``) or ``OSError`` when the store is unusable.
         """
         count = (
             "SELECT COUNT(*) FROM hits WHERE bucket = ? AND key = ?"
@@ -210,24 +210,23 @@ class SharedWindowStore:
             now = self._clock()
             if conn.execute(count, (bucket, key, now, now + window)).fetchone()[0] >= limit:
                 return False
-            conn.execute("BEGIN IMMEDIATE")
-            # Read the clock only once the lock is held: a waiter's older time
-            # would make newer rows look like they came from the future.
-            now = self._clock()
-            conn.execute("DELETE FROM hits WHERE expires_at <= ?", (now,))
-            # The wall clock stepped backwards: do not lock clients out.
-            conn.execute(
-                "DELETE FROM hits WHERE expires_at > ? AND bucket = ?",
-                (now + window, bucket),
-            )
-            used = conn.execute(count, (bucket, key, now, now + window)).fetchone()[0]
-            allowed = bool(used < limit)
-            if allowed:
+            with write_transaction(conn):
+                # Read the clock only once the lock is held: a waiter's older
+                # time would make newer rows look like they came from the future.
+                now = self._clock()
+                conn.execute("DELETE FROM hits WHERE expires_at <= ?", (now,))
+                # The wall clock stepped backwards: do not lock clients out.
                 conn.execute(
-                    "INSERT INTO hits(bucket, key, expires_at) VALUES (?, ?, ?)",
-                    (bucket, key, now + window),
+                    "DELETE FROM hits WHERE expires_at > ? AND bucket = ?",
+                    (now + window, bucket),
                 )
-            conn.execute("COMMIT")
+                used = conn.execute(count, (bucket, key, now, now + window)).fetchone()[0]
+                allowed = bool(used < limit)
+                if allowed:
+                    conn.execute(
+                        "INSERT INTO hits(bucket, key, expires_at) VALUES (?, ?, ?)",
+                        (bucket, key, now + window),
+                    )
             return allowed
 
 
@@ -255,7 +254,7 @@ class SharedSlidingWindowLimiter:
             return False
         try:
             allowed = self._store.hit(self._bucket, key, self._limit, self._window)
-        except (sqlite3.Error, OSError) as exc:
+        except (DatabaseError, OSError) as exc:
             self._warn(exc)
             return self._local.allow(key)
         if allowed:
@@ -266,7 +265,7 @@ class SharedSlidingWindowLimiter:
         """Whole seconds until ``key`` has room again (at least 1)."""
         try:
             remaining = self._store.oldest_expiry(self._bucket, key)
-        except (sqlite3.Error, OSError):
+        except (DatabaseError, OSError):
             return self._local.retry_after(key)
         return _whole_seconds(self._window if remaining is None else remaining)
 
