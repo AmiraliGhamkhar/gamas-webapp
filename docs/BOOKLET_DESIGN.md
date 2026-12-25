@@ -34,10 +34,10 @@ The governing principle:
 | `scripts/build_booklet_assets.py` | Deterministic generator for the bundled artwork. |
 | `scripts/render_booklet_samples.py` | Renders the three QA booklets (A/B/C) to DOCX, PDF and page PNGs. |
 
-The two renderers — `gamas/docx_export.py` (Word) and
+The two renderers — the `gamas/docx_export/` package (Word) and
 `gamas/notes_pdf.py` (PDF) — consume these modules and contain no visual
 constants of their own. `tests/test_booklet_design.py` enforces that: a raw
-`"#RRGGBB"` literal in either renderer fails the suite.
+`"#RRGGBB"` literal in either renderer (any module of the Word package) fails the suite.
 
 ## Colour language
 

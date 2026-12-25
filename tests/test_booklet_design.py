@@ -178,8 +178,10 @@ class ComponentTests(unittest.TestCase):
         import re
 
         root = Path(__file__).resolve().parent.parent / "gamas"
-        for name in ("notes_pdf.py", "docx_export.py"):
-            source = (root / name).read_text(encoding="utf-8")
+        files = [root / "notes_pdf.py", *sorted((root / "docx_export").rglob("*.py"))]
+        for path in files:
+            name = path.relative_to(root).as_posix()
+            source = path.read_text(encoding="utf-8")
             literals = re.findall(r'"#[0-9A-Fa-f]{6}"', source)
             with self.subTest(file=name):
                 self.assertEqual(literals, [], f"raw colour literals in {name}")

@@ -250,7 +250,7 @@ and final acceptance when strict grounding is enabled, and returns a
 `booklet_render_incomplete`, `delivery_failed`, `note_quality` and the
 user-facing structure notice; it no longer embeds gate/acceptance logic.
 
-`gamas/docx_export.py` (Word), `gamas/notes_pdf.py` (PDF, Typst with
+`gamas/docx_export/` (Word), `gamas/notes_pdf.py` (PDF, Typst with
 a ReportLab fallback) and `gamas/review_sheet_html.py` (the offline
 interactive review sheet) consume the verified `StructuredNotes`. The design
 system is documented in [BOOKLET_DESIGN.md](BOOKLET_DESIGN.md).
