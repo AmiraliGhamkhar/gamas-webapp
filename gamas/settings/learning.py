@@ -1,4 +1,4 @@
-"""The quiz/learning loop: pricing and generation concurrency.
+"""The quiz/learning loop and the booklet question generator.
 
 Parsed once from the environment by :meth:`LearningSettings.from_env` and composed
 into :class:`gamas.config.Settings`."""
@@ -6,6 +6,7 @@ into :class:`gamas.config.Settings`."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 from .primitives import EnvMode, Primitives
 from .views import DomainFieldsMixin
@@ -13,7 +14,7 @@ from .views import DomainFieldsMixin
 
 @dataclass(frozen=True, slots=True)
 class LearningSettings(DomainFieldsMixin):
-    """The quiz/learning loop: pricing and generation concurrency."""
+    """The quiz/learning loop and the booklet question generator."""
 
     quiz_cost_seconds_per_question: int = 60
     quiz_max_active_hours: int = 6
@@ -21,6 +22,15 @@ class LearningSettings(DomainFieldsMixin):
     learning_chunk_concurrency: int = 1
     learning_global_concurrency: int = 2
     learning_max_output_tokens: int = 8192
+    #: ``QUESTION_GENERATION`` task: output-token ceiling of one round and
+    #: per-request deadline (``0`` uses ``NOTE_REQUEST_TIMEOUT_SECONDS``).
+    question_max_output_tokens: int = 8192
+    question_request_timeout: float = 0.0
+    #: Grounding shares in ``(0, 1]``; validated by the configuration check,
+    #: never clamped, so a typo (``85``) refuses startup instead of silently
+    #: changing what is accepted.
+    question_evidence_match: float = 0.85
+    question_answer_overlap: float = 0.6
 
     @classmethod
     def from_env(cls, primitives: Primitives, mode: EnvMode) -> LearningSettings:
@@ -55,6 +65,18 @@ class LearningSettings(DomainFieldsMixin):
                 "LEARNING_MAX_OUTPUT_TOKENS", 8192, minimum=256, maximum=32768
             )
         )
+        question_max_output_tokens = primitives.env_int(
+            "QUESTION_MAX_OUTPUT_TOKENS", 8192, minimum=256, maximum=32768
+        )
+        question_request_timeout = primitives.env_float(
+            "QUESTION_REQUEST_TIMEOUT_SECONDS", 0.0, minimum=0.0, maximum=3600.0
+        )
+        question_evidence_match = primitives.env_float(
+            "QUESTION_EVIDENCE_MATCH", 0.85, minimum=-math.inf
+        )
+        question_answer_overlap = primitives.env_float(
+            "QUESTION_ANSWER_OVERLAP", 0.6, minimum=-math.inf
+        )
         return cls(
             quiz_cost_seconds_per_question=quiz_cost_seconds_per_question,
             quiz_max_active_hours=quiz_max_active_hours,
@@ -62,4 +84,8 @@ class LearningSettings(DomainFieldsMixin):
             learning_chunk_concurrency=learning_chunk_concurrency,
             learning_global_concurrency=learning_global_concurrency,
             learning_max_output_tokens=learning_max_output_tokens,
+            question_max_output_tokens=question_max_output_tokens,
+            question_request_timeout=question_request_timeout,
+            question_evidence_match=question_evidence_match,
+            question_answer_overlap=question_answer_overlap,
         )

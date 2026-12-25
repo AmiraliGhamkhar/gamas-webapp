@@ -493,6 +493,13 @@ class Settings(DomainViews, DomainFields):
     learning_chunk_concurrency: int = 1
     learning_global_concurrency: int = 2
     learning_max_output_tokens: int = 8192
+    #: Review-question generator (``QUESTION_GENERATION`` task): output-token
+    #: ceiling per round, request deadline (``0`` = NOTE_REQUEST_TIMEOUT_SECONDS)
+    #: and the grounding shares (validated in ``(0, 1]`` by ``check``).
+    question_max_output_tokens: int = 8192
+    question_request_timeout: float = 0.0
+    question_evidence_match: float = 0.85
+    question_answer_overlap: float = 0.6
     document_retention_days: int = 0
     learning_retention_days: int = 0
     audit_retention_days: int = 0
@@ -724,6 +731,7 @@ ADVISORY_PROBLEMS = (
     "will wait for a note-provider slot",
     "is short for a multi-hour lecture",
     "is not sold until the owner sets its Toman price",
+    "the question request will time out on a slow gateway",
 )
 
 
@@ -946,6 +954,33 @@ def _check_asr_settings(settings: Settings) -> list[ConfigDiagnostic]:
     return [ConfigDiagnostic(problem, advisory=True) for problem in asr_config_problems(settings)]
 
 
+def _check_question_settings(settings: Settings) -> list[ConfigDiagnostic]:
+    """Question-generator grounding shares and its request budget."""
+    from .question_grounding import threshold_problem
+
+    items: list[ConfigDiagnostic] = []
+    for env_name, attribute in (
+        ("QUESTION_EVIDENCE_MATCH", "question_evidence_match"),
+        ("QUESTION_ANSWER_OVERLAP", "question_answer_overlap"),
+    ):
+        problem = threshold_problem(env_name, getattr(settings, attribute))
+        if problem:
+            items.append(ConfigDiagnostic(problem + "; the question generator cannot start."))
+    timeout = settings.question_request_timeout or settings.note_request_timeout
+    seconds_needed = settings.question_max_output_tokens / MIN_NOTE_OUTPUT_TOKENS_PER_SECOND
+    if timeout and seconds_needed > timeout:
+        items.append(
+            ConfigDiagnostic(
+                f"QUESTION_MAX_OUTPUT_TOKENS={settings.question_max_output_tokens} needs about "
+                f"{seconds_needed:.0f}s of output, more than the {timeout:.0f}s request deadline "
+                "(QUESTION_REQUEST_TIMEOUT_SECONDS, else NOTE_REQUEST_TIMEOUT_SECONDS); "
+                "the question request will time out on a slow gateway.",
+                advisory=True,
+            )
+        )
+    return items
+
+
 #: Ordered validation pipeline (OCP: add a new rule without editing ``check``).
 CONFIG_CHECK_RULES: tuple[ConfigCheckRule, ...] = (
     _check_logging_settings,
@@ -954,6 +989,7 @@ CONFIG_CHECK_RULES: tuple[ConfigCheckRule, ...] = (
     _check_media_deadlines,
     _check_tariff_overrides,
     _check_durable_job_settings,
+    _check_question_settings,
 )
 
 
@@ -978,6 +1014,7 @@ def check_web_diagnostics(settings: Settings) -> list[ConfigDiagnostic]:
         _check_asr_settings,
         _check_tariff_overrides,
         _check_durable_job_settings,
+        _check_question_settings,
     )
     return [diagnostic for rule in rules for diagnostic in rule(settings)]
 

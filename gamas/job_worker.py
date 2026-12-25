@@ -78,8 +78,11 @@ class JobExecutionError(GamasError, RuntimeError):
         safe_message: str | None = None,
         retryable: bool = False,
         retry_after_seconds: float | None = None,
+        result_reference: dict[str, Any] | None = None,
     ) -> None:
         self.error_code = normalize_error_code(error_code, default="job_error")
+        #: Client-safe diagnostics stored with a terminal failure (counts only).
+        self.result_reference = result_reference
         self.safe_message = sanitize_safe_error(
             safe_message if safe_message is not None else message,
             fallback=DEFAULT_SAFE_ERROR_FA,
@@ -122,6 +125,7 @@ class PermanentJobError(JobExecutionError):
         *,
         error_code: str = "permanent_error",
         safe_message: str | None = None,
+        result_reference: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message,
@@ -129,6 +133,7 @@ class PermanentJobError(JobExecutionError):
             safe_message=safe_message or DEFAULT_SAFE_ERROR_FA,
             retryable=False,
             retry_after_seconds=None,
+            result_reference=result_reference,
         )
 
 
@@ -1052,6 +1057,7 @@ class DurableJobWorker:
                 lease_token=lease_token,
                 error_code=error_code,
                 safe_error_message=safe_message,
+                result_reference=getattr(exc, "result_reference", None),
                 close_submission=self.config.close_submission_on_terminal_failure,
             )
             self._failed_count += 1

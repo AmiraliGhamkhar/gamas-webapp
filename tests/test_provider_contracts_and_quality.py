@@ -167,7 +167,7 @@ class ApprovedRoutingEntryPointTests(unittest.IsolatedAsyncioTestCase):
         families = (
             (("BOOKLET_GENERATION", "BOOKLET_REPAIR", "BOOKLET_VERIFY", "BOOKLET_COMPILE", "BOOKLET_REVIEW_PLAN", "QUIZ_20", "QUIZ_DIFFICULT"),
              ("avalai", "gemini", "openrouter"), "gemini"),
-            (("KEY_POINTS", "COMPACT_NOTES", "QUIZ_GENERATION", "OFFICE_TABLE_GENERATION",
+            (("KEY_POINTS", "COMPACT_NOTES", "QUIZ_GENERATION", "QUESTION_GENERATION", "OFFICE_TABLE_GENERATION",
               "OFFICE_SLIDE_PLANNING", "OFFICE_DOCUMENT_GENERATION"),
              ("gemini", "avalai", "openrouter"), "avalai"),
         )

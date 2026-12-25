@@ -6,7 +6,9 @@ Both run in the separate job worker, never in a web request:
   (``LLM_PROVIDER`` policy, provider failover in :mod:`gamas.llm`), accepts
   only items that pass :func:`gamas.question_gen.validate_items`, re-requests
   missing items a bounded number of times and stores the accepted ones in one
-  transaction. The server tariff is reserved at admission and only accepted
+  transaction. Accepted/rejected counts per rejection reason are logged and
+  returned in the job result as ``quality`` (with a short Persian summary);
+  a job that accepts nothing stores the same object with its failure. The server tariff is reserved at admission and only accepted
   questions are settled; a job that yields nothing fails and is released.
 * ``booklet_export`` re-renders the edited booklet (sections and questions)
   through the existing PDF/DOCX pipeline into the pack's downloads.
@@ -20,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from .db_editor import QuestionLimitError
 from .job_worker import JobContext, PermanentJobError
+from .question_grounding import GroundingThresholds, merge_reasons, quality_report
 from .question_gen import (
     MAX_GENERATION_ROUNDS,
     GeneratedQuestion,
@@ -41,7 +44,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("gamas.question_jobs")
 
-#: Output-token budget for one generation round.
+#: Default output-token budget for one generation round
+#: (``QUESTION_MAX_OUTPUT_TOKENS`` overrides it).
 QUESTION_MAX_OUTPUT_TOKENS = 8_192
 
 CompleteJson = Callable[..., Awaitable[dict[str, Any]]]
@@ -70,6 +74,11 @@ def select_sources(rows: list[dict[str, Any]], section_ids: tuple[int, ...]) -> 
     return [source_section(row) for row in chosen]
 
 
+def _reason_counts(reasons: dict[str, int]) -> str:
+    """``reason:count`` pairs for a log line (codes and counts only)."""
+    return ",".join(f"{reason}:{count}" for reason, count in sorted(reasons.items())) or "-"
+
+
 def _permanent(code: str, message: str) -> PermanentJobError:
     return PermanentJobError(code, error_code=code, safe_message=message)
 
@@ -87,6 +96,10 @@ class QuestionGenerationProcessor:
         self._settings = settings
         self._http_session = http_session
         self._complete_json = complete_json_fn
+        self._thresholds = GroundingThresholds.from_settings(settings)
+        self._max_output_tokens = int(
+            getattr(settings, "question_max_output_tokens", 0) or QUESTION_MAX_OUTPUT_TOKENS
+        )
 
     async def _call_model(self, system: str, user: str) -> dict[str, Any]:
         if self._complete_json is not None:
@@ -95,7 +108,7 @@ class QuestionGenerationProcessor:
 
         return await complete_json(
             self._http_session, self._settings, system=system, user=user,
-            schema=response_schema(), max_output_tokens=QUESTION_MAX_OUTPUT_TOKENS,
+            schema=response_schema(), max_output_tokens=self._max_output_tokens,
             task="QUESTION_GENERATION",
         )
 
@@ -120,8 +133,9 @@ class QuestionGenerationProcessor:
 
     async def _generate(
         self, ctx: JobContext, request: GenerationRequest,
-        sources: list[SourceSection], stems: set[str],
+        sources: list[SourceSection], stems: set[str], reasons: dict[str, int],
     ) -> list[GeneratedQuestion]:
+        """Accepted questions; ``reasons`` accumulates rejections per reason."""
         by_id = {item.section_id: item for item in sources}
         remaining = dict(request.counts)
         accepted: list[GeneratedQuestion] = []
@@ -139,14 +153,16 @@ class QuestionGenerationProcessor:
             outcome = validate_items(
                 payload, sections=by_id, wanted=wanted, difficulty=request.difficulty,
                 explanations=request.explanations, existing_stems=stems,
+                thresholds=self._thresholds,
             )
+            merge_reasons(reasons, outcome.reasons)
             for item in outcome.accepted:
                 remaining[item.qtype] -= 1
             accepted.extend(outcome.accepted)
             logger.info(
                 "question round job_id=%s round=%d accepted=%d rejected=%d reasons=%s",
                 ctx.job_id, round_index + 1, len(outcome.accepted), outcome.rejected,
-                ",".join(sorted(outcome.reasons)),
+                _reason_counts(outcome.reasons),
             )
             await ctx.report_progress(30 + 20 * (round_index + 1), stage="generating_questions")
         return accepted
@@ -186,13 +202,21 @@ class QuestionGenerationProcessor:
         await ctx.report_progress(10, stage="loading_booklet")
 
         stored = await ctx.db.editor.question_ids_for_job(ctx.user_id, request.pack_id, ctx.job_id)
+        quality: dict[str, Any] | None = None
         if not stored:
             sources, stems = await self._load_sources(ctx, request)
-            accepted = await self._generate(ctx, request, sources, stems)
+            reasons: dict[str, int] = {}
+            accepted = await self._generate(ctx, request, sources, stems, reasons)
+            quality = quality_report(len(accepted), reasons)
+            logger.info(
+                "question quality job_id=%s accepted=%d rejected=%d reasons=%s",
+                ctx.job_id, quality["accepted"], quality["rejected"], _reason_counts(reasons),
+            )
             if not accepted:
-                raise _permanent(
-                    "question_quality",
-                    "هیچ سؤال معتبری از متن جزوه ساخته نشد؛ هزینه‌ای کسر نشد.",
+                raise PermanentJobError(
+                    "question_quality", error_code="question_quality",
+                    safe_message="هیچ سؤال معتبری از متن جزوه ساخته نشد؛ هزینه‌ای کسر نشد.",
+                    result_reference={"pack_id": request.pack_id, "quality": quality},
                 )
             stored = await self._store(ctx, request, accepted)
         billed = min(reserved, price_seconds(len(stored)))
@@ -202,13 +226,16 @@ class QuestionGenerationProcessor:
                 worker_id=ctx.worker_id, lease_token=ctx.lease_token,
             )
         await ctx.db.set_submission_status(submission_id, "done")
-        return {
+        result: dict[str, Any] = {
             "pack_id": request.pack_id,
             "question_ids": stored,
             "requested": request.total,
             "generated": len(stored),
             "billed_seconds": billed,
         }
+        if quality is not None:
+            result["quality"] = quality
+        return result
 
 
 class BookletExportProcessor:

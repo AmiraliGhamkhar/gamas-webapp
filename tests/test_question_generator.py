@@ -291,6 +291,10 @@ class EditorJourneyTests(unittest.TestCase):
         job = self.browser.get(f"/api/v1/jobs/{created.json['job']['job_id']}").json["job"]
         self.assertEqual(job["status"], "completed", job)
         self.assertEqual(job["result_reference"]["generated"], 3)
+        quality = job["result_reference"]["quality"]
+        self.assertEqual((quality["accepted"], quality["rejected"]), (3, 1))
+        self.assertEqual(quality["rejected_by_reason"], {"evidence_not_in_source": 1})
+        self.assertEqual(quality["summary"], "۳ سؤال پذیرفته شد، ۱ سؤال به دلیل نبود شاهد در متن رد شد")
         questions = self.browser.get(f"{self.base}/editor").json["questions"]
         self.assertEqual([q["qtype"] for q in questions].count("mcq"), 2)
         self.assertTrue(all(q["difficulty"] == "hard" and q["section_id"] for q in questions))
@@ -306,6 +310,11 @@ class EditorJourneyTests(unittest.TestCase):
         self.assertEqual(model.calls, 3)
         job = self.browser.get(f"/api/v1/jobs/{created.json['job']['job_id']}").json["job"]
         self.assertEqual((job["status"], job["error_code"]), ("failed", "question_quality"))
+        self.assertEqual(job["result_reference"], {"quality": {
+            "accepted": 0, "rejected": 3, "rejected_by_reason": {"mcq_correct_count": 3},
+            "invalid_responses": 0,
+            "summary": "هیچ سؤالی پذیرفته نشد، ۳ سؤال به دلیل گزینه‌های نامعتبر رد شد",
+        }})
         self.assertEqual(self.balance(), before)
         self.assertEqual(self.browser.get(f"{self.base}/editor").json["questions"], [])
 

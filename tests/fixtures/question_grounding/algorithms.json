@@ -1,0 +1,146 @@
+{
+  "name": "algorithms",
+  "description": "Persian algorithms booklet with Latin complexity notation and a named algorithm; the recorded output mixes Arabic letter variants, missing ZWNJ and Persian digits.",
+  "sections": [
+    {
+      "section_id": 11,
+      "heading": "پیچیدگی زمانی",
+      "text": "پیچیدگی زمانی مرتب‌سازی ادغامی برابر O(n log n) است و در بدترین حالت نیز تغییر نمی‌کند. جست‌وجوی دودویی در آرایهٔ مرتب پیچیدگی O(log n) دارد. مرتب‌سازی حبابی در بدترین حالت O(n^2) مقایسه انجام می‌دهد."
+    },
+    {
+      "section_id": 12,
+      "heading": "کوتاه‌ترین مسیر",
+      "text": "الگوریتم Dijkstra کوتاه‌ترین مسیر را در گراف‌هایی با وزن یال نامنفی پیدا می‌کند. اگر گراف یال با وزن منفی داشته باشد باید از الگوریتم Bellman-Ford استفاده کرد. این الگوریتم در هر مرحله رأسی را انتخاب می‌کند که کمترین فاصلهٔ موقت را دارد."
+    }
+  ],
+  "responses": [
+    {
+      "name": "round-1",
+      "wanted": {"mcq": 4, "short_answer": 2, "true_false": 1},
+      "explanations": true,
+      "payload": {
+        "questions": [
+          {
+            "label": "mcq complexity options are Latin notation",
+            "expected": "accepted",
+            "type": "mcq", "section_id": 11,
+            "stem": "پیچیدگی زمانی مرتب‌سازی ادغامی چیست؟",
+            "options": [
+              {"text": "O(n log n)", "correct": true},
+              {"text": "O(n^2)", "correct": false},
+              {"text": "O(n)", "correct": false},
+              {"text": "O(log n)", "correct": false}
+            ],
+            "explanation": "طبق متن، پیچیدگی مرتب‌سازی ادغامی O(n log n) است.",
+            "evidence": "پیچيدگي زماني مرتب سازي ادغامي برابر O(n log n) است"
+          },
+          {
+            "label": "mcq with a named algorithm as the correct option",
+            "expected": "accepted",
+            "type": "mcq", "section_id": 12,
+            "stem": "کدام الگوریتم برای گراف با وزن یال منفی مناسب است؟",
+            "options": [
+              {"text": "Bellman-Ford", "correct": true},
+              {"text": "Dijkstra", "correct": false},
+              {"text": "جست‌وجوی دودویی", "correct": false},
+              {"text": "مرتب‌سازی حبابی", "correct": false}
+            ],
+            "explanation": "متن می‌گوید برای وزن منفی باید از Bellman-Ford استفاده کرد.",
+            "evidence": "اگر گراف یال با وزن منفی داشته باشد باید از الگوریتم Bellman-Ford استفاده کرد."
+          },
+          {
+            "label": "short answer that is pure notation",
+            "expected": "accepted",
+            "type": "short_answer", "section_id": 11,
+            "stem": "پیچیدگی جست‌وجوی دودویی در آرایهٔ مرتب چیست؟",
+            "answer": "O(log n)",
+            "explanation": "در متن آمده است.",
+            "evidence": "جست وجوی دودویی در آرایه مرتب پیچیدگی O(log n) دارد"
+          },
+          {
+            "label": "true/false grounded with diacritics in the quote",
+            "expected": "accepted",
+            "type": "true_false", "section_id": 12,
+            "stem": "الگوریتم Dijkstra در هر مرحله رأسی با کمترین فاصلهٔ موقت را انتخاب می‌کند.",
+            "is_true": true,
+            "explanation": "این جمله عیناً در متن آمده است.",
+            "evidence": "این الگوریتم در هر مرحله رأسی را انتخاب می‌کند که کمترین فاصلهٔ موقّت را دارد."
+          },
+          {
+            "label": "options written wholly in English",
+            "expected": "not_persian",
+            "type": "mcq", "section_id": 11,
+            "stem": "کدام گزینه دربارهٔ مرتب‌سازی حبابی درست است؟",
+            "options": [
+              {"text": "It performs O(n^2) comparisons", "correct": true},
+              {"text": "It is always linear time", "correct": false},
+              {"text": "It needs a sorted input array", "correct": false},
+              {"text": "It finds shortest paths quickly", "correct": false}
+            ],
+            "explanation": "مرتب‌سازی حبابی در بدترین حالت O(n^2) مقایسه انجام می‌دهد.",
+            "evidence": "مرتب‌سازی حبابی در بدترین حالت O(n^2) مقایسه انجام می‌دهد."
+          },
+          {
+            "label": "evidence not present in the section",
+            "expected": "evidence_not_in_source",
+            "type": "mcq", "section_id": 12,
+            "stem": "پیچیدگی الگوریتم Dijkstra با هرم دودویی چیست؟",
+            "options": [
+              {"text": "O((V + E) log V)", "correct": true},
+              {"text": "O(V^3)", "correct": false},
+              {"text": "O(1)", "correct": false},
+              {"text": "O(E)", "correct": false}
+            ],
+            "explanation": "با هرم دودویی این پیچیدگی به دست می‌آید.",
+            "evidence": "پیاده‌سازی Dijkstra با هرم دودویی زمان O((V + E) log V) دارد."
+          },
+          {
+            "label": "short answer not supported by the section",
+            "expected": "answer_not_in_source",
+            "type": "short_answer", "section_id": 12,
+            "stem": "Dijkstra در چه گراف‌هایی کوتاه‌ترین مسیر را پیدا می‌کند؟",
+            "answer": "گراف‌های کامل جهت‌دار تصادفی",
+            "explanation": "پاسخ ساختگی است.",
+            "evidence": "الگوریتم Dijkstra کوتاه‌ترین مسیر را در گراف‌هایی با وزن یال نامنفی پیدا می‌کند."
+          },
+          {
+            "label": "English stem",
+            "expected": "stem_invalid",
+            "type": "short_answer", "section_id": 11,
+            "stem": "What is the worst-case complexity of bubble sort?",
+            "answer": "O(n^2)",
+            "explanation": "در متن آمده است.",
+            "evidence": "مرتب‌سازی حبابی در بدترین حالت O(n^2) مقایسه انجام می‌دهد."
+          },
+          {
+            "label": "duplicate of the first stem with Arabic letter variants",
+            "expected": "duplicate_stem",
+            "type": "mcq", "section_id": 11,
+            "stem": "پيچيدگي زماني مرتب‌سازي ادغامي چيست؟",
+            "options": [
+              {"text": "O(n log n)", "correct": true},
+              {"text": "O(n^3)", "correct": false},
+              {"text": "O(1)", "correct": false},
+              {"text": "O(2^n)", "correct": false}
+            ],
+            "explanation": "طبق متن، پیچیدگی مرتب‌سازی ادغامی O(n log n) است.",
+            "evidence": "پیچیدگی زمانی مرتب‌سازی ادغامی برابر O(n log n) است"
+          },
+          {
+            "label": "three options only",
+            "expected": "mcq_option_count",
+            "type": "mcq", "section_id": 12,
+            "stem": "Dijkstra برای چه وزن‌هایی مناسب است؟",
+            "options": [
+              {"text": "وزن یال نامنفی", "correct": true},
+              {"text": "وزن منفی", "correct": false},
+              {"text": "وزن مختلط", "correct": false}
+            ],
+            "explanation": "طبق متن، وزن یال نامنفی.",
+            "evidence": "الگوریتم Dijkstra کوتاه‌ترین مسیر را در گراف‌هایی با وزن یال نامنفی پیدا می‌کند."
+          }
+        ]
+      }
+    }
+  ]
+}

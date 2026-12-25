@@ -851,7 +851,18 @@ export interface BookletJob {
   result_reference: {
     pack_id?: number; asset_ids?: number[]; submission_id?: number; title?: string;
     question_ids?: number[]; requested?: number; generated?: number;
+    /** Question-generation counters; also present on a failed `question_generation` job. */
+    quality?: QuestionQuality;
   } | null;
+}
+/** Accepted/rejected model items of one question-generation job (counts only). */
+export interface QuestionQuality {
+  accepted: number;
+  rejected: number;
+  rejected_by_reason: Record<string, number>;
+  invalid_responses: number;
+  /** Short Persian summary, e.g. «۸ سؤال پذیرفته شد، ۲ سؤال به دلیل نبود شاهد در متن رد شد». */
+  summary: string;
 }
 export interface CreateBookletRequest {
   raw_text: string;

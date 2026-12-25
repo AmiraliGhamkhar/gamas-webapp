@@ -28,6 +28,9 @@ def test_task_routes_ignore_global_order():
     assert [r.slug for r in _task_ordered_routes(available, "QUIZ_20")] == [
         "avalai", "gemini", "openrouter"
     ]
+    assert [r.slug for r in _task_ordered_routes(available, "QUESTION_GENERATION")] == [
+        "gemini", "avalai", "openrouter"
+    ]
 
 
 

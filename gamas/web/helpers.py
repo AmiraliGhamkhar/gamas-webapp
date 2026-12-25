@@ -40,6 +40,13 @@ def safe_filename(name: str) -> str:
     return cleaned or "file"
 
 
+_COMPLETED_RESULT_KEYS = (
+    "pack_id", "asset_ids", "submission_id", "title",
+    "question_ids", "requested", "generated", "quality",
+)
+_FAILED_RESULT_KEYS = ("quality",)
+
+
 def job_payload(record: Any) -> dict[str, Any]:
     """Client-safe projection of a durable job (no payload internals, no ids).
 
@@ -49,20 +56,17 @@ def job_payload(record: Any) -> dict[str, Any]:
     """
     from gamas.job_service import can_retry_booklet
 
-    result = record.parsed_result_reference() if record.status == "completed" else None
     # Whitelist Web navigation references; never return provider/path internals.
-    result = (
-        {
-            k: result[k]
-            for k in (
-                "pack_id", "asset_ids", "submission_id", "title",
-                "question_ids", "requested", "generated",
-            )
-            if k in result
-        }
-        if isinstance(result, dict)
-        else None
-    )
+    # A failed job exposes only its generation-quality counters (when stored).
+    result: dict[str, Any] | None = None
+    if record.status == "completed":
+        raw = record.parsed_result_reference()
+        if isinstance(raw, dict):
+            result = {k: raw[k] for k in _COMPLETED_RESULT_KEYS if k in raw}
+    elif record.status == "failed":
+        raw = record.parsed_result_reference()
+        if isinstance(raw, dict):
+            result = {k: raw[k] for k in _FAILED_RESULT_KEYS if k in raw} or None
     return {
         "result_reference": result,
         "can_retry": can_retry_booklet(record),

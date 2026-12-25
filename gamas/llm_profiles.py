@@ -712,6 +712,7 @@ def task_output_tokens(settings: Settings, task: str, requested: int | None = No
         "BOOKLET_COMPILE": settings.note_compile_max_output_tokens,
         "BOOKLET_REPAIR": settings.note_repair_max_output_tokens,
         "BOOKLET_VERIFY": min(settings.note_repair_max_output_tokens or 512, 512),
+        "QUESTION_GENERATION": int(getattr(settings, "question_max_output_tokens", 0) or 0),
     }.get(task, 0)
     if task_ceiling:
         ceiling = min(ceiling, task_ceiling)
@@ -720,3 +721,15 @@ def task_output_tokens(settings: Settings, task: str, requested: int | None = No
     if requested is not None:
         return min(requested, task_ceiling) if task_ceiling else requested
     return ceiling
+
+
+def task_request_timeout(settings: Settings, task: str) -> float:
+    """Per-request deadline for ``task``; ``0``/unset uses ``note_request_timeout``.
+
+    A per-provider deadline (``OPENAI_COMPAT_TIMEOUT_SECONDS``) still wins on
+    its own route.
+    """
+    override = {
+        "QUESTION_GENERATION": float(getattr(settings, "question_request_timeout", 0.0) or 0.0),
+    }.get((task or "").strip().upper(), 0.0)
+    return override if override > 0 else float(getattr(settings, "note_request_timeout", 0.0) or 0.0)

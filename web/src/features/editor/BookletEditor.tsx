@@ -12,11 +12,13 @@ import { SectionEditor } from "./SectionEditor";
 const NOT_EDITABLE = "این جزوه هنوز ساختار قابل ویرایش ندارد.";
 
 function jobMessage(job: BookletJob): string {
+  const quality = job.result_reference?.quality?.summary;
+  const detail = quality ? ` (${quality})` : "";
   if (job.status === "completed") {
     const made = job.result_reference?.generated;
-    return made !== undefined ? `${made} سؤال ساخته شد.` : "خروجی تازه آماده شد.";
+    return made !== undefined ? `${made} سؤال ساخته شد.${detail}` : "خروجی تازه آماده شد.";
   }
-  return job.safe_error_message || "کار انجام نشد.";
+  return (job.safe_error_message || "کار انجام نشد.") + detail;
 }
 
 /** Booklet section editor, question editor and question generator for one pack. */
