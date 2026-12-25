@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 from typing import Any
 
-from .billing import SECONDS_PER_HOUR, plan_row_seconds
+from .billing import SECONDS_PER_HOUR, plan_row_seconds, purchase_validity_days
 from .credits import credits_to_seconds, seconds_to_credits
 from .db_core import OpenPaymentError, PaymentSnapshotError, _rows, iso
 
@@ -167,6 +167,9 @@ class PaymentsRepository:
         purchased_validity_days = row.get("purchased_validity_days")
         if purchased_validity_days is None:
             purchased_validity_days = row.get("plan_validity_days")
+        purchased_validity_days = purchase_validity_days(
+            row.get("plan_code"), purchased_validity_days
+        )
         original_price = row.get("plan_original_price")
         return {
             "code": row.get("plan_code"),
@@ -534,9 +537,11 @@ class PaymentsRepository:
             stored_rial = int(order.get("amount_rial") or 0)
             price_toman = int(order.get("purchased_price") or 0)
             seconds = int(order.get("purchased_seconds") or 0)
-            validity_days = order.get("purchased_validity_days")
             user_id = int(order["user_id"])
             plan_code = str(order["plan_code"])
+            validity_days = purchase_validity_days(
+                plan_code, order.get("purchased_validity_days")
+            )
 
             if (
                 stored_rial <= 0
@@ -1117,7 +1122,7 @@ class PaymentsRepository:
             user_id, plan_code = int(rows[0][1]), str(rows[0][2])
             seconds = int(rows[0][3] or 0)
             price = int(rows[0][6] or 0)
-            validity_days = rows[0][4]
+            validity_days = purchase_validity_days(plan_code, rows[0][4])
             if approved and (seconds <= 0 or price <= 0):
                 raise PaymentSnapshotError(payment_id)
             now_dt = self._core._now()

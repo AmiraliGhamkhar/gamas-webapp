@@ -19,7 +19,7 @@ const BASE_PLANS = [
     credits: 1_000,
     price: 99_000,
     original_price: 200_000,
-    validity_days: 30,
+    validity_days: null,
     is_custom: false,
   },
   {
@@ -27,7 +27,7 @@ const BASE_PLANS = [
     credits: 10_000,
     price: 109_000,
     original_price: 220_000,
-    validity_days: 30,
+    validity_days: null,
     is_custom: false,
   },
 ];
@@ -45,7 +45,7 @@ function makePayment(overrides: Partial<PaymentItem> = {}): PaymentItem {
     amount_rial: 990_000,
     currency: "IRR",
     purchased_credits: 1_000,
-    purchased_validity_days: 30,
+    purchased_validity_days: null,
     created_at: "2026-12-06T10:00:00+00:00",
     expires_at: "2026-12-06T10:20:00+00:00",
     verified_at: null,
@@ -237,6 +237,11 @@ describe("wallet web payment checkout & history", () => {
     // Select the 10,000-credit pack, then click the online payment CTA
     const radios = await screen.findAllByRole("radio");
     expect(radios).toHaveLength(2);
+    // Purchased packs have no time limit: every pack card says so.
+    for (const radio of radios) {
+      expect(radio.textContent).toContain("بدون محدودیت زمانی");
+      expect(radio.textContent).not.toMatch(/روزه|انقضا/);
+    }
     await user.click(radios[1]);
 
     const payBtn = await screen.findByRole("button", { name: /پرداخت آنلاین/ });

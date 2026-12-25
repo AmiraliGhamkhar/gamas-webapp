@@ -54,7 +54,7 @@ export function DashboardPage() {
               ? "اعتبار نامحدود فعال است."
               : plan.data.expires_at
                 ? `اعتبار فعال تا ${formatDate(plan.data.expires_at)}`
-                : "اعتبار شما بدون انقضاست."
+                : "اعتبار شما محدودیت زمانی ندارد."
             : undefined
         }
       />

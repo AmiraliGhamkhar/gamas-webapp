@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCredits, packLabel, splitCredits } from "../lib/format";
+import { formatCredits, formatValidity, NO_TIME_LIMIT, packLabel, splitCredits } from "../lib/format";
 
 describe("credit formatting", () => {
   it("renders whole credits with Persian digits and thousands separators", () => {
@@ -15,5 +15,18 @@ describe("credit formatting", () => {
     }
     expect(splitCredits(1_000)).toEqual({ value: "۱٬۰۰۰", unit: "اعتبار" });
     expect(packLabel(10_000)).toBe("بستهٔ ۱۰٬۰۰۰ اعتباری");
+  });
+});
+
+describe("pack validity", () => {
+  it("shows purchased packs as having no time limit", () => {
+    expect(NO_TIME_LIMIT).toBe("بدون محدودیت زمانی");
+    expect(formatValidity(null)).toBe("بدون محدودیت زمانی");
+    expect(formatValidity(undefined)).toBe("بدون محدودیت زمانی");
+    expect(formatValidity(0)).toBe("بدون محدودیت زمانی");
+  });
+
+  it("keeps Persian digits for a custom plan's window", () => {
+    expect(formatValidity(30)).toBe("اعتبار ۳۰ روزه");
   });
 });

@@ -166,6 +166,7 @@ export interface PlanOption {
   hours?: number;
   price: number;
   original_price: number | null;
+  /** `null` = no time limit; purchased packs never expire. */
   validity_days: number | null;
 }
 
@@ -188,6 +189,7 @@ export interface CurrentPlan {
   hours?: number | null;
   price: number | null;
   original_price: number | null;
+  /** `null` = no time limit (every credit pack). */
   validity_days: number | null;
   purchased_at: string | null;
 }
@@ -197,6 +199,7 @@ export interface PlanSummaryResponse {
   credits: number;
   /** @deprecated */
   credit_seconds?: number;
+  /** Earliest expiry among live credit lots; `null` when none expires. */
   expires_at: string | null;
   plan: CurrentPlan | null;
 }

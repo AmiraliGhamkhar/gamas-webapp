@@ -45,20 +45,20 @@ const ROUTES: Record<string, unknown> = {
   "/api/v1/me/plan": {
     unlimited: false,
     credits: 900,
-    expires_at: "2026-12-01T10:00:00Z",
+    expires_at: null,
     plan: {
       code: "pack_1000",
       credits: 1000,
       price: 49000,
       original_price: 59000,
-      validity_days: 30,
+      validity_days: null,
       purchased_at: "2026-11-20T10:00:00Z",
     },
   },
   "/api/v1/plans": {
     plans: [
-      { code: "pack_1000", credits: 1000, price: 49000, original_price: 59000, validity_days: 30 },
-      { code: "pack_10000", credits: 10000, price: 89000, original_price: null, validity_days: 30 },
+      { code: "pack_1000", credits: 1000, price: 49000, original_price: 59000, validity_days: null },
+      { code: "pack_10000", credits: 10000, price: 89000, original_price: null, validity_days: null },
     ],
     tariffs: { booklet_credits: 100, question_credits: 5, export_credits: 0 },
   },
@@ -273,6 +273,9 @@ describe("Gamas workspace", () => {
     expect(screen.getAllByText("۱۲۰", { selector: ".nums" }).length).toBeGreaterThan(0);
     // Partial results: the referrals card has its own value.
     expect(await screen.findByText("۳")).toBeTruthy();
+    // Purchased credit never expires: no "active until" date is shown.
+    expect(await screen.findByText("اعتبار شما محدودیت زمانی ندارد.")).toBeTruthy();
+    expect(screen.queryByText(/فعال تا/)).toBeNull();
   });
 
   it("labels the TinyASR model manager in the workspace breadcrumb", async () => {

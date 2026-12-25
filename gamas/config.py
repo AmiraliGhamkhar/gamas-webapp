@@ -88,6 +88,7 @@ from .settings.constants import (
     PAID_PLAN_SPECS,
     PLAN_ENV_FIELDS,
     RAW_TEXT_PROFILES,
+    RETIRED_PLAN_ENV,
     TRUTHY,
 )
 from .settings.domains import ALIASES, DomainViews
@@ -684,6 +685,12 @@ def from_env(env_file: str | None = None) -> Settings:
         logger.warning(
             "Removed LLM settings ignored: %s; configure only Gemini, AvalAI or OpenRouter",
             ", ".join(ignored),
+        )
+    retired_validity = [name for name in RETIRED_PLAN_ENV if _env(name)]
+    if retired_validity:
+        logger.warning(
+            "Removed pack validity settings ignored: %s; purchased credit packs never expire",
+            ", ".join(retired_validity),
         )
 
     primitives = Primitives(WORKER_ENV)

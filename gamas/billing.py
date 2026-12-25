@@ -9,9 +9,10 @@ the only Toman amount a user ever sees (on the checkout itself).
 The catalogue in this module is the single source of truth used by the database
 plan sync, web pricing and wallet flows, and tests, so a pack size cannot
 diverge between the promise and the code. An operator configures each pack's
-price (and may override its size/validity) through the environment (see
+price (and may override its size) through the environment (see
 :data:`gamas.config.PLAN_ENV_FIELDS`). A pack without a positive sale price is
-not sold. Administrator-managed custom plans live in the same ``plans`` table
+not sold. Purchased packs have no time limit: their credits never expire
+(``validity_days`` is ``None``), so there is no validity setting to configure. Administrator-managed custom plans live in the same ``plans`` table
 and are deliberately outside this catalogue.
 """
 
@@ -68,15 +69,21 @@ class PlanSpec:
     credits: int
     original_price_toman: int
     price_toman: int
-    validity_days: int
     sort_order: int
 
 
-#: The two credit packs, ordered for display.
+#: The two credit packs, ordered for display. Neither has a validity window:
+#: purchased credits never expire.
 PAID_PLAN_SPECS: tuple[PlanSpec, ...] = (
-    PlanSpec(PACK_1000_CODE, "plan_1000", "PLAN_1000", PACK_SMALL_CREDITS, 0, 0, 30, 1),
-    PlanSpec(PACK_10000_CODE, "plan_10000", "PLAN_10000", PACK_LARGE_CREDITS, 0, 0, 30, 2),
+    PlanSpec(PACK_1000_CODE, "plan_1000", "PLAN_1000", PACK_SMALL_CREDITS, 0, 0, 1),
+    PlanSpec(PACK_10000_CODE, "plan_10000", "PLAN_10000", PACK_LARGE_CREDITS, 0, 0, 2),
 )
+
+#: Codes of the canonical, sold credit packs.
+PACK_CODES: frozenset[str] = frozenset(spec.code for spec in PAID_PLAN_SPECS)
+
+#: Validity of a purchased pack: ``None`` = no time limit (never expires).
+PACK_VALIDITY_DAYS: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +138,6 @@ def plan_catalog(values: Mapping[str, int] | None = None) -> tuple[Plan, ...]:
     ]
     for spec in PAID_PLAN_SPECS:
         credits = _resolved(values, f"{spec.key}_credits", spec.credits)
-        days = _resolved(values, f"{spec.key}_validity_days", spec.validity_days)
         original_price = _resolved(
             values, f"{spec.key}_original_price_toman", spec.original_price_toman
         )
@@ -142,13 +148,28 @@ def plan_catalog(values: Mapping[str, int] | None = None) -> tuple[Plan, ...]:
                 PAID_PLAN_NAME.format(credits=format_credits_number(credits)),
                 credits,
                 price,
-                days,
+                PACK_VALIDITY_DAYS,
                 spec.sort_order,
                 original_price_toman=original_price if original_price > price > 0 else None,
                 purchase_available=price > 0,
             )
         )
     return tuple(plans)
+
+
+def purchase_validity_days(plan_code: object, snapshot: object) -> int | None:
+    """Validity (days) a purchase of ``plan_code`` grants, ``None`` = never expires.
+
+    A canonical credit pack never expires, whatever an older order snapshot
+    says; any other plan (an administrator's custom plan) keeps its snapshot.
+    """
+    if str(plan_code) in PACK_CODES or snapshot in (None, ""):
+        return None
+    try:
+        days = int(snapshot)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return None
+    return days if days > 0 else None
 
 
 def plan_row_seconds(credits: object, hours: object) -> int:
@@ -202,10 +223,14 @@ def format_plan_price(sale_price: int, original_price: int | None = None) -> str
     return f"مبلغ: {sale}"
 
 
+#: How a non-expiring pack's validity is shown («no time limit»).
+NO_TIME_LIMIT_LABEL = "بدون محدودیت زمانی"
+
+
 def format_validity(days: int | None) -> str:
     """Render a plan's validity the way the plan screens show it."""
     if days is None:
-        return "بدون انقضا"
+        return NO_TIME_LIMIT_LABEL
     return to_persian_digits(f"{int(days)} روز")
 
 
@@ -213,8 +238,11 @@ __all__ = [
     "FREE_PLAN_CODE",
     "FREE_PLAN_CREDITS",
     "FREE_PLAN_NAME",
+    "NO_TIME_LIMIT_LABEL",
+    "PACK_VALIDITY_DAYS",
     "PACK_10000_CODE",
     "PACK_1000_CODE",
+    "PACK_CODES",
     "PAID_PLAN_NAME",
     "PAID_PLAN_SPECS",
     "Plan",
@@ -231,6 +259,7 @@ __all__ = [
     "format_validity",
     "plan_catalog",
     "plan_row_seconds",
+    "purchase_validity_days",
     "seconds_to_credits",
     "seconds_to_credits_ceil",
 ]
