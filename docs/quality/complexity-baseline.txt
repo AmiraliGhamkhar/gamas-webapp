@@ -26,9 +26,9 @@ gamas/artifact_validation.py
     F 137:0 _attribute_errors - D (24)
 gamas/db_billing.py
     M 326:4 BillingRepository._reserve_locked - D (26)
-gamas/db_jobs.py
-    M 726:4 JobRepository.enqueue_with_submission - E (37)
-    M 594:4 JobRepository.enqueue - D (29)
+gamas/db_jobs_admission.py
+    M 182:4 _JobAdmission.enqueue_with_submission - E (37)
+    M 50:4 _JobAdmission.enqueue - D (29)
 gamas/db_payments.py
     M 463:4 PaymentsRepository.settle_gateway_payment_verified - D (25)
     M 873:4 PaymentsRepository.review_payment - D (21)
@@ -109,8 +109,8 @@ gamas/web/routes/library.py
 # gamas/artifact_validation.py:387:5: C901 `validate_learning_html_artifact` is too complex (24 > 15)
 # gamas/booklet/models.py:830:9: C901 `to_markdown` is too complex (23 > 15)
 # gamas/db_billing.py:326:15: C901 `_reserve_locked` is too complex (20 > 15)
-# gamas/db_jobs.py:594:15: C901 `enqueue` is too complex (17 > 15)
-# gamas/db_jobs.py:726:15: C901 `enqueue_with_submission` is too complex (16 > 15)
+# gamas/db_jobs_admission.py:50:15: C901 `enqueue` is too complex (17 > 15)
+# gamas/db_jobs_admission.py:182:15: C901 `enqueue_with_submission` is too complex (16 > 15)
 # gamas/doc_extract.py:295:5: C901 `_docx_sections` is too complex (17 > 15)
 # gamas/document_model.py:818:9: C901 `issues` is too complex (28 > 15)
 # gamas/docx_export/_build.py:83:5: C901 `build_notes_docx` is too complex (18 > 15)

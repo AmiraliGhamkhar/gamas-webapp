@@ -96,6 +96,11 @@ class TelegramDecouplingTests(unittest.TestCase):
 
     CORE_MODULES = (
         "gamas/db_jobs.py",
+        "gamas/db_jobs_model.py",
+        "gamas/db_jobs_base.py",
+        "gamas/db_jobs_admission.py",
+        "gamas/db_jobs_leases.py",
+        "gamas/db_jobs_recovery.py",
         "gamas/job_worker.py",
         "gamas/job_service.py",
         "gamas/booklet_output.py",
