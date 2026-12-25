@@ -375,15 +375,33 @@ disconnect after the upload started) are never resubmitted automatically.
 | Provider | Request | Persian | Limits |
 | --- | --- | --- | --- |
 | Deepgram | `POST {DEEPGRAM_BASE_URL}/v1/listen?model=…&language=fa&diarize=true&punctuate=true&smart_format=true`, `Authorization: Token …`, binary WAV body | `nova-3` (default) or `whisper*`; **Nova-2 has no Persian** and is refused for `fa` | 2 GB per file; processing over 10 minutes answers 504 (not retried) |
-| Speechmatics | `POST {SPEECHMATICS_BASE_URL}/jobs` multipart `config` (`{"type":"transcription","transcription_config":{"language":"fa","operating_point":"enhanced","diarization":"speaker"}}`) + `data_file`; poll `GET /jobs/{id}` (`job.status`); `GET /jobs/{id}/transcript?format=json-v2` | `language: fa` with the `enhanced` operating point | file in the POST body must be < 1 GB; default host `eu1.asr.api.speechmatics.com` |
+| Speechmatics | `POST {SPEECHMATICS_BASE_URL}/jobs` multipart `config` (`{"type":"transcription","transcription_config":{"language":"fa","operating_point":"enhanced","diarization":"speaker"}}`) + `data_file`; poll `GET /jobs/{id}` (`job.status`); `GET /jobs/{id}/transcript?format=json-v2`; then `DELETE /jobs/{id}` (with `force=true` after a failed/timed-out poll or fetch) | `language: fa` with the `enhanced` operating point | file in the POST body must be < 1 GB; default host `eu1.asr.api.speechmatics.com` |
 
 References: [Deepgram models & languages](https://developers.deepgram.com/docs/models-languages-overview),
 [Deepgram pre-recorded limits](https://developers.deepgram.com/docs/pre-recorded-audio),
 [Speechmatics create job](https://docs.speechmatics.com/api-ref/batch/create-a-new-job),
 [job details](https://docs.speechmatics.com/api-ref/batch/get-job-details),
 [transcript](https://docs.speechmatics.com/api-ref/batch/get-the-transcript-for-a-transcription-job),
+[delete a job](https://docs.speechmatics.com/api-ref/batch/delete-a-job),
 [batch limits](https://docs.speechmatics.com/speech-to-text/batch/limits),
 [endpoints](https://docs.speechmatics.com/get-started/authentication#supported-endpoints).
+
+Remote cleanup: once Speechmatics returns a job id, the worker deletes the
+remote job (and with it the uploaded audio and transcript) right after the
+transcript is fetched, and best-effort with `force=true` when polling or
+fetching fails or times out. On cancellation the delete runs as a tracked
+background task so the cancellation is not delayed. The delete is an async
+request with its own 15 s ceiling; 404/410 count as already deleted, and any
+other failure is logged as `speechmatics_job_delete_failed job_id=… status=…`
+(no key, no audio) and never changes the job's outcome; such a job stays on
+Speechmatics until the service expires it.
+
+`--check` and the admin status warn (advisory) whenever Deepgram is a
+configured provider and `DEEPGRAM_MODEL` has no Persian (`nova-2*`, domain
+models such as `nova-3-medical`; `nova-3`, `nova-3-general` and `whisper*` are
+fine), when a Persian request would not reach Deepgram as `language=fa`, and
+when `DEEPGRAM_BASE_URL` carries `model`/`language`/`detect_language` in its
+query string.
 
 `DEEPGRAM_TIMEOUT_SECONDS` / `SPEECHMATICS_TIMEOUT_SECONDS` override
 `ASR_EXTERNAL_REQUEST_TIMEOUT` per provider (the Speechmatics deadline covers

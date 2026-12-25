@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Any, Callable
 
@@ -43,6 +44,8 @@ from .models import (
     transcript_from_words,
 )
 from .routing import PROVIDER_MAX_UPLOAD_BYTES, deepgram_model_supports
+
+logger = logging.getLogger(__name__)
 
 
 class BaseProviderAdapter:
@@ -160,6 +163,10 @@ _RESPONSE_CHUNK_BYTES = 256 * 1024
 SPEECHMATICS_POLL_SECONDS = 5.0
 _SPEECHMATICS_STATUS_TIMEOUT = 60.0
 _SPEECHMATICS_TRANSCRIPT_TIMEOUT = 120.0
+#: Ceiling of the best-effort ``DELETE /v2/jobs/{id}`` after a job ends.
+_SPEECHMATICS_DELETE_TIMEOUT = 15.0
+#: Strong references to cleanup deletes started while a job was being cancelled.
+_PENDING_DELETES: set[asyncio.Task[Any]] = set()
 
 _AUDIO_CONTENT_TYPES = {
     ".wav": "audio/wav",
@@ -421,6 +428,14 @@ class SpeechmaticsAdapter(BaseProviderAdapter):
     ``GET /v2/jobs/{id}`` until ``job.status`` is terminal, then
     ``GET /v2/jobs/{id}/transcript?format=json-v2``. Auth is a bearer key.
     https://docs.speechmatics.com/api-ref/batch/create-a-new-job
+
+    Once a job id exists the remote job (with the uploaded audio and its
+    transcript) is deleted with ``DELETE /v2/jobs/{id}``: after the transcript
+    is fetched, and best-effort with ``force=true`` when polling or fetching
+    fails or times out. The delete is an async request with its own short
+    timeout; a failed delete is logged (job id and status only) and never
+    changes the transcription outcome.
+    https://docs.speechmatics.com/api-ref/batch/delete-a-job
     """
 
     name = "speechmatics"
@@ -501,14 +516,25 @@ class SpeechmaticsAdapter(BaseProviderAdapter):
             )
         try:
             data = await self._poll_and_fetch(session, base, job_id, headers, deadline)
+        except asyncio.CancelledError:
+            # Never delay a cancellation: the cleanup runs on its own.
+            self._delete_in_background(session, base, job_id, headers)
+            raise
         except (asyncio.TimeoutError, ServerDisconnectedError) as exc:
+            await self._delete_job(session, base, job_id, headers, force=True)
             raise AmbiguousOutcomeError("speechmatics", request_id=request_id) from exc
         except (ClientConnectionError, ClientError) as exc:
+            await self._delete_job(session, base, job_id, headers, force=True)
             raise AsrError(
                 f"Speechmatics result fetch error: {type(exc).__name__}",
                 error_code="connection_error",
                 safe_message="دریافت نتیجهٔ تشخیص ناموفق بود.",
             ) from exc
+        except Exception:
+            await self._delete_job(session, base, job_id, headers, force=True)
+            raise
+        # The transcript is in hand: the remote copy is no longer needed.
+        await self._delete_job(session, base, job_id, headers, force=False)
 
         words = self._parse(data)
         transcript = transcript_from_words(
@@ -523,6 +549,47 @@ class SpeechmaticsAdapter(BaseProviderAdapter):
             external_job_id=job_id,
             request_id=request_id,
         )
+
+    @staticmethod
+    async def _delete_job(
+        session: Any, base: str, job_id: str, headers: dict[str, str], *, force: bool,
+    ) -> bool:
+        """Best-effort ``DELETE /v2/jobs/{id}``; ``True`` when the job is gone.
+
+        ``force`` also deletes a job that is still running (without it a
+        running job answers 423). 404/410 mean it is already gone. Every
+        failure is logged and swallowed.
+        """
+        try:
+            async with session.delete(
+                f"{base}/jobs/{job_id}",
+                headers=headers,
+                params={"force": "true"} if force else None,
+                timeout=ClientTimeout(total=_SPEECHMATICS_DELETE_TIMEOUT),
+            ) as resp:
+                if 200 <= resp.status < 300 or resp.status in (404, 410):
+                    return True
+                logger.warning(
+                    "speechmatics_job_delete_failed job_id=%s status=%s", job_id, resp.status
+                )
+        except (asyncio.TimeoutError, ClientError, OSError, ValueError) as exc:
+            logger.warning(
+                "speechmatics_job_delete_failed job_id=%s error=%s", job_id, type(exc).__name__
+            )
+        return False
+
+    def _delete_in_background(
+        self, session: Any, base: str, job_id: str, headers: dict[str, str]
+    ) -> None:
+        try:
+            task = asyncio.get_running_loop().create_task(
+                self._delete_job(session, base, job_id, headers, force=True)
+            )
+        except RuntimeError:  # pragma: no cover - the loop is closing
+            logger.warning("speechmatics_job_delete_skipped job_id=%s", job_id)
+            return
+        _PENDING_DELETES.add(task)
+        task.add_done_callback(_PENDING_DELETES.discard)
 
     async def _poll_and_fetch(
         self, session: Any, base: str, job_id: str, headers: dict[str, str], deadline: float,

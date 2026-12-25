@@ -8,7 +8,9 @@
 #
 # A justification after `#` is mandatory; the gate rejects bare IDs. Remove an
 # entry as soon as a fixed release is adopted. Recorded 2026-12-24 against
-# pip-audit 2.10.1.
+# pip-audit 2.10.1. Re-verified 2026-12-26 (pip-audit 2.10.1 + PyPI JSON): the
+# latest releases are still orjson 3.13.0 and Pillow 13.0.0 and every advisory
+# below still lists no fixed version, so the exceptions stay until 2027-01-31.
 
 # orjson 3.13.0 (latest on PyPI; no fixed release published). Used to parse LLM
 # provider responses (gamas/llm/_json.py) and serialize booklet models; the WSGI

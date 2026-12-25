@@ -254,11 +254,57 @@ def provider_status(settings: Settings) -> list[dict[str, object]]:
 DEFAULT_PROVIDER_ORDER: tuple[str, ...] = ("tinyasr", "deepgram", "speechmatics")
 
 
-def asr_config_problems(settings: Settings) -> list[str]:
-    """Names-only diagnostics for an explicit ASR selection that cannot work."""
-    if not explicit_asr_selection(settings):
+#: Query keys the adapter sets itself; one baked into DEEPGRAM_BASE_URL would
+#: compete with (and could override) the per-request Persian parameters.
+_DEEPGRAM_REQUEST_KEYS = frozenset({"model", "language", "detect_language"})
+
+
+def deepgram_config_problems(settings: Settings) -> list[str]:
+    """Advisory diagnostics for a Deepgram set-up that cannot serve Persian.
+
+    Runs whenever Deepgram is one of the configured providers (policy or
+    explicit mode): its model must serve ``fa`` (Nova-3 / ``nova-3-general`` or
+    a ``whisper*`` model; Nova-2 and domain variants such as ``nova-3-medical``
+    have none), and a Persian request must reach Deepgram as ``language=fa``.
+    Names and public identifiers only; never the key.
+    """
+    if "deepgram" not in settings.asr_providers:
         return []
+    from urllib.parse import parse_qsl, urlsplit
+
+    from .models import provider_language_code
+
     messages: list[str] = []
+    model = settings.deepgram_model
+    if not deepgram_model_supports(model, "fa"):
+        messages.append(
+            f"DEEPGRAM_MODEL={model} has no Persian (fa) support (Nova-2 and domain "
+            "models such as nova-3-medical serve no fa); Persian recordings will skip "
+            "Deepgram. Use DEEPGRAM_MODEL=nova-3 or a whisper-* model."
+        )
+    code = provider_language_code("fa", "deepgram")
+    if code != "fa":
+        messages.append(
+            f"Persian requests reach Deepgram as language={code}, not language=fa; "
+            "Deepgram would transcribe them in the wrong language."
+        )
+    baked = sorted(
+        {key for key, _ in parse_qsl(urlsplit(settings.deepgram_base_url).query)}
+        & _DEEPGRAM_REQUEST_KEYS
+    )
+    if baked:
+        messages.append(
+            "DEEPGRAM_BASE_URL carries " + ", ".join(baked) + " in its query string; "
+            "remove it so each request's model and language=fa apply."
+        )
+    return messages
+
+
+def asr_config_problems(settings: Settings) -> list[str]:
+    """Names-only diagnostics for an ASR set-up that cannot work as configured."""
+    messages = deepgram_config_problems(settings)
+    if not explicit_asr_selection(settings):
+        return messages
     for row in provider_status(settings):
         if not row["selected"]:
             continue
@@ -275,9 +321,5 @@ def asr_config_problems(settings: Settings) -> list[str]:
                 f"ASR provider {name} is selected but ASR_ALLOW_EXTERNAL_TRANSFER is off; "
                 "it will be skipped."
             )
-        if "model_does_not_support_fa" in problems:
-            messages.append(
-                f"ASR provider {name} model {row['model']} does not support Persian (fa); "
-                "use DEEPGRAM_MODEL=nova-3."
-            )
+        # A model without Persian is reported by deepgram_config_problems.
     return messages

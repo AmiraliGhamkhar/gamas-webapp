@@ -952,7 +952,7 @@ def _check_durable_job_settings(settings: Settings) -> list[ConfigDiagnostic]:
 
 
 def _check_asr_settings(settings: Settings) -> list[ConfigDiagnostic]:
-    """Explicit ``ASR_PROVIDER`` selections that would be skipped at runtime."""
+    """ASR selections that would be skipped, and Deepgram set-ups without Persian."""
     from .asr.routing import asr_config_problems  # local: asr.routing imports config
 
     return [ConfigDiagnostic(problem, advisory=True) for problem in asr_config_problems(settings)]

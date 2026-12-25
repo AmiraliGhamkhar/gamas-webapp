@@ -105,9 +105,11 @@ class _CM:
 
 
 class FakeSession:
-    def __init__(self, responses):
+    def __init__(self, responses, delete_responses=None):
         self.responses = list(responses)
+        self.delete_responses = list(delete_responses or [])
         self.calls: list[dict] = []
+        self.deletes: list[dict] = []
 
     def _next(self, method, url, kwargs):
         self.calls.append({"method": method, "url": url, **kwargs})
@@ -118,6 +120,11 @@ class FakeSession:
 
     def get(self, url, **kwargs):
         return self._next("GET", url, kwargs)
+
+    def delete(self, url, **kwargs):
+        # Recorded apart from ``calls`` so request-order assertions stay readable.
+        self.deletes.append({"method": "DELETE", "url": url, **kwargs})
+        return _CM(self.delete_responses.pop(0) if self.delete_responses else FakeResponse(200))
 
 
 def audio_file(tmp: Path, size: int = 64) -> Path:
@@ -215,6 +222,48 @@ def test_status_view_and_diagnostics_never_carry_secrets():
     dumped = json.dumps(provider_overview(settings, {"deepgram": {"healthy": 0, "consecutive_failures": 3}}))
     assert DG_KEY not in dumped
     assert '"consecutive_failures": 3' in dumped
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize(
+    ("model", "warns"),
+    [("nova-3", False), ("nova-3-general", False), ("whisper-medium", False),
+     ("nova-2", True), ("nova-2-general", True), ("nova-3-medical", True), ("enhanced", True)],
+)
+def test_deepgram_model_without_persian_is_an_advisory_warning(model, warns, explicit):
+    settings = asr_settings(deepgram_model=model, asr_provider="deepgram" if explicit else "")
+    problems = [p for p in asr_config_problems(settings) if "DEEPGRAM_MODEL" in p]
+    assert bool(problems) is warns
+    assert len(problems) <= 1  # one message, not one per mode
+    if warns:
+        assert f"DEEPGRAM_MODEL={model} has no Persian (fa) support" in problems[0]
+        diagnostics = [d for d in check_diagnostics(settings) if "DEEPGRAM_MODEL" in d.message]
+        assert diagnostics and all(d.advisory for d in diagnostics)
+        assert DG_KEY not in " ".join(d.message for d in diagnostics)
+
+
+def test_deepgram_checks_only_when_deepgram_is_configured():
+    settings = asr_settings(deepgram_model="nova-2", asr_providers=("speechmatics",),
+                            deepgram_enabled=False)
+    assert asr_config_problems(settings) == []
+
+
+def test_persian_must_reach_deepgram_as_language_fa():
+    from gamas.asr import models as asr_models
+    from gamas.asr.routing import deepgram_config_problems
+
+    settings = asr_settings()
+    assert deepgram_config_problems(settings) == []
+    params = DeepgramAdapter.build_params(settings.deepgram_model,
+                                          asr_models.provider_language_code("fa", "deepgram"))
+    assert params["language"] == "fa"
+    broken = {**asr_models._LANGUAGE_TO_PROVIDER, "fa": {"deepgram": "ar"}}
+    with mock.patch.object(asr_models, "_LANGUAGE_TO_PROVIDER", broken):
+        [problem] = deepgram_config_problems(settings)
+    assert "language=ar, not language=fa" in problem
+    baked = asr_settings(deepgram_base_url="https://api.deepgram.com/?language=en&model=nova-2")
+    [problem] = deepgram_config_problems(baked)
+    assert "DEEPGRAM_BASE_URL carries language, model" in problem
 
 
 # -------------------------------------------------------------- attempt plan
@@ -409,6 +458,97 @@ class SpeechmaticsAdapterTests(unittest.IsolatedAsyncioTestCase):
         session = FakeSession([FakeResponse(201, {"id": "sm-job-3"}), asyncio.TimeoutError()])
         with self.assertRaises(AmbiguousOutcomeError):
             await self.transcribe(session)
+
+    async def test_remote_job_is_deleted_after_the_transcript_is_fetched(self):
+        session = FakeSession([
+            FakeResponse(201, {"id": "sm-job-5"}),
+            FakeResponse(200, {"job": {"status": "done"}}),
+            FakeResponse(200, SM_TRANSCRIPT),
+        ])
+        result = await self.transcribe(session)
+        self.assertEqual(result.transcript.to_text(), "سلام، دنیا")
+        [delete] = session.deletes
+        self.assertEqual(delete["url"], "https://eu1.asr.api.speechmatics.com/v2/jobs/sm-job-5")
+        self.assertEqual(delete["headers"]["Authorization"], f"Bearer {SM_KEY}")
+        self.assertIsNone(delete["params"])  # a finished job needs no force
+        self.assertLessEqual(delete["timeout"].total, 15.0)
+
+    async def test_failed_and_timed_out_jobs_are_force_deleted(self):
+        cases = [
+            ([FakeResponse(201, {"id": "a"}), asyncio.TimeoutError()], AmbiguousOutcomeError),
+            ([FakeResponse(201, {"id": "b"}), aiohttp.ClientConnectionError()], AsrError),
+            ([FakeResponse(201, {"id": "c"}), FakeResponse(200, {"job": {"status": "rejected"}})],
+             TranscriptionFailedError),
+            ([FakeResponse(201, {"id": "d"}), FakeResponse(500)], AsrError),
+        ]
+        for responses, error in cases:
+            with self.subTest(job=responses[0]._payload["id"]):
+                session = FakeSession(responses)
+                with self.assertRaises(error):
+                    await self.transcribe(session)
+                [delete] = session.deletes
+                self.assertTrue(delete["url"].endswith("/jobs/" + responses[0]._payload["id"]))
+                self.assertEqual(delete["params"], {"force": "true"})
+
+    async def test_delete_failures_are_logged_never_fatal(self):
+        for failure in (FakeResponse(500), FakeResponse(401), asyncio.TimeoutError(),
+                        aiohttp.ClientConnectionError()):
+            with self.subTest(failure=type(failure).__name__):
+                session = FakeSession([
+                    FakeResponse(201, {"id": "sm-job-6"}),
+                    FakeResponse(200, {"job": {"status": "done"}}),
+                    FakeResponse(200, SM_TRANSCRIPT),
+                ], delete_responses=[failure])
+                with self.assertLogs("gamas.asr.adapters", level="WARNING") as logs:
+                    result = await self.transcribe(session)
+                self.assertEqual(result.external_job_id, "sm-job-6")
+                self.assertIn("speechmatics_job_delete_failed job_id=sm-job-6", logs.output[0])
+                self.assertNotIn(SM_KEY, "".join(logs.output))
+        # Already gone (404 not found, 410 expired) is fine and silent.
+        for status in (404, 410):
+            session = FakeSession([
+                FakeResponse(201, {"id": "sm-job-7"}),
+                FakeResponse(200, {"job": {"status": "done"}}),
+                FakeResponse(200, SM_TRANSCRIPT),
+            ], delete_responses=[FakeResponse(status)])
+            with self.assertNoLogs("gamas.asr.adapters", level="WARNING"):
+                await self.transcribe(session)
+
+    async def test_no_delete_without_a_job_id(self):
+        for responses in ([FakeResponse(201, {})], [asyncio.TimeoutError()], [FakeResponse(401)]):
+            session = FakeSession(responses)
+            with self.assertRaises(AsrError):
+                await self.transcribe(session)
+            self.assertEqual(session.deletes, [])
+
+    async def test_cancellation_is_not_delayed_by_the_cleanup_delete(self):
+        gate = asyncio.Event()
+
+        class SlowDelete(FakeSession):
+            def delete(self, url, **kwargs):
+                self.deletes.append({"url": url, **kwargs})
+
+                class _Slow:
+                    async def __aenter__(self_inner):
+                        await gate.wait()
+                        return FakeResponse(200)
+
+                    async def __aexit__(self_inner, *_):
+                        return False
+
+                return _Slow()
+
+        session = SlowDelete([FakeResponse(201, {"id": "sm-job-8"}), asyncio.CancelledError()])
+        with self.assertRaises(asyncio.CancelledError):
+            await self.transcribe(session)
+        # The cancellation propagated while the delete is still pending on its own.
+        pending = list(asr_adapters._PENDING_DELETES)
+        self.assertEqual(len(pending), 1)
+        self.assertFalse(pending[0].done())
+        gate.set()
+        self.assertTrue(await asyncio.gather(*pending))
+        self.assertEqual(session.deletes[0]["params"], {"force": "true"})
+        self.assertEqual(asr_adapters._PENDING_DELETES, set())
 
     async def test_poll_deadline_is_bounded(self):
         session = FakeSession([FakeResponse(201, {"id": "sm-job-4"})] + [
