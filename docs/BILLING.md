@@ -39,9 +39,20 @@ Plans are credit packs (`billing.PAID_PLAN_SPECS`):
 
 | Plan code | Credits | Ledger seconds | Validity | Toman sale price |
 | --- | ---: | ---: | ---: | --- |
-| `free_1h` (lifetime free grant) | 600 | 3 600 | — | 0 |
-| `pack_1000` | 1 000 | 6 000 | 30 days | **owner sets `PLAN_1000_PRICE_TOMAN`** |
-| `pack_10000` | 10 000 | 60 000 | 30 days | **owner sets `PLAN_10000_PRICE_TOMAN`** |
+| `free_1h` (lifetime free grant) | 600 | 3 600 | never expires | 0 |
+| `pack_1000` | 1 000 | 6 000 | **no time limit** | **owner sets `PLAN_1000_PRICE_TOMAN`** |
+| `pack_10000` | 10 000 | 60 000 | **no time limit** | **owner sets `PLAN_10000_PRICE_TOMAN`** |
+
+**Purchased credits never expire** (owner decision). A pack's
+`plans.validity_days` is `NULL` ("never expires"), so an order snapshots no
+validity and its approval — gateway verification or card-to-card review —
+writes a credit lot with `expires_at = NULL`. The approval paths also ignore a
+stale validity snapshot on a canonical pack order
+(`billing.purchase_validity_days`), so no pack purchase can grant an expiring
+lot. The lifetime free grant has always been non-expiring and is unchanged.
+Administrator custom plans keep the validity an administrator gives them, and
+an admin manual grant expires only when the admin passes `validity_days`
+(default: never). The wallet and pricing pages show «بدون محدودیت زمانی».
 
 A pack is sold only when its sale price is set; there is no built-in Toman
 price. `--check` reports an unpriced pack as an advisory. Optional settings:
@@ -53,10 +64,12 @@ PLAN_10000_PRICE_TOMAN=...           # required to sell the 10,000-credit pack
 #PLAN_10000_ORIGINAL_PRICE_TOMAN=...
 #PLAN_1000_CREDITS=1000              # pack size overrides
 #PLAN_10000_CREDITS=10000
-#PLAN_1000_VALIDITY_DAYS=30
-#PLAN_10000_VALIDITY_DAYS=30
 #FREE_PLAN_CREDITS=600
 ```
+
+There is no validity setting. The former `PLAN_1000_VALIDITY_DAYS` /
+`PLAN_10000_VALIDITY_DAYS` are no longer read; if either is still set, startup
+logs `Removed pack validity settings ignored: …` and packs stay non-expiring.
 
 The hour-based variables (`FREE_PLAN_HOURS`, `PLAN_3_*` … `PLAN_30_*`) are no
 longer read. After setting prices run `python -m gamas.job_worker --sync-plans`
@@ -72,6 +85,25 @@ at the same rate (`hours × 600`). New orders snapshot `credits × 6` seconds in
 `hours` stays in the table (kept equal to credits × 6 / 3600 by the sync) for
 older readers. Administrator custom plans and manual grants (`POST
 /api/v1/admin/credits/grant {"credits"}`) are expressed in credits.
+
+Migration `061_purchased_credits_never_expire.sql` applies the no-time-limit
+rule to what already exists:
+
+- every standard (non-custom) plan row gets `validity_days = NULL`;
+- every **still-live** purchase lot of a standard plan (a `credit` row linked to
+  a payment, `expires_at` in the future, credit not fully debited) gets
+  `expires_at = NULL` — the one ledger column the append-only guard leaves
+  mutable; amounts, allocations and holds are untouched. Each lifted lot is
+  audited first as `credit_expiry_removed` (system actor `0`, subject = the
+  buyer) with `ledger:<id> payment:<id> plan:<code> previous_expires_at:<UTC>
+  previous_validity_days:<n>`;
+- open orders (`pending`, `awaiting_payment`, `pending_review`, `processing`)
+  and the approved purchases whose lot was lifted drop their
+  `purchased_validity_days` snapshot;
+- already-expired or fully consumed lots, their payments, custom-plan
+  purchases, admin grants and refunds are history and stay exactly as they
+  were (a refund keeps inheriting its source lots' expiry, which is now `NULL`
+  for a lifted lot).
 
 ## Web booklet charges
 
@@ -136,7 +168,7 @@ MAX_PAYMENT_RECEIPT_BYTES=5242880
 ```
 
 1. **Order.** `POST /api/v1/me/payments {"plan_code", "method": "card"}`
-   freezes price, duration and validity on a `manual` order in
+   freezes price and size on a `manual` order (packs carry no validity) in
    `awaiting_payment` and stores the exact `amount_rial` (= Toman × 10). The
    response carries the destination card, holder, optional bank and SHEBA. The
    wallet shows the card number 4-4-4-4 left-to-right with copy buttons and the

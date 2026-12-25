@@ -90,7 +90,6 @@ def _default_plan_settings() -> dict[str, int]:
                 f"{spec.key}_credits": spec.credits,
                 f"{spec.key}_original_price_toman": spec.original_price_toman,
                 f"{spec.key}_price_toman": spec.price_toman,
-                f"{spec.key}_validity_days": spec.validity_days,
             }
         )
     return values

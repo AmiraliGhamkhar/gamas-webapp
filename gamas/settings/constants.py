@@ -168,7 +168,10 @@ MIN_NOTE_PROMPT_TOKENS = 4096
 #: Environment variable -> resolved Settings attribute -> canonical default.
 #: Pack sizes are derived from the one catalog in ``billing.PAID_PLAN_SPECS``;
 #: configuration parsing cannot drift to a second set of amounts. Prices
-#: default to ``0`` (not configured → the pack is not sold).
+#: default to ``0`` (not configured → the pack is not sold). Packs have no
+#: validity setting: purchased credits never expire, so the former
+#: ``PLAN_*_VALIDITY_DAYS`` variables are no longer read (see
+#: :data:`RETIRED_PLAN_ENV`).
 PLAN_ENV_FIELDS: tuple[tuple[str, str, int], ...] = (
     (("FREE_PLAN_CREDITS", "free_plan_credits", FREE_PLAN_CREDITS),)
     + tuple(
@@ -186,13 +189,14 @@ PLAN_ENV_FIELDS: tuple[tuple[str, str, int], ...] = (
                 f"{spec.key}_price_toman",
                 spec.price_toman,
             ),
-            (
-                f"{spec.env}_VALIDITY_DAYS",
-                f"{spec.key}_validity_days",
-                spec.validity_days,
-            ),
         )
     )
+)
+
+#: Former pack-validity variables. They are ignored (packs never expire);
+#: ``gamas.config`` reports one that is still set as an advisory.
+RETIRED_PLAN_ENV: tuple[str, ...] = tuple(
+    f"{spec.env}_VALIDITY_DAYS" for spec in PAID_PLAN_SPECS
 )
 
 #: Upload ceilings default to 1 GiB. Operators must provision adequate disk and

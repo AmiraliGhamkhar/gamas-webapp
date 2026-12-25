@@ -69,7 +69,7 @@ describe("standalone public website", () => {
         if (target === "/api/v1/plans") {
           return Response.json({
             plans: [
-              { code: "pack_1000", credits: 1000, price: 49000, original_price: 59000, validity_days: 30 },
+              { code: "pack_1000", credits: 1000, price: 49000, original_price: 59000, validity_days: null },
             ],
             tariffs: { booklet_credits: 100, question_credits: 5, export_credits: 0 },
           });
@@ -80,6 +80,8 @@ describe("standalone public website", () => {
     visit("/pricing");
     expect(await screen.findByText("بستهٔ ۱٬۰۰۰ اعتباری")).toBeTruthy();
     expect(screen.getByText("۱٬۰۰۰ اعتبار")).toBeTruthy();
+    expect(screen.getByText("بدون محدودیت زمانی")).toBeTruthy();
+    expect(screen.queryByText(/روزه|انقضا/)).toBeNull();
     expect(screen.getByText(/ساخت هر کتابچه: ۱۰۰ اعتبار/)).toBeTruthy();
     expect(screen.queryByText(/ساعت/)).toBeNull();
     // Toman appears only at checkout in the wallet, never on the public page.

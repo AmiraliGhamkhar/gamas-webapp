@@ -23,8 +23,8 @@ const USER = {
 const ADMIN = { ...USER, user_id: -1, email: "root@example.com", admin: true, role: "super_admin" as const };
 
 const PLANS = [
-  { code: "pack_1000", credits: 1_000, price: 99_000, original_price: null, validity_days: 30 },
-  { code: "pack_10000", credits: 10_000, price: 109_000, original_price: null, validity_days: 30 },
+  { code: "pack_1000", credits: 1_000, price: 99_000, original_price: null, validity_days: null },
+  { code: "pack_10000", credits: 10_000, price: 109_000, original_price: null, validity_days: null },
 ];
 
 const CARD = {
@@ -43,7 +43,7 @@ function cardPayment(overrides: Partial<PaymentItem> = {}): PaymentItem {
     amount_toman: 99_000,
     amount_rial: 990_000,
     purchased_credits: 1_000,
-    purchased_validity_days: 30,
+    purchased_validity_days: null,
     created_at: "2026-12-20T10:00:00+00:00",
     reviewed_at: null,
     review_reason: null,

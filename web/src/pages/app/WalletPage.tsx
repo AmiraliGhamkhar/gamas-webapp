@@ -14,6 +14,8 @@ import {
   formatDate,
   formatMoney,
   formatNumber,
+  formatValidity,
+  NO_TIME_LIMIT,
   packLabel,
   splitCredits,
   toFa,
@@ -68,11 +70,6 @@ function tariffHint(tariffs: CreditTariffs | undefined): string {
   const exportText =
     tariffs.export_credits > 0 ? `خروجی ${formatCredits(tariffs.export_credits)}` : "خروجی گرفتن رایگان است";
   return `ساخت هر کتابچه ${formatCredits(tariffs.booklet_credits)} و هر سؤال ${formatCredits(tariffs.question_credits)}؛ ${exportText}.`;
-}
-
-function validityLabel(days: number | null | undefined): string {
-  if (days === null || days === undefined) return "بدون انقضا";
-  return `اعتبار ${toFa(days)} روزه`;
 }
 
 function planTitle(payment: PaymentItem, options: PlanOption[]): string {
@@ -514,7 +511,7 @@ export function WalletPage() {
               ? "اعتبار نامحدود"
               : plan.data?.expires_at
                 ? `فعال تا ${formatDate(plan.data.expires_at)}`
-                : "بدون انقضا"}
+                : NO_TIME_LIMIT}
           </span>
         </div>
       </Banner>
@@ -660,7 +657,7 @@ export function WalletPage() {
             }
             meta={
               currentPlan
-                ? `${validityLabel(currentPlan.validity_days)} · خریداری‌شده در ${formatDate(currentPlan.purchased_at)}`
+                ? `${formatValidity(currentPlan.validity_days)} · خریداری‌شده در ${formatDate(currentPlan.purchased_at)}`
                 : "در حال حاضر بسته‌ای فعال ندارید."
             }
           />
@@ -733,7 +730,7 @@ export function WalletPage() {
                         {formatCredits(option.credits)}
                       </span>
                       <span className="mt-0.5 block text-[11px] text-faint">
-                        {validityLabel(option.validity_days)}
+                        {formatValidity(option.validity_days)}
                       </span>
                     </span>
                   </button>

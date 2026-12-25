@@ -45,6 +45,18 @@ export function packLabel(credits: number): string {
   return `بستهٔ ${formatNumber(credits)} اعتباری`;
 }
 
+/** How credit with no expiry is described: purchased packs have no time limit. */
+export const NO_TIME_LIMIT = "بدون محدودیت زمانی";
+
+/**
+ * A pack's validity: `null`/absent (every purchased pack) is «بدون محدودیت
+ * زمانی»; a number (an admin's custom plan) is «اعتبار ۳۰ روزه».
+ */
+export function formatValidity(days: number | null | undefined): string {
+  if (days === null || days === undefined || days <= 0) return NO_TIME_LIMIT;
+  return `اعتبار ${toFa(days)} روزه`;
+}
+
 export function formatSize(bytes: number): string {
   const value = Math.max(0, Number(bytes) || 0);
   if (value < 1024) return `${toFa(value)} بایت`;

@@ -112,7 +112,6 @@ ENVIRONMENT_MATRIX: dict[str, dict[str, str]] = {
         "JOB_SHUTDOWN_GRACE_SECONDS": "10",
         "PLAN_1000_PRICE_TOMAN": "123000",
         "PLAN_1000_ORIGINAL_PRICE_TOMAN": "150000",
-        "PLAN_1000_VALIDITY_DAYS": "45",
     },
     # 3. Payments: a full card + retention + receipts; no LLM credential.
     "payments_only": {
@@ -557,11 +556,9 @@ EXPECTED_DEFAULT_SNAPSHOT: dict[str, object] = {
             ("plan_10000_credits", 10000),
             ("plan_10000_original_price_toman", 0),
             ("plan_10000_price_toman", 0),
-            ("plan_10000_validity_days", 30),
             ("plan_1000_credits", 1000),
             ("plan_1000_original_price_toman", 0),
             ("plan_1000_price_toman", 0),
-            ("plan_1000_validity_days", 30),
         ),
     ),
     "llm_connector_limit": 32,
@@ -599,7 +596,6 @@ EXPECTED_PLAN_OVERRIDES: dict[str, dict[str, int]] = {
     "production_like": {
         "plan_1000_original_price_toman": 150000,
         "plan_1000_price_toman": 123000,
-        "plan_1000_validity_days": 45,
     },
     # An unparsable tariff string falls back to the default (0 = not sold) and
     # an explicit zero survives into the snapshot; ``check()`` reports both.
@@ -1002,6 +998,20 @@ def test_legacy_provider_variables_are_warned_about_by_name_only() -> None:
     ]
     for secret in ("legacy-secret", "nara-secret", "openai-secret", "dedicated-gemini-key"):
         assert all(secret not in line for line in warnings)
+
+
+def test_retired_pack_validity_variables_are_ignored_with_a_warning() -> None:
+    """Purchased packs never expire: a leftover validity override has no effect."""
+    environment = dict(ENVIRONMENT_MATRIX["production_like"])
+    environment["PLAN_1000_VALIDITY_DAYS"] = "45"
+    environment["PLAN_10000_VALIDITY_DAYS"] = "30"
+    settings, warnings = load_with_warnings(environment)
+    assert warnings == [
+        "Removed pack validity settings ignored: PLAN_1000_VALIDITY_DAYS, "
+        "PLAN_10000_VALIDITY_DAYS; purchased credit packs never expire"
+    ]
+    assert settings_snapshot(settings) == expected_snapshot("production_like")
+    assert not any("validity" in key for key in settings.plan_values)
 
 
 def test_warning_order_follows_the_documented_domain_order() -> None:

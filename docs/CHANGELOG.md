@@ -6,6 +6,19 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Purchased credit packs have no time limit: purchased credits never expire
+  (owner decision). `pack_1000`/`pack_10000` have `validity_days = NULL`;
+  gateway and card-to-card approvals write non-expiring lots (a stale 30-day
+  order snapshot is ignored for a canonical pack). `PLAN_1000_VALIDITY_DAYS` /
+  `PLAN_10000_VALIDITY_DAYS` are removed (ignored with a startup warning if
+  set). Migration `061_purchased_credits_never_expire.sql` sets standard plans
+  to no validity, lifts the expiry of still-live purchase lots (each audited
+  as `credit_expiry_removed` with its previous instant) and clears the validity
+  snapshot of open orders and of the lifted purchases; expired/consumed
+  history, custom plans and admin grants are unchanged. The free grant was
+  already non-expiring. API `validity_days`/`expires_at` are `null` for
+  non-expiring credit; the wallet, dashboard and pricing pages show
+  «بدون محدودیت زمانی» instead of an expiry date.
 - Credits («اعتبار») are the only unit users see. `gamas/credits.py` defines
   1 credit = 6 internal ledger seconds (no storage rename, no data migration;
   existing balances convert at this fixed rate, 1 hour = 600 credits) and the
