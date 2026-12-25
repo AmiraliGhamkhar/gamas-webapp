@@ -106,6 +106,38 @@ it("submits a generation request and refreshes when the durable job completes", 
   await screen.findByText("5 سؤال ساخته شد.", {}, { timeout: 4000 });
 });
 
+it("shows the Persian acceptance summary of a generation job", async () => {
+  vi.spyOn(api, "generateQuestions").mockResolvedValue({ job, deduplicated: false, price_credits: 50 });
+  const summary = "۸ سؤال پذیرفته شد، ۲ سؤال به دلیل نبود شاهد در متن رد شد";
+  vi.spyOn(api, "getJob").mockResolvedValue({
+    job: {
+      ...job, status: "completed",
+      result_reference: {
+        pack_id: 9, generated: 8, requested: 10,
+        quality: { accepted: 8, rejected: 2, rejected_by_reason: { evidence_not_in_source: 2 }, invalid_responses: 0, summary },
+      },
+    },
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "ساخت سؤال" }));
+  await screen.findByText(`8 سؤال ساخته شد. (${summary})`, {}, { timeout: 4000 });
+});
+
+it("explains a generation job that accepted nothing", async () => {
+  vi.spyOn(api, "generateQuestions").mockResolvedValue({ job, deduplicated: false, price_credits: 5 });
+  const summary = "هیچ سؤالی پذیرفته نشد، ۳ سؤال به دلیل زبان غیرفارسی رد شد";
+  vi.spyOn(api, "getJob").mockResolvedValue({
+    job: {
+      ...job, status: "failed", error_code: "question_quality",
+      safe_error_message: "هیچ سؤال معتبری از متن جزوه ساخته نشد؛ هزینه‌ای کسر نشد.",
+      result_reference: { quality: { accepted: 0, rejected: 3, rejected_by_reason: { not_persian: 3 }, invalid_responses: 0, summary } },
+    },
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "ساخت سؤال" }));
+  await screen.findByText(`هیچ سؤال معتبری از متن جزوه ساخته نشد؛ هزینه‌ای کسر نشد. (${summary})`, {}, { timeout: 4000 });
+});
+
 it("shows a clear state for a booklet that cannot be edited", async () => {
   vi.mocked(api.getBookletEditor).mockRejectedValue(new ApiError("http", 409, "booklet_not_editable"));
   mount();
