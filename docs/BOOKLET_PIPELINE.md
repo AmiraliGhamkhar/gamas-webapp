@@ -222,7 +222,7 @@ any scale.
 
 ### 2.10 Targeted Repair
 
-`gamas/booklet/verification.py` verifies the merged booklet and repairs
+`gamas/booklet/verification/` verifies the merged booklet and repairs
 only the identified section/topic targets allowed by the bounded call budget.
 See [§5](#5-repair-budget-and-call-accounting).
 
@@ -516,7 +516,7 @@ It must also satisfy the coverage and quality checks.
 
 ## 7. The verification contract
 
-`gamas/booklet/verification.py` (`diagnose`) answers the seven questions:
+`gamas/booklet/verification/_contract.py` (`diagnose`, re-exported from `gamas.booklet.verification`) answers the seven questions:
 
 1. **Did every source range receive processing?** → `source_processed`
 2. **Did every planned section receive generation?** → `all_planned_sections_generated`
@@ -630,8 +630,15 @@ gamas/booklet/
   repair.py            compatibility wrapper + source-range assertion
   synthesis.py         bounded edit-only editorial synthesis
   telemetry.py         failure-safe job-local counters
-  verification.py      deterministic verification + bounded node repair +
+  verification/        deterministic verification + bounded node repair +
                        the seven-question diagnose() contract
+    _model.py          repairable codes, budgets, issue/report records
+    _evidence.py       source index, signal matching, claim scans
+    _audit.py          section/booklet audits, verify_booklet()
+    _contract.py       VerificationAnswer + diagnose()
+    _repair.py         repair prompts, node repair, localization
+    _run.py            the bounded verification run
+    _workflow.py       with_report() + verify_and_repair()
   evidence/            the evidence stack, split by responsibility
     signals.py         hard-fact extraction + normalisation primitives
     source_evidence.py the source index
