@@ -28,8 +28,10 @@ from . import web_rbac
 from .credits import SECONDS_PER_CREDIT, credits_to_seconds, seconds_to_credits
 from .db import Database
 from .db_blog import BlogError
-from .db_core import PaymentSnapshotError, _rows
+from . import db_admin_views as views
+from .db_core import PaymentSnapshotError
 from .db_jobs import DURABLE_JOB_STATUSES
+from .persistence.session import transaction
 from .http.wsgi import json_response, paging, query_params, read_json_body
 from .web.errors import decide
 
@@ -107,9 +109,7 @@ def _period_start(period: Any) -> str | None:
 
 
 async def _blog_counts(db: Database) -> dict[str, int]:
-    rows = await _rows(
-        db.read_db, "SELECT status, COUNT(*) FROM blog_articles GROUP BY status"
-    )
+    rows = await views.admin_blog_status_counts(db)
     counts = {"draft": 0, "published": 0, "archived": 0}
     for row in rows:
         counts[str(row[0])] = int(row[1])
@@ -117,13 +117,7 @@ async def _blog_counts(db: Database) -> dict[str, int]:
 
 
 async def _actor_display_name(db: Database, user_id: int) -> str:
-    rows = await _rows(
-        db.read_db,
-        "SELECT COALESCE(NULLIF(u.first_name, ''), NULLIF(w.email, '')) "
-        "FROM users u LEFT JOIN web_accounts w ON w.user_id = u.telegram_id "
-        "WHERE u.telegram_id = ?",
-        (int(user_id),),
-    )
+    rows = await views.admin_actor_display_name(db, int(user_id))
     return str(rows[0][0] or "") if rows else ""
 
 
@@ -137,20 +131,7 @@ async def _user_rows(
     admin_ids: Any = (),
 ) -> list[dict[str, Any]]:
     admin_set = {int(uid) for uid in (admin_ids or ())}
-    rows = await _rows(
-        db.read_db,
-        "SELECT u.telegram_id, u.joined_at, u.last_seen_at, u.banned, "
-        "u.is_unlimited, COALESCE(u.username, ''), COALESCE(u.first_name, ''), "
-        "COALESCE(u.last_name, ''), COALESCE(w.email, ''), "
-        "COALESCE(i.role, 'user'), COALESCE(b.available_seconds, 0) "
-        "FROM users u "
-        "LEFT JOIN web_accounts w ON w.user_id = u.telegram_id "
-        "LEFT JOIN internal_users i ON i.legacy_user_id = u.telegram_id "
-        "LEFT JOIN user_balances b ON b.user_id = u.telegram_id "
-        f"WHERE {where} "
-        "ORDER BY u.joined_at DESC, u.telegram_id DESC LIMIT ? OFFSET ?",
-        (*params, limit, offset),
-    )
+    rows = await views.admin_user_page(db, where, params, limit, offset)
     return [
         {
             "user_id": int(row[0]),
@@ -175,13 +156,7 @@ async def _user_rows(
 
 
 async def _user_total(db: Database, where: str, params: tuple[Any, ...]) -> int:
-    rows = await _rows(
-        db.read_db,
-        "SELECT COUNT(*) FROM users u "
-        "LEFT JOIN web_accounts w ON w.user_id = u.telegram_id "
-        f"WHERE {where}",
-        params,
-    )
+    rows = await views.admin_user_total(db, where, params)
     return int(rows[0][0]) if rows else 0
 
 
@@ -329,17 +304,8 @@ async def _h_jobs(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
             raise _RouteError("invalid_status")
         where = "status = ?"
         params.append(status)
-    rows = await _rows(
-        db.read_db,
-        "SELECT job_id, user_id, job_type, source, status, stage, progress, "
-        "attempts, max_attempts, error_code, safe_error_message, created_at, "
-        "started_at, finished_at FROM jobs "
-        f"WHERE {where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
-        (*params, limit, offset),
-    )
-    totals = await _rows(
-        db.read_db, f"SELECT COUNT(*) FROM jobs WHERE {where}", params
-    )
+    rows = await views.admin_job_page(db, where, params, limit, offset)
+    totals = await views.admin_job_total(db, where, params)
     queue = await db.jobs.queue_stats()
     jobs = [dict(row) for row in rows]
     for job in jobs:
@@ -359,9 +325,7 @@ async def _h_payments(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]
     status = str(ctx.params.get("status") or "").strip() or None
     rows = await db.all_payments(limit=limit, offset=offset, status=status)
     where, params = ("status = ?", (status,)) if status else ("1 = 1", ())
-    totals = await _rows(
-        db.read_db, f"SELECT COUNT(*) FROM payments WHERE {where}", params
-    )
+    totals = await views.admin_payment_total(db, where, params)
     return "200 OK", {
         "payments": [_payment_projection(row) for row in rows],
         "limit": limit,
@@ -437,9 +401,7 @@ async def _h_credit_events(ctx: _Context, db: Database) -> tuple[str, dict[str, 
     events = await db.admin_financial_events(
         where=where, params=tuple(params), limit=limit, offset=offset
     )
-    totals = await _rows(
-        db.read_db, f"SELECT COUNT(*) FROM financial_events WHERE {where}", params
-    )
+    totals = await views.admin_financial_event_total(db, where, params)
     return "200 OK", {
         "events": events,
         "limit": limit,
@@ -566,15 +528,7 @@ async def _h_category_rename(ctx: _Context, db: Database) -> tuple[str, dict[str
 
 # ------------------------------------------------------- explore moderation
 async def _h_explore_pending(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
-    rows = await db.db.execute_fetchall(
-        """
-        SELECT question_id, topic, difficulty, question_text, options_json,
-               correct_index, explanation, status, created_at
-        FROM explore_questions
-        WHERE status = 'pending'
-        ORDER BY question_id ASC LIMIT 50
-        """
-    )
+    rows = await views.admin_explore_pending(db)
     items: list[dict[str, Any]] = []
     for row in rows:
         item = dict(row)
@@ -596,17 +550,14 @@ async def _h_explore_moderate(ctx: _Context, db: Database) -> tuple[str, dict[st
     if action not in {"approve", "reject"}:
         raise _RouteError("invalid_payload")
     new_status = "approved" if action == "approve" else "rejected"
-    async with db._transaction():
-        cursor = await db.db.execute(
-            "UPDATE explore_questions SET status = ? WHERE question_id = ?",
-            (new_status, question_id),
-        )
-        if cursor.rowcount < 1:
+    async with transaction(db) as tx:
+        if await views.admin_explore_set_status(tx, question_id, new_status) < 1:
             raise _RouteError("not_found", 404)
-        await db.db.execute(
-            "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
-            "VALUES (?, 'explore_moderate', ?, NULL, ?)",
-            (int(ctx.user_id), f"question:{question_id} {new_status}", _utc_now()),
+        await views.audit_explore_moderation(
+            tx,
+            actor_id=int(ctx.user_id),
+            detail=f"question:{question_id} {new_status}",
+            now=_utc_now(),
         )
     return "200 OK", {"question_id": question_id, "status": new_status}
 
@@ -652,7 +603,7 @@ async def _h_status(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
 async def _h_audit(ctx: _Context, db: Database) -> tuple[str, dict[str, Any]]:
     limit, offset = paging(ctx.params, default=50, maximum=200)
     entries = await db.recent_audit(limit=limit, offset=offset)
-    totals = await _rows(db.read_db, "SELECT COUNT(*) FROM audit")
+    totals = await views.admin_audit_total(db)
     return "200 OK", {
         "entries": entries,
         "limit": limit,

@@ -28,7 +28,9 @@ from .errors import GamasError
 
 from typing import Any
 
-from .db_core import _rows, iso
+from . import db_web_auth as repo
+from .db_core import iso
+from .persistence.session import transaction
 
 ROLE_USER = "user"
 ROLE_ADMIN = "admin"
@@ -95,11 +97,7 @@ def permission_denied(permission: str, role: str) -> bool:
 
 async def stored_role(db: Any, user_id: int) -> str:
     """The persisted role of one ownership key; ``user`` when absent."""
-    rows = await _rows(
-        db.read_db,
-        "SELECT role FROM internal_users WHERE legacy_user_id = ?",
-        (int(user_id),),
-    )
+    rows = await repo.internal_user_role(db, int(user_id))
     if not rows or rows[0][0] not in ROLES:
         return ROLE_USER
     return str(rows[0][0])
@@ -122,11 +120,7 @@ async def remaining_super_admins(
     db: Any, *, excluding: int | None, admin_ids: Any
 ) -> int:
     """Super admins left after removing ``excluding`` (config counted once)."""
-    rows = await _rows(
-        db.read_db,
-        "SELECT legacy_user_id FROM internal_users WHERE role = ?",
-        (ROLE_SUPER,),
-    )
+    rows = await repo.internal_users_with_role(db, ROLE_SUPER)
     stored = {int(row[0]) for row in rows}
     config = {int(x) for x in admin_ids}
     survivors = (stored | config) - ({int(excluding)} if excluding is not None else set())
@@ -202,15 +196,13 @@ async def set_user_role(
         raise RbacError("last_super_admin", 403)
 
     now = iso(db._now())
-    async with db._transaction():
-        await db.db.execute(
-            "INSERT INTO internal_users(legacy_user_id, created_at, role) "
-            "VALUES (?, ?, ?) ON CONFLICT(legacy_user_id) DO UPDATE SET role = excluded.role",
-            (int(target_id), now, new_role),
-        )
-        await db.db.execute(
-            "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
-            "VALUES (?, 'role_change', ?, ?, ?)",
-            (int(actor_id), f"{current} -> {new_role}", int(target_id), now),
+    async with transaction(db) as tx:
+        await repo.internal_user_set_role(tx, user_id=int(target_id), role=new_role, now=now)
+        await repo.audit_role_change(
+            tx,
+            actor_id=int(actor_id),
+            detail=f"{current} -> {new_role}",
+            subject_user=int(target_id),
+            now=now,
         )
     return {"user_id": int(target_id), "role": new_role, "previous_role": current}

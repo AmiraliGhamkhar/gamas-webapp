@@ -14,6 +14,8 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .db_admin_views import daily_submission_rows
+
 __all__ = ["fetch_daily_job_report", "summarize_daily"]
 
 TERMINAL_STATUSES = ("done", "partial", "failed", "rejected")
@@ -148,14 +150,5 @@ async def fetch_daily_job_report(
     today = (now or datetime.now(timezone.utc)).date()
     cutoff = (today - timedelta(days=days - 1)).isoformat()
     end = (today + timedelta(days=1)).isoformat()
-    rows = await db.db.execute_fetchall(
-        """
-        SELECT created_at, status, kind, duration_seconds
-        FROM submissions
-        WHERE julianday(created_at) >= julianday(?)
-          AND julianday(created_at) < julianday(?)
-        ORDER BY created_at DESC
-        """,
-        (cutoff, end),
-    )
+    rows = await daily_submission_rows(db, cutoff, end)
     return summarize_daily([dict(r) for r in rows], days=days, now=now)

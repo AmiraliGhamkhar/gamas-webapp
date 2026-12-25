@@ -10,9 +10,10 @@ Two rules, both checked on the AST (comments and strings are ignored):
 
 1. No ``import sqlite3`` / ``import aiosqlite`` outside the layer.
 2. No raw connection access outside the layer: ``<x>.db.execute*``,
-   ``<x>.read_db``, ``<x>._transaction()`` or importing ``_rows`` from
-   ``gamas.db_core``. :data:`RAW_ACCESS_PENDING` lists the modules still to
-   be moved into repositories; it may only shrink.
+   ``<x>.read_db``, ``<x>._transaction()``, ``<x>._write(_many)()`` or
+   importing ``_rows`` from ``gamas.db_core``. :data:`RAW_ACCESS_PENDING` is
+   the shrink-only list of modules still to be moved into repositories; it is
+   empty now and must stay that way.
 """
 
 from __future__ import annotations
@@ -54,15 +55,7 @@ SCRIPT_DRIVER_ALLOWLIST = frozenset(
 #: Application modules that still issue SQL on the shared connections
 #: themselves. Shrink-only ratchet: remove an entry when its SQL moves into a
 #: repository; never add one.
-RAW_ACCESS_PENDING: frozenset[str] = frozenset(
-    {
-        "gamas/explore_seed.py",
-        "gamas/jobs_report.py",
-        "gamas/web_admin.py",
-        "gamas/web_auth.py",
-        "gamas/web_rbac.py",
-    }
-)
+RAW_ACCESS_PENDING: frozenset[str] = frozenset()
 
 
 def _python_files(*dirs: str) -> list[pathlib.Path]:
@@ -94,7 +87,7 @@ def _raw_access(tree: ast.AST) -> list[int]:
                 owner = node.value
                 if isinstance(owner, ast.Attribute) and owner.attr == "db":
                     hits.append(node.lineno)
-            elif node.attr == "_transaction":
+            elif node.attr in {"_transaction", "_write", "_write_many"}:
                 hits.append(node.lineno)
         elif isinstance(node, ast.ImportFrom) and node.module and node.module.endswith("db_core"):
             if any(alias.name == "_rows" for alias in node.names):
@@ -142,6 +135,9 @@ class DbLayerBoundaryTests(unittest.TestCase):
                 stale.append(rel)
         self.assertEqual(stale, [], "remove these from RAW_ACCESS_PENDING")
 
+    def test_every_module_has_left_the_ratchet(self) -> None:
+        self.assertEqual(RAW_ACCESS_PENDING, frozenset())
+
     def test_script_allowlist_only_names_real_driver_users(self) -> None:
         stale = [
             rel
@@ -160,9 +156,10 @@ class DbLayerBoundaryTests(unittest.TestCase):
             "    db.read_db\n"
             "    async with db._transaction():\n"
             "        pass\n"
+            "    await db._write('UPDATE t SET a = 1')\n"
         )
         self.assertEqual(_driver_imports(bad), [1, 2])
-        self.assertEqual(sorted(_raw_access(bad)), [3, 5, 6, 7])
+        self.assertEqual(sorted(_raw_access(bad)), [3, 5, 6, 7, 9])
 
 
 if __name__ == "__main__":
