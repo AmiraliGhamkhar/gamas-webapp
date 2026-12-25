@@ -48,6 +48,9 @@ const DashboardPage = lazy(() =>
 const LibraryPage = lazy(() =>
   import("../pages/app/StudyPages").then((m) => ({ default: m.LibraryPage })),
 );
+const BookletEditorPage = lazy(() =>
+  import("../pages/app/StudyPages").then((m) => ({ default: m.BookletEditorPage })),
+);
 const ReviewPage = lazy(() =>
   import("../pages/app/StudyPages").then((m) => ({ default: m.ReviewPage })),
 );
@@ -171,6 +174,7 @@ export function WebApp() {
                 <Route index element={<DashboardPage />} />
                 <Route path="library" element={<LibraryPage />} />
                 <Route path="review" element={<ReviewPage />} />
+                <Route path="booklets/:packId/edit" element={<BookletEditorPage />} />
                 <Route path="explore" element={<ExplorePage />} />
                 <Route path="media" element={<MediaPage />} />
                 <Route path="tinyasr" element={<TinyAsrTranscribePage />} />

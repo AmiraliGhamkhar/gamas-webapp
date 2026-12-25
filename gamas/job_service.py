@@ -30,7 +30,10 @@ from .db_jobs import (
     QueueFullError,
     UserJobLimitError,
     normalize_source,
+    BOOKLET_JOB_TYPES,
+    JOB_TYPE_BOOKLET_EXPORT,
     JOB_TYPE_MEDIA_TRANSCRIPTION,
+    JOB_TYPE_QUESTION_GENERATION,
     JOB_TYPE_TEXT_BOOKLET,
     SUPPORTED_JOB_TYPES,
     UnsupportedJobTypeError,
@@ -41,6 +44,7 @@ from .job_worker import (
     PermanentJobError,
 )
 from .metrics import METRICS
+from .question_gen import validate_booklet_export_payload, validate_question_generation_payload
 
 if TYPE_CHECKING:
     from aiohttp import ClientSession
@@ -290,6 +294,8 @@ def validate_media_transcription_payload(payload: dict[str, Any]) -> dict[str, A
 PAYLOAD_VALIDATORS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     JOB_TYPE_TEXT_BOOKLET: validate_text_booklet_payload,
     JOB_TYPE_MEDIA_TRANSCRIPTION: validate_media_transcription_payload,
+    JOB_TYPE_QUESTION_GENERATION: validate_question_generation_payload,
+    JOB_TYPE_BOOKLET_EXPORT: validate_booklet_export_payload,
 }
 
 
@@ -601,6 +607,20 @@ def register_default_handlers(
         validator=validate_media_transcription_payload,
         replace=replace,
     )
+    from .question_jobs import BookletExportProcessor, QuestionGenerationProcessor
+
+    registry.register(
+        JOB_TYPE_QUESTION_GENERATION,
+        QuestionGenerationProcessor(settings, http_session),
+        validator=validate_question_generation_payload,
+        replace=replace,
+    )
+    registry.register(
+        JOB_TYPE_BOOKLET_EXPORT,
+        BookletExportProcessor(settings),
+        validator=validate_booklet_export_payload,
+        replace=replace,
+    )
     assert_handler_coverage(registry)
 
 
@@ -638,7 +658,7 @@ def _write_private_text(directory: Path, job_id: str, text: str) -> Path:
 
 def can_retry_booklet(job: JobRecord) -> bool:
     return (
-        job.job_type in SUPPORTED_JOB_TYPES and job.status == "failed"
+        job.job_type in BOOKLET_JOB_TYPES and job.status == "failed"
         and job.error_code in {"timeout", "connection_error", "database_busy",
                                "http_transport", "llm_transient", "io_error", "lease_expired"}
         and job.billing_status in {"released", "none"}
@@ -741,7 +761,7 @@ class JobSubmissionService:
         if reserved_seconds is None:
             reserved_seconds = (
                 booklet_price_seconds(normalized_payload)
-                if str(job_type).strip().lower() in SUPPORTED_JOB_TYPES
+                if str(job_type).strip().lower() in BOOKLET_JOB_TYPES
                 else 0
             )
         else:

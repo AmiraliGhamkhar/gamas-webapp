@@ -51,7 +51,14 @@ def job_payload(record: Any) -> dict[str, Any]:
     result = record.parsed_result_reference() if record.status == "completed" else None
     # Whitelist Web navigation references; never return provider/path internals.
     result = (
-        {k: result[k] for k in ("pack_id", "asset_ids", "submission_id", "title") if k in result}
+        {
+            k: result[k]
+            for k in (
+                "pack_id", "asset_ids", "submission_id", "title",
+                "question_ids", "requested", "generated",
+            )
+            if k in result
+        }
         if isinstance(result, dict)
         else None
     )

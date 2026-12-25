@@ -22,6 +22,11 @@ _V1_MEDIA_UPLOAD_OP_RE = re.compile(
 )
 _V1_MEDIA_TRANSCRIPT_RE = re.compile(r"^/api/v1/media/jobs/([A-Za-z0-9-]{1,64})/transcript$")
 
+_V1_BOOKLET_EDITOR_RE = re.compile(
+    r"^/api/v1/booklets/(\d{1,18})/(editor|export|questions|questions/reorder|questions/generate"
+    r"|sections/\d{1,18}|questions/\d{1,18}|questions/\d{1,18}/regenerate)$"
+)
+
 _API_PATHS = frozenset({
     "/api/health", "/api/v1/health", "/api/v1/healthz", "/api/v1/me",
     "/api/v1/me/plan", "/api/v1/plans",
@@ -44,7 +49,7 @@ _API_PATHS = frozenset({
 _API_PATH_PATTERNS = (
     _V1_LIB_PACK_RE, _V1_LIB_ASSETS_RE, _V1_LIB_DL_RE, _V1_REVIEW_Q_RE,
     _V1_JOB_RE, _V1_JOB_ACTION_RE, _V1_PAYMENT_ITEM_RE, _V1_PAYMENT_ACTION_RE,
-    _V1_MEDIA_UPLOAD_OP_RE, _V1_MEDIA_TRANSCRIPT_RE,
+    _V1_MEDIA_UPLOAD_OP_RE, _V1_MEDIA_TRANSCRIPT_RE, _V1_BOOKLET_EDITOR_RE,
 )
 
 

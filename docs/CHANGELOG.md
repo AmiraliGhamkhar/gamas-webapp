@@ -6,6 +6,18 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Booklet editor and question generator. A ready Study Pack opens an editor
+  (`/app/booklets/{id}/edit`) with RTL section editing (safe paragraph/bullet
+  Markdown with preview) and a question editor (edit, reorder, delete, add,
+  mark the correct option, explanation, regenerate one question). Edits
+  autosave with optimistic concurrency (`version`, `409` on conflict). The
+  generator takes types (multiple choice, true/false, short answer, essay,
+  fill-in-blank), counts, difficulty, explanations and source sections, and
+  runs as the durable `question_generation` job through the configured LLM
+  router with strict source-grounded validation and bounded re-requests;
+  15 ledger seconds per accepted question, priced on the server. The durable
+  `booklet_export` job re-renders PDF/DOCX with the edits and questions.
+  Migration `059_booklet_editor_questions.sql`.
 - Any input to booklet: the `/api/v1/media/*` upload accepts video (audio
   extracted with PyAV, silent videos refused), PowerPoint decks (slide text,
   notes and per-slide narration transcribed in slide order; legacy `.ppt`

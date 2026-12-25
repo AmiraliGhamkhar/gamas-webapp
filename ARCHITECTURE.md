@@ -90,8 +90,13 @@ The worker does not run retention maintenance on its own. Schedule
   protected route.
 - **Durable jobs** — `job_service.py`, `db_jobs.py` and `job_worker.py` separate
   admission from processing. SQLite persists job state and recovery data. The
-  queue admits `text_booklet` and `media_transcription`; SQLite triggers
-  (migration `056`) enforce the same rule.
+  queue admits `text_booklet`, `media_transcription`, `question_generation`
+  and `booklet_export`; SQLite triggers (migration `059`) enforce the same rule.
+- **Booklet editor and questions** — `booklet_editor.py` (editable section
+  model, export assembly), `question_gen.py` (request rules, prompt, strict
+  source-grounded validation), `question_jobs.py` (durable processors),
+  `db_editor.py` (owner-checked, versioned persistence) and
+  `web/routes/editor.py`.
 - **Booklet generation** — `booklet/`, `notes.py` and `notes_evidence.py`
   provide planning, provider routing/fallback, synthesis, verification and
   repair. The worker calls this pipeline and hands validated content to

@@ -24,9 +24,13 @@ from gamas.web.paths import known_api_path
 from tests.support import make_settings
 
 USER_ID = 6301
-SUPPORTED = {"text_booklet", "media_transcription"}
+SUPPORTED = {"text_booklet", "media_transcription", "question_generation", "booklet_export"}
 RETIRED = ("presentation_booklet", "document_booklet")
-NEW_MIGRATIONS = ("055_text_booklet_only_admission.sql", "056_media_transcription_admission.sql")
+NEW_MIGRATIONS = (
+    "055_text_booklet_only_admission.sql",
+    "056_media_transcription_admission.sql",
+    "059_booklet_editor_questions.sql",
+)
 
 
 class _Base(unittest.IsolatedAsyncioTestCase):
@@ -184,7 +188,7 @@ class LegacyMediaJobUpgradeTests(_Base):
             )
             await old.close()
 
-        db = await self._open()  # applies 055 and 056
+        db = await self._open()  # applies 055, 056 and 059
         kept = await db.jobs.get(legacy.job.job_id)
         self.assertEqual((kept.status, kept.billing_status), ("queued", "reserved"))
 

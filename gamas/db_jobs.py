@@ -66,8 +66,21 @@ VALID_JOB_SOURCES: frozenset[str] = frozenset({"web", "system"})
 # (``job_service``) and a forward migration updating the ``jobs`` triggers.
 JOB_TYPE_TEXT_BOOKLET = "text_booklet"
 JOB_TYPE_MEDIA_TRANSCRIPTION = "media_transcription"
-SUPPORTED_JOB_TYPES: frozenset[str] = frozenset(
+#: Review questions generated from an owned booklet (migration 059).
+JOB_TYPE_QUESTION_GENERATION = "question_generation"
+#: Re-render an edited booklet (and its questions) to PDF/DOCX (migration 059).
+JOB_TYPE_BOOKLET_EXPORT = "booklet_export"
+#: Job types that produce a booklet from source input and pay the booklet tariff.
+BOOKLET_JOB_TYPES: frozenset[str] = frozenset(
     {JOB_TYPE_TEXT_BOOKLET, JOB_TYPE_MEDIA_TRANSCRIPTION}
+)
+SUPPORTED_JOB_TYPES: frozenset[str] = frozenset(
+    {
+        JOB_TYPE_TEXT_BOOKLET,
+        JOB_TYPE_MEDIA_TRANSCRIPTION,
+        JOB_TYPE_QUESTION_GENERATION,
+        JOB_TYPE_BOOKLET_EXPORT,
+    }
 )
 
 VALID_JOB_TRANSITIONS: dict[str, frozenset[str]] = {

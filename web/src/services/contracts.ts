@@ -798,7 +798,10 @@ export interface BookletJob {
   reserved_seconds: number;
   billing_status: string;
   can_retry: boolean;
-  result_reference: { pack_id?: number; asset_ids?: number[]; submission_id?: number; title?: string } | null;
+  result_reference: {
+    pack_id?: number; asset_ids?: number[]; submission_id?: number; title?: string;
+    question_ids?: number[]; requested?: number; generated?: number;
+  } | null;
 }
 export interface CreateBookletRequest {
   raw_text: string;
@@ -842,4 +845,71 @@ export interface MediaTranscribeRequest {
   title: string;
   output_formats: ("pdf" | "docx")[];
   external_consent: boolean;
+}
+
+/* ---------------- Booklet editor and question generator (API_CONTRACT §Booklet editor) */
+
+export type QuestionType = "mcq" | "true_false" | "short_answer" | "essay" | "fill_blank";
+export type Difficulty = "easy" | "medium" | "hard";
+
+export interface EditorSection {
+  section_id: number;
+  position: number;
+  heading: string;
+  body_md: string;
+  version: number;
+  updated_at: string;
+}
+
+export interface EditorQuestion {
+  question_id: number;
+  pack_id: number;
+  section_id: number | null;
+  position: number;
+  qtype: QuestionType;
+  difficulty: Difficulty;
+  stem: string;
+  options: string[];
+  correct_index: number | null;
+  answer: string;
+  explanation: string;
+  origin: "generated" | "manual";
+  version: number;
+  updated_at: string;
+}
+
+export interface EditorLimits {
+  question_types: QuestionType[];
+  difficulties: Difficulty[];
+  max_per_type: number;
+  max_total: number;
+  max_questions_per_booklet: number;
+  max_source_chars: number;
+  price_per_question_seconds: number;
+}
+
+export interface BookletEditorResponse {
+  pack: { pack_id: number; title: string; status: string };
+  sections: EditorSection[];
+  questions: EditorQuestion[];
+  limits: EditorLimits;
+}
+
+export interface QuestionFields {
+  qtype: QuestionType;
+  difficulty: Difficulty;
+  stem: string;
+  options: string[];
+  correct_index: number | null;
+  answer: string;
+  explanation: string;
+  section_id?: number | null;
+}
+
+export interface GenerateQuestionsRequest {
+  counts: Partial<Record<QuestionType, number>>;
+  difficulty: Difficulty;
+  explanations: boolean;
+  section_ids: number[];
+  idempotency_key?: string;
 }
