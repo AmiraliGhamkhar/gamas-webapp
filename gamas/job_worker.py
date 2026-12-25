@@ -21,13 +21,13 @@ import math
 import os
 import signal
 import socket
-import sqlite3
 import sys
 import time
 from typing import TYPE_CHECKING, Any
 import uuid
 
 from .db_core import InsufficientBalanceError, UserBannedError, _is_transient_sqlite_lock
+from .persistence.errors import DatabaseError, OperationalError
 from .db_jobs import (
     DEFAULT_SAFE_ERROR_FA,
     InvalidJobPayloadError,
@@ -202,7 +202,7 @@ def classify_job_exception(
         return True, "connection_error", DEFAULT_TRANSIENT_ERROR_FA, None
     if _is_transient_sqlite_lock(exc):
         return True, "database_busy", DEFAULT_TRANSIENT_ERROR_FA, None
-    if isinstance(exc, sqlite3.Error):
+    if isinstance(exc, DatabaseError):
         return False, "database_error", DEFAULT_TERMINAL_ERROR_FA, None
     if isinstance(exc, (ValueError, TypeError, KeyError)):
         return False, "invalid_input", DEFAULT_INVALID_PAYLOAD_FA, None
@@ -828,7 +828,7 @@ class DurableJobWorker:
                     if not exec_task.done():
                         exec_task.cancel()
                     return
-                except sqlite3.OperationalError as exc:
+                except OperationalError as exc:
                     if _is_transient_sqlite_lock(exc):
                         logger.warning(
                             "durable_job_heartbeat_busy job_id=%s worker_id=%s",

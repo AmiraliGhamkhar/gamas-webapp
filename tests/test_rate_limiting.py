@@ -161,7 +161,7 @@ def test_setup_is_retried_while_another_process_holds_the_file(tmp: Path) -> Non
     def connect(*args, **kwargs):
         return real_connect(*args, factory=Refusing, **kwargs)
 
-    with mock.patch("gamas.web.limiters.sqlite3.connect", side_effect=connect):
+    with mock.patch("gamas.persistence.sync.sqlite3.connect", side_effect=connect):
         assert SharedWindowStore(tmp / "r.db").hit("b", "ip", 1, 60)
     assert refusals == [0]
 

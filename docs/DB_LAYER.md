@@ -1,0 +1,86 @@
+# Database access layer
+
+Goal: every database access goes through one thin, well-defined layer, so the
+application no longer scatters raw driver calls and a future backend (for
+example PostgreSQL) means replacing that layer and the repository SQL — not
+editing callers. Behaviour today is unchanged: SQLite WAL, one serialized
+`BEGIN IMMEDIATE` writer, a query-only reporting connection.
+
+## The layer
+
+| Part | Module(s) | Responsibility |
+| --- | --- | --- |
+| Driver seam | `gamas/persistence/errors.py` | Backend-neutral names (`DatabaseError`, `OperationalError`, `IntegrityError`, `Row`) and `is_transient_lock()`. Aliases of the `sqlite3` classes today, so `except`/`isinstance` behave exactly as before. |
+| Dialect | `gamas/persistence/dialect.py` | `Dialect` protocol — placeholders, `begin_write()`, `upsert()`, `insert_returning()`, `now_utc()`, `json_extract()` — and its only implementation `SQLITE`. New engine-specific SQL is built here. |
+| Connection & transactions (main DB) | `gamas/db_core.py` (`DatabaseCore`) | Writer + query-only WAL connections (`busy_timeout=5000`, `aiosqlite.Row` factory, `foreign_keys=ON`), migrations, permission hardening, and the single serialized writer `_transaction()` (asyncio lock → `BEGIN IMMEDIATE` with bounded lock retry → balance-cache flush → commit; rollback on any exception). |
+| Session API (main DB) | `gamas/persistence/session.py` | The sanctioned way for code outside repositories to touch the main DB: `read_rows`/`read_one` (query-only connection), `primary_rows`/`primary_one` (writer connection, read-your-writes) and **`transaction(db)`**, the one write path, yielding a `WriteSession` (`execute` → `ExecResult(rowcount, lastrowid)`, `rows`, `one`). Pure delegation to `DatabaseCore`; no new connection or lock. |
+| Side stores | `gamas/persistence/sync.py` | Blocking per-call connections (`open_sync_connection`, autocommit) and `write_transaction()` (`BEGIN IMMEDIATE`/commit/rollback) for the separate SQLite files: LLM quota ledger (`gamas/llm_quota.py`) and shared rate-limit windows (`gamas/web/limiters.py`). |
+| Repositories | `gamas/db_*.py`, `gamas/asr/db.py`, facade `gamas/db.py` | Domain SQL. `Database` is the compatibility facade whose surface and SQL text are frozen by `tests/test_phase5_facade_surface.py`. |
+| WSGI bridge | `gamas/db_broker.py` | Runs facade coroutines for WSGI threads on one dedicated loop. Unchanged. |
+
+### Rules (enforced by `tests/test_db_layer_boundary.py`)
+
+1. `import sqlite3` / `aiosqlite` only inside the layer (`gamas/persistence/`,
+   `gamas/db.py`, `gamas/db_*.py`, `gamas/asr/db.py`). Offline operator scripts
+   that operate on SQLite files (backup API, read-only URIs, legacy import,
+   benchmark instrumentation) are an explicit allowlist.
+2. No raw connection access outside the layer (`x.db.execute*`, `x.read_db`,
+   `x._transaction()`, importing `_rows`). Modules not yet moved are listed in
+   a shrink-only ratchet (`RAW_ACCESS_PENDING`); a stale entry fails the test.
+3. Writes that must be atomic (receipt/card approval + credit + audit, holds,
+   refunds, referral rewards) run in **one** `_transaction()`/`transaction()`
+   block; raising inside it rolls back every statement.
+4. Async code never blocks the loop: main-DB calls are aiosqlite coroutines;
+   side-store calls are blocking and must stay on `asyncio.to_thread`/executor
+   paths or WSGI threads (unchanged call sites).
+5. Migrations: add new numbered files only; never edit applied ones.
+
+## Inventory (before this work, `main` @ 85ac40d)
+
+Driver imports outside the repositories:
+
+| File | Usage | Resolution |
+| --- | --- | --- |
+| `gamas/job_worker.py` | `sqlite3.Error` / `sqlite3.OperationalError` in error classification and heartbeat | PR 1: `persistence.errors` aliases |
+| `gamas/llm_quota.py` | own `sqlite3.connect` + manual `BEGIN IMMEDIATE`/commit/rollback | PR 1: `persistence.sync` |
+| `gamas/web/limiters.py` | own `sqlite3.connect` + manual `BEGIN IMMEDIATE`/`COMMIT` | PR 1: `persistence.sync` |
+| `scripts/{admin_report_bench,identity_reconciliation,import_v2,plan_catalog_preview,web_db_bench}.py` | offline tools on SQLite files | allowlisted (SQLite-specific by nature) |
+
+Raw SQL on the shared connections outside repositories (statement sites):
+
+| File | Sites | Domain | Resolution |
+| --- | --- | --- | --- |
+| `gamas/web_auth.py` | ~43 | web sessions, accounts, OTP, reset grants | PR 2: `db_web_auth.py` repository |
+| `gamas/web_admin.py` | ~17 | admin lists/counts (read-only connection), blog stats, role audit | PR 2: `db_admin_views.py` repository |
+| `gamas/web_rbac.py` | 5 | stored role reads, role change + audit (one txn) | PR 2: repository |
+| `gamas/explore_seed.py` | 9 | explore bank seeding (one txn, dry-run rollback) | PR 2: repository |
+| `gamas/jobs_report.py` | 1 | daily submissions report | PR 2: repository |
+| `gamas/asr/db.py` | 31 | media uploads/attempts/audio/provider health | already a repository (`AsrRepository`); stays |
+
+Everything else (`gamas/maintenance.py`, routes, services) already uses facade
+methods.
+
+## Plan
+
+1. **PR 1 — core + driver isolation.** Add `gamas/persistence` (errors,
+   dialect, sync, session). Move `job_worker`, `llm_quota`, `limiters` off
+   `sqlite3`; `db_core._is_transient_sqlite_lock` delegates to
+   `persistence.errors`. Add the boundary guard with the raw-access ratchet.
+   No SQL text changes; no facade changes.
+2. **PR 2 — repositories.** Move the SQL from the ratchet modules into
+   repository modules (same statements, same transaction boundaries, built on
+   `persistence.session`) and empty the ratchet. New repository functions are
+   added to the frozen SQL digest table deliberately. Add tests proving card
+   approval + credit + audit commit together and roll back together.
+3. **PR 3 — dialect conformance.** A conformance suite that every `Dialect`
+   implementation must pass, run against SQLite (placeholders, upsert,
+   `RETURNING`, `now_utc`, JSON extraction, write-lock semantics).
+
+## Adding a backend later (not done here)
+
+Implement `Dialect` for the engine, give `DatabaseCore` an engine-specific
+connection factory (the PRAGMA block in `connect()` and `BEGIN IMMEDIATE` in
+`_transaction()` are the only SQLite-specific lifecycle statements), port the
+repository SQL (the digest test shows every function that carries SQL), and
+run the conformance suite plus the full regression suite against it.
+Migrations would need a parallel per-engine directory.

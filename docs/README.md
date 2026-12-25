@@ -13,6 +13,7 @@ Read current behavior here; archived material is not an instruction source.
 | Booklet PDF/DOCX visual system | [Booklet design](BOOKLET_DESIGN.md) |
 | HTTP routes and payload contracts | [API contract](../API_CONTRACT.md) |
 | Tables, migrations and data integrity | [Database design](../DATABASE_DESIGN.md) |
+| Database access layer, boundary rules and backend roadmap | [DB layer](DB_LAYER.md) |
 
 ## Build and operate
 
