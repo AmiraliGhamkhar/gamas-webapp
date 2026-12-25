@@ -6,6 +6,20 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Provider hygiene. Speechmatics remote jobs are deleted (`DELETE
+  /v2/jobs/{id}`) after the transcript is fetched and best-effort with
+  `force=true` when polling/fetching fails or times out (a background task on
+  cancellation); the delete never blocks the event loop beyond its own 15 s
+  async timeout, and a failed delete is logged, never fatal. Deepgram
+  diagnostics: `--check`/admin status now warn in policy and explicit mode
+  when `DEEPGRAM_MODEL` has no Persian (Nova-2, `nova-3-medical`, …), when
+  Persian would not be sent as `language=fa`, and when `DEEPGRAM_BASE_URL`
+  bakes `model`/`language` into its query. Dependency audit re-run
+  2026-12-26: orjson 3.13.0 and Pillow 13.0.0 are still the latest releases
+  with no fixed version for their advisories, so the documented exceptions
+  stay (review by 2027-01-31); `npm audit --omit=dev` reports no
+  vulnerabilities.
+
 - Document ingestion warnings. Pages/slides with no text layer are no longer
   skipped silently: the extractor counts them and a completed upload job's
   `result_reference` carries `skipped_image_pages` (`unit`, exact `count`, at
