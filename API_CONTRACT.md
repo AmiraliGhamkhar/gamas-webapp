@@ -143,7 +143,13 @@ created_at, updated_at, started_at, finished_at, reserved_credits, reserved_seco
 can_retry, result_reference}`. Timestamps are UTC strings; start/completion/error
 fields are nullable. `result_reference` is null until completion, then a
 whitelisted object with `pack_id`, `asset_ids`, `submission_id`, `title` where
-available. No payload, private filesystem path, provider details or credentials
+available. A completed `document_ingestion` (or legacy `media_transcription`
+document/deck) job whose source had pages or slides with no text layer also
+carries `skipped_image_pages: {unit: "page"|"slide", count, pages, message}`
+(`count` is exact; `pages` lists at most 50 one-based numbers; `message` is a
+Persian sentence such as «۳ صفحه فقط تصویر بود و متنی از آن خوانده نشد») and
+`source_warnings: [{code, message}]` (at most 8; codes `skipped_image_pages`,
+`legacy_media_omitted`). Both keys are absent when nothing was skipped. No payload, private filesystem path, provider details or credentials
 are returned. Progress/stage/message come from the worker; the UI displays stage
 text rather than inventing a percentage or ETA.
 
@@ -192,15 +198,25 @@ No response names a recognition provider or lists attempts.
 | `POST /api/v1/media/transcribe` | `{upload_id, language: "fa"\|"en", title, output_formats: ["pdf","docx"], external_consent: bool}` → `{job, deduplicated}` |
 | `GET /api/v1/media/jobs/{job_id}/transcript` | `{text}`, or `404` until it exists |
 
-`language` is the spoken language; the booklet is written in Persian. The job is
-a `media_transcription` job: read, cancel and retry it through `/api/v1/jobs`.
+`language` is the spoken language; the booklet is written in Persian. Audio and
+video are admitted as `media_transcription` jobs; documents and decks as
+`document_ingestion` jobs (migration 063; same payload and lifecycle). Jobs
+admitted as `media_transcription` for a document or deck before 063 keep
+running and keep their type. Read, cancel and retry either through
+`/api/v1/jobs`; the transcript route serves both.
 Stages `extracting_audio` (video), `extracting_text` (documents and decks),
 `preparing_audio`, `waiting_for_transcriber` and `transcribing` precede the
 booklet stages. Speech consent and speech-service availability are required only
 for audio, video and decks with embedded media. Documents: PDF (text layer only;
 refused when more than half the pages have no text), DOCX, TXT, MD, HTML, RTF,
-ODT, EPUB; legacy `.doc`/`.odp`/`.pps`/`.ppsx` are refused. Legacy `.ppt` is
-converted to pptx. A deck becomes slide text, speaker notes and the transcript
+ODT, EPUB; legacy `.doc`/`.odp`/`.pps`/`.ppsx` are refused. Ingestion is
+text-layer only (no OCR): image-only pages/slides are counted and reported in
+`result_reference.skipped_image_pages` instead of being skipped silently, and a
+deck whose every slide is image-only with no narration fails with
+`document_no_text`. Legacy `.ppt` is converted to pptx; the converter drops
+embedded sound, so a `.ppt` that embeds sound is refused at commit (and again at
+`/transcribe`) with `400 legacy_presentation_audio` ("save as pptx") whether or
+not a speech service is configured. A deck becomes slide text, speaker notes and the transcript
 of each slide's embedded audio/video, in slide order. Over-limit sources are
 refused (`input_too_large`), never truncated. Every kind costs the flat booklet
 tariff, reserved at admission.

@@ -24,12 +24,16 @@ from gamas.web.paths import known_api_path
 from tests.support import make_settings
 
 USER_ID = 6301
-SUPPORTED = {"text_booklet", "media_transcription", "question_generation", "booklet_export"}
+SUPPORTED = {
+    "text_booklet", "media_transcription", "document_ingestion",
+    "question_generation", "booklet_export",
+}
 RETIRED = ("presentation_booklet", "document_booklet")
 NEW_MIGRATIONS = (
     "055_text_booklet_only_admission.sql",
     "056_media_transcription_admission.sql",
     "059_booklet_editor_questions.sql",
+    "063_document_ingestion_job_type.sql",
 )
 
 
@@ -188,7 +192,7 @@ class LegacyMediaJobUpgradeTests(_Base):
             )
             await old.close()
 
-        db = await self._open()  # applies 055, 056 and 059
+        db = await self._open()  # applies 055, 056, 059 and 063
         kept = await db.jobs.get(legacy.job.job_id)
         self.assertEqual((kept.status, kept.billing_status), ("queued", "reserved"))
 

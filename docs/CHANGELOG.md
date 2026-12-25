@@ -6,6 +6,26 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Document ingestion warnings. Pages/slides with no text layer are no longer
+  skipped silently: the extractor counts them and a completed upload job's
+  `result_reference` carries `skipped_image_pages` (`unit`, exact `count`, at
+  most 50 page numbers, Persian `message`) and `source_warnings`; the upload
+  page shows «… صفحه فقط تصویر بود و متنی از آن خوانده نشد». The report is kept
+  beside the private upload so an attempt that reuses the stored source still
+  reports it. Text-layer only, no OCR: a PDF that is mostly image pages is still
+  refused (`document_scanned`) and a deck whose every slide is image-only with
+  no narration fails with a clearer `document_no_text` message. A legacy
+  `.ppt` that embeds sound is refused at commit and at `/media/transcribe`
+  (`legacy_presentation_audio`, "save as pptx"), because the ppt converter
+  drops embedded sound and the narration could never be transcribed; the
+  worker's provider check stays as a backstop, and a sound/video record the
+  admission scan misses is reported as `legacy_media_omitted`. Documents and
+  decks are admitted as a new durable job type `document_ingestion`
+  (migration `063_document_ingestion_job_type.sql` widens the job-type
+  triggers; no rows are rewritten). Queued `media_transcription` jobs for
+  documents keep running unchanged; the transcript route, retry and the upload
+  page accept both types, and the admin jobs list shows Persian type labels.
+
 - Booklet editor completeness. Autosave no longer loses edits: pending
   changes are flushed on route change/unmount, when the tab is hidden and on
   `pagehide`/`beforeunload` with `fetch` keepalive (cookie session + CSRF

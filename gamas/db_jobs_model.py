@@ -33,24 +33,34 @@ ACTIVE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "running", "retry
 CLAIMABLE_DURABLE_STATUSES: frozenset[str] = frozenset({"queued", "retry_wait"})
 TERMINAL_DURABLE_STATUSES: frozenset[str] = frozenset({"completed", "failed", "cancelled"})
 VALID_JOB_SOURCES: frozenset[str] = frozenset({"web", "system"})
-# The authoritative durable-job contract: booklets from approved text, and from
-# uploaded audio/video transcribed on the server. Documents are extracted before
-# admission. Adding a type requires a payload validator, a worker handler
-# (``job_service``) and a forward migration updating the ``jobs`` triggers.
+# The authoritative durable-job contract: booklets from approved text, from
+# uploaded audio/video transcribed on the server, and from uploaded documents and
+# decks read in the worker. Adding a type requires a payload validator, a worker
+# handler (``job_service``) and a forward migration updating the ``jobs`` triggers.
 JOB_TYPE_TEXT_BOOKLET = "text_booklet"
+#: An uploaded recording or video. Before migration 063 every upload (documents
+#: and decks too) was admitted under this type; such rows keep running unchanged.
 JOB_TYPE_MEDIA_TRANSCRIPTION = "media_transcription"
+#: An uploaded document or deck (migration 063). Same payload and processor as
+#: ``media_transcription``; the stored upload's kind decides how text is read.
+JOB_TYPE_DOCUMENT_INGESTION = "document_ingestion"
+#: Job types created from a resumable upload (``/api/v1/media``).
+UPLOAD_JOB_TYPES: frozenset[str] = frozenset(
+    {JOB_TYPE_MEDIA_TRANSCRIPTION, JOB_TYPE_DOCUMENT_INGESTION}
+)
 #: Review questions generated from an owned booklet (migration 059).
 JOB_TYPE_QUESTION_GENERATION = "question_generation"
 #: Re-render an edited booklet (and its questions) to PDF/DOCX (migration 059).
 JOB_TYPE_BOOKLET_EXPORT = "booklet_export"
 #: Job types that produce a booklet from source input and pay the booklet tariff.
 BOOKLET_JOB_TYPES: frozenset[str] = frozenset(
-    {JOB_TYPE_TEXT_BOOKLET, JOB_TYPE_MEDIA_TRANSCRIPTION}
+    {JOB_TYPE_TEXT_BOOKLET, JOB_TYPE_MEDIA_TRANSCRIPTION, JOB_TYPE_DOCUMENT_INGESTION}
 )
 SUPPORTED_JOB_TYPES: frozenset[str] = frozenset(
     {
         JOB_TYPE_TEXT_BOOKLET,
         JOB_TYPE_MEDIA_TRANSCRIPTION,
+        JOB_TYPE_DOCUMENT_INGESTION,
         JOB_TYPE_QUESTION_GENERATION,
         JOB_TYPE_BOOKLET_EXPORT,
     }

@@ -27,12 +27,25 @@ from gamas.db import Database
 from gamas.document_ingest import (
     DocumentLimits,
     DocumentRejected,
+    extract_booklet_source,
     extract_booklet_text,
+    extract_document_source,
     extract_document_text,
     html_to_text,
     rtf_to_text,
 )
-from gamas.job_service import JOB_TYPE_MEDIA_TRANSCRIPTION, validate_media_transcription_payload
+from gamas.ingest_warnings import (
+    MAX_REPORTED_PAGES,
+    build_report,
+    dumps_report,
+    image_only_slides,
+    loads_report,
+)
+from gamas.job_service import (
+    JOB_TYPE_DOCUMENT_INGESTION,
+    JOB_TYPE_MEDIA_TRANSCRIPTION,
+    validate_media_transcription_payload,
+)
 from gamas.job_worker import DurableJobWorker, JobHandlerRegistry
 from gamas.media import MediaToolError
 from gamas.presentations import SlideText
@@ -41,6 +54,7 @@ from gamas.upload_kinds import (
     UploadRejected,
     check_zip_package,
     classify_extension,
+    legacy_presentation_has_audio,
     presentation_has_media,
     sniff_upload,
 )
@@ -124,6 +138,46 @@ def make_epub_bytes(chapters: list[str] | None = None) -> bytes:
                 f"<head><title>t</title></head><body>{body}</body></html>",
             )
     return out.getvalue()
+
+
+def make_legacy_ppt(*, with_sound: bool) -> bytes:
+    """A minimal CFB v3 file whose "PowerPoint Document" stream holds a
+    DocumentContainer, optionally with a SoundCollection carrying one Sound.
+
+    Enough for the admission scanner (it reads only the sound collection);
+    the stream is padded past the 4096-byte mini-stream cutoff.
+    """
+    import struct
+
+    def record(version: int, rtype: int, payload: bytes) -> bytes:
+        return struct.pack("<HHI", version, rtype, len(payload)) + payload
+
+    children = record(0x0, 0x03E9, b"\x00" * 40)  # DocumentAtom
+    if with_sound:
+        sound = record(0xF, 0x07E6, record(0x0, 0x07E7, b"RIFF" + b"\x00" * 60))
+        children += record(0xF, 0x07E4, record(0x0, 0x07E5, b"\x00" * 4) + sound)
+    stream = record(0xF, 0x03E8, children)
+    stream += b"\x00" * (4608 - len(stream))
+    sectors = [stream[i:i + 512] for i in range(0, len(stream), 512)]
+    end, free = 0xFFFFFFFE, 0xFFFFFFFF
+    fat = [0xFFFFFFFD, end] + [3 + i for i in range(len(sectors) - 1)] + [end]
+    fat += [free] * (128 - len(fat))
+
+    def entry(name: str, kind: int, child: int, start: int, size: int) -> bytes:
+        raw = name.encode("utf-16le") + b"\x00\x00"
+        return (raw.ljust(64, b"\x00") + struct.pack("<HBB", len(raw), kind, 1)
+                + struct.pack("<III", free, free, child) + b"\x00" * 36
+                + struct.pack("<IQ", start, size))
+
+    directory = (entry("Root Entry", 5, 1, end, 0)
+                 + entry("PowerPoint Document", 2, free, 2, len(stream))).ljust(512, b"\x00")
+    header = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 16
+              + struct.pack("<HHHHH", 0x3E, 3, 0xFFFE, 9, 6) + b"\x00" * 6
+              + struct.pack("<IIIIIIIII", 0, 1, 1, 0, 4096, end, 0, end, 0)
+              + struct.pack("<109I", 0, *([free] * 108)))
+    return header + struct.pack("<128I", *fat) + directory + b"".join(
+        chunk.ljust(512, b"\x00") for chunk in sectors
+    )
 
 
 RTF = (
@@ -231,6 +285,47 @@ class UploadKindTests(TempDirCase):
 # ---------------------------------------------------------------------------
 # document extraction
 # ---------------------------------------------------------------------------
+    def test_legacy_ppt_embedded_sound_is_detected(self):
+        narrated = self.write("n.ppt", make_legacy_ppt(with_sound=True))
+        plain = self.write("p.ppt", make_legacy_ppt(with_sound=False))
+        self.assertEqual(sniff_upload(narrated, "ppt"), "ppt")
+        self.assertTrue(legacy_presentation_has_audio(narrated, max_bytes=10 * 1024 * 1024))
+        self.assertFalse(legacy_presentation_has_audio(plain, max_bytes=10 * 1024 * 1024))
+        # Unparseable bytes and an over-cap file are left to the worker's converter.
+        garbage = self.write("g.ppt", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600)
+        self.assertFalse(legacy_presentation_has_audio(garbage, max_bytes=10 * 1024 * 1024))
+        self.assertFalse(legacy_presentation_has_audio(narrated, max_bytes=1024))
+        # The pptx-only media check keeps ppt out of speech recognition.
+        self.assertFalse(presentation_has_media(narrated, "ppt"))
+
+
+class IngestWarningTests(unittest.TestCase):
+    def test_report_is_bounded_and_persian(self):
+        report = build_report(image_only_pages=range(1, 61), image_only_count=60, unit="page")
+        skipped = report["skipped_image_pages"]
+        self.assertEqual(skipped["count"], 60)
+        self.assertEqual(len(skipped["pages"]), MAX_REPORTED_PAGES)
+        self.assertEqual(skipped["message"], "۶۰ صفحه فقط تصویر بود و متنی از آن خوانده نشد")
+        self.assertEqual(report["source_warnings"][0]["code"], "skipped_image_pages")
+        self.assertEqual(loads_report(dumps_report(report)), report)
+        self.assertEqual(build_report(), {})
+        slides = build_report(image_only_pages=[2], image_only_count=1, unit="slide")
+        self.assertEqual(slides["skipped_image_pages"]["message"], "۱ اسلاید فقط تصویر بود و متنی از آن خوانده نشد")
+        legacy = build_report(legacy_media_omitted=True)
+        self.assertEqual([w["code"] for w in legacy["source_warnings"]], ["legacy_media_omitted"])
+
+    def test_malformed_persisted_reports_are_dropped(self):
+        for raw in (b"", b"not json", b"[]", b'{"skipped_image_pages": {"count": "x"}}', b"x" * 20000):
+            self.assertEqual(loads_report(raw), {}, raw[:20])
+        kept = loads_report(b'{"skipped_image_pages": {"count": 2, "pages": [3, true, "x"], "unit": "page"}}')
+        self.assertEqual(kept["skipped_image_pages"]["pages"], [3])
+        self.assertEqual(kept["skipped_image_pages"]["count"], 2)
+
+    def test_image_only_slides_exclude_text_and_narration(self):
+        self.assertEqual(image_only_slides(5, [1, 3], [4]), [2, 5])
+        self.assertEqual(image_only_slides(0, [], []), [])
+
+
 class DocumentExtractionTests(TempDirCase):
     limits = DocumentLimits(max_pages=20, max_chars=50_000)
 
@@ -270,6 +365,24 @@ class DocumentExtractionTests(TempDirCase):
                 self.extract("scan.pdf", payload, "pdf")
             self.assertEqual(caught.exception.code, "document_scanned")
             self.assertIn("اسکن", str(caught.exception))
+
+    def test_minority_image_pages_are_reported_not_hidden(self):
+        source = extract_booklet_source(
+            self.write("mixed.pdf", make_multi_page_pdf(4, text_pages=3)), "pdf", self.limits
+        )
+        self.assertIn("Page 3", source.text)
+        self.assertEqual((source.image_only_pages, source.image_only_count, source.page_count), ((4,), 1, 4))
+        clean = extract_booklet_source(self.write("ok.pdf", make_multi_page_pdf(2)), "pdf", self.limits)
+        self.assertEqual((clean.image_only_pages, clean.image_only_count), ((), 0))
+        docx = extract_booklet_source(self.write("a.docx", make_docx_bytes()), "docx", self.limits)
+        self.assertEqual(docx.image_only_count, 0)
+
+    def test_child_process_reports_image_only_pages(self):
+        settings = make_settings(document_max_pages=10, document_max_chars=50_000)
+        source = self.write("mixed.pdf", make_multi_page_pdf(4, text_pages=3))
+        extracted = asyncio.run(extract_document_source(source, "pdf", settings, self.tmp / "work"))
+        self.assertEqual((extracted.image_only_pages, extracted.image_only_count), ((4,), 1))
+        self.assertIn("Page 1", extracted.text)
 
     def test_pdf_page_bound_is_refused_not_truncated(self):
         limits = DocumentLimits(max_pages=3, max_chars=50_000)
@@ -460,14 +573,18 @@ class AnyInputJourneyTests(unittest.TestCase):
                 return deterministic_fallback_notes(source.text, title="درس")
 
             registry = JobHandlerRegistry()
-            registry.register(
-                JOB_TYPE_MEDIA_TRANSCRIPTION,
-                asr_jobs.MediaTranscriptionProcessor(
-                    self.settings, SimpleNamespace(), structure_transcript_fn=generate,
-                    adapters={"tinyasr": self.local},
-                ),
-                validator=validate_media_transcription_payload,
-            )
+            for job_type, processor in (
+                (JOB_TYPE_MEDIA_TRANSCRIPTION, asr_jobs.MediaTranscriptionProcessor),
+                (JOB_TYPE_DOCUMENT_INGESTION, asr_jobs.DocumentIngestionProcessor),
+            ):
+                registry.register(
+                    job_type,
+                    processor(
+                        self.settings, SimpleNamespace(), structure_transcript_fn=generate,
+                        adapters={"tinyasr": self.local},
+                    ),
+                    validator=validate_media_transcription_payload,
+                )
             await DurableJobWorker(db, registry).run_once()
 
         self.database(run)
@@ -494,9 +611,11 @@ class AnyInputJourneyTests(unittest.TestCase):
         self.assertEqual(self.upload("a.mp3", wav_bytes(1.0)).json["error"], "provider_not_configured")
         job_id, kind = self.submit("درس.docx", make_docx_bytes())
         self.assertEqual(kind, "document")
+        self.assertEqual(self.job(job_id)["job_type"], "document_ingestion")
         self.work()
         job = self.job(job_id)
         self.assertEqual(job["status"], "completed", job)
+        self.assertNotIn("skipped_image_pages", job["result_reference"])
         self.assertEqual(self.local.calls, 0)
         self.assertIn("چرخهٔ کربس", self.captured[0])
         preview = self.browser.get(f"/api/v1/media/jobs/{job_id}/transcript").json["text"]
@@ -585,6 +704,107 @@ class AnyInputJourneyTests(unittest.TestCase):
             "upload_id": committed.json["upload_id"], "language": "fa", "output_formats": ["pdf"],
         })
         self.assertEqual(response.json["error"], "provider_not_configured")
+
+    def test_image_only_pdf_pages_are_reported_on_the_completed_job(self):
+        job_id, _ = self.submit("mixed.pdf", make_multi_page_pdf(5, text_pages=3))
+        self.work()
+        job = self.job(job_id)
+        self.assertEqual((job["status"], job["job_type"]), ("completed", "document_ingestion"), job)
+        skipped = job["result_reference"]["skipped_image_pages"]
+        self.assertEqual((skipped["unit"], skipped["count"], skipped["pages"]), ("page", 2, [4, 5]))
+        self.assertEqual(skipped["message"], "۲ صفحه فقط تصویر بود و متنی از آن خوانده نشد")
+        self.assertEqual(job["result_reference"]["source_warnings"][0]["message"], skipped["message"])
+
+    def test_report_survives_an_attempt_that_reuses_the_stored_source(self):
+        job_id, _ = self.submit("mixed.pdf", make_multi_page_pdf(3, text_pages=2))
+        calls = []
+        original = asr_jobs.MediaTranscriptionProcessor._document_text
+
+        async def counted(processor, *args, **kwargs):
+            calls.append(1)
+            return await original(processor, *args, **kwargs)
+
+        with mock.patch.object(asr_jobs.MediaTranscriptionProcessor, "_document_text", counted):
+            # The first attempt reads the PDF, then the stored source is reused.
+            async def first_attempt(db):
+                processor = asr_jobs.DocumentIngestionProcessor(self.settings, SimpleNamespace())
+                job = await db.jobs.get(job_id)
+                ctx = SimpleNamespace(
+                    db=db, payload=job.payload, user_id=self.user_id, job_id=job_id,
+                    report_progress=mock.AsyncMock(), ensure_active=lambda: None,
+                )
+                text = await processor._obtain_text(ctx, job.submission_id)
+                await db.save_transcription(job.submission_id, engine="document_text", text=text, notes_json="")
+
+            self.database(first_attempt)
+            self.work()
+        job = self.job(job_id)
+        self.assertEqual(job["status"], "completed", job)
+        self.assertEqual(len(calls), 1)  # the second read used the stored source
+        self.assertEqual(job["result_reference"]["skipped_image_pages"]["pages"], [3])
+
+    def test_image_only_slide_is_reported_and_all_image_deck_fails_clearly(self):
+        self.reconfigure(tinyasr_enabled=False, asr_providers=())
+        deck = build_deck(self.root / "mixed.pptx", slides=[
+            {"title": "ژنتیک", "bullets": ["DNA"]}, {"title": ""}, {"title": "RNA"},
+        ])
+        job_id, _ = self.submit("mixed.pptx", deck.read_bytes())
+        self.work()
+        job = self.job(job_id)
+        self.assertEqual(job["status"], "completed", job)
+        skipped = job["result_reference"]["skipped_image_pages"]
+        self.assertEqual((skipped["unit"], skipped["count"], skipped["pages"]), ("slide", 1, [2]))
+        self.assertIn("اسلاید فقط تصویر بود", skipped["message"])
+
+        blank = build_deck(self.root / "blank.pptx", slides=[{"title": ""}, {"title": ""}])
+        job_id, _ = self.submit("blank.pptx", blank.read_bytes())
+        self.work()
+        job = self.job(job_id)
+        self.assertEqual((job["status"], job["error_code"]), ("failed", "document_no_text"))
+        self.assertIn("بدون OCR", job["safe_error_message"])
+
+    def test_legacy_ppt_with_embedded_sound_is_refused_at_commit(self):
+        for providers in ((), ("tinyasr",)):
+            with self.subTest(providers=providers):
+                self.reconfigure(tinyasr_enabled=bool(providers), asr_providers=providers)
+                refused = self.upload("old.ppt", make_legacy_ppt(with_sound=True))
+                self.assertEqual((refused.code, refused.json["error"]), (400, "legacy_presentation_audio"))
+        accepted = self.upload("plain.ppt", make_legacy_ppt(with_sound=False))
+        self.assertEqual(accepted.code, 200, accepted.body)
+
+    def test_legacy_ppt_refused_at_submit_when_checked_after_commit(self):
+        committed = self.upload("plain.ppt", make_legacy_ppt(with_sound=False))
+        self.assertEqual(committed.code, 200, committed.body)
+        with mock.patch("gamas.asr.service.legacy_presentation_has_audio", return_value=True):
+            response = self.browser.post("/api/v1/media/transcribe", {
+                "upload_id": committed.json["upload_id"], "language": "fa", "output_formats": ["pdf"],
+            })
+        self.assertEqual(response.json["error"], "legacy_presentation_audio")
+        self.assertEqual(self.database(lambda db: db.available_seconds(self.user_id)), 1800)
+
+    def test_queued_media_transcription_document_job_still_runs(self):
+        # A document admitted before ``document_ingestion`` existed.
+        job_id, _ = self.submit("old.pdf", make_multi_page_pdf(3, text_pages=2))
+
+        async def downgrade(db):
+            await db._write("UPDATE jobs SET job_type = 'media_transcription' WHERE job_id = ?", (job_id,))
+
+        self.database(downgrade)
+        self.assertEqual(self.job(job_id)["job_type"], "media_transcription")
+        self.work()
+        job = self.job(job_id)
+        self.assertEqual(job["status"], "completed", job)
+        self.assertEqual(job["result_reference"]["skipped_image_pages"]["count"], 1)
+        preview = self.browser.get(f"/api/v1/media/jobs/{job_id}/transcript")
+        self.assertEqual(preview.code, 200)
+
+    def test_recordings_keep_the_media_transcription_type(self):
+        job_id, _ = self.submit("talk.wav", wav_bytes(1.0))
+        self.assertEqual(self.job(job_id)["job_type"], "media_transcription")
+        self.work()
+        job = self.job(job_id)
+        self.assertEqual(job["status"], "completed", job)
+        self.assertNotIn("source_warnings", job["result_reference"])
 
     def test_deck_over_the_slide_bound_is_refused(self):
         self.reconfigure(document_max_pages=1)

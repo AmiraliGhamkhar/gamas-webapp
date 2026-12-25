@@ -1,4 +1,10 @@
-"""The durable ``media_transcription`` job: any upload in, ordinary booklet out.
+"""The durable upload jobs: any upload in, ordinary booklet out.
+
+One processor serves both upload job types: ``media_transcription`` (a
+recording or video; also every upload admitted before ``document_ingestion``
+existed, which the worker keeps running unchanged) and ``document_ingestion``
+(a document or a deck). The kind of the stored upload, not the job type,
+decides how the text is obtained.
 
 The job takes every kind the upload area accepts — a recording, a video (its
 audio track is extracted by the PyAV media worker), a document (text layer,
@@ -21,8 +27,16 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from ..document_ingest import DocumentRejected, extract_document_text
+from ..document_ingest import DocumentRejected, extract_document_source
 from ..fileio import run_file_io
+from ..ingest_warnings import (
+    LEGACY_MEDIA_CODES,
+    MAX_REPORT_BYTES,
+    build_report,
+    dumps_report,
+    image_only_slides,
+    loads_report,
+)
 from ..job_service import TextBookletProcessor
 from ..job_worker import JobContext, PermanentJobError
 from ..media import MediaToolError, convert_to_pptx
@@ -168,17 +182,41 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
             )
         kind = str(record["media_type"])
         if kind == KIND_DOCUMENT:
-            text = await self._document_text(ctx, storage, source, record)
+            text, report = await self._document_text(ctx, storage, source, record)
+            await self._store_report(ctx, storage, upload_id, report)
         elif kind == KIND_PRESENTATION:
-            text = await self._presentation_text(
+            text, report = await self._presentation_text(
                 ctx, repo, storage, source, record, upload_id=upload_id, language=language
             )
+            await self._store_report(ctx, storage, upload_id, report)
         else:
             text = await self._recording_text(
                 ctx, repo, storage, source, record,
                 submission_id=submission_id, upload_id=upload_id, language=language,
             )
         return self._bounded_source(text)
+
+    async def _store_report(
+        self, ctx: JobContext, storage: MediaStorage, upload_id: str, report: dict[str, Any]
+    ) -> None:
+        """Persist what ingestion skipped, so a reused source still reports it."""
+        await run_file_io(
+            storage.write_ingest_report, ctx.user_id, upload_id, dumps_report(report)
+        )
+
+    async def _result_extras(self, ctx: JobContext) -> dict[str, Any]:
+        """Image-only pages and other skipped content, for the completed job."""
+        upload_id = str(ctx.payload.get("upload_id") or "")
+        if not upload_id:
+            return {}
+        try:
+            storage = MediaStorage(self._settings.asr_media_dir)
+            data = await run_file_io(
+                storage.read_ingest_report, ctx.user_id, upload_id, MAX_REPORT_BYTES
+            )
+        except (OSError, AsrError):
+            return {}  # a missing report never fails a finished booklet
+        return loads_report(data)
 
     def _bounded_source(self, text: str) -> str:
         """Refuse (never cut) a source larger than the booklet input cap."""
@@ -243,15 +281,23 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
     # -- documents and decks -----------------------------------------------
     async def _document_text(
         self, ctx: JobContext, storage: MediaStorage, source: Path, record: dict[str, Any]
-    ) -> str:
+    ) -> tuple[str, dict[str, Any]]:
         await ctx.report_progress(12, stage="extracting_text", message="استخراج متن سند")
         _kind, fmt = classify_extension(str(record["filename"] or ""))
         try:
-            return await extract_document_text(source, fmt, self._settings, storage.root / "prep")
+            extracted = await extract_document_source(
+                source, fmt, self._settings, storage.root / "prep"
+            )
         except DocumentRejected as exc:
             raise PermanentJobError(
                 f"document refused: {exc.code}", error_code=exc.code, safe_message=str(exc)
             ) from exc
+        report = build_report(
+            image_only_pages=extracted.image_only_pages,
+            image_only_count=extracted.image_only_count,
+            unit="page",
+        )
+        return extracted.text, report
 
     async def _presentation_text(
         self,
@@ -263,12 +309,13 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
         *,
         upload_id: str,
         language: str,
-    ) -> str:
+    ) -> tuple[str, dict[str, Any]]:
         settings = self._settings
         await ctx.report_progress(12, stage="extracting_text", message="استخراج متن اسلایدها")
         work = storage.root / "prep" / f"deck_{secrets.token_hex(8)}"
+        conversion_codes: list[str] = []
         try:
-            content = await self._read_deck(source, record, work)
+            content = await self._read_deck(source, record, work, conversion_codes)
             narration = await self._narrate_deck(
                 ctx, repo, storage, content, work, upload_id=upload_id, language=language
             )
@@ -276,11 +323,13 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
             await run_file_io(remove_tree, [work])
         text = compose_presentation_source(content.slides, narration)
         if not text:
+            # Every slide is an image (or blank): there is no text layer to read
+            # and no OCR, so the job fails clearly instead of an empty booklet.
             raise PermanentJobError(
                 "deck has no text or narration",
                 error_code="document_no_text",
-                safe_message="در این ارائه نه متن قابل‌انتخاب پیدا شد و نه گفتار؛ "
-                "نسخهٔ دارای متن یا صدای روایت را بارگذاری کنید.",
+                safe_message="همهٔ اسلایدهای این ارائه فقط تصویرند و متن قابل‌انتخاب یا گفتاری ندارند؛ "
+                "متن از روی تصویر خوانده نمی‌شود (بدون OCR). نسخهٔ دارای متن یا صدای روایت را بارگذاری کنید.",
             )
         if len(text) > settings.document_max_chars:
             raise PermanentJobError(
@@ -289,10 +338,21 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
                 safe_message=f"متن این ارائه از سقف {to_persian_digits(settings.document_max_chars)} "
                 "نویسه بیشتر است؛ آن را به چند بخش تقسیم کنید.",
             )
-        return text
+        skipped = image_only_slides(
+            content.slide_count,
+            (slide.number for slide in content.slides if not slide.is_empty),
+            (number for number, spoken in narration.items() if any(s.strip() for s in spoken)),
+        )
+        report = build_report(
+            image_only_pages=skipped,
+            image_only_count=len(skipped),
+            unit="slide",
+            legacy_media_omitted=bool(LEGACY_MEDIA_CODES.intersection(conversion_codes)),
+        )
+        return text, report
 
     async def _read_deck(
-        self, source: Path, record: dict[str, Any], work: Path
+        self, source: Path, record: dict[str, Any], work: Path, conversion_codes: list[str]
     ) -> PresentationContent:
         """Slides and slide-linked media of a deck (legacy ppt converted first)."""
         settings = self._settings
@@ -301,7 +361,11 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
         deck = await run_file_io(link_or_copy, source, work / "deck" / f"source.{fmt}")
         if fmt == "ppt":
             try:
-                deck = await convert_to_pptx(deck, work / "converted", settings)
+                # The converter drops embedded sound/video; its diagnostics say
+                # so, and the job reports it (admission refuses detected cases).
+                deck = await convert_to_pptx(
+                    deck, work / "converted", settings, warnings_out=conversion_codes
+                )
             except MediaToolError as exc:
                 raise PermanentJobError(
                     "legacy deck conversion failed",
@@ -546,3 +610,14 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
             submission_id, provider=provider, language=language, media_upload_id=upload_id,
             audio_storage_path=relative, audio_duration_seconds=duration,
         )
+
+
+class DocumentIngestionProcessor(MediaTranscriptionProcessor):
+    """``document_ingestion``: an uploaded document or deck, read in the worker.
+
+    The same processor as ``media_transcription`` (a narrated deck still uses
+    the local-first, consent-gated speech policy); only the recorded engine
+    differs, because the source is mostly a text layer rather than speech.
+    """
+
+    transcription_engine = "document_text"

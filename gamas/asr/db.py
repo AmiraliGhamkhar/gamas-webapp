@@ -156,7 +156,8 @@ class AsrRepository:
         """True once any job references the upload (its bytes must be kept)."""
         rows = await _rows(
             self._core.read_db,
-            "SELECT 1 FROM jobs WHERE user_id = ? AND job_type = 'media_transcription' "
+            "SELECT 1 FROM jobs WHERE user_id = ? "
+            "AND job_type IN ('media_transcription', 'document_ingestion') "
             "AND json_extract(payload, '$.upload_id') = ? LIMIT 1",
             (user_id, upload_id),
         )

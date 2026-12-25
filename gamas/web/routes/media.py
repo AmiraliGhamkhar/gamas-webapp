@@ -14,7 +14,7 @@ from typing import Any, Callable
 from gamas.asr.errors import AsrError
 from gamas.asr.service import MediaTranscriptionService
 from gamas.db_core import InsufficientBalanceError, UserBannedError
-from gamas.db_jobs import JOB_TYPE_MEDIA_TRANSCRIPTION, QueueCapacityError
+from gamas.db_jobs import UPLOAD_JOB_TYPES, QueueCapacityError
 from gamas.http.wsgi import json_response
 
 from ..context import RequestContext
@@ -143,7 +143,7 @@ def _transcript(ctx: RequestContext, deps: AppDependencies, start_response: Call
 
     async def _run(db: Any) -> str | None:
         job = await db.jobs.get(job_id, user_id=user_id)
-        if job is None or job.job_type != JOB_TYPE_MEDIA_TRANSCRIPTION or job.submission_id is None:
+        if job is None or job.job_type not in UPLOAD_JOB_TYPES or job.submission_id is None:
             return None
         row = await db.transcription(job.submission_id)
         return str(row["text"]) if row and row.get("text") else None

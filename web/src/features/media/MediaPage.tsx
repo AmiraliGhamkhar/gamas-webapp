@@ -68,12 +68,16 @@ const ERRORS: Record<string, string> = {
   storage_full: "فضای سرور کافی نیست؛ بعداً دوباره تلاش کنید.",
   upload_not_found: "بارگذاری قبلی منقضی شده است. دوباره تلاش کنید.",
   upload_finalized: "بارگذاری قبلی معتبر نیست. دوباره تلاش کنید.",
+  legacy_presentation_audio:
+    "این ارائهٔ قدیمی (ppt) صدا یا گفتار جاسازی‌شده دارد که از قالب ppt به متن تبدیل نمی‌شود؛ ارائه را در PowerPoint با قالب pptx ذخیره و دوباره بارگذاری کنید.",
 };
 const SESSION_LOST = new Set([
   "upload_not_found", "upload_finalized", "unreadable_media", "media_no_audio", "media_too_long",
   "content_mismatch", "legacy_word", "unsupported_presentation", "archive_too_large",
-  "encrypted_document", "unreadable_document", "empty_file",
+  "encrypted_document", "unreadable_document", "empty_file", "legacy_presentation_audio",
 ]);
+/** Job types created from an upload; older uploads were all `media_transcription`. */
+const UPLOAD_JOB_TYPES = new Set(["media_transcription", "document_ingestion"]);
 
 const KIND_LABEL: Record<UploadKind, string> = {
   audio: "صوت",
@@ -188,7 +192,7 @@ export function MediaPage() {
     if (jobId) return;
     const controller = new AbortController();
     void api.listJobs(controller.signal).then(({ jobs }) => {
-      const active = jobs.find((j) => j.job_type === "media_transcription" && !terminal(j));
+      const active = jobs.find((j) => UPLOAD_JOB_TYPES.has(j.job_type) && !terminal(j));
       if (active && !controller.signal.aborted && !locked.current) showJob(active.job_id);
     }).catch(() => { /* starting fresh is fine */ });
     return () => controller.abort();
@@ -411,6 +415,32 @@ export function MediaPage() {
   );
 }
 
+/** What the booklet could not include: image-only pages/slides (no OCR) and similar. */
+function SourceNotices({ job }: { job: BookletJob }) {
+  const result = job.result_reference;
+  const skipped = result?.skipped_image_pages;
+  const others = (result?.source_warnings ?? []).filter((item) => item.code !== "skipped_image_pages");
+  if (!skipped && others.length === 0) return null;
+  const noun = skipped?.unit === "slide" ? "اسلاید" : "صفحه";
+  const listed = skipped ? skipped.pages.map((page) => toFa(page)).join("، ") : "";
+  return (
+    <div role="note" className="space-y-1 rounded-field border border-line px-3 py-2 text-sm leading-6">
+      {skipped && (
+        <>
+          <p className="font-medium">{skipped.message}</p>
+          {listed && (
+            <p className="text-muted">
+              {noun === "اسلاید" ? "اسلایدهای" : "صفحه‌های"} {listed}
+              {skipped.count > skipped.pages.length ? " و …" : ""}؛ متن از روی تصویر خوانده نمی‌شود.
+            </p>
+          )}
+        </>
+      )}
+      {others.map((item) => <p key={item.code}>{item.message}</p>)}
+    </div>
+  );
+}
+
 function JobTracker({ jobId, onJob, onSettled }: {
   jobId: string; onJob: (id: string | null) => void; onSettled: () => void;
 }) {
@@ -507,6 +537,7 @@ function JobTracker({ jobId, onJob, onSettled }: {
           {job.status === "failed" && <p className="text-sm">اعتبار رزروشده آزاد شد.</p>}
         </div>
       )}
+      {job?.status === "completed" && <SourceNotices job={job} />}
       {error && <p role="alert">{error}</p>}
       {transcript && (
         <details>

@@ -95,6 +95,30 @@ class MediaStorage:
             self._root, Path(_COMMITTED) / str(user_id) / f"{upload_id}__{safe}"
         )
 
+    def ingest_report_path(self, user_id: int, upload_id: str) -> Path:
+        """Private sidecar with what ingestion could not read (see ingest_warnings).
+
+        It sits beside the committed file under the ``<upload_id>__`` prefix, so
+        :meth:`remove_upload` deletes it with the upload. Accepted uploads never
+        carry a ``.json`` extension, so the name cannot collide with one.
+        """
+        return _require_inside(
+            self._root, Path(_COMMITTED) / str(user_id) / f"{upload_id}__ingest-report.json"
+        )
+
+    def write_ingest_report(self, user_id: int, upload_id: str, data: bytes) -> None:
+        target = self.ingest_report_path(user_id, upload_id)
+        _safe_mkdir(target.parent)
+        _safe_write_file(target, data)
+
+    def read_ingest_report(self, user_id: int, upload_id: str, limit: int) -> bytes:
+        target = self.ingest_report_path(user_id, upload_id)
+        try:
+            with target.open("rb") as handle:
+                return handle.read(limit + 1)
+        except FileNotFoundError:
+            return b""
+
     def audio_path(self, user_id: int, asset_id: int, ext: str) -> Path:
         ext = (ext or "wav").strip().lstrip(".").lower()
         if ext not in {"wav", "opus", "ogg", "mp3", "m4a", "flac"}:

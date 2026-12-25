@@ -108,7 +108,8 @@ rule to what already exists:
 ## Web booklet charges
 
 Browser-local recognition is free. A server audio/video job
-(`media_transcription`) reserves the same flat booklet tariff at admission;
+(`media_transcription`) and a document/deck job (`document_ingestion`) each
+reserve the same flat booklet tariff at admission;
 there is no separate or duration-based transcription charge, including when the
 external fallback is used. A user-approved transcript is submitted as text to
 the durable booklet queue. The server determines the booklet tariff and reserves

@@ -6,7 +6,10 @@ HTML and EPUB files into the plain UTF-8 text the booklet pipeline consumes.
 Rules (see AGENTS.md):
 
 * **Text layer only.** No OCR: a scanned/image-only PDF is refused with a clear
-  Persian message (:data:`gamas.messages.DOCUMENT_SCANNED_NOTICE`).
+  Persian message (:data:`gamas.messages.DOCUMENT_SCANNED_NOTICE`). A PDF where
+  only a minority of pages has no text layer is accepted, but those pages are
+  counted and reported (:class:`DocumentText.image_only_pages`) so the job can
+  warn the user instead of skipping them silently.
 * **Bounded.** Page count, extracted characters, ZIP entry count, unpacked size
   and compression ratio are all capped; anything over a cap is refused with a
   message naming the cap, never silently truncated.
@@ -30,7 +33,7 @@ import re
 import secrets
 import sys
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
@@ -43,6 +46,7 @@ from .doc_extract import (
     _clean_block,
     extract_document,
 )
+from .ingest_warnings import MAX_REPORTED_PAGES
 from .messages import DOCUMENT_SCANNED_NOTICE
 from .textnorm import to_persian_digits
 from .upload_kinds import PackageLimits, UploadRejected, check_zip_package
@@ -64,6 +68,47 @@ class DocumentRejected(DocExtractError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentText:
+    """Extracted booklet source plus what the text layer could not cover.
+
+    ``image_only_pages`` lists (at most :data:`MAX_REPORTED_PAGES`) 1-based
+    page numbers that had no text layer and contributed nothing;
+    ``image_only_count`` is the exact number of such pages.
+    """
+
+    text: str
+    image_only_pages: tuple[int, ...] = ()
+    image_only_count: int = 0
+    page_count: int = 0
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "image_only_pages": list(self.image_only_pages[:MAX_REPORTED_PAGES]),
+            "image_only_count": int(self.image_only_count),
+            "page_count": int(self.page_count),
+        }
+
+    @classmethod
+    def from_report(cls, text: str, report: Any) -> DocumentText:
+        """Rebuild from the child's JSON report; anything malformed is dropped."""
+        if not isinstance(report, dict):
+            return cls(text)
+        raw_pages = report.get("image_only_pages")
+        pages = tuple(
+            int(page) for page in (raw_pages if isinstance(raw_pages, list) else [])
+            if isinstance(page, int) and not isinstance(page, bool) and page > 0
+        )[:MAX_REPORTED_PAGES]
+        count = report.get("image_only_count")
+        page_count = report.get("page_count")
+        return cls(
+            text,
+            pages,
+            max(len(pages), count if isinstance(count, int) and count >= 0 else 0),
+            page_count if isinstance(page_count, int) and page_count >= 0 else 0,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -455,13 +500,19 @@ def _epub_text(path: Path, limits: DocumentLimits) -> str:
 # --------------------------------------------------------------------------
 # dispatch
 # --------------------------------------------------------------------------
-def _pdf_text(path: Path, limits: DocumentLimits) -> str:
+def _pdf_text(path: Path, limits: DocumentLimits) -> DocumentText:
     extracted = extract_document(path, "pdf", max_pages=limits.max_pages)
     # Mostly image pages: the text layer covers too little of the document to
     # stand for it, so it is treated like a scan instead of a partial booklet.
     if extracted.page_count and len(extracted.pages_without_text) * 2 > extracted.page_count:
         raise ScannedPdfError(DOCUMENT_SCANNED_NOTICE)
-    return extracted.text
+    # A minority of image-only pages is accepted but reported, never hidden.
+    return DocumentText(
+        extracted.text,
+        tuple(extracted.pages_without_text[:MAX_REPORTED_PAGES]),
+        len(extracted.pages_without_text),
+        extracted.page_count,
+    )
 
 
 def _docx_text(path: Path, limits: DocumentLimits) -> str:
@@ -484,7 +535,7 @@ def _rtf_text(path: Path, limits: DocumentLimits) -> str:
     return rtf_to_text(_read_bounded(path, wide))
 
 
-_EXTRACTORS: dict[str, Callable[[Path, DocumentLimits], str]] = {
+_EXTRACTORS: dict[str, Callable[[Path, DocumentLimits], str | DocumentText]] = {
     "pdf": _pdf_text,
     "docx": _docx_text,
     "txt": _plain_text,
@@ -498,11 +549,16 @@ _EXTRACTORS: dict[str, Callable[[Path, DocumentLimits], str]] = {
 
 def extract_booklet_text(path: Path, fmt: str, limits: DocumentLimits) -> str:
     """Blocking: the booklet source text of a document, or a typed refusal."""
+    return extract_booklet_source(path, fmt, limits).text
+
+
+def extract_booklet_source(path: Path, fmt: str, limits: DocumentLimits) -> DocumentText:
+    """Blocking: the source text and its image-only-page report, or a refusal."""
     extractor = _EXTRACTORS.get(fmt)
     if extractor is None:
         raise DocumentRejected("unsupported_media_type", "این نوع فایل پشتیبانی نمی‌شود.")
     try:
-        text = extractor(path, limits)
+        extracted = extractor(path, limits)
     except UploadRejected as exc:
         raise DocumentRejected(exc.code, exc.message) from exc
     except ScannedPdfError as exc:
@@ -513,7 +569,9 @@ def extract_booklet_text(path: Path, fmt: str, limits: DocumentLimits) -> str:
         raise
     except DocExtractError as exc:
         raise DocumentRejected("unreadable_document", str(exc)) from exc
-    return _check_chars(text, limits)
+    if isinstance(extracted, DocumentText):
+        return replace(extracted, text=_check_chars(extracted.text, limits))
+    return DocumentText(_check_chars(extracted, limits))
 
 
 # --------------------------------------------------------------------------
@@ -543,7 +601,7 @@ def main(argv: list[str] | None = None) -> int:
         _limit_memory(args.memory_limit)
     limits = DocumentLimits(max_pages=args.max_pages, max_chars=args.max_chars)
     try:
-        text = extract_booklet_text(Path(args.source), args.format, limits)
+        extracted = extract_booklet_source(Path(args.source), args.format, limits)
     except DocumentRejected as exc:
         sys.stdout.write(json.dumps({"code": exc.code, "message": str(exc)}, ensure_ascii=False))
         return EXIT_REJECTED
@@ -553,7 +611,9 @@ def main(argv: list[str] | None = None) -> int:
     output = Path(args.output)
     fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
+        handle.write(extracted.text)
+    # The success report (bounded: at most MAX_REPORTED_PAGES page numbers).
+    sys.stdout.write("\n" + json.dumps(extracted.report()))
     return 0
 
 
@@ -562,6 +622,13 @@ _TOO_COMPLEX = "پردازش این سند بیش از حد سنگین بود و
 
 async def extract_document_text(path: Path, fmt: str, settings: Settings, work_dir: Path) -> str:
     """Run the extraction child; return its text or raise :class:`DocumentRejected`."""
+    return (await extract_document_source(path, fmt, settings, work_dir)).text
+
+
+async def extract_document_source(
+    path: Path, fmt: str, settings: Settings, work_dir: Path
+) -> DocumentText:
+    """Run the extraction child; return its text and image-only-page report."""
     from .fileio import run_file_io
     from .media import MediaToolError, run_command, worker_env
 
@@ -599,9 +666,21 @@ async def extract_document_text(path: Path, fmt: str, settings: Settings, work_d
             raise DocumentRejected("document_too_complex", _TOO_COMPLEX)
         ceiling = int(settings.document_max_chars) * 4 + 4096
         data = await run_file_io(_read_output, output, ceiling)
-        return data
+        return DocumentText.from_report(data, _parse_report(stdout))
     finally:
         await run_file_io(output.unlink, missing_ok=True)
+
+
+def _parse_report(stdout: str | None) -> Any:
+    # The report is tiny; anything long or malformed means "no report".
+    # The report is the child's last stdout line (a parser may print before it).
+    lines = (stdout or "").strip().splitlines()
+    if not lines or len(lines[-1]) > 64 * 1024:
+        return None
+    try:
+        return json.loads(lines[-1])
+    except ValueError:
+        return None
 
 
 def _read_output(output: Path, ceiling: int) -> str:
