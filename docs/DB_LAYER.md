@@ -84,15 +84,23 @@ methods.
    plain writer read (`WriteSession.rows`) instead of the lock-retrying
    `_rows`; the transaction already holds the write lock, so lock contention
    on those reads cannot occur.
-3. **PR 3 — dialect conformance.** A conformance suite that every `Dialect`
-   implementation must pass, run against SQLite (placeholders, upsert,
-   `RETURNING`, `now_utc`, JSON extraction, write-lock semantics).
+3. **PR 3 — dialect conformance.** `tests/test_dialect_conformance.py` is the
+   suite every `Dialect` implementation must pass against a live database of
+   its engine. It asserts behaviour, not SQL text: positional binds,
+   upsert (update all / named columns / do nothing, identifier validation),
+   `RETURNING`, `now_utc()` in the app's ISO shape, JSON extraction (nested,
+   array, missing, unsafe paths rejected), commit/rollback, `begin_write()`
+   excluding a second writer, and concurrent upserts converging. A backend
+   registers a `DialectHarness` (dialect + connection factory + lock-error
+   predicate) in `HARNESSES` and subclasses the mixin; SQLite is the only
+   harness today.
 
 ## Adding a backend later (not done here)
 
-Implement `Dialect` for the engine, give `DatabaseCore` an engine-specific
+Implement `Dialect` for the engine and make it pass
+`tests/test_dialect_conformance.py` through a new `DialectHarness`, give `DatabaseCore` an engine-specific
 connection factory (the PRAGMA block in `connect()` and `BEGIN IMMEDIATE` in
 `_transaction()` are the only SQLite-specific lifecycle statements), port the
 repository SQL (the digest test shows every function that carries SQL), and
-run the conformance suite plus the full regression suite against it.
+run the full regression suite against it.
 Migrations would need a parallel per-engine directory.

@@ -28,6 +28,13 @@ APIs; it is not live WSGI or real-device execution. The frontend suite includes
 TinyASR storage, asset-integrity, worker, offline-route and transcript-only
 submission contracts.
 
+Database-layer gates (see [DB layer](DB_LAYER.md)):
+`tests/test_db_layer_boundary.py` keeps the SQLite driver and raw connection
+access inside `gamas/persistence` and the repositories;
+`tests/test_db_layer_atomicity.py` proves approval, credit and audit roll back
+together; `tests/test_dialect_conformance.py` is the behaviour suite every SQL
+dialect must pass (SQLite today).
+
 Never point migration tests at production data. The migration-integrity gate
 creates a temporary `Database`, checks applied SQL filenames against the
 migration directory and compares application tables with `APPLICATION_TABLES`.
