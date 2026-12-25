@@ -17,6 +17,14 @@ class DependencySecurityTests(unittest.TestCase):
         dependencies = project["project"]["dependencies"]
         self.assertIn("Pillow>=13.0,<14.0", dependencies)
 
+    def test_pypdf_range_excludes_the_cmap_memory_exhaustion_releases(self) -> None:
+        """User-uploaded PDFs reach pypdf; >= 7.2 fixes CVE-2026-150312."""
+        project = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertIn("pypdf>=7.2,<8.0", project["project"]["dependencies"])
+        self.assertIn("pypdf>=7.2,<8.0", project["project"]["optional-dependencies"]["dev"])
+        ignored = (REPO_ROOT / "docs" / "quality" / "pip-audit-ignore.txt").read_text(encoding="utf-8")
+        self.assertNotIn("CVE-2026-150312", ignored)
+
 
 if __name__ == "__main__":
     unittest.main()

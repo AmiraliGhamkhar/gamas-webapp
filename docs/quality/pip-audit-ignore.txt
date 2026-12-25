@@ -21,8 +21,3 @@ PYSEC-2026-4406  # orjson: dumps() nested-array heap overflow; no upstream fix y
 
 # Pillow 13.0.0 (latest on PyPI; no fixed release published).
 CVE-2026-137940  # pillow: ImageMath INT32_MIN / -1 crash; gamas does not use ImageMath (review by 2027-01-31)
-
-# pypdf: fixed in 7.2.0, but requirements pin pypdf<7.0. Reaches user-uploaded
-# PDFs via gamas/doc_extract.py (memory-exhaustion DoS via crafted cmaps).
-# FOLLOW-UP REQUIRED: bump to pypdf>=7.2 in a dedicated, tested PR.
-CVE-2026-150312  # pypdf: crafted-cmap memory exhaustion; fix needs major bump to >=7.2 (review by 2027-01-15)

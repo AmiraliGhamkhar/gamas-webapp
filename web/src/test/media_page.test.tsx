@@ -22,9 +22,9 @@ const START = "بارگذاری و ساخت جزوه";
 function page(path = "/app/media") {
   return render(<MemoryRouter initialEntries={[path]}><MediaPage /></MemoryRouter>);
 }
-async function choose(name = "lecture.mp3", size = 10) {
-  const input = await screen.findByLabelText(/فایل صوتی یا تصویری/);
-  fireEvent.change(input, { target: { files: [new File(["x".repeat(size)], name, { type: "audio/mpeg" })] } });
+async function choose(name = "lecture.mp3", size = 10, type = "audio/mpeg") {
+  const input = await screen.findByLabelText(/فایل درس/);
+  fireEvent.change(input, { target: { files: [new File(["x".repeat(size)], name, { type })] } });
 }
 const start = () => screen.getByRole("button", { name: START });
 const disabled = (element: HTMLElement) => element.hasAttribute("disabled");
@@ -124,7 +124,7 @@ it("restores an active job instead of offering a second upload", async () => {
   vi.mocked(api.listJobs).mockResolvedValue({ jobs: [job], limit: 25, offset: 0 });
   page();
   await screen.findByText("در صف پردازش");
-  expect(screen.queryByLabelText(/فایل صوتی/)).toBeNull();
+  expect(screen.queryByLabelText(/فایل درس/)).toBeNull();
 });
 
 it("shows the transcript and downloads for a completed job", async () => {
@@ -148,4 +148,87 @@ it("offers retry only when the server allows it and shows the safe message", asy
   expect(screen.queryByText("timeout")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /تلاش دوباره با/ }));
   await waitFor(() => expect(retry).toHaveBeenCalledWith("job-media"));
+});
+
+const anyInput: MediaInfo = {
+  ...info,
+  media_available: true,
+  extensions: [".mp3", ".mp4", ".pdf", ".docx", ".pptx"],
+  kinds: {
+    audio: { extensions: [".mp3"], max_file_size_bytes: 100, available: true },
+    video: { extensions: [".mp4"], max_file_size_bytes: 100, available: true },
+    document: { extensions: [".docx", ".pdf"], max_file_size_bytes: 20, available: true },
+    presentation: { extensions: [".pptx"], max_file_size_bytes: 100, available: true },
+  },
+  document_max_pages: 500,
+  document_max_chars: 600000,
+};
+
+it("lists every supported kind with its formats and limits in Persian", async () => {
+  vi.mocked(api.media.info).mockResolvedValue(anyInput);
+  page();
+  const list = await screen.findByRole("list", { name: "قالب‌های پشتیبانی‌شده" });
+  expect(list.textContent).toMatch(/سند \(docx، pdf\)/);
+  expect(list.textContent).toMatch(/اسکن‌شده/);
+  expect(list.textContent).toMatch(/ارائهٔ پاورپوینت \(pptx\)/);
+  expect(list.textContent).toMatch(/صدای ویدیو/);
+});
+
+it("uploads a document without speech options and sends no consent", async () => {
+  vi.mocked(api.media.info).mockResolvedValue(anyInput);
+  page();
+  await choose("جزوه.pdf", 10, "application/pdf");
+  expect(screen.getByText("نوع فایل: سند")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "زبان گفتار" })).toBeNull();
+  expect(screen.getByRole("group", { name: "قالب جزوه" })).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fireEvent.click(start());
+  await screen.findByText("در صف پردازش");
+  expect(vi.mocked(api.media.transcribe).mock.calls[0][0]).toMatchObject({ external_consent: false, language: "fa" });
+});
+
+it("applies the per-kind size limit and refuses unknown kinds", async () => {
+  vi.mocked(api.media.info).mockResolvedValue(anyInput);
+  page();
+  await choose("big.docx", 21, "application/octet-stream");
+  expect(screen.getByText(/حجم فایل بیش از/)).toBeTruthy();
+  await choose("deck.pptx", 21, "application/octet-stream");
+  expect(screen.getByText("نوع فایل: ارائهٔ پاورپوینت")).toBeTruthy();
+  expect(disabled(start())).toBe(false);
+  await choose("photo.png", 5, "image/png");
+  expect(screen.getByText("این نوع فایل پشتیبانی نمی‌شود.")).toBeTruthy();
+});
+
+it("keeps documents open when speech recognition is unavailable", async () => {
+  vi.mocked(api.media.info).mockResolvedValue({
+    ...anyInput,
+    media_available: false,
+    kinds: { ...anyInput.kinds!, audio: { ...anyInput.kinds!.audio, available: false }, video: { ...anyInput.kinds!.video, available: false } },
+  });
+  page();
+  await choose("lecture.mp3");
+  expect(screen.getByText("سرویس تبدیل گفتار به متن اکنون در دسترس نیست.")).toBeTruthy();
+  await choose("notes.docx", 5, "application/octet-stream");
+  expect(disabled(start())).toBe(false);
+});
+
+it("explains a file whose bytes do not match its extension and forgets the session", async () => {
+  vi.mocked(api.media.info).mockResolvedValue(anyInput);
+  vi.mocked(api.media.commit).mockRejectedValueOnce(new ApiError("http", 400, "content_mismatch"));
+  page();
+  await choose("fake.pdf", 10, "application/pdf");
+  fireEvent.click(start());
+  await screen.findByText(/محتوای فایل با پسوند آن هم‌خوانی ندارد/);
+  expect(screen.getByRole("button", { name: START })).toBeTruthy();
+});
+
+it.each([
+  ["extracting_audio", "استخراج صدا"],
+  ["extracting_text", "استخراج متن"],
+  ["transcribing", "تبدیل گفتار به متن"],
+  ["generating_notes", "تولید جزوه"],
+])("shows the %s progress stage", async (stage, label) => {
+  vi.mocked(api.getJob).mockResolvedValue({ job: { ...job, status: "running", stage } });
+  page("/app/media?job=job-media");
+  await screen.findByText(label);
 });

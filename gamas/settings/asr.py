@@ -42,6 +42,12 @@ DEFAULT_ASR_RETRY_MAX_SECONDS = 1800.0
 DEFAULT_ASR_RETRY_MAX_ATTEMPTS = 3
 DEFAULT_ASR_MAX_CONCURRENT_UPLOADS = 2
 DEFAULT_ASR_RETAINED_AUDIO_DAYS = 0  # 0 = keep indefinitely (the product default)
+#: Document uploads (PDF/DOCX/TXT/MD/ODT/RTF/HTML/EPUB) for the any-input
+#: booklet flow. Text-layer extraction only; overflow is refused, never cut.
+DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
+DEFAULT_DOCUMENT_MAX_PAGES = 500
+DEFAULT_DOCUMENT_MAX_CHARS = 600_000
+DEFAULT_DOCUMENT_EXTRACT_TIMEOUT_SECONDS = 300.0
 DEFAULT_SPEECHMATICS_OPERATING_POINT = "enhanced"
 #: ``enhanced`` takes an explicit ``language`` code (``fa`` for Persian); the
 #: multilingual Melia/Oak models do not, so they are not used.
@@ -166,6 +172,11 @@ class AsrSettings(DomainFieldsMixin):
     #: Per-provider request deadlines; ``0`` uses ASR_EXTERNAL_REQUEST_TIMEOUT.
     deepgram_timeout: float = 0.0
     speechmatics_timeout: float = 0.0
+    #: Any-input booklet uploads: per-kind document ceilings.
+    document_max_file_size_bytes: int = DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES
+    document_max_pages: int = DEFAULT_DOCUMENT_MAX_PAGES
+    document_max_chars: int = DEFAULT_DOCUMENT_MAX_CHARS
+    document_extract_timeout: float = DEFAULT_DOCUMENT_EXTRACT_TIMEOUT_SECONDS
 
     @classmethod
     def from_env(cls, primitives: Primitives, mode: EnvMode) -> AsrSettings:
@@ -312,6 +323,24 @@ class AsrSettings(DomainFieldsMixin):
             ),
             speechmatics_timeout=primitives.env_float(
                 "SPEECHMATICS_TIMEOUT_SECONDS", 0.0, minimum=0.0, maximum=14400.0
+            ),
+            document_max_file_size_bytes=primitives.env_int(
+                "DOCUMENT_MAX_FILE_SIZE_BYTES",
+                DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES,
+                minimum=1024 * 1024,
+                maximum=512 * 1024 * 1024,
+            ),
+            document_max_pages=primitives.env_int(
+                "DOCUMENT_MAX_PAGES", DEFAULT_DOCUMENT_MAX_PAGES, minimum=1, maximum=5000
+            ),
+            document_max_chars=primitives.env_int(
+                "DOCUMENT_MAX_CHARS", DEFAULT_DOCUMENT_MAX_CHARS, minimum=1000, maximum=1_000_000
+            ),
+            document_extract_timeout=primitives.env_float(
+                "DOCUMENT_EXTRACT_TIMEOUT_SECONDS",
+                DEFAULT_DOCUMENT_EXTRACT_TIMEOUT_SECONDS,
+                minimum=10.0,
+                maximum=3600.0,
             ),
         )
 

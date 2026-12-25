@@ -46,8 +46,9 @@ dependencies = [
     # XML rewriting of OOXML parts.
     "lxml>=6.1,<7.0",
     # PDF text extraction for uploaded study documents (pure Python, no poppler
-    # and no system libraries).
-    "pypdf>=5.0,<7.0",
+    # and no system libraries). >=7.2 fixes CVE-2026-150312 (crafted-cmap
+    # memory exhaustion), reachable from user-uploaded PDFs.
+    "pypdf>=7.2,<8.0",
     # Primary modern publication PDF engine (in-process Rust/HarfBuzz with
     # native Persian RTL shaping, math formulas and precompiled wheels — zero
     # system libraries required, compatible with cPanel and Windows).
@@ -64,7 +65,7 @@ dev = [
     "pytest>=8.0",
     "mypy>=1.11",
     # Reads PDFs produced by the standalone document-export tests.
-    "pypdf>=4.0,<7.0",
+    "pypdf>=7.2,<8.0",
     # Rasterizes booklet PDFs for visual/layout QA in tests.
     "PyMuPDF>=1.24,<2.0",
 ]

@@ -812,14 +812,27 @@ export interface JobResponse { job: BookletJob }
 export interface JobAdmissionResponse extends JobResponse { deduplicated: boolean; price_seconds: number }
 export interface JobListResponse { jobs: BookletJob[]; limit: number; offset: number }
 
+/** What the any-input upload area accepts; the server confirms the kind from the bytes. */
+export type UploadKind = "audio" | "video" | "document" | "presentation";
+export interface UploadKindInfo {
+  extensions: string[];
+  max_file_size_bytes: number;
+  /** False when the kind needs speech recognition and none is configured. */
+  available: boolean;
+}
 export interface MediaInfo {
   available: boolean;
+  /** Speech recognition (audio/video) can run; absent on older servers. */
+  media_available?: boolean;
   local_available: boolean;
   external_available: boolean;
   max_file_size_bytes: number;
   max_duration_seconds: number;
   local_max_duration_seconds: number;
   extensions: string[];
+  kinds?: Record<UploadKind, UploadKindInfo>;
+  document_max_pages?: number;
+  document_max_chars?: number;
   price_seconds: number;
 }
 export interface MediaUploadSession { upload_id: string; chunk_size: number; chunk_count: number }

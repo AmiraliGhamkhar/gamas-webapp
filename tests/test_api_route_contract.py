@@ -200,7 +200,7 @@ CASES: tuple[tuple[str, str, str, str, int, object], ...] = (
     ('member', 'POST', '/api/v1/rewards/redeem', 'app', 400, ['error']),
     # --- Audio/video upload and transcription --------------------------------
     ('anon', 'GET', '/api/v1/media/info', 'app', 401, ['error']),
-    ('member', 'GET', '/api/v1/media/info', 'app', 200, ['available', 'extensions', 'external_available', 'local_available', 'local_max_duration_seconds', 'max_duration_seconds', 'max_file_size_bytes', 'price_seconds']),
+    ('member', 'GET', '/api/v1/media/info', 'app', 200, ['available', 'document_max_chars', 'document_max_pages', 'extensions', 'external_available', 'kinds', 'local_available', 'local_max_duration_seconds', 'max_duration_seconds', 'max_file_size_bytes', 'media_available', 'price_seconds']),
     ('anon', 'POST', '/api/v1/media/uploads', 'app', 401, ['error']),
     ('member', 'POST', '/api/v1/media/uploads', 'app', 400, ['error']),
     ('anon', 'PUT', '/api/v1/media/uploads/abc/chunks/0', 'app', 401, ['error']),
