@@ -81,7 +81,7 @@ part of the app context; left as-is in Phase 7.
 | `_LAZY` + module `__getattr__` | `gamas/booklet/__init__.py:78` | PEP 562 lazy re-exports; `_resolve_llm()` binds names into `globals()` **only if not already present** (monkeypatch seam tests rely on) |
 | `_LAZY_LLM` + `__getattr__` / `_resolve_llm()` | `gamas/booklet/outline.py:40` | same pattern for `gamas.llm` names |
 | `_UNPARSED_SSE` sentinel dict | `gamas/llm/streaming.py:64` | shared sentinel compared by identity (`chunk is _UNPARSED_SSE`); must stay a single object |
-| `_BOOKMARK_COUNTER_ATTRIBUTE` | `gamas/docx_export.py:87` | *not* a global counter anymore — counter is per-document attribute (fixed in an earlier phase; kept here for the record) |
+| `_BOOKMARK_COUNTER_ATTRIBUTE` | `gamas/docx_export/_theme.py:30` | *not* a global counter anymore — counter is per-document attribute (fixed in an earlier phase; kept here for the record) |
 
 ### 1.6 Frozen constant mappings (not mutated — listed for completeness)
 
@@ -246,7 +246,7 @@ when tests prove identical behaviour):**
 | `booklet/outline.py:298`, `booklet/pipeline.py:359`, `booklet/planning.py:505`, `booklet/telemetry.py:46` | ledger/trace/fallback-plan/telemetry failures logged or recorded |
 | `db_broker.py:109,123,145` | close-path failures logged |
 | `db_reporting.py:295,308,598` | admin probe/schema/metric restore failures logged, degrade to zero |
-| `docx_export.py:1595,1706,1732`, `notes_pdf.py:619,1047` | asset embed / Typst→ReportLab fallback logged |
+| `docx_export/_layout.py:552`, `docx_export/_cover.py:141,167`, `notes_pdf.py:619,1047` | asset embed / Typst→ReportLab fallback logged |
 | `office.py:1128`, `office_ai.py:368,479`, `office_notes.py:59`, `presentations.py:466,492,512,524,900,917,1247`, `transcript.py:753` | per-item extract/progress failures logged, item skipped |
 | `web/routes/callback.py:68` | unexpected callback error → `logger.exception`, 500 JSON |
 | `web/routes/health.py:41` | healthz DB check failure → 503 |

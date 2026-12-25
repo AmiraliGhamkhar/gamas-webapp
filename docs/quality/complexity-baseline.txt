@@ -40,8 +40,8 @@ gamas/document_model.py
     M 818:4 ContentPlan.issues - F (57)
     M 734:4 PlanTopic.from_payload - D (24)
     M 914:4 ContentPlan.from_payload - D (24)
-gamas/docx_export.py
-    F 2931:0 build_notes_docx - D (23)
+gamas/docx_export/_build.py
+    F 83:0 build_notes_docx - D (23)
 gamas/explore_seed.py
     F 147:0 validate_seed_bank - D (23)
 gamas/job_service.py
@@ -113,7 +113,7 @@ gamas/web/routes/library.py
 # gamas/db_jobs.py:726:15: C901 `enqueue_with_submission` is too complex (16 > 15)
 # gamas/doc_extract.py:295:5: C901 `_docx_sections` is too complex (17 > 15)
 # gamas/document_model.py:818:9: C901 `issues` is too complex (28 > 15)
-# gamas/docx_export.py:2931:5: C901 `build_notes_docx` is too complex (18 > 15)
+# gamas/docx_export/_build.py:83:5: C901 `build_notes_docx` is too complex (18 > 15)
 # gamas/explore_seed.py:147:5: C901 `validate_seed_bank` is too complex (19 > 15)
 # gamas/job_service.py:187:5: C901 `validate_text_booklet_payload` is too complex (16 > 15)
 # gamas/job_worker.py:147:5: C901 `classify_job_exception` is too complex (17 > 15)

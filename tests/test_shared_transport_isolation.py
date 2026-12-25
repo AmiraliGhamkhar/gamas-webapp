@@ -13,7 +13,7 @@ from gamas.config import from_web_env
 ROOT = Path(__file__).resolve().parents[1]
 SHARED_MODULES = (
     "billing.py",
-    "docx_export.py",
+    "docx_export",  # package: every module under gamas/docx_export/
     "notes_pdf.py",
     "notes_typst.py",
     "notes",  # package: every module under gamas/notes/
