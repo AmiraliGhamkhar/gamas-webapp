@@ -22,6 +22,7 @@ from ..llm_profiles import (
     get_provider_profile,
     model_capacity,
     task_output_tokens,
+    task_request_timeout,
 )
 from ..llm_quota import (
     estimate_tokens,
@@ -763,6 +764,9 @@ async def complete_json(
     requested_output = task_output_tokens(settings, task, max_output_tokens)
     if requested_output != settings.note_max_output_tokens:
         settings = replace(settings, note_max_output_tokens=requested_output)
+    requested_timeout = task_request_timeout(settings, task)
+    if requested_timeout and requested_timeout != getattr(settings, "note_request_timeout", None):
+        settings = replace(settings, note_request_timeout=requested_timeout)
     configured_routes = note_routes(settings)
     routes = _ordered_routes(
         configured_routes, prefer_provider, task=task,

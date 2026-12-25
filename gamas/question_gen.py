@@ -9,7 +9,13 @@ here and accepts only items that pass :func:`validate_items`:
 * every item cites a selected booklet section and quotes evidence that occurs
   in that section; short/fill-in answers and the correct option must be
   supported by the section text,
-* stems, options and answers are Persian text and within fixed bounds.
+* stems, options and answers are Persian text and within fixed bounds; an
+  option or short answer may be a technical token sequence (``O(n log n)``,
+  ``DNA``, ``pH 7.4``) but not a phrase in another natural language.
+
+Grounding compares a folded form (letter variants, ZWNJ, diacritics, digits;
+see :mod:`gamas.question_grounding`) against operator-tunable
+:class:`~gamas.question_grounding.GroundingThresholds`.
 
 Oversized input is refused with :class:`QuestionInputError`; nothing is
 silently truncated.
@@ -23,6 +29,16 @@ import re
 from typing import Any
 
 from .credits import QUESTION_GENERATION_CREDITS, credits_to_seconds, question_price_seconds
+from .question_grounding import (
+    ESSAY_ANSWER_OVERLAP,
+    MCQ_ANSWER_OVERLAP,
+    GroundingThresholds,
+    evidence_in_section,
+    is_acceptable_language,
+    is_persian_text,
+    section_is_persian,
+    supported,
+)
 from .textnorm import normalize_display, normalize_for_compare
 
 QUESTION_TYPES: tuple[str, ...] = ("mcq", "true_false", "short_answer", "essay", "fill_blank")
@@ -54,10 +70,6 @@ TRUE_FALSE_OPTIONS: tuple[str, str] = ("درست", "نادرست")
 QUESTION_PRICE_CREDITS = QUESTION_GENERATION_CREDITS
 QUESTION_PRICE_SECONDS = credits_to_seconds(QUESTION_GENERATION_CREDITS)
 
-#: Minimum share of letters that must be Persian/Arabic script.
-_MIN_PERSIAN_LETTER_SHARE = 0.5
-_PERSIAN_LETTER_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
-_LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
 _BLANK_RE = re.compile(r"_{3,}|…{1,}|\.{3,}")
 _TOKEN_SPLIT_RE = re.compile(r"[^\w\u200c]+", re.UNICODE)
 
@@ -342,37 +354,15 @@ def build_prompt(
 # ------------------------------------------------------------- validation
 
 
-def is_persian_text(text: str) -> bool:
-    persian = len(_PERSIAN_LETTER_RE.findall(text))
-    latin = len(_LATIN_LETTER_RE.findall(text))
-    if persian == 0:
-        return False
-    return persian / (persian + latin) >= _MIN_PERSIAN_LETTER_SHARE
-
-
 def _compare_form(text: str) -> str:
     return " ".join(token for token in _TOKEN_SPLIT_RE.split(normalize_for_compare(text)) if token)
 
 
-def _tokens(text: str) -> set[str]:
-    return {token for token in _compare_form(text).split(" ") if len(token) > 1}
-
-
-def _supported(claim: str, section_text: str, *, share: float) -> bool:
-    words = _tokens(claim)
-    if not words:
-        return False
-    return len(words & _tokens(section_text)) / len(words) >= share
-
-
-def evidence_in_section(evidence: str, section_text: str) -> bool:
-    """Evidence is a near-verbatim quote of the cited section."""
-    quote = _compare_form(evidence)
-    if len(quote) < 8:
-        return False
-    if quote in _compare_form(section_text):
-        return True
-    return len(_tokens(evidence)) >= 4 and _supported(evidence, section_text, share=0.85)
+@dataclass(frozen=True)
+class _ItemContext:
+    section_text: str
+    thresholds: GroundingThresholds
+    persian_source: bool
 
 
 def _clean(value: Any, limit: int) -> str | None:
@@ -385,7 +375,7 @@ def _clean(value: Any, limit: int) -> str | None:
     return text
 
 
-def _mcq_fields(raw: dict[str, Any], section_text: str) -> tuple[tuple[str, ...], int] | str:
+def _mcq_fields(raw: dict[str, Any], ctx: _ItemContext) -> tuple[tuple[str, ...], int] | str:
     options = raw.get("options")
     if not isinstance(options, list) or len(options) != MCQ_OPTION_COUNT:
         return "mcq_option_count"
@@ -404,32 +394,38 @@ def _mcq_fields(raw: dict[str, Any], section_text: str) -> tuple[tuple[str, ...]
         return "mcq_duplicate_options"
     if len(correct) != 1:
         return "mcq_correct_count"
-    if not _supported(texts[correct[0]], section_text, share=0.5):
+    if not supported(texts[correct[0]], ctx.section_text, share=MCQ_ANSWER_OVERLAP):
         return "answer_not_in_source"
     return tuple(texts), correct[0]
 
 
-def _answer_fields(qtype: str, raw: dict[str, Any], section_text: str, stem: str) -> str:
+def _answer_language_ok(qtype: str, answer: str, ctx: _ItemContext) -> bool:
+    if qtype == "essay":
+        return is_persian_text(answer) or not ctx.persian_source
+    return is_acceptable_language(answer, persian_source=ctx.persian_source)
+
+
+def _answer_fields(qtype: str, raw: dict[str, Any], ctx: _ItemContext, stem: str) -> str:
     limit = MAX_ESSAY_ANSWER_CHARS if qtype == "essay" else MAX_SHORT_ANSWER_CHARS
     answer = _clean(raw.get("answer"), limit)
     if answer is None:
         return "!answer_missing"
-    if not is_persian_text(answer) and qtype != "fill_blank":
+    if not _answer_language_ok(qtype, answer, ctx):
         return "!not_persian"
     if qtype == "fill_blank" and not _BLANK_RE.search(stem):
         return "!blank_missing"
-    share = 0.4 if qtype == "essay" else 0.6
-    if not _supported(answer, section_text, share=share):
+    share = ESSAY_ANSWER_OVERLAP if qtype == "essay" else ctx.thresholds.answer_overlap
+    if not supported(answer, ctx.section_text, share=share):
         return "!answer_not_in_source"
     return answer
 
 
 def _type_fields(
-    qtype: str, raw: dict[str, Any], section_text: str, stem: str
+    qtype: str, raw: dict[str, Any], ctx: _ItemContext, stem: str
 ) -> tuple[tuple[str, ...], int | None, str] | str:
     """``(options, correct_index, answer)`` or a rejection reason."""
     if qtype == "mcq":
-        mcq = _mcq_fields(raw, section_text)
+        mcq = _mcq_fields(raw, ctx)
         if isinstance(mcq, str):
             return mcq
         return mcq[0], mcq[1], ""
@@ -437,7 +433,7 @@ def _type_fields(
         if not isinstance(raw.get("is_true"), bool):
             return "true_false_missing"
         return TRUE_FALSE_OPTIONS, (0 if raw["is_true"] else 1), ""
-    answer = _answer_fields(qtype, raw, section_text, stem)
+    answer = _answer_fields(qtype, raw, ctx, stem)
     if answer.startswith("!"):
         return answer[1:]
     return (), None, answer
@@ -449,8 +445,10 @@ def validate_item(
     sections: dict[int, SourceSection],
     difficulty: str,
     explanations: bool,
+    thresholds: GroundingThresholds | None = None,
 ) -> GeneratedQuestion | str:
     """One accepted question, or the reason it was rejected."""
+    thresholds = thresholds or GroundingThresholds()
     if not isinstance(raw, dict):
         return "not_object"
     qtype = raw.get("type")
@@ -464,9 +462,12 @@ def validate_item(
     if stem is None or not is_persian_text(stem):
         return "stem_invalid"
     evidence = _clean(raw.get("evidence"), MAX_EVIDENCE_CHARS)
-    if evidence is None or not evidence_in_section(evidence, section_text):
+    if evidence is None or not evidence_in_section(
+        evidence, section_text, match=thresholds.evidence_match
+    ):
         return "evidence_not_in_source"
-    fields = _type_fields(str(qtype), raw, section_text, stem)
+    ctx = _ItemContext(section_text, thresholds, section_is_persian(section_text))
+    fields = _type_fields(str(qtype), raw, ctx, stem)
     if isinstance(fields, str):
         return fields
     explanation = ""
@@ -476,7 +477,9 @@ def validate_item(
             return "explanation_invalid"
         explanation = cleaned
     options, correct_index, answer = fields
-    if options and not all(is_persian_text(option) or option.isdigit() for option in options):
+    if options and not all(
+        is_acceptable_language(option, persian_source=ctx.persian_source) for option in options
+    ):
         return "not_persian"
     return GeneratedQuestion(
         qtype=str(qtype), difficulty=difficulty, section_id=section_id, stem=stem,
@@ -492,6 +495,7 @@ def validate_items(
     difficulty: str,
     explanations: bool,
     existing_stems: set[str],
+    thresholds: GroundingThresholds | None = None,
 ) -> ValidationOutcome:
     """Accept valid, non-duplicate items up to the per-type ``wanted`` counts.
 
@@ -504,7 +508,10 @@ def validate_items(
         return outcome
     remaining = dict(wanted)
     for raw in items[: MAX_TOTAL_QUESTIONS * 2]:
-        result = validate_item(raw, sections=sections, difficulty=difficulty, explanations=explanations)
+        result = validate_item(
+            raw, sections=sections, difficulty=difficulty, explanations=explanations,
+            thresholds=thresholds,
+        )
         if isinstance(result, str):
             outcome.reject(result)
             continue
