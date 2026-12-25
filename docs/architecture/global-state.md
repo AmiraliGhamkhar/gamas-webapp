@@ -242,7 +242,7 @@ when tests prove identical behaviour):**
 | Site | Does |
 |---|---|
 | `job_worker.py:493,709,723,821,1081,1091,1190` | progress/claim/heartbeat/lease/callback/reconciliation failures logged, loop continues |
-| `notes.py:2223,2722,2874,2894,3016,3019` | checkpoint/callback/telemetry failures logged; `2874` re-raises unless `is_recoverable_provider_failure` |
+| `notes/_sections.py:511`, `notes/_pipeline.py:414,566,586,708,711` | checkpoint/callback/telemetry failures logged; `2874` re-raises unless `is_recoverable_provider_failure` |
 | `booklet/outline.py:298`, `booklet/pipeline.py:359`, `booklet/planning.py:505`, `booklet/telemetry.py:46` | ledger/trace/fallback-plan/telemetry failures logged or recorded |
 | `db_broker.py:109,123,145` | close-path failures logged |
 | `db_reporting.py:295,308,598` | admin probe/schema/metric restore failures logged, degrade to zero |

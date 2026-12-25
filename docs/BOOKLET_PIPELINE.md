@@ -170,7 +170,7 @@ source content.
 
 ### 2.7 Section Generation
 
-`gamas/notes.py` (`SectionWriter`) writes one section per unit. Each
+`gamas/notes/_sections.py` (`SectionWriter`, re-exported as `gamas.notes.SectionWriter`) writes one section per unit. Each
 section carries:
 
 * its `topic_id` (the planned section it belongs to),
@@ -396,7 +396,7 @@ The structured `VerificationAnswer` exposes these axes under
 completeness, structural validity, and content correctness. The older
 `VerificationReport.coverage_score` is only a verifier-local diagnostic ratio;
 it is not a substitute for the source-range or semantic-completeness reports.
-The sentence-overlap helpers in `notes.py` remain compatibility diagnostics
+The sentence-overlap helpers in `gamas.notes` remain compatibility diagnostics
 for older callers and are not part of the live repair decision.
 
 `verify_booklet` is the single read-only canonical verifier;
@@ -647,7 +647,7 @@ the canonical implementation. The pieces that historically lived in top-level
 modules with a ``booklet_`` prefix (and in ``note_planning.py``) were moved
 into it, so generation, planning, synthesis, verification, telemetry and the
 data model are all one package with one import graph. The prompts and the
-section writer still live in ``gamas/notes.py``, and
+section writer still live in the ``gamas/notes/`` package, and
 ``document_model.py`` / ``semantic_segments.py`` / ``llm/`` / ``config.py``
 remain their own modules; the package wires them together rather than
 duplicating them.
@@ -657,9 +657,11 @@ The top-level `booklet_*`/`note_planning` compatibility shims were removed;
 selector uses the package paths (`gamas.booklet.outline.complete_json`,
 `gamas.booklet.verification`, ...). Two compatibility layers remain:
 
-* `gamas/notes.py` re-exports the model, the merge, the gate, the fallback
-  and the section writer (`from gamas.notes import StructuredNotes` still
-  works, and patches to `gamas.notes` still reach the pipeline);
+* `gamas/notes/__init__.py` re-exports the model, the merge, the gate, the
+  fallback and the section writer (`from gamas.notes import StructuredNotes`
+  still works, and patches to `gamas.notes` still reach the pipeline: the
+  submodules `_base`, `_coverage`, `_repair`, `_sections`, `_pipeline` and
+  `_presentation` look patchable names up through the package at call time);
 * `gamas/notes_evidence.py` re-exports the evidence stack.
 
 The logger names (`gamas.booklet_outline`,

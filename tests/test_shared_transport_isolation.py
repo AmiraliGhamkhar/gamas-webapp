@@ -16,7 +16,7 @@ SHARED_MODULES = (
     "docx_export.py",
     "notes_pdf.py",
     "notes_typst.py",
-    "notes.py",
+    "notes",  # package: every module under gamas/notes/
     "doc_extract.py",
     "webapp_api.py",
     "web_auth.py",
@@ -33,8 +33,12 @@ SHARED_MODULES = (
 class SharedTransportIsolationTests(unittest.TestCase):
     def test_shared_modules_have_no_telegram_progress_or_chat_copy_imports(self) -> None:
         violations: list[str] = []
-        for filename in SHARED_MODULES:
-            path = ROOT / "gamas" / filename
+        paths = []
+        for entry in SHARED_MODULES:
+            path = ROOT / "gamas" / entry
+            paths.extend(sorted(path.rglob("*.py")) if path.is_dir() else [path])
+        for path in paths:
+            filename = path.relative_to(ROOT / "gamas").as_posix()
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -47,7 +51,7 @@ class SharedTransportIsolationTests(unittest.TestCase):
                 for name in names:
                     if name == "telethon" or name.startswith("telethon."):
                         violations.append(f"{filename}: imports {name}")
-                    if name in {".progress", ".texts"}:
+                    if name in {".progress", ".texts", "..progress", "..texts"}:
                         violations.append(f"{filename}: imports transport module {name}")
         self.assertEqual(violations, [])
 
