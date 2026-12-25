@@ -71,7 +71,15 @@ tables are marked):
   sections (heading, safe Markdown body, preserved `extra_json`, `version` for
   optimistic concurrency), seeded once from `transcriptions.notes_json`.
   `booklet_questions` (059) holds generated and manual questions linked to a
-  section (`ON DELETE SET NULL`) and the pack (`ON DELETE CASCADE`).
+  section (`ON DELETE SET NULL`) and the pack (`ON DELETE CASCADE`). Section
+  order is `booklet_sections.position` (unique per pack, renumbered `0..n-1` on
+  add/delete/reorder); deleting a section detaches its questions explicitly.
+- `booklet_exports` (062) stores versioned editor exports: one row per
+  `(pack_id, export_no, format)` with the bytes as a private BLOB, `job_id`
+  (a retried job reuses its number), `sha256` and `byte_size`. The worker keeps
+  the newest `BOOKLET_EXPORT_KEEP` export numbers per pack and deletes older
+  ones in the same transaction that stores a new export. Pack and user
+  deletion cascade.
 - `transcriptions` holds the **text** of a submission (`engine = direct_text`
   for web jobs) and the notes, not audio. It is subject to
   `TRANSCRIPT_RETENTION_DAYS`.

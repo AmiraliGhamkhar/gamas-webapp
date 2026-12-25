@@ -252,20 +252,49 @@ Request bodies over 256 KiB are refused with `413`.
 | Route | Response |
 | --- | --- |
 | `GET /api/v1/booklets/{pack_id}/editor` | `{"pack": {"pack_id", "title", "status"}, "sections": [...], "questions": [...], "limits": {...}}`; sections are seeded once from the stored booklet; `409 {"error": "booklet_not_editable"}` when the pack has no structured booklet |
-| `PUT /api/v1/booklets/{pack_id}/sections/{section_id}` (`{"heading", "body_md", "version"}`) | `{"section"}`; `409 {"error": "version_conflict", "current": {...}}` when `version` is stale |
+| `PUT /api/v1/booklets/{pack_id}/sections/{section_id}` (`{"heading", "body_md", "version", "tables"?}`) | `{"section"}`; `409 {"error": "version_conflict", "current": {...}}` when `version` is stale. `tables`, when present, replaces the section's tables in the same versioned edit (omit it to keep them) |
+| `POST /api/v1/booklets/{pack_id}/sections` (`{"heading", "body_md"?, "after_section_id"?}`) | `201 {"section", "sections"}`; inserted after `after_section_id` (omitted: at the start), later sections move down; `400 unknown_section` for an anchor that is not this pack's; `409 section_limit` past 200 sections |
+| `DELETE /api/v1/booklets/{pack_id}/sections/{section_id}?version=N` | `{"deleted": true, "section_id", "detached_questions"}`; `400 version_required` without `version`; `409 version_conflict` with `current` when stale; `409 last_section` for a booklet's only section. The section's questions are **kept and detached** (`section_id = null`, version bumped); they stay in the question list and the export |
+| `POST /api/v1/booklets/{pack_id}/sections/reorder` (`{"section_ids": [...]}`) | `{"sections"}`; the ids must be exactly the current set, else `409 section_set_changed`. Order is not content: section versions do not change, so an open edit is never turned into a conflict by a move |
+| `GET /api/v1/booklets/{pack_id}/exports` | `{"exports": [{"export_no", "job_id", "created_at", "files": [{"export_id", "format", "filename", "content_type", "byte_size", "sha256"}]}], "latest": {...} \| null, "keep"}` newest first |
+| `GET /api/v1/booklets/{pack_id}/exports/{export_id}/download` | the file (`Content-Disposition: attachment`, `Cache-Control: private, no-store`); `404` for another user's or a pruned export |
 | `POST /api/v1/booklets/{pack_id}/questions` (question fields, optional `section_id`) | `201 {"question"}`; `409 question_limit` past 500 questions |
 | `PUT /api/v1/booklets/{pack_id}/questions/{question_id}` (question fields + `version`) | `{"question"}`; `409 version_conflict` with `current` |
 | `DELETE /api/v1/booklets/{pack_id}/questions/{question_id}` | `{"deleted": true, "question_id"}` |
 | `POST /api/v1/booklets/{pack_id}/questions/reorder` (`{"question_ids": [...]}`) | `{"questions"}`; the ids must be exactly the current set, else `409 question_set_changed` |
 | `POST /api/v1/booklets/{pack_id}/questions/generate` | `201 {"job", "deduplicated", "price_credits", "price_seconds"}` (`200` on an idempotent replay); `price_credits` = 5 × requested questions; only accepted questions are settled. `402` carries `required_credits`/`available_credits`/`price_credits` (plus deprecated second mirrors). |
 | `POST /api/v1/booklets/{pack_id}/questions/{question_id}/regenerate` (`{"difficulty"?, "explanations"?, "idempotency_key"?}`) | same as generate, for one question replaced in place |
-| `POST /api/v1/booklets/{pack_id}/export` (`{"output_formats": ["pdf", "docx"]}`) | `201 {"job", "deduplicated"}` |
+| `POST /api/v1/booklets/{pack_id}/export` (`{"output_formats": ["pdf", "docx"]}`) | `201 {"job", "deduplicated"}`; the completed job's `result_reference` carries `export_no`, `formats` and `pruned_exports` |
 
 Section: `{"section_id", "position", "heading", "body_md", "version", "updated_at"}`.
 `body_md` is a safe subset: blank-line separated paragraphs and `- ` bullets;
 nothing else is interpreted. Headings are at most 200 characters and bodies at
 most 40,000; longer input is refused (`400 field_too_long`), never truncated.
-Tables, definitions, formulas and other section fields are preserved unchanged.
+Definitions, formulas and other section fields are preserved unchanged.
+
+Every section also carries `"tables": [{"caption", "headers", "rows"}]`, the
+section's tables as the export renders them (a legacy `table` first). A saved
+`tables` list is refused, never trimmed, when it has more than 10 tables, a
+table with more than 12 columns or 100 rows (`400 table_too_large`), no
+columns or rows (`400 table_empty`), an empty column title
+(`400 table_header_required`), a row whose cell count differs from the header
+(`400 invalid_table`), or a caption/title over 200 or a cell over 4,000
+characters (`400 field_too_long`). A row whose cells are all empty is dropped
+by the renderer. `limits` reports these bounds (`max_sections`,
+`max_tables_per_section`, `max_table_columns`, `max_table_rows`,
+`max_table_cell_chars`, `max_heading_chars`, `max_body_chars`).
+
+Editor exports are versioned: each export job stores a new `export_no` (shared
+by its formats, file names end in ` - ویرایش N`) in private storage and never
+replaces an earlier export or the pack's own booklet files (the Library
+download keeps the original booklet). The newest `BOOKLET_EXPORT_KEEP`
+(default 5) exports are kept; older ones are deleted when a new one is stored.
+
+Every editor write (`POST`, `PUT`, `DELETE` above) spends one unit of the
+user's `EDITOR_WRITES_PER_MINUTE` budget (default 120, sliding one-minute
+window shared by the web processes); over budget is answered
+`429 {"error": "rate_limited", "retry_after"}` with a `Retry-After` header in
+seconds. Reads and downloads are not charged.
 
 Question: `{"question_id", "pack_id", "section_id", "position", "qtype",
 "difficulty", "stem", "options", "correct_index", "answer", "explanation",

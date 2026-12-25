@@ -80,6 +80,10 @@ budget.
 `GAMAS_RATE_LIMIT_{CREDENTIAL,OTP,PAYMENT}_PER_MINUTE` (1-1000),
 `GAMAS_TRUSTED_PROXIES`. They are read once per process: restart after changing.
 
+Booklet editor writes have a separate **per-user** budget
+(`EDITOR_WRITES_PER_MINUTE`, default 120, bucket `editor` in the same store),
+answered `429 {"error": "rate_limited", "retry_after"}` with `Retry-After`.
+
 **Limits of this control.** It is per address, so clients behind one NAT share a
 budget, and a client with many addresses (for example an IPv6 /64) gets one per
 address. It covers one host only.
