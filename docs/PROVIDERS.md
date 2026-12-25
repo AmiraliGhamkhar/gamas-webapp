@@ -93,8 +93,15 @@ These priorities apply in the `NOTE_PROVIDERS` policy mode (no
 | Task | Eligible attempt order |
 | --- | --- |
 | Booklet generation, repair, compile; 20-question and difficult quizzes | AvalAI → Gemini → OpenAI-compatible → OpenRouter |
-| Key points, compact notes, smaller quizzes, Office tables/slides/documents | Gemini → AvalAI → OpenAI-compatible → OpenRouter |
+| Key points, compact notes, smaller quizzes, booklet-editor review questions (`QUESTION_GENERATION`), Office tables/slides/documents | Gemini → AvalAI → OpenAI-compatible → OpenRouter |
 | Unspecified/custom task | Configured approved primaries, then OpenRouter |
+
+`QUESTION_GENERATION` also has its own budget: `QUESTION_MAX_OUTPUT_TOKENS`
+(default 8192, per round) caps the requested output, and
+`QUESTION_REQUEST_TIMEOUT_SECONDS` (default 0 = `NOTE_REQUEST_TIMEOUT_SECONDS`)
+is its per-request deadline; a per-provider deadline such as
+`OPENAI_COMPAT_TIMEOUT_SECONDS` still wins on its own route. An explicit
+`LLM_PROVIDER`/`LLM_FALLBACK` order applies to it like every other task.
 
 Task policy takes priority over list ordering and preferences. OpenRouter is
 always a last fallback, never promoted by `prefer_provider` or

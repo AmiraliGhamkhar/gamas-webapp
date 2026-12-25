@@ -6,6 +6,26 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 
 ## Unreleased
 
+- Question generator hardening (booklet editor). `QUESTION_GENERATION` joins
+  the task routing table (Gemini → AvalAI → OpenAI-compatible → OpenRouter in
+  the `NOTE_PROVIDERS` policy; an explicit `LLM_PROVIDER`/`LLM_FALLBACK`
+  applies as for every task) with its own `QUESTION_MAX_OUTPUT_TOKENS`
+  (default 8192) and `QUESTION_REQUEST_TIMEOUT_SECONDS` (default 0 =
+  `NOTE_REQUEST_TIMEOUT_SECONDS`). The grounding shares are configurable:
+  `QUESTION_EVIDENCE_MATCH` (0.85) and `QUESTION_ANSWER_OVERLAP` (0.6), each
+  validated in `(0, 1]` at startup (an out-of-range value refuses startup;
+  never clamped). Options and short answers may now contain technical Latin
+  tokens (`O(n log n)`, `DNA`, `pH 7.4`, `x^2`, numbers, one foreign term)
+  while phrases wholly in another natural language are still rejected for a
+  Persian booklet; evidence/answer matching folds `ي`/`ی`, `ك`/`ک`, ZWNJ,
+  diacritics, tatweel and Persian/Arabic/Latin digits so correct items are no
+  longer rejected on spelling. Each job logs and stores per-reason
+  accepted/rejected counters as `result_reference.quality` (also on a failed
+  `question_quality` job; no schema change), and the editor shows the Persian
+  summary («۸ سؤال پذیرفته شد، ۲ سؤال به دلیل نبود شاهد در متن رد شد»).
+  New offline harness `python -m scripts.eval_question_grounding` replays
+  recorded outputs in `tests/fixtures/question_grounding` for given thresholds
+  (see [Configuration](CONFIGURATION.md#booklet-question-generator)).
 - Purchased credit packs have no time limit: purchased credits never expire
   (owner decision). `pack_1000`/`pack_10000` have `validity_days = NULL`;
   gateway and card-to-card approvals write non-expiring lots (a stale 30-day

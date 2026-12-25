@@ -177,6 +177,46 @@ difficulty by default. Persian and English aliases are normalized; malformed
 question/option data and unrecognized difficulty values are rejected. Legacy
 reader options do not weaken the production generation contract.
 
+## Booklet question generator
+
+The editor's review-question generator (`question_generation` jobs) calls the
+LLM router as task `QUESTION_GENERATION`, with the provider order, fallback and
+budgets described in [Providers](PROVIDERS.md#task-priorities).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `QUESTION_MAX_OUTPUT_TOKENS` | `8192` | Output-token ceiling of one generation round (256–32768). |
+| `QUESTION_REQUEST_TIMEOUT_SECONDS` | `0` | Per-request deadline; `0` uses `NOTE_REQUEST_TIMEOUT_SECONDS`. |
+| `QUESTION_EVIDENCE_MATCH` | `0.85` | Share of the quoted evidence's tokens that must occur in the cited section when the quote is not verbatim. |
+| `QUESTION_ANSWER_OVERLAP` | `0.6` | Share of a short-answer/fill-in answer's tokens that must occur in the cited section. |
+
+The two grounding shares must lie in `(0, 1]` (`0.85`, not `85`); any other
+value is reported by `--check` and refuses web/worker startup instead of being
+clamped. A `QUESTION_MAX_OUTPUT_TOKENS` that cannot be produced within the
+deadline is an advisory. The essay sample answer (0.4) and the correct MCQ
+option (0.5) keep fixed shares.
+
+Grounding compares a folded form of both texts: Arabic/Persian letter variants
+(`ي`/`ی`, `ك`/`ک`, presentation forms), ZWNJ, tatweel, diacritics, bidi marks
+and Persian/Arabic/Latin digits (including `٫`) are normalized, so a correct
+item is not rejected for spelling. Options and short answers may be technical
+Latin tokens (formulas, units, code, numbers, abbreviations such as
+`O(n log n)`, `DNA`, `pH 7.4`, `x^2`) or one foreign term (`Dijkstra`,
+`Bellman-Ford`); a phrase of two or more foreign words with no Persian is
+rejected as `not_persian` when the cited section is Persian.
+
+Tune the shares offline before changing them in production:
+
+```bash
+python -m scripts.eval_question_grounding                      # shipped defaults
+python -m scripts.eval_question_grounding --evidence-match 0.8 --answer-overlap 0.5
+python -m scripts.eval_question_grounding --check --json path/to/fixture.json
+```
+
+The harness replays recorded model outputs (`tests/fixtures/question_grounding`)
+through the real validator and prints accepted/rejected counts per reason; no
+model is called.
+
 ## Durable job queue
 
 The SQLite-backed durable queue (`jobs` table, migration `048_durable_jobs.sql`)

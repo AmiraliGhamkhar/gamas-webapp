@@ -281,13 +281,36 @@ per type and 40 per request; an empty `section_ids` uses every section; the
 selected text may not exceed 48,000 characters (`413 source_too_large`). The
 price is computed on the server: 15 ledger seconds per requested question are
 reserved at admission (`402 insufficient_balance` otherwise) and only accepted
-questions are settled. The worker calls the configured LLM router, validates a
-strict JSON shape (one correct option, unique options, cited section, evidence
-quoted from that section, answer supported by the section, Persian text),
+questions are settled. The worker calls the configured LLM router (task
+`QUESTION_GENERATION`), validates a strict JSON shape (one correct option,
+unique options, cited section, evidence quoted from that section, answer
+supported by the section, Persian text — technical tokens such as
+`O(n log n)`, `DNA`, `pH 7.4` are allowed in options and short answers),
 re-requests missing items at most twice, and stores accepted questions linked
 to their section. A job that yields no valid question fails with
 `question_quality` and its reservation is released. Completed jobs expose
-`result_reference.question_ids`, `requested` and `generated`.
+`result_reference.question_ids`, `requested`, `generated` and `quality`; a
+failed `question_quality` job exposes `result_reference.quality` only (every
+other failed job keeps `result_reference: null`):
+
+```json
+"quality": {
+  "accepted": 8,
+  "rejected": 2,
+  "rejected_by_reason": {"evidence_not_in_source": 2},
+  "invalid_responses": 0,
+  "summary": "۸ سؤال پذیرفته شد، ۲ سؤال به دلیل نبود شاهد در متن رد شد"
+}
+```
+
+`rejected_by_reason` counts model items across all rounds by reason code
+(`evidence_not_in_source`, `answer_not_in_source`, `not_persian`,
+`stem_invalid`, `explanation_invalid`, `duplicate_stem`, `unknown_section`,
+`mcq_*`, `true_false_missing`, `answer_missing`, `blank_missing`,
+`not_object`, `unknown_type`, `unrequested_type`); `invalid_responses` counts
+model responses without a `questions` array. `summary` is a short Persian
+sentence for display. `quality` is absent when a retried job found its
+questions already stored. Counts only — no question text is returned.
 
 Export re-renders the edited booklet through the existing PDF/DOCX pipeline:
 edited sections replace the stored ones and editor questions are appended to
