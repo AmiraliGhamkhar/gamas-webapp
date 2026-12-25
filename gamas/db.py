@@ -98,6 +98,7 @@ from .db_referrals import ReferralsRepository
 from .db_reporting import ReportingRepository
 from .db_rewards import RewardRepository
 from .db_review import ReviewRepository
+from .db_editor import EditorRepository
 from .db_study_packs import StudyPackRepository
 from .db_support import SupportRepository
 from .db_users import UsersRepository
@@ -1334,6 +1335,11 @@ class Database(DatabaseCore):
     def study_packs(self) -> StudyPackRepository:
         """Study Packs, private Study Assets, and Reward Points persistence."""
         return StudyPackRepository(self)
+
+    @property
+    def editor(self) -> EditorRepository:
+        """Editable booklet sections and generated/manual review questions."""
+        return EditorRepository(self)
 
     @property
     def review(self) -> ReviewRepository:

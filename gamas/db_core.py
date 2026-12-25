@@ -103,6 +103,9 @@ APPLICATION_TABLES: frozenset[str] = frozenset(
         "transcription_attempts",
         "audio_assets",
         "asr_provider_health",
+        # Booklet editor and generated/manual review questions (migration 059).
+        "booklet_sections",
+        "booklet_questions",
     }
 )
 

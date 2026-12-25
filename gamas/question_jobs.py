@@ -1,0 +1,249 @@
+"""Durable processors for review-question generation and edited-booklet export.
+
+Both run in the separate job worker, never in a web request:
+
+* ``question_generation`` sends the selected booklet sections to the LLM router
+  (``LLM_PROVIDER`` policy, provider failover in :mod:`gamas.llm`), accepts
+  only items that pass :func:`gamas.question_gen.validate_items`, re-requests
+  missing items a bounded number of times and stores the accepted ones in one
+  transaction. The server tariff is reserved at admission and only accepted
+  questions are settled; a job that yields nothing fails and is released.
+* ``booklet_export`` re-renders the edited booklet (sections and questions)
+  through the existing PDF/DOCX pipeline into the pack's downloads.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+import logging
+from typing import TYPE_CHECKING, Any
+
+from .db_editor import QuestionLimitError
+from .job_worker import JobContext, PermanentJobError
+from .question_gen import (
+    MAX_GENERATION_ROUNDS,
+    GeneratedQuestion,
+    GenerationRequest,
+    QuestionInputError,
+    SourceSection,
+    build_prompt,
+    check_source_size,
+    price_seconds,
+    response_schema,
+    stem_key,
+    validate_items,
+)
+
+if TYPE_CHECKING:
+    from aiohttp import ClientSession
+
+    from .config import Settings
+
+logger = logging.getLogger("gamas.question_jobs")
+
+#: Output-token budget for one generation round.
+QUESTION_MAX_OUTPUT_TOKENS = 8_192
+
+CompleteJson = Callable[..., Awaitable[dict[str, Any]]]
+
+
+def _request_from_payload(payload: dict[str, Any]) -> GenerationRequest:
+    replace_id = payload.get("replace_question_id")
+    return GenerationRequest(
+        pack_id=int(payload["pack_id"]),
+        section_ids=tuple(int(item) for item in payload.get("section_ids") or ()),
+        counts={str(k): int(v) for k, v in dict(payload["counts"]).items()},
+        difficulty=str(payload["difficulty"]),
+        explanations=bool(payload["explanations"]),
+        replace_question_id=int(replace_id) if replace_id is not None else None,
+    )
+
+
+def select_sources(rows: list[dict[str, Any]], section_ids: tuple[int, ...]) -> list[SourceSection]:
+    """Source sections for a request; an unknown selected id is refused."""
+    from .booklet_editor import source_section
+
+    by_id = {int(row["section_id"]): row for row in rows}
+    if section_ids and any(item not in by_id for item in section_ids):
+        raise QuestionInputError("unknown_section")
+    chosen = [by_id[item] for item in section_ids] if section_ids else rows
+    return [source_section(row) for row in chosen]
+
+
+def _permanent(code: str, message: str) -> PermanentJobError:
+    return PermanentJobError(code, error_code=code, safe_message=message)
+
+
+class QuestionGenerationProcessor:
+    """Handler for ``question_generation`` jobs."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        http_session: ClientSession,
+        *,
+        complete_json_fn: CompleteJson | None = None,
+    ) -> None:
+        self._settings = settings
+        self._http_session = http_session
+        self._complete_json = complete_json_fn
+
+    async def _call_model(self, system: str, user: str) -> dict[str, Any]:
+        if self._complete_json is not None:
+            return await self._complete_json(system=system, user=user, schema=response_schema())
+        from .llm import complete_json
+
+        return await complete_json(
+            self._http_session, self._settings, system=system, user=user,
+            schema=response_schema(), max_output_tokens=QUESTION_MAX_OUTPUT_TOKENS,
+            task="QUESTION_GENERATION",
+        )
+
+    async def _load_sources(
+        self, ctx: JobContext, request: GenerationRequest
+    ) -> tuple[list[SourceSection], set[str]]:
+        editor = ctx.db.editor
+        rows = await editor.list_sections(ctx.user_id, request.pack_id)
+        if not rows:
+            raise _permanent("booklet_not_found", "جزوه یافت نشد یا قابل ویرایش نیست.")
+        try:
+            sources = select_sources(rows, request.section_ids)
+            check_source_size(sources)
+        except QuestionInputError as exc:
+            raise _permanent(exc.code, "بخش‌های انتخاب‌شده برای تولید سؤال معتبر نیستند.") from exc
+        existing = await editor.list_questions(ctx.user_id, request.pack_id)
+        replaced = request.replace_question_id
+        if replaced is not None and not any(q["question_id"] == replaced for q in existing):
+            raise _permanent("question_not_found", "سؤال موردنظر یافت نشد.")
+        stems = {stem_key(q["stem"]) for q in existing}
+        return sources, stems
+
+    async def _generate(
+        self, ctx: JobContext, request: GenerationRequest,
+        sources: list[SourceSection], stems: set[str],
+    ) -> list[GeneratedQuestion]:
+        by_id = {item.section_id: item for item in sources}
+        remaining = dict(request.counts)
+        accepted: list[GeneratedQuestion] = []
+        for round_index in range(MAX_GENERATION_ROUNDS):
+            ctx.ensure_active()
+            wanted = {key: value for key, value in remaining.items() if value > 0}
+            if not wanted:
+                break
+            system, user = build_prompt(
+                sources, wanted, difficulty=request.difficulty,
+                explanations=request.explanations,
+                avoid_stems=[q.stem for q in accepted],
+            )
+            payload = await self._call_model(system, user)
+            outcome = validate_items(
+                payload, sections=by_id, wanted=wanted, difficulty=request.difficulty,
+                explanations=request.explanations, existing_stems=stems,
+            )
+            for item in outcome.accepted:
+                remaining[item.qtype] -= 1
+            accepted.extend(outcome.accepted)
+            logger.info(
+                "question round job_id=%s round=%d accepted=%d rejected=%d reasons=%s",
+                ctx.job_id, round_index + 1, len(outcome.accepted), outcome.rejected,
+                ",".join(sorted(outcome.reasons)),
+            )
+            await ctx.report_progress(30 + 20 * (round_index + 1), stage="generating_questions")
+        return accepted
+
+    async def _store(
+        self, ctx: JobContext, request: GenerationRequest, accepted: list[GeneratedQuestion]
+    ) -> list[int]:
+        editor = ctx.db.editor
+        await ctx.db.jobs.assert_lease_active(
+            ctx.job.job_id, worker_id=ctx.worker_id, lease_token=ctx.lease_token
+        )
+        if request.replace_question_id is not None:
+            ok = await editor.replace_generated(
+                ctx.user_id, request.pack_id, request.replace_question_id, accepted[0], job_id=ctx.job_id
+            )
+            if not ok:
+                raise _permanent("question_not_found", "سؤال موردنظر یافت نشد.")
+            return [request.replace_question_id]
+        try:
+            return await editor.insert_generated(ctx.user_id, request.pack_id, accepted, job_id=ctx.job_id)
+        except QuestionLimitError as exc:
+            raise _permanent("question_limit", "تعداد سؤال‌های این جزوه به سقف مجاز رسیده است.") from exc
+        except LookupError as exc:
+            raise _permanent("booklet_not_found", "جزوه یافت نشد.") from exc
+
+    async def __call__(self, ctx: JobContext) -> dict[str, Any]:
+        request = _request_from_payload(ctx.payload)
+        submission_id = ctx.submission_id
+        if submission_id is None:
+            raise _permanent("missing_submission", "درخواست تولید سؤال معتبر نیست.")
+        owner = await ctx.db.submission(submission_id)
+        if owner is None or owner.user_id != ctx.user_id:
+            raise _permanent("ownership_mismatch", "درخواست تولید سؤال معتبر نیست.")
+        reserved = price_seconds(request.total)
+        hold_state = await ctx.db.ensure_reservation(ctx.user_id, submission_id, reserved)
+        await ctx.db.set_submission_status(submission_id, "processing")
+        await ctx.report_progress(10, stage="loading_booklet")
+
+        stored = await ctx.db.editor.question_ids_for_job(ctx.user_id, request.pack_id, ctx.job_id)
+        if not stored:
+            sources, stems = await self._load_sources(ctx, request)
+            accepted = await self._generate(ctx, request, sources, stems)
+            if not accepted:
+                raise _permanent(
+                    "question_quality",
+                    "هیچ سؤال معتبری از متن جزوه ساخته نشد؛ هزینه‌ای کسر نشد.",
+                )
+            stored = await self._store(ctx, request, accepted)
+        billed = min(reserved, price_seconds(len(stored)))
+        if hold_state in {"reserved", "held"}:
+            await ctx.db.settle_hold_for_job(
+                submission_id, billed, job_id=ctx.job.job_id,
+                worker_id=ctx.worker_id, lease_token=ctx.lease_token,
+            )
+        await ctx.db.set_submission_status(submission_id, "done")
+        return {
+            "pack_id": request.pack_id,
+            "question_ids": stored,
+            "requested": request.total,
+            "generated": len(stored),
+            "billed_seconds": billed,
+        }
+
+
+class BookletExportProcessor:
+    """Handler for ``booklet_export`` jobs (no charge)."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    async def __call__(self, ctx: JobContext) -> dict[str, Any]:
+        from .booklet_editor import export_notes
+        from .booklet_output import persist_booklet_outputs
+
+        pack_id = int(ctx.payload["pack_id"])
+        formats = tuple(str(item) for item in ctx.payload["output_formats"])
+        editor = ctx.db.editor
+        pack = await editor.owned_pack(ctx.user_id, pack_id)
+        notes_json = await editor.booklet_notes_json(ctx.user_id, pack_id) if pack else None
+        if pack is None or notes_json is None or pack["submission_id"] is None:
+            raise _permanent("booklet_not_found", "جزوه یافت نشد یا قابل خروجی‌گرفتن نیست.")
+        await ctx.report_progress(20, stage="assembling")
+        sections = await editor.list_sections(ctx.user_id, pack_id)
+        questions = await editor.list_questions(ctx.user_id, pack_id)
+        try:
+            notes = export_notes(notes_json, sections, questions)
+        except ValueError as exc:
+            raise _permanent("note_structure", "ساختار جزوهٔ ویرایش‌شده معتبر نیست.") from exc
+        await ctx.report_progress(50, stage="rendering")
+        try:
+            outputs = await persist_booklet_outputs(
+                ctx, notes, submission_id=int(pack["submission_id"]), title=str(pack["title"]),
+                file_name=str(pack["title"]), output_formats=formats,
+                pdf_engine=getattr(self._settings, "note_pdf_engine", "typst"),
+            )
+        finally:
+            # A failed re-export must never hide the booklet the user already
+            # had: the pack keeps its previously rendered downloads.
+            await ctx.db.study_packs.study_pack_finalize(ctx.user_id, pack_id, status="ready")
+        return {**outputs, "title": str(pack["title"])}

@@ -33,6 +33,7 @@ from .routes import (
     auth,
     blog,
     callback,
+    editor,
     explore,
     health,
     jobs,
@@ -75,6 +76,8 @@ def build_app(deps: AppDependencies) -> Callable[[dict[str, Any], Callable], lis
     rewards.register(private_router, deps)
     # Server-side media transcription: resumable upload + job admission.
     media.register(private_router, deps)
+    # Booklet editor, question generation and edited-booklet export (059).
+    editor.register(private_router, deps)
 
     def app(environ: dict[str, Any], start_response: Callable) -> Any:
         ctx = RequestContext.from_environ(environ)
