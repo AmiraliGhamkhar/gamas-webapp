@@ -143,9 +143,9 @@ tests pin them.
 | `InsufficientBalanceError` | `db_core.py` | `db_billing.py` charge paths | `routes/jobs.py:128,192`, `job_service.py:870` | 402 `{"error":"insufficient_balance"}` |
 | `UserBannedError` | `db_core.py` | billing/job admission, route re-checks | `routes/jobs.py`, `library.py:160`, `payments.py:101`, `rewards.py:68` | 403 `{"error":"user_banned"}` |
 | `OpenPaymentError` | `db_core.py` | `db_payments.py` | `routes/payments.py:103` | 409 `{"error":"open_payment_exists"}` |
-| `QueueCapacityError` / `UserJobLimitError` | `db_jobs.py` | `db_jobs.py` admission | `routes/jobs.py:146,198`, `job_service.py:864-867` | 429 `queue_full` / 409 `user_job_limit` (jobs create), 429/409 on retry |
+| `QueueCapacityError` / `UserJobLimitError` | `db_jobs.py` | `db_jobs_admission.py` admission | `routes/jobs.py:146,198`, `job_service.py:864-867` | 429 `queue_full` / 409 `user_job_limit` (jobs create), 429/409 on retry |
 | `JobNotFoundError` | `db_jobs.py` | `db_jobs.py`, `job_service.py:1108` | `routes/jobs.py:190,234` | 404 `{"error":"job_not_found"}` |
-| `InvalidJobTransitionError` | `db_jobs.py` | `db_jobs.py` transitions | (worker treats as terminal via `JobQueueError` catch) | retry/cancel: 409 |
+| `InvalidJobTransitionError` | `db_jobs.py` | `db_jobs_leases.py` / `db_jobs_recovery.py` transitions | (worker treats as terminal via `JobQueueError` catch) | retry/cancel: 409 |
 | `PaymentGatewayError` (`code`, `transient`) | `payment_gateway.py` | adapters (zarinpal/zibal/sandbox) | `routes/payments.py:139,264`, `routes/callback.py:63` | 502/503 `gateway_*`; transient → 503 |
 | `PaymentGatewayConfigError` | `payment_gateway.py` | env parsing at startup | — (fails `make_wsgi_app`) | startup failure, not HTTP |
 | `OtpConfigError` | `otp_delivery.py` | env parsing at startup | — | startup failure |
@@ -204,7 +204,7 @@ the lock).
 | `MediaToolError`, `WorkerError`, `OfficeError`, `PresentationError` | `media.py`, `media_worker.py`, `office.py`, `presentations.py` | `media.py` internal retries; `pdf_export.py:457` logs; worker classifies `media_input` |
 | `TicketStateError`, `TicketLimitError`, `TooManyActiveJobsError` | `db_support.py`, `db_library.py` | surface as `ValueError`-style 400/409 in support/admin routes via generic handlers |
 | `JobNotFoundError`, `LeaseLostError`, `DuplicateJobError` | `db_jobs.py`, `db_billing.py` | worker drops/keeps lease semantics; routes → 404/409 |
-| `InvalidJobPayloadError` | 63 sites in `db_jobs.py` payload validation | worker → terminal `invalid_payload`; routes → 400 |
+| `InvalidJobPayloadError` | 63 sites in `db_jobs_*.py` payload validation | worker → terminal `invalid_payload`; routes → 400 |
 | `PaymentSnapshotError` | `db_payments.py:903` | `web_admin.py:371` → admin 409/400 via `_RouteError` translation |
 | `AlreadyRunningError` | `instance_lock.py:63` | `job_worker.py:1240` exits; `instance_lock.py:102` reports |
 | `GenerationShortfallError` | `learning.py` (B4 minimums) | billing refunds once; no HTTP of its own |
