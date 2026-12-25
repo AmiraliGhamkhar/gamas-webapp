@@ -8,7 +8,12 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from gamas.billing import plan_row_seconds
-from gamas.credits import seconds_to_credits
+from gamas.credits import (
+    BOOKLET_GENERATION_CREDITS,
+    EXPORT_CREDITS,
+    QUESTION_GENERATION_CREDITS,
+    seconds_to_credits,
+)
 from gamas.http.wsgi import json_response
 
 from ..deps import AppDependencies
@@ -36,7 +41,13 @@ async def _plans(db: Any) -> dict[str, Any]:
             }
             for row in rows
             if int(row["price"]) > 0
-        ]
+        ],
+        # What operations cost, in credits (server tariffs; never client-set).
+        "tariffs": {
+            "booklet_credits": BOOKLET_GENERATION_CREDITS,
+            "question_credits": QUESTION_GENERATION_CREDITS,
+            "export_credits": EXPORT_CREDITS,
+        },
     }
 
 

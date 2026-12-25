@@ -9,7 +9,7 @@ import { ApiError } from "../services/apiClient";
  * Reward redemption must be retry-safe: one in-flight request at a time, and a
  * retried attempt re-sends the same idempotency key so the server can replay
  * instead of spending twice. Errors the user reads are Persian, never a raw
- * browser string like "Failed to fetch". The balance and the credited seconds
+ * browser string like "Failed to fetch". The balance and the credited credits
  * are always the server's committed values, never a client calculation.
  */
 
@@ -24,7 +24,7 @@ const USER = {
 const ROUTES: Record<string, unknown> = {
   "/api/v1/me": {
     user_id: -3,
-    credit_seconds: 5400,
+    credits: 900,
     reward_points: 120,
     free_uses: { quiz: false },
     banned: false,
@@ -32,7 +32,7 @@ const ROUTES: Record<string, unknown> = {
   "/api/v1/rewards/balance": { balance: 120, history: [] },
   "/api/v1/rewards/catalog": {
     catalog: [
-      { code: "credit_30", title: "۳۰ دقیقه اعتبار", cost_points: 100, credit_seconds: 1800 },
+      { code: "credit_300", title: "۳۰۰ اعتبار گاماس", cost_points: 100, credits: 300 },
     ],
   },
 };
@@ -75,19 +75,19 @@ describe("reward redemption", () => {
     installFetch(() =>
       Response.json({
         balance: 20,
-        credit_seconds_granted: 1800,
+        credits_granted: 300,
         credited: true,
-        reward_code: "credit_30",
+        reward_code: "credit_300",
         redemption_id: 12,
         ledger_id: 99,
-        available_seconds: 7200,
+        available_credits: 1200,
         idempotent: false,
       }),
     );
     const user = userEvent.setup();
     visit("/app/rewards");
     await user.click(await screen.findByRole("button", { name: "تبدیل" }));
-    expect(await screen.findByText(/۳۰ دقیقه اعتبار به حساب شما اضافه شد/)).toBeTruthy();
+    expect(await screen.findByText(/۳۰۰ اعتبار به حساب شما اضافه شد/)).toBeTruthy();
   });
 
   it("re-sends the same idempotency key when a retry follows a failure", async () => {
@@ -96,12 +96,12 @@ describe("reward redemption", () => {
         ? Response.json({ error: "redemption_failed" }, { status: 500 })
         : Response.json({
             balance: 20,
-            credit_seconds_granted: 1800,
+            credits_granted: 300,
             credited: true,
-            reward_code: "credit_30",
+            reward_code: "credit_300",
             redemption_id: 13,
             ledger_id: 100,
-            available_seconds: 7200,
+            available_credits: 1200,
             idempotent: true,
           }),
     );
@@ -112,7 +112,7 @@ describe("reward redemption", () => {
     expect(await screen.findByText(/تبدیل امتیاز انجام نشد/)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "تبدیل" }));
-    expect(await screen.findByText(/۳۰ دقیقه اعتبار به حساب شما اضافه شد/)).toBeTruthy();
+    expect(await screen.findByText(/۳۰۰ اعتبار به حساب شما اضافه شد/)).toBeTruthy();
     expect(bodies).toHaveLength(2);
     expect(bodies[0].idempotency_key).toBeTruthy();
     expect(bodies[1].idempotency_key).toBe(bodies[0].idempotency_key);
@@ -137,12 +137,12 @@ describe("reward redemption", () => {
     resolveRedeem(
       Response.json({
         balance: 20,
-        credit_seconds_granted: 0,
+        credits_granted: 0,
         credited: false,
-        reward_code: "credit_30",
+        reward_code: "credit_300",
         redemption_id: 14,
         ledger_id: null,
-        available_seconds: 5400,
+        available_credits: 900,
         idempotent: false,
       }),
     );

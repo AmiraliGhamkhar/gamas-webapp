@@ -10,16 +10,16 @@ const job: BookletJob = {
   progress: 0, progress_message: "در صف", attempts: 0, max_attempts: 3,
   created_at: "2026-12-06T10:00:00Z", updated_at: "2026-12-06T10:00:00Z",
   started_at: null, finished_at: null, error_code: null, safe_error_message: null,
-  submission_id: 7, reserved_seconds: 600, billing_status: "reserved", can_retry: false, result_reference: null,
+  submission_id: 7, reserved_seconds: 600, reserved_credits: 100, billing_status: "reserved", can_retry: false, result_reference: null,
 };
-const admission = { job, deduplicated: false, price_seconds: 600 };
+const admission = { job, deduplicated: false, price_credits: 100 };
 function panel(text = "تعریف علمی الگوریتم") {
   return render(<MemoryRouter><BookletPanel transcript={text} title="درس" wordCount={3} disabled={!text} /></MemoryRouter>);
 }
 beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal("crypto", webcrypto);
-  vi.spyOn(api, "getMe").mockResolvedValue({ user_id: -1, credit_seconds: 1800, reward_points: 0, free_uses: {}, banned: false });
+  vi.spyOn(api, "getMe").mockResolvedValue({ user_id: -1, credits: 300, reward_points: 0, free_uses: {}, banned: false });
   vi.spyOn(api, "listJobs").mockResolvedValue({ jobs: [], limit: 25, offset: 0 });
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });

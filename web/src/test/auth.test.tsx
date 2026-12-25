@@ -33,12 +33,12 @@ function sessionFor(user: typeof USER | null) {
 const ACCOUNT_ROUTES: Record<string, unknown> = {
   "/api/v1/me": {
     user_id: -1,
-    credit_seconds: 5400,
+    credits: 900,
     reward_points: 120,
     free_uses: { quiz: false },
     banned: false,
   },
-  "/api/v1/me/plan": { unlimited: false, credit_seconds: 5400, expires_at: null, plan: null },
+  "/api/v1/me/plan": { unlimited: false, credits: 900, expires_at: null, plan: null },
   "/api/v1/me/referrals": { invited_count: 0, referral_code: "ABCD2345" },
   "/api/v1/jobs": { jobs: [], limit: 25, offset: 0 },
 };

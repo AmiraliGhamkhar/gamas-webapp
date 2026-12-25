@@ -26,29 +26,23 @@ export function formatMoney(toman: number): string {
   return `${formatNumber(toman)} تومان`;
 }
 
-/** One credit figure, spoken the way a student would: hours, then minutes. */
-export function formatCredit(seconds: number): string {
-  const totalMinutes = Math.max(0, Math.floor((seconds || 0) / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours > 0 && minutes > 0) return `${toFa(hours)} ساعت و ${toFa(minutes)} دقیقه`;
-  if (hours > 0) return `${toFa(hours)} ساعت`;
-  return `${toFa(minutes)} دقیقه`;
+/**
+ * A credit («اعتبار») amount: «۱٬۰۰۰ اعتبار». Credits always arrive from the
+ * API already converted (the server owns the unit); no time unit or Toman is
+ * ever shown for a balance or an operation cost.
+ */
+export function formatCredits(credits: number | null | undefined): string {
+  return `${formatNumber(Math.max(0, Math.floor(credits ?? 0)))} اعتبار`;
 }
 
-/** Split form for the balance card: a big unit and its remainder. */
-export function splitCredit(seconds: number): { value: string; unit: string; rest: string } {
-  const totalMinutes = Math.max(0, Math.floor((seconds || 0) / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours > 0) {
-    return {
-      value: toFa(hours),
-      unit: "ساعت",
-      rest: minutes > 0 ? `${toFa(minutes)} دقیقه` : "",
-    };
-  }
-  return { value: toFa(minutes), unit: "دقیقه", rest: "" };
+/** Split form for the balance card: the grouped number and its unit word. */
+export function splitCredits(credits: number | null | undefined): { value: string; unit: string } {
+  return { value: formatNumber(Math.max(0, Math.floor(credits ?? 0))), unit: "اعتبار" };
+}
+
+/** «بستهٔ ۱٬۰۰۰ اعتباری»: a credit pack's name. */
+export function packLabel(credits: number): string {
+  return `بستهٔ ${formatNumber(credits)} اعتباری`;
 }
 
 export function formatSize(bytes: number): string {

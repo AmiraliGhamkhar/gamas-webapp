@@ -4,8 +4,8 @@ import bookletWebp from "../assets/marketing/booklet-photo.webp";
 import micWebp from "../assets/marketing/mic-3d.webp";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { formatMoney, toFa } from "../lib/format";
-import { api, type PlanOption } from "../services/api";
+import { formatCredits, formatMoney, packLabel, toFa } from "../lib/format";
+import { api, type CreditTariffs, type PlanOption } from "../services/api";
 
 export function FeaturesPage() {
   return (
@@ -65,6 +65,7 @@ export function FeaturesPage() {
 
 export function PricingPage() {
   const [plans, setPlans] = useState<PlanOption[] | null>(null);
+  const [tariffs, setTariffs] = useState<CreditTariffs | null>(null);
   const [error, setError] = useState(false);
   const [version, setVersion] = useState(0);
   useEffect(() => {
@@ -73,7 +74,10 @@ export function PricingPage() {
     setError(false);
     api
       .getPlans(controller.signal)
-      .then((result) => setPlans(result.plans))
+      .then((result) => {
+        setPlans(result.plans);
+        setTariffs(result.tariffs ?? null);
+      })
       .catch(() => {
         if (!controller.signal.aborted) setError(true);
       });
@@ -84,9 +88,19 @@ export function PricingPage() {
     <div className="site-container page-section">
       <h1 className="page-heading">تعرفه‌ها و اعتبار</h1>
       <p className="page-intro">
-        بسته‌های اعتبار گاماس با قیمت‌های اعلام‌شده از سرور. برای خرید آنلاین و شارژ
+        همهٔ کارها در گاماس با «اعتبار» سنجیده می‌شوند. برای خرید آنلاین و شارژ
         فوری، وارد حساب خود شوید و به کیف پول بروید.
       </p>
+      {tariffs && (
+        <ul className="page-intro">
+          <li>ساخت هر کتابچه: {formatCredits(tariffs.booklet_credits)}</li>
+          <li>هر سؤال تولیدشده: {formatCredits(tariffs.question_credits)}</li>
+          <li>
+            خروجی گرفتن:{" "}
+            {tariffs.export_credits > 0 ? formatCredits(tariffs.export_credits) : "رایگان"}
+          </li>
+        </ul>
+      )}
       <div className="section-rule" />
       {!plans && !error && <p role="status">در حال دریافت تعرفه‌ها…</p>}
       {error && (
@@ -103,14 +117,17 @@ export function PricingPage() {
           {plans.map((plan) => (
             <article className="pricing-card" key={plan.code}>
               <span className="article-category" dir="ltr">{plan.code}</span>
-              <h2>بستهٔ {toFa(plan.hours)} ساعته</h2>
+              <h2>{packLabel(plan.credits)}</h2>
+              <div className="price-value nums">{formatCredits(plan.credits)}</div>
               <p>{plan.validity_days ? `اعتبار ${toFa(plan.validity_days)} روزه` : "بدون انقضا"}</p>
-              <div className="price-value nums">{formatMoney(plan.price)}</div>
-              {plan.original_price && plan.original_price > plan.price && (
-                <div className="article-meta">
-                  <span><s>{formatMoney(plan.original_price)}</s> قیمت پیش از تخفیف</span>
-                </div>
-              )}
+              <div className="article-meta">
+                <span className="nums">
+                  مبلغ خرید: {formatMoney(plan.price)}
+                  {plan.original_price && plan.original_price > plan.price && (
+                    <> (<s>{formatMoney(plan.original_price)}</s>)</>
+                  )}
+                </span>
+              </div>
               <Link className="site-button secondary" to="/login">رفتن به کیف پول</Link>
             </article>
           ))}

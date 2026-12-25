@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { formatCredit } from "../lib/format";
+import { formatNumber } from "../lib/format";
 import { api } from "../services/api";
 import type { StudyPack } from "../services/contracts";
 import { Icon, type IconName } from "./Icon";
@@ -67,7 +67,7 @@ export function CommandPalette({
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [creditSeconds, setCreditSeconds] = useState<number | null>(null);
+  const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [recentPacks, setRecentPacks] = useState<StudyPack[]>([]);
   const [recentLoaded, setRecentLoaded] = useState(false);
 
@@ -142,12 +142,12 @@ export function CommandPalette({
   useEffect(() => {
     if (!open || !user) return;
     const controller = new AbortController();
-    setCreditSeconds(null);
+    setCreditBalance(null);
     setRecentPacks([]);
     setRecentLoaded(false);
     void api
       .getMe(controller.signal)
-      .then((result) => setCreditSeconds(result.credit_seconds))
+      .then((result) => setCreditBalance(result.credits))
       .catch(() => undefined);
     void api
       .listPacks(4, 0, controller.signal)
@@ -286,7 +286,7 @@ export function CommandPalette({
           <span className="command-balance">
             <Icon name="wallet" size={15} />
             <span>اعتبار</span>
-            <strong className="font-display nums">{creditSeconds === null ? "—" : formatCredit(creditSeconds)}</strong>
+            <strong className="font-display nums">{creditBalance === null ? "—" : formatNumber(creditBalance)}</strong>
           </span>
           <span className="command-hints">
             <span dir="ltr"><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></span>

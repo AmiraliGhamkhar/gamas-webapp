@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, saveBlob, type BookletJob, type StudyAsset } from "../../services/api";
 import { useAsync } from "../../lib/useAsync";
-import { toFa, formatCredit } from "../../lib/format";
+import { toFa, formatCredits } from "../../lib/format";
 import { sha256Hex } from "../../tinyasr/integrity";
 import { Button, Card, SectionTitle, Segmented } from "../../ui/primitives";
 
@@ -128,7 +128,7 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
     <SectionTitle title="تولید کتابچه از رونوشت" hint="فقط متن ارسال می‌شود؛ صوت و ویدیو در مرورگر می‌مانند." />
     <Segmented<"pdf" | "docx"> ariaLabel="قالب کتابچه" value={format} onChange={setFormat}
       options={[{ value: "pdf", label: "PDF" }, { value: "docx", label: "DOCX" }]} />
-    <p>واژه‌ها: {toFa(wordCount)} · اعتبار: {credits.data ? formatCredit(credits.data.credit_seconds) : "—"}</p>
+    <p>واژه‌ها: {toFa(wordCount)} · اعتبار: {credits.data ? formatCredits(credits.data.credits) : "—"}</p>
     <p className="text-sm">هزینه در سرور تعیین و هنگام ثبت رزرو می‌شود. آزمون جداگانه است.</p>
     {!online && <p role="status">شما آفلاین هستید؛ رونوشت محلی حفظ شده است. برای ساخت کتابچه به اینترنت نیاز است و هیچ محتوایی خودکار ارسال نمی‌شود.</p>}
     <Button variant="primary" disabled={!online || disabled || busy || !key || (!!job && !terminal(job))} onClick={() => void act("create")}>
@@ -140,7 +140,7 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
       <p>{labels[job.status]} · <span dir="ltr">{job.job_id}</span>{!terminal(job) && typeof job.progress === "number" ? ` · ${toFa(Math.max(0, Math.min(100, Math.round(job.progress))))}٪` : ""}</p>
       {job.progress_message && <p>{job.progress_message}</p>}
       <p dir="ltr">{job.stage}</p>
-      {job.reserved_seconds > 0 && <p>اعتبار رزروشده: {formatCredit(job.reserved_seconds)}</p>}
+      {(job.reserved_credits ?? 0) > 0 && <p>اعتبار رزروشده: {formatCredits(job.reserved_credits)}</p>}
       {job.safe_error_message && <p>{job.safe_error_message}</p>}
       {job.error_code && <p dir="ltr">{job.error_code}</p>}
       {["queued", "retry_wait"].includes(job.status) && <Button disabled={busy} onClick={() => void act("cancel")}>لغو کار</Button>}

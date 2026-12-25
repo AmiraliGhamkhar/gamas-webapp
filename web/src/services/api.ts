@@ -399,7 +399,7 @@ export const api = {
         }`,
         { signal },
       ),
-    grantCredit: (input: { user_id: number; seconds: number; note: string; validity_days?: number }) =>
+    grantCredit: (input: { user_id: number; credits: number; note: string; validity_days?: number }) =>
       apiClient.json<AdminGrantCreditResponse>("/api/v1/admin/credits/grant", {
         method: "POST",
         body: input,

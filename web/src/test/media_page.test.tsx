@@ -7,16 +7,16 @@ import { MediaPage } from "../features/media/MediaPage";
 const info: MediaInfo = {
   available: true, local_available: true, external_available: true,
   max_file_size_bytes: 100, max_duration_seconds: 7200, local_max_duration_seconds: 1800,
-  extensions: [".mp3", ".wav"], price_seconds: 600,
+  extensions: [".mp3", ".wav"], price_credits: 100,
 };
 const job: BookletJob = {
   job_id: "job-media", job_type: "media_transcription", status: "queued", stage: "queued",
   progress: 0, progress_message: "", attempts: 0, max_attempts: 3,
   created_at: "2026-12-22T10:00:00Z", updated_at: "2026-12-22T10:00:00Z",
   started_at: null, finished_at: null, error_code: null, safe_error_message: null,
-  submission_id: 7, reserved_seconds: 600, billing_status: "reserved", can_retry: false, result_reference: null,
+  submission_id: 7, reserved_seconds: 600, reserved_credits: 100, billing_status: "reserved", can_retry: false, result_reference: null,
 };
-const me = { user_id: 1, credit_seconds: 1800, reward_points: 0, free_uses: {}, banned: false };
+const me = { user_id: 1, credits: 300, reward_points: 0, free_uses: {}, banned: false };
 const START = "بارگذاری و ساخت جزوه";
 
 function page(path = "/app/media") {
@@ -79,7 +79,7 @@ it("requires consent when only an external service is available and never names 
 });
 
 it("blocks a user without enough credit", async () => {
-  vi.mocked(api.getMe).mockResolvedValue({ ...me, credit_seconds: 10 });
+  vi.mocked(api.getMe).mockResolvedValue({ ...me, credits: 1 });
   page();
   await choose();
   await screen.findByText(/اعتبار کافی نیست/);
@@ -142,7 +142,7 @@ it("shows the transcript and downloads for a completed job", async () => {
 it("offers retry only when the server allows it and shows the safe message", async () => {
   vi.mocked(api.getJob).mockResolvedValue({ job: { ...job, status: "failed", can_retry: true, error_code: "timeout", safe_error_message: "زمان پردازش تمام شد" } });
   vi.spyOn(api.media, "transcript").mockRejectedValue(new ApiError("not_found", 404));
-  const retry = vi.spyOn(api, "retryJob").mockResolvedValue({ job, deduplicated: false, price_seconds: 600 });
+  const retry = vi.spyOn(api, "retryJob").mockResolvedValue({ job, deduplicated: false, price_credits: 100 });
   page("/app/media?job=job-media");
   await screen.findByText("زمان پردازش تمام شد");
   expect(screen.queryByText("timeout")).toBeNull();
