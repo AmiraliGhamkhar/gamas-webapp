@@ -1,43 +1,77 @@
 # Billing and payments
 
-Credit («اعتبار») is the user-facing unit. The ledger itself stores **integer
-seconds** and is append-only: never edit history to repair a balance, use the
-audited operations instead.
+Credit («اعتبار») is the only unit users see for balances and the cost of
+operations. The ledger itself still stores **integer seconds** and is
+append-only: never edit history to repair a balance, use the audited
+operations instead. Toman appears only as the payment amount of a pack at
+checkout in the wallet (and in payment records); the public pricing page
+lists packs in credits only.
 
-## The unit and standard catalog
+## The unit and the tariffs
 
-**100 000 credits = 3 hours = 10 800 seconds.** This is only the usage-unit
-conversion; it does not define plan prices. `seconds_to_credits()` rounds up,
-`credits_to_seconds()` rounds down, so a shown balance is never overstated. The
-arithmetic uses exact fractions — no float crosses a billing boundary.
+`gamas/credits.py` is the single source of truth:
 
-| Plan code | Duration | Credit | Original/list price | Final/sale price |
-| --- | ---: | ---: | ---: | ---: |
-| `free_1h` | 1 h | 33 334 (grant) | — | 0 |
-| `paid_3h_30d` | 3 h | 100 000 | 160 000 | 79 000 |
-| `paid_6h_30d` | 6 h | 200 000 | 200 000 | 99 000 |
-| `paid_10h_30d` | 10 h | 333 334 | 220 000 | 109 000 |
-| `paid_20h_30d` | 20 h | 666 667 | 360 000 | 179 000 |
-| `paid_26h_30d` | 26 h | 866 667 | 460 000 | 229 000 |
-| `paid_30h_30d` | 30 h | 1 000 000 | 600 000 | 299 000 |
+* **1 credit = 6 ledger seconds** (`SECONDS_PER_CREDIT`). No table or column
+  was renamed and no balance was rewritten: existing balances convert at this
+  fixed rate (1 hour = 600 credits).
+* `seconds_to_credits()` rounds **down** — used for balances and grants, so a
+  shown balance is never overstated. A legacy remainder under 6 seconds stays
+  in the ledger and still counts toward affordability; it is just not shown.
+* `seconds_to_credits_ceil()` rounds **up** — used for prices and "required"
+  amounts, so a cost is never understated. Every tariff is a whole number of
+  credits, so both directions agree on all current prices.
+* Ledger movements (`amount_credits`) floor additions and ceil deductions.
 
-The wallet rounds plan and balance summaries down to one significant digit for
-display; the exact integer plan credits and balance are available through its
-exact-credit details button. Rounding never changes the ledger or purchased
-seconds. Stored list prices are struck through only when above the sale price.
+| Operation | Cost | Ledger reservation |
+| --- | ---: | ---: |
+| Booklet generation (any input: audio/video, documents, text, decks) | 100 credits | 600 s |
+| Each generated question (reserved per requested, settled per accepted) | 5 credits | 30 s |
+| Export / re-export of an edited booklet (PDF/DOCX) | free | — |
+| Browser-local recognition (TinyASR) | free | — |
 
-All six paid plans have 30-day validity. Original/list and final/sale prices
-are explicit per plan; they are not derived from hours or the credit conversion.
-The wallet shows both prices, and new payment snapshots and charges use only the
-final/sale price. The 50-hour tier is intentionally not configured or sold
-until both of its prices are supplied.
+The question tariff was 15 s (2.5 credits); the owner rounded it to 5 credits.
+The booklet tariff is unchanged (600 s = 100 credits). Tariffs are server-side
+only and published read-only in `GET /api/v1/plans` → `tariffs`.
 
-Plans are centralized in `billing.PAID_PLAN_SPECS`. Optional `PLAN_*` settings
-in `.env` override each duration, original price, sale price and validity;
-non-positive overrides fall back to the corresponding catalog default and
-`--check` reports them. A full startup sync retires obsolete built-in plans
-without touching custom plans, payment history, snapshots or balances; partial
-syncs do not deactivate unrelated plans.
+## Credit packs
+
+Plans are credit packs (`billing.PAID_PLAN_SPECS`):
+
+| Plan code | Credits | Ledger seconds | Validity | Toman sale price |
+| --- | ---: | ---: | ---: | --- |
+| `free_1h` (lifetime free grant) | 600 | 3 600 | — | 0 |
+| `pack_1000` | 1 000 | 6 000 | 30 days | **owner sets `PLAN_1000_PRICE_TOMAN`** |
+| `pack_10000` | 10 000 | 60 000 | 30 days | **owner sets `PLAN_10000_PRICE_TOMAN`** |
+
+A pack is sold only when its sale price is set; there is no built-in Toman
+price. `--check` reports an unpriced pack as an advisory. Optional settings:
+
+```dotenv
+PLAN_1000_PRICE_TOMAN=...            # required to sell the 1,000-credit pack
+PLAN_10000_PRICE_TOMAN=...           # required to sell the 10,000-credit pack
+#PLAN_1000_ORIGINAL_PRICE_TOMAN=...  # optional list price (struck through if higher)
+#PLAN_10000_ORIGINAL_PRICE_TOMAN=...
+#PLAN_1000_CREDITS=1000              # pack size overrides
+#PLAN_10000_CREDITS=10000
+#PLAN_1000_VALIDITY_DAYS=30
+#PLAN_10000_VALIDITY_DAYS=30
+#FREE_PLAN_CREDITS=600
+```
+
+The hour-based variables (`FREE_PLAN_HOURS`, `PLAN_3_*` … `PLAN_30_*`) are no
+longer read. After setting prices run `python -m gamas.job_worker --sync-plans`
+(a full sync): it upserts the two packs and retires the old hour-based
+standard plans (`paid_3h_30d` … `paid_30h_30d`) by flipping `active`, without
+touching custom plans, payment history, snapshots or balances. Until that sync
+runs, the previous plans stay on sale and are shown in credits
+(3 h → 1 800 credits).
+
+Migration `060_plan_credits.sql` adds `plans.credits`, backfilled from `hours`
+at the same rate (`hours × 600`). New orders snapshot `credits × 6` seconds into
+`payments.purchased_seconds`; a row without `credits` falls back to `hours`.
+`hours` stays in the table (kept equal to credits × 6 / 3600 by the sync) for
+older readers. Administrator custom plans and manual grants (`POST
+/api/v1/admin/credits/grant {"credits"}`) are expressed in credits.
 
 ## Web booklet charges
 
@@ -45,11 +79,12 @@ Browser-local recognition is free. A server audio/video job
 (`media_transcription`) reserves the same flat booklet tariff at admission;
 there is no separate or duration-based transcription charge, including when the
 external fallback is used. A user-approved transcript is submitted as text to
-the durable booklet queue. The server determines the booklet tariff and reserves credits atomically
-with admission; settlement/release follows the durable job lifecycle. The
-current default flat booklet reservation is 600 seconds (`booklet_price_seconds`)
-and is not client-controlled. Failed admission does not create a charge; job
-failure, cancellation and recovery use the queue's hold settlement rules.
+the durable booklet queue. The server determines the booklet tariff and reserves
+credits atomically with admission; settlement/release follows the durable job
+lifecycle. The flat booklet reservation is 100 credits (600 ledger seconds,
+`job_service.booklet_price_seconds`) and is not client-controlled. Failed
+admission does not create a charge; job failure, cancellation and recovery use
+the queue's hold settlement rules.
 
 The older duration-based transcription and narrated-presentation charging
 workflow is historical. The corresponding tables and ledger history remain
@@ -60,8 +95,8 @@ path. Do not infer a live server-side recognition workflow from those records.
 
 | Action | Default cost |
 | --- | --- |
-| Quiz, 5 / 10 / 20 questions | 5 / 10 / 20 minutes (`QUIZ_COST_SECONDS_PER_QUESTION=60`) |
-| Document/Office booklet generation without audio | 10 minutes per successful build |
+| Quiz, 5 / 10 / 20 questions | 50 / 100 / 200 credits (`QUIZ_COST_SECONDS_PER_QUESTION=60` = 10 credits) |
+| Document/Office booklet generation without audio | 100 credits per successful build |
 | Document extraction and ordinary Office exports | Free |
 
 Quiz admission and charging are implemented in the quiz session flow. The
@@ -142,8 +177,8 @@ being reported as success.
 ## Non-audio booklet generation
 
 A document-note build (full or compact), raw-text booklet, Free Office booklet,
-or presentation booklet without narration reserves **600 seconds** before note
-synthesis. The hold is settled only after the generated files are delivered; a
+or presentation booklet without narration reserves **100 credits** (600 ledger
+seconds) before note synthesis. The hold is settled only after the generated files are delivered; a
 failed build or delivery releases it. Unlimited accounts remain uncharged.
 Extracting/previewing a PDF or Word file and creating ordinary Office exports
 remain free. Audio-bearing jobs keep their measured audio-duration tariff.
@@ -159,14 +194,14 @@ The ledger stays the single source of truth; migration 049 makes the
 identity → balance → idempotency → capacity → `submissions` → optional
 `study_packs` → reservation (`holds` + FIFO `hold_allocations`) → `jobs` **in one
 `BEGIN IMMEDIATE` transaction**. The price is always server-side
-(`job_service.booklet_price_seconds`: flat 600 s), and `jobs.reserved_seconds` /
+(`job_service.booklet_price_seconds`: flat 100 credits = 600 s), and `jobs.reserved_seconds` /
 `jobs.billing_status` are stamped in the same commit. An insufficient balance,
 banned user or capacity rejection rolls the whole admission back — there is no
 job without its credits and no reservation without its job.
 
 The Web API exposes this as `POST /api/v1/jobs` (identity from the validated
 web session, CSRF enforced for cookie-authenticated writes, `402` with the exact
-required and available seconds when the balance is short, `201`/`200`+`deduplicated` on
+required and available credits (plus deprecated second mirrors) when the balance is short, `201`/`200`+`deduplicated` on
 replay). `GET /api/v1/jobs`, `GET /api/v1/jobs/<id>`,
 `POST /api/v1/jobs/cancel` and `GET /api/v1/me/credits/events` are owner-scoped
 reads/cancels.
@@ -238,8 +273,8 @@ pricing and verification:
 
 ## Referrals
 
-`/start ref_<code>` attributes a first-ever invite once. The referrer earns 20
-minutes on attribution and at most one 1-hour reward for the invited user's first
+`/start ref_<code>` attributes a first-ever invite once. The referrer earns 200
+credits (1 200 s) on attribution and at most one 600-credit (3 600 s) reward for the invited user's first
 approved payment. Both are ordinary ledger credits; the payment reward and its
 first-payment decision commit inside the approval transaction. Receipt upload
 alone pays nothing. If the referrer is banned when that first payment is

@@ -69,7 +69,7 @@ name by `--check`, at startup and on the admin status page, and skipped at
 runtime. Credentials in `OPENAI_COMPAT_BASE_URL`, or plain HTTP to a public
 host, refuse startup. The application has no runtime (database-stored)
 provider settings: change these variables and restart.
-- **Plan prices, durations and billing behavior:** [Billing](BILLING.md#the-unit-and-standard-catalog).
+- **Credit packs, pack prices and operation tariffs (credits):** [Billing](BILLING.md#credit-packs).
   `PLAN_*` overrides are described by the plan catalog in code and reflected in
   `.env.example`.
 - **Host sizing, retention, backups, runtime toggles and monitoring:**

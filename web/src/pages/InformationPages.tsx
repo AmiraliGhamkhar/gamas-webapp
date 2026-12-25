@@ -4,7 +4,7 @@ import bookletWebp from "../assets/marketing/booklet-photo.webp";
 import micWebp from "../assets/marketing/mic-3d.webp";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { formatCredits, formatMoney, packLabel, toFa } from "../lib/format";
+import { formatCredits, packLabel, toFa } from "../lib/format";
 import { api, type CreditTariffs, type PlanOption } from "../services/api";
 
 export function FeaturesPage() {
@@ -120,14 +120,6 @@ export function PricingPage() {
               <h2>{packLabel(plan.credits)}</h2>
               <div className="price-value nums">{formatCredits(plan.credits)}</div>
               <p>{plan.validity_days ? `اعتبار ${toFa(plan.validity_days)} روزه` : "بدون انقضا"}</p>
-              <div className="article-meta">
-                <span className="nums">
-                  مبلغ خرید: {formatMoney(plan.price)}
-                  {plan.original_price && plan.original_price > plan.price && (
-                    <> (<s>{formatMoney(plan.original_price)}</s>)</>
-                  )}
-                </span>
-              </div>
               <Link className="site-button secondary" to="/login">رفتن به کیف پول</Link>
             </article>
           ))}

@@ -82,6 +82,9 @@ describe("standalone public website", () => {
     expect(screen.getByText("۱٬۰۰۰ اعتبار")).toBeTruthy();
     expect(screen.getByText(/ساخت هر کتابچه: ۱۰۰ اعتبار/)).toBeTruthy();
     expect(screen.queryByText(/ساعت/)).toBeNull();
+    // Toman appears only at checkout in the wallet, never on the public page.
+    expect(screen.queryByText(/تومان|مبلغ خرید/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/تومان/);
   });
 
   it("sends anonymous visitors from /app to the web login", async () => {

@@ -161,7 +161,7 @@ class PublicRoutesTests(SessionCase):
     def test_plans_shape(self):
         snap = _snapshot(self.app, "GET", "/api/v1/plans")
         self.assertEqual(snap["status"], "200 OK")
-        self.assertEqual(snap["keys"], ["plans"])
+        self.assertEqual(snap["keys"], ["plans", "tariffs"])
 
     def test_payment_callback_rejects_missing_token(self):
         snap = _snapshot(self.app, "GET", "/api/v1/payments/callback")
@@ -236,17 +236,17 @@ class AuthenticatedRouteTests(SessionCase):
     def test_me(self):
         snap = _snapshot(self.app, "GET", "/api/v1/me", headers=self.hdrs)
         self.assertEqual(snap["status"], "200 OK")
-        self.assertEqual(snap["keys"], ["banned", "credit_seconds", "free_uses", "reward_points", "user_id"])
+        self.assertEqual(snap["keys"], ["banned", "credit_seconds", "credits", "free_uses", "reward_points", "user_id"])
 
     def test_me_plan(self):
         snap = _snapshot(self.app, "GET", "/api/v1/me/plan", headers=self.hdrs)
         self.assertEqual(snap["status"], "200 OK")
-        self.assertEqual(snap["keys"], ["credit_seconds", "expires_at", "plan", "unlimited"])
+        self.assertEqual(snap["keys"], ["credit_seconds", "credits", "expires_at", "plan", "unlimited"])
 
     def test_me_credits(self):
         snap = _snapshot(self.app, "GET", "/api/v1/me/credits", headers=self.hdrs)
         self.assertEqual(snap["status"], "200 OK")
-        self.assertEqual(snap["keys"], ["credit_seconds", "free_uses"])
+        self.assertEqual(snap["keys"], ["credit_seconds", "credits", "free_uses"])
 
     def test_me_credits_events(self):
         snap = _snapshot(self.app, "GET", "/api/v1/me/credits/events", headers=self.hdrs)

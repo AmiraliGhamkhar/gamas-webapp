@@ -100,6 +100,23 @@ text — never trusted HTML; clients render it through an allowlist renderer
 interprets raw HTML). These endpoints are public and read-only; the complete
 write lifecycle lives behind the administrative API below.
 
+## Credits («اعتبار») and deprecated second fields
+
+Every balance, price and grant is exposed in **credits**, the only unit the
+product shows. One credit is 6 internal ledger seconds (`gamas/credits.py`;
+see [BILLING.md](docs/BILLING.md#the-unit-and-the-tariffs)). Tariffs: booklet
+generation **100** credits, each generated question **5**, export free.
+Balances and grants are converted rounding **down** (never overstated);
+prices and required amounts rounding **up** (never understated). Every tariff
+is a whole number of credits, so the two agree on all current prices.
+
+The older `*_seconds` fields (`credit_seconds`, `price_seconds`,
+`price_per_question_seconds`, `required_seconds`, `available_seconds`,
+`purchased_seconds`, `reserved_seconds`, `amount_seconds`,
+`credit_seconds_granted`) and the plan `hours` field are **deprecated**: they
+are still returned unchanged for older clients and will be removed in a later
+release. New clients must read the credit fields named below.
+
 ## Booklet jobs
 
 Job admission is durable and priced server-side (see
@@ -114,15 +131,15 @@ mutations require the double-submit CSRF pair.
 
 | Route | Response |
 | --- | --- |
-| `POST /api/v1/jobs` | body `{raw_text, title?, file_name?, language?, note_mode?, output_formats?, idempotency_key?}`. `201` `{job, deduplicated: false, price_seconds}`; a replay of the same `(user, idempotency_key)` returns `200` with `deduplicated: true` and the same job. `402` `{error: "insufficient_balance", required_seconds, available_seconds, price_seconds}` when the balance is short (nothing is created); `403 user_banned`; `429 queue_capacity`; `400` for a malformed body. `user_id`, `billed_seconds` and any price in the body are ignored. |
+| `POST /api/v1/jobs` | body `{raw_text, title?, file_name?, language?, note_mode?, output_formats?, idempotency_key?}`. `201` `{job, deduplicated: false, price_credits, price_seconds}`; a replay of the same `(user, idempotency_key)` returns `200` with `deduplicated: true` and the same job. `402` `{error: "insufficient_balance", required_credits, available_credits, price_credits, required_seconds, available_seconds, price_seconds}` when the balance is short (nothing is created); `403 user_banned`; `429 queue_capacity`; `400` for a malformed body. `user_id`, `billed_seconds` and any price in the body are ignored. |
 | `GET /api/v1/jobs` | `{jobs: [...], limit, offset}` for the caller; optional `status` (comma-separated `queued,running,retry_wait,completed,failed,cancelled`) and `limit`/`offset` paging. |
 | `GET /api/v1/jobs/<job_id>` | `{job}` or `404 job_not_found` (another account's job is also `404`). |
 | `POST /api/v1/jobs/<job_id>/cancel` (legacy `/api/v1/jobs/cancel` with `{job_id}` also supported) | cancels a non-running job, closes its submission and releases its reservation exactly once. `404`/`409` on unknown or non-cancellable jobs. |
-| `POST /api/v1/jobs/<job_id>/retry` | Empty body. A policy-eligible failed text job gets a **new** server-priced admission; `201 {job, deduplicated, price_seconds}`. Replays/concurrent retries return `200` with the same successor. `404` for non-owner/missing job, `409 job_not_retryable`, `402 insufficient_balance`, `429 queue_capacity`, `403 user_banned`. No terminal row or ledger history is reset. |
+| `POST /api/v1/jobs/<job_id>/retry` | Empty body. A policy-eligible failed text job gets a **new** server-priced admission; `201 {job, deduplicated, price_credits, price_seconds}`. Replays/concurrent retries return `200` with the same successor. `404` for non-owner/missing job, `409 job_not_retryable`, `402 insufficient_balance`, `429 queue_capacity`, `403 user_banned`. No terminal row or ledger history is reset. |
 
 A `job` object is `{job_id, job_type, status, stage, progress, progress_message,
 attempts, max_attempts, error_code, safe_error_message, submission_id,
-created_at, updated_at, started_at, finished_at, reserved_seconds, billing_status,
+created_at, updated_at, started_at, finished_at, reserved_credits, reserved_seconds (deprecated), billing_status,
 can_retry, result_reference}`. Timestamps are UTC strings; start/completion/error
 fields are nullable. `result_reference` is null until completion, then a
 whitelisted object with `pack_id`, `asset_ids`, `submission_id`, `title` where
@@ -167,7 +184,7 @@ No response names a recognition provider or lists attempts.
 
 | Route | Body → response |
 | --- | --- |
-| `GET /api/v1/media/info` | `{available, media_available, local_available, external_available, max_file_size_bytes, max_duration_seconds, local_max_duration_seconds, extensions, kinds, document_max_pages, document_max_chars, price_seconds}`. `available` is always `true` (documents need no speech service); use `media_available` for audio/video. `kinds` lists per kind (`audio`, `video`, `presentation`, `document`) its extensions, size limit and availability. |
+| `GET /api/v1/media/info` | `{available, media_available, local_available, external_available, max_file_size_bytes, max_duration_seconds, local_max_duration_seconds, extensions, kinds, document_max_pages, document_max_chars, price_credits, price_seconds}` (`price_credits` is the booklet tariff; `price_seconds` deprecated). `available` is always `true` (documents need no speech service); use `media_available` for audio/video. `kinds` lists per kind (`audio`, `video`, `presentation`, `document`) its extensions, size limit and availability. |
 | `POST /api/v1/media/uploads` | `{filename, mime_type, total_bytes}` → `201 {upload_id, chunk_size, chunk_count}` |
 | `PUT /api/v1/media/uploads/{id}/chunks/{index}` | raw bytes → `{received_bytes}`; replaying a chunk is safe |
 | `POST /api/v1/media/uploads/{id}/commit` | detects the kind from the bytes (extension only claims it; `content_mismatch` otherwise), checks archive bombs for ZIP formats, refuses a video with no audio; returns `kind`; replay-safe |
@@ -192,17 +209,17 @@ tariff, reserved at admission.
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/me` | `{"user_id", "credit_seconds", "reward_points", "free_uses", "banned"}`. `credit_seconds` is `available_seconds()` from the ledger, never a stored counter. `free_uses` is `{"quiz": bool}`. |
-| `GET /api/v1/me/credits` | `{"credit_seconds", "free_uses"}` |
-| `GET /api/v1/me/credits/events` | `{"events": [...], "limit", "offset"}` — the caller's own credit movements from `financial_events` (`event_id`, `source`, `user_id`, `amount_seconds`, `transaction_type`, `reference_kind`, `reference_id`, `status`, `description`, `created_at`). |
-| `GET /api/v1/me/plan` | current plan code/title, active window (`expires_at`), and `unlimited` |
-| `GET /api/v1/plans` | `{"plans": [{"code", "hours", "price", "original_price", "validity_days"}]}` — read from the `plans` table, priced > 0 only |
-| `GET /api/v1/me/payments` | `{"payments": [...], "methods": ["gateway"\|"card", ...], "gateway_enabled": bool, "gateway_provider": str\|null, "gateway_sandbox": bool, "card_enabled": bool, "card_transfer": {"card_number", "card_holder", "bank_name"\|null, "sheba"\|null}\|null, "receipt_max_bytes": int}` — caller's latest 50 payment rows (card-to-card receipts and online web gateway orders), with `callback_token`, `gateway_authority`, `gateway_card_hash`, `idempotency_key`, `receipt_path` and `receipt_hash` redacted. `methods` lists only methods that are both enabled by `PAYMENT_METHODS` and configured (gateway credentials; a 16-digit `PAYMENT_CARD_NUMBER` plus `PAYMENT_CARD_HOLDER`). Each payment carries `amount_toman`, `amount_rial` (always `amount_toman × 10`), `payment_channel` (`manual` = card to card), `can_cancel`, `can_verify`, `can_upload_receipt`, `can_resubmit`, and for card orders `has_receipt`, `receipt_submitted_at`, `receipt_reference`, `receipt_card_last4`, `receipt_paid_at`, `resubmission_of`, `reviewed_at` and — only when `rejected` — the reviewer's `review_reason`. |
+| `GET /api/v1/me` | `{"user_id", "credits", "credit_seconds", "reward_points", "free_uses", "banned"}`. `credits` is the ledger balance (`available_seconds()`, never a stored counter) floored to whole credits; `credit_seconds` is deprecated. `free_uses` is `{"quiz": bool}`. |
+| `GET /api/v1/me/credits` | `{"credits", "credit_seconds", "free_uses"}` |
+| `GET /api/v1/me/credits/events` | `{"events": [...], "limit", "offset"}` — the caller's own credit movements from `financial_events` (`event_id`, `source`, `user_id`, `amount_credits`, `amount_seconds` (deprecated), `transaction_type`, `reference_kind`, `reference_id`, `status`, `description`, `created_at`). |
+| `GET /api/v1/me/plan` | `{"unlimited", "credits", "credit_seconds", "expires_at", "plan"}`; `plan` is the latest approved purchase `{"code", "credits", "hours" (deprecated), "price", "original_price", "validity_days", "purchased_at"}` or `null` |
+| `GET /api/v1/plans` | `{"plans": [{"code", "credits", "hours" (deprecated), "price", "original_price", "validity_days"}], "tariffs": {"booklet_credits", "question_credits", "export_credits"}}` — packs read from the `plans` table (`credits` column, falling back to `hours` × 600 for a legacy row), priced > 0 only. `price`/`original_price` are the Toman checkout amounts; `tariffs` are what operations cost in credits. |
+| `GET /api/v1/me/payments` | `{"payments": [...], "methods": ["gateway"\|"card", ...], "gateway_enabled": bool, "gateway_provider": str\|null, "gateway_sandbox": bool, "card_enabled": bool, "card_transfer": {"card_number", "card_holder", "bank_name"\|null, "sheba"\|null}\|null, "receipt_max_bytes": int}` — caller's latest 50 payment rows (card-to-card receipts and online web gateway orders), with `callback_token`, `gateway_authority`, `gateway_card_hash`, `idempotency_key`, `receipt_path` and `receipt_hash` redacted. `methods` lists only methods that are both enabled by `PAYMENT_METHODS` and configured (gateway credentials; a 16-digit `PAYMENT_CARD_NUMBER` plus `PAYMENT_CARD_HOLDER`). Each payment carries `amount_toman`, `amount_rial` (always `amount_toman × 10`), `purchased_credits` (`purchased_seconds` deprecated), `payment_channel` (`manual` = card to card), `can_cancel`, `can_verify`, `can_upload_receipt`, `can_resubmit`, and for card orders `has_receipt`, `receipt_submitted_at`, `receipt_reference`, `receipt_card_last4`, `receipt_paid_at`, `resubmission_of`, `reviewed_at` and — only when `rejected` — the reviewer's `review_reason`. |
 | `POST /api/v1/me/payments` | body `{"plan_code": str, "method"?: "gateway"\|"card", "idempotency_key"?: str, "resubmit_of"?: int}` (CSRF required on cookie sessions). `method` defaults to `gateway`; `400 invalid_method` otherwise. **Card (`method: "card"`)**: creates or replays a `manual` order in `awaiting_payment` with the frozen plan price and `amount_rial`, rate limited per user, and returns `201` (or `200` with `reused: true`) `{"payment": {...}, "card_transfer": {...}, "redirect_url": null, "reused": bool}`; `503 card_payment_unavailable` when the card method is disabled or unconfigured; `resubmit_of` must name the caller's own `rejected` card order for the same plan (`409 invalid_resubmission`). **Gateway**: Resolves plan & price strictly from server `plans`; rejects any client-supplied `price`, `amount`, `amount_toman`, `amount_rial`, `seconds`, `hours`, or `credits` (`400 client_price_forbidden`). Creates or replays the gateway order, requests a session from the configured provider, and returns `201` (or `200` with `reused: true`) `{"payment": {...}, "redirect_url": str, "reused": bool}`. Returns `409 open_payment_exists` when another plan is already open, `409 idempotency_conflict` when an idempotency key is reused for a different plan, `503 payment_gateway_unavailable` when no gateway is configured or `PAYMENT_METHODS` excludes it, or `502 gateway_request_failed` on upstream gateway initiation failure. |
-| `GET /api/v1/me/payments/{payment_id}` | `{"payment": {...}, "credit_seconds": int}` for an order owned by the caller (`404` otherwise). Plain reads never mark an un-submitted session as failed. |
+| `GET /api/v1/me/payments/{payment_id}` | `{"payment": {...}, "credits": int, "credit_seconds": int}` for an order owned by the caller (`404` otherwise). Plain reads never mark an un-submitted session as failed. |
 | `POST /api/v1/me/payments/{payment_id}/cancel` | Cancels an open (`pending`/`processing`) gateway order, or a card order still in `awaiting_payment` with no receipt, owned by the caller (`200 {"payment": {...}}`, or `409 payment_not_cancellable` once a receipt was submitted or the order is terminal). |
 | `POST /api/v1/me/payments/{payment_id}/receipt` | `multipart/form-data` (CSRF required): file field `receipt` (`image/jpeg`, `image/png` or `image/webp`, at most `MAX_PAYMENT_RECEIPT_BYTES`) plus optional text fields `reference` (4–40 of `[0-9A-Za-z-]`, Persian digits accepted), `card_last4` (4 digits) and `paid_at` (ISO 8601 with offset, within the last 30 days). The image signature is checked and the file canonically re-encoded to JPEG in the private `RECEIPT_DIR` (`0600`, never under a web root); the duplicate check, the `awaiting_payment → pending_review` transition and an audit row commit together. `200 {"payment": {...}}`. Errors: `404` (not the caller's order), `409 not_card_payment`/`receipt_not_accepted`/`duplicate_receipt`, `400 receipt_required`/`invalid_upload`/`invalid_receipt_image`/`invalid_reference`/`invalid_card_last4`/`invalid_paid_at`, `413 receipt_too_large`, `415 unsupported_media_type`/`unsupported_receipt_type`, `429 rate_limited`. A rejected order is terminal: resubmit by creating a new card order with `resubmit_of`. |
-| `POST /api/v1/me/payments/{payment_id}/verify` | Performs an authenticated server-to-server gateway verification/inquiry for a `processing` or `verification_failed` gateway order owned by the caller (`200 {"payment": {...}, "result": str, "credited": bool, "credit_seconds": int}`). Idempotent (`already_paid`, `credited: false`) if already settled. |
+| `POST /api/v1/me/payments/{payment_id}/verify` | Performs an authenticated server-to-server gateway verification/inquiry for a `processing` or `verification_failed` gateway order owned by the caller (`200 {"payment": {...}, "result": str, "credited": bool, "credits": int, "credit_seconds": int}`). Idempotent (`already_paid`, `credited: false`) if already settled. |
 | `GET /api/v1/payments/callback` | Unauthenticated top-level browser return target invoked by ZarinPal (`?token=...&Authority=...&Status=OK\|NOK`) or Zibal (`?token=...&trackId=...&success=1\|0&status=...&orderId=...`). Never trusts browser query parameters as proof of payment: verifies server-to-server against the gateway with the snapshotted `amount_rial`, settles the `ledger` credit atomically inside `BEGIN IMMEDIATE` on first verification, and returns `303 See Other` to `/app/wallet?payment_result=<paid\|already_paid\|cancelled\|failed\|amount_mismatch\|verification_failed\|invalid_callback>&payment_id=<id>`. |
 | `GET /api/v1/me/referrals` | `{"invited_count": int, "referral_code": string}`. The stable code is used in web registration links (`/register?ref=<code>`); it is not an account ID. |
 
@@ -240,7 +257,7 @@ Request bodies over 256 KiB are refused with `413`.
 | `PUT /api/v1/booklets/{pack_id}/questions/{question_id}` (question fields + `version`) | `{"question"}`; `409 version_conflict` with `current` |
 | `DELETE /api/v1/booklets/{pack_id}/questions/{question_id}` | `{"deleted": true, "question_id"}` |
 | `POST /api/v1/booklets/{pack_id}/questions/reorder` (`{"question_ids": [...]}`) | `{"questions"}`; the ids must be exactly the current set, else `409 question_set_changed` |
-| `POST /api/v1/booklets/{pack_id}/questions/generate` | `201 {"job", "deduplicated", "price_seconds"}` (`200` on an idempotent replay) |
+| `POST /api/v1/booklets/{pack_id}/questions/generate` | `201 {"job", "deduplicated", "price_credits", "price_seconds"}` (`200` on an idempotent replay); `price_credits` = 5 × requested questions; only accepted questions are settled. `402` carries `required_credits`/`available_credits`/`price_credits` (plus deprecated second mirrors). |
 | `POST /api/v1/booklets/{pack_id}/questions/{question_id}/regenerate` (`{"difficulty"?, "explanations"?, "idempotency_key"?}`) | same as generate, for one question replaced in place |
 | `POST /api/v1/booklets/{pack_id}/export` (`{"output_formats": ["pdf", "docx"]}`) | `201 {"job", "deduplicated"}` |
 
@@ -370,7 +387,7 @@ is `400 invalid_period`.
 
 | Route | Response |
 | --- | --- |
-| `GET /api/v1/admin/users?limit=&offset=&q=` | `{users, limit, offset, total}`; limit 20 (1–100). `q` matches ownership id, username, first name or email. |
+| `GET /api/v1/admin/users?limit=&offset=&q=` | `{users, limit, offset, total}`; limit 20 (1–100). `q` matches ownership id, username, first name or email. Each user carries `available_credits` (`available_seconds` deprecated). Admin payment rows carry `purchased_credits` and credit events `amount_credits`. |
 | `GET /api/v1/admin/users/{id}` | `{user, credit_events}` (latest 20 events); `404` unknown. |
 | `POST /api/v1/admin/users/{id}/ban` `{"banned": bool}` | `{user_id, banned}`. Any admin, only against a lower-ranked account; `403 self_ban`/`forbidden`. |
 | `POST /api/v1/admin/users/{id}/role` `{"role": "user"\|"admin"\|"super_admin"}` | `{user_id, role, previous_role}` — **super admin only**, with the anti-escalation rules in [Permissions](docs/PERMISSIONS.md). |
@@ -389,7 +406,7 @@ is `400 invalid_period`.
 | Route | Response |
 | --- | --- |
 | `GET /api/v1/admin/credit-events?user_id=&limit=&offset=` | `{events, limit, offset, total}`; limit 50 (1–200). |
-| `POST /api/v1/admin/credits/grant` `{"user_id", "seconds", "note", "validity_days"?}` | `{user_id, seconds, available_seconds}` — **super admin only.** `user_id` is the ownership key; `seconds` 1–31,536,000; `note` 1–200 characters; `validity_days` 1–3650. |
+| `POST /api/v1/admin/credits/grant` `{"user_id", "credits", "note", "validity_days"?}` | `{user_id, credits, available_credits, seconds, available_seconds}` — **super admin only.** `user_id` is the ownership key; `credits` 1–5,256,000; `note` 1–200 characters; `validity_days` 1–3650. The deprecated `seconds` field is still accepted from older clients when it is a whole number of credits (multiple of 6); otherwise `400 invalid_credits`. |
 
 ### Explore moderation
 
@@ -442,8 +459,8 @@ must be http(s) or site-relative.
 | Route | Response |
 | --- | --- |
 | `GET /api/v1/rewards/balance` | `{"balance": int, "history": [...]}` (latest 50 ledger entries) |
-| `GET /api/v1/rewards/catalog` | `{"catalog": [...]}` — enabled rewards only |
-| `POST /api/v1/rewards/redeem` (`{"reward_code", "idempotency_key"?}`) | `{"balance", "credit_seconds_granted", "available_seconds", ...}`. Redemption writes the points debit, the credit lot and the redemption row in one `BEGIN IMMEDIATE` transaction, so an `idempotency_key` replay grants nothing twice and the response reports only what the ledger holds. |
+| `GET /api/v1/rewards/catalog` | `{"catalog": [...]}` — enabled rewards only; each item carries `credits` (0 for cosmetic rewards; `credit_seconds` deprecated) |
+| `POST /api/v1/rewards/redeem` (`{"reward_code", "idempotency_key"?}`) | `{"balance", "credits_granted", "available_credits", "credit_seconds_granted", "available_seconds", ...}` (second fields deprecated). Redemption writes the points debit, the credit lot and the redemption row in one `BEGIN IMMEDIATE` transaction, so an `idempotency_key` replay grants nothing twice and the response reports only what the ledger holds. |
 
 ## Errors
 

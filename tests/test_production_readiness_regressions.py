@@ -10,6 +10,7 @@ import os
 import stat
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -458,19 +459,34 @@ class ProductionReadinessRegressionTests(unittest.TestCase):
         self.assertEqual(before.code, 200)
         self.assertEqual(before.json["plans"], [])
 
-        async def _sync() -> int:
-            db = Database(self.settings.db_path)
+        # A pack is sold only once the owner sets its Toman price.
+        priced = replace(
+            self.settings,
+            plan_values={
+                **self.settings.plan_values,
+                "plan_1000_price_toman": 50_000,
+                "plan_10000_price_toman": 400_000,
+            },
+        )
+
+        async def _sync(settings: Settings) -> int:
+            db = Database(settings.db_path)
             await db.connect()
             try:
-                return await sync_plans_from_settings(db, self.settings)
+                return await sync_plans_from_settings(db, settings)
             finally:
                 await db.close()
 
-        count = asyncio.run(_sync())
-        self.assertGreater(count, 0)
+        self.assertEqual(asyncio.run(_sync(self.settings)), 0)
+        count = asyncio.run(_sync(priced))
+        self.assertEqual(count, 2)
         after = _wsgi_call(self.app, "GET", "/api/v1/plans")
         self.assertEqual(after.code, 200)
         self.assertEqual(len(after.json["plans"]), count)
+        self.assertEqual(
+            sorted(plan["code"] for plan in after.json["plans"]),
+            ["pack_1000", "pack_10000"],
+        )
         head = _wsgi_call(self.app, "HEAD", "/api/v1/plans")
         self.assertEqual(head.code, 200)
         self.assertEqual(head.body, b"")
