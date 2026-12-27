@@ -1365,3 +1365,106 @@ body { background-image: none; }
   .bento-privacy { flex-direction: column; align-items: stretch; }
   .bento-privacy-readout { min-width: 0; }
 }
+
+/* Home study grid: a React Bits DotGrid (or the static CSS ruling below) sits
+   behind the hero copy and launcher, then dissolves into the canvas at the
+   fold. It is decorative, aria-hidden and never fixed to the viewport. */
+.hero-grid > .hero-field {
+  position: absolute;
+  inset: -2rem 0 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, black 62%, transparent 100%);
+  mask-image: linear-gradient(to bottom, black 62%, transparent 100%);
+}
+
+.hero-dotgrid {
+  position: absolute;
+  inset: 0;
+}
+
+.hero-dot-fallback {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, rgb(var(--faint) / 0.34) 1px, transparent 1.6px);
+  background-size: 22px 22px;
+  opacity: 0.55;
+}
+
+.hero-grid > .hero-copy,
+.hero-grid > .hero-visual {
+  position: relative;
+  z-index: 1;
+}
+
+/* Three-step strip: ruled columns, a Lalezar index and one short line each. */
+.home-steps {
+  padding-block: clamp(3rem, 6vw, 5rem);
+}
+
+.steps-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid rgb(var(--fg) / 0.14);
+}
+
+.steps-list li {
+  min-width: 0;
+}
+
+.steps-list > li > div {
+  padding-block-start: 1.5rem;
+}
+
+.step-index {
+  display: block;
+  font-family: "Lalezar", "Vazirmatn Variable", sans-serif;
+  font-size: 2.25rem;
+  line-height: 1;
+  color: rgb(var(--accent));
+}
+
+.steps-list h3 {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 1.35rem;
+}
+
+.steps-list p {
+  max-width: 34ch;
+  margin: 0;
+  color: rgb(var(--muted));
+  font-size: 0.95rem;
+  line-height: 1.8;
+}
+
+@media (max-width: 760px) {
+  .steps-list {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .steps-list > li {
+    padding-block: 1.25rem;
+    border-bottom: 1px solid rgb(var(--fg) / 0.08);
+  }
+
+  .steps-list > li > div {
+    padding-block-start: 0;
+  }
+
+  .step-index {
+    font-size: 1.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-grid > .hero-field {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}

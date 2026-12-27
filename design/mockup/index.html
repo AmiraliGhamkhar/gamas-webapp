@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>گاماس — مِاک‌آپ طراحی جدید</title>
+<style>
+  @font-face{font-family:"Vazirmatn";src:url("fonts/vazirmatn-arabic-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
+  @font-face{font-family:"Lalezar";src:url("fonts/lalezar-arabic-400-normal.woff2") format("woff2");font-weight:400;font-display:swap}
+  :root{
+    --canvas:#F8F4EE; --panel:#FFFFFF; --panel2:#F3EEE7; --panel3:#EADFD3;
+    --fg:#1A0E08; --muted:#5C4A40; --faint:#6B5A50; --accent:#B8400C; --accent-soft:#FFECE0;
+    --marker:#FFC9A3; --ok:#1F7A3D; --line:rgba(26,14,8,.08); --line2:rgba(26,14,8,.14);
+    --dot:rgba(107,90,80,.34);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#e9e2d7;font-family:"Vazirmatn","Segoe UI",Tahoma,sans-serif;color:var(--fg);line-height:1.8;padding:40px 24px 80px}
+  h1,h2,h3{font-family:"Lalezar","Vazirmatn",sans-serif;font-weight:400;margin:0;line-height:1.2}
+  .label{font-size:13px;color:var(--faint);letter-spacing:0;margin:0 0 12px}
+  .frame{background:var(--canvas);border-radius:22px;overflow:hidden;box-shadow:0 0 0 1px rgba(20,10,5,.06),0 30px 60px -30px rgba(80,30,5,.35);margin:0 auto 56px}
+  .frame.desk{max-width:1280px}
+  .frame.mob{max-width:390px}
+  .bar{display:flex;justify-content:space-between;align-items:center;padding:16px 28px;border-bottom:1px solid var(--line)}
+  .logo{display:flex;align-items:center;gap:10px;font-family:Lalezar;font-size:24px}
+  .logo i{width:30px;height:30px;border-radius:9px;background:var(--fg);display:inline-block;position:relative}
+  .logo i:after{content:"";position:absolute;inset:8px 7px;border-top:2px solid var(--accent);transform:skewY(-8deg)}
+  nav a{color:var(--muted);text-decoration:none;margin-inline:14px;font-size:14px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:12px;font-size:15px;font-weight:600;border:1px solid var(--line2);background:var(--panel);color:var(--fg);text-decoration:none}
+  .btn.primary{background:var(--fg);color:var(--canvas);border-color:var(--fg);box-shadow:0 4px 0 #000}
+  .btn.ghost{background:transparent}
+  .key{border-radius:14px;background:var(--panel);border:1px solid var(--line);border-bottom:4px solid var(--panel3);padding:18px}
+  .key.hot{background:var(--accent-soft);border-color:rgba(184,64,12,.35)}
+  .hero{position:relative;padding:72px 56px 64px;display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center;overflow:hidden}
+  .hero:before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,var(--dot) 1px,transparent 1.6px);background-size:22px 22px;}
+  .hero > *{position:relative}
+  .hero h1{font-size:88px;letter-spacing:-.02em}
+  .hero h1 em{font-style:normal;box-shadow:inset 0 -.28em 0 var(--marker)}
+  .hero p{color:var(--muted);font-size:18px;max-width:520px}
+  .launch{background:rgba(255,255,255,.7);backdrop-filter:blur(28px);border:1px solid var(--line2);border-radius:23px;padding:16px;box-shadow:0 24px 44px -26px rgba(80,30,5,.34)}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .file{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+  .wave{display:flex;gap:4px;align-items:center;height:70px;margin:14px 0}
+  .wave i{flex:1;background:var(--accent);opacity:.75;border-radius:2px}
+  .steps{padding:48px 56px;display:grid;grid-template-columns:repeat(3,1fr);gap:36px;border-top:1px solid var(--line2)}
+  .step b{font-family:Lalezar;font-weight:400;font-size:38px;color:var(--accent);display:block;line-height:1}
+  .step h3{font-size:22px;margin:12px 0 6px}
+  .step p{color:var(--muted);margin:0;font-size:15px}
+  .dash{display:grid;grid-template-columns:260px 1fr;min-height:720px}
+  .side{border-left:1px solid var(--line);padding:24px 16px;background:var(--canvas)}
+  .side a{display:flex;gap:10px;padding:10px 12px;border-radius:12px;color:var(--muted);font-size:14px;text-decoration:none;margin-bottom:4px}
+  .side a.on{background:var(--panel);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line2)}
+  .main{padding:28px 32px}
+  .credit{background:var(--panel);border-radius:20px;padding:24px 28px;border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .credit .v{font-family:Lalezar;font-size:64px;line-height:1}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+  .card{background:var(--panel);border-radius:20px;border:1px solid var(--line);padding:20px}
+  .card .n{font-family:Lalezar;font-size:34px;line-height:1.1}
+  .muted{color:var(--muted);font-size:14px}
+  .list li{list-style:none;display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+  .list{padding:0;margin:0}
+  .pill{font-size:12px;padding:2px 10px;border-radius:999px;background:var(--panel2);color:var(--muted)}
+  .pill.ok{background:#E2F2E7;color:var(--ok)}
+  .m-top{padding:20px 20px 8px}
+  .m-top h2{font-size:34px}
+  .m-credit{margin:14px 20px;background:var(--panel);border-radius:20px;padding:20px;border:1px solid var(--line)}
+  .m-credit .v{font-family:Lalezar;font-size:50px;line-height:1}
+  .m-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 20px 18px}
+  .m-tabs div{background:var(--panel2);border-radius:14px;padding:12px 6px;text-align:center;font-size:12px;color:var(--muted)}
+  .m-tabs div.on{background:var(--fg);color:var(--canvas)}
+  .m-sec{padding:0 20px 24px}
+  .note{margin:0 20px 24px;font-size:13px;color:var(--faint)}
+  .dock{display:flex;justify-content:space-around;padding:12px;background:var(--panel);border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+  .dock span.on{color:var(--accent);font-weight:600}
+  .caption{font-size:13px;color:var(--faint);text-align:center;margin:-40px 0 56px}
+  @media (max-width:900px){.hero{grid-template-columns:1fr;padding:48px 24px}.hero h1{font-size:64px}.steps{grid-template-columns:1fr;padding:32px 24px}.dash{grid-template-columns:1fr}.side{display:none}nav{display:none}}
+</style>
+</head>
+<body>
+
+<p class="label">۱ · صفحهٔ اصلی — دسکتاپ</p>
+<div class="frame desk">
+  <div class="bar">
+    <div class="logo"><i></i>گاماس <small style="font-family:Geist Mono,monospace;color:var(--faint);font-size:11px;margin-inline-start:6px">GAMAS</small></div>
+    <nav><a>امکانات</a><a>کاوش</a><a>قیمت‌ها</a><a>مجله</a></nav>
+    <div class="row"><a class="btn ghost">ورود</a><a class="btn primary">شروع رایگان</a></div>
+  </div>
+  <section class="hero">
+    <div>
+      <h1>میانبر تو به هر <em>جزوه‌ای</em></h1>
+      <p style="margin-top:20px">فایل PDF، اسلاید، متن یا صدای درس را وارد کن؛ جزوهٔ منبع‌دار و پرسش‌های مرور را در یک فضای کار بساز.</p>
+      <div class="row" style="justify-content:flex-start;margin-top:28px">
+        <a class="btn primary" style="min-width:160px">شروع رایگان</a>
+        <a class="btn" style="min-width:160px">دیدن امکانات</a>
+      </div>
+      <p class="muted" style="margin-top:14px;font-size:13px">رونویسی صوت در مرورگر انجام می‌شود؛ فایل صدا از دستگاه بیرون نمی‌رود.</p>
+    </div>
+    <div class="launch">
+      <div class="row"><strong>فضای کار مطالعه</strong><span class="pill">Ctrl K</span></div>
+      <div class="file">
+        <div class="row"><div><strong dir="ltr">Cardiac-cycle.pdf</strong><div class="muted" style="font-size:13px">اسلاید درس · ۱۸ صفحه</div></div><span class="pill ok">آماده</span></div>
+        <div class="wave"><i style="height:25%"></i><i style="height:45%"></i><i style="height:70%"></i><i style="height:38%"></i><i style="height:90%"></i><i style="height:55%"></i><i style="height:80%"></i><i style="height:42%"></i><i style="height:65%"></i><i style="height:30%"></i><i style="height:58%"></i><i style="height:76%"></i><i style="height:34%"></i></div>
+      </div>
+      <div class="file" style="margin-top:10px">
+        <div class="row"><strong>خروجی مطالعه</strong><span class="muted" style="font-size:13px">آماده</span></div>
+        <p style="margin:8px 0 0;font-size:14px">جزوهٔ منبع‌دار · پرسش‌های مرور · خلاصهٔ یک‌صفحه‌ای</p>
+      </div>
+    </div>
+  </section>
+  <section class="steps">
+    <div class="step"><b>۰۱</b><h3>ورود منبع</h3><p>PDF، اسلاید، متن یا صدای درس را بفرست. صدا در همین مرورگر به متن تبدیل می‌شود.</p></div>
+    <div class="step"><b>۰۲</b><h3>ساخت جزوه</h3><p>جزوه‌ای مرتب با ساختار روشن می‌گیری که هر بخش به صفحهٔ منبعش ارجاع دارد.</p></div>
+    <div class="step"><b>۰۳</b><h3>مرور</h3><p>پرسش‌های مرور را حل کن و برای هر پاسخ، همان جملهٔ منبع را دوباره ببین.</p></div>
+  </section>
+</div>
+
+<p class="label">۲ · داشبورد — دسکتاپ</p>
+<div class="frame desk">
+  <div class="bar"><div class="logo"><i></i>گاماس</div><div class="row"><span class="pill">Ctrl K · فرمان‌ها</span><span class="muted">سارا · sara@example.com</span></div></div>
+  <div class="dash">
+    <aside class="side">
+      <a class="on">داشبورد</a><a>کتابخانه</a><a>مرور</a><a>اکسپلور</a><a>فایل به جزوه</a><a>گفتار محلی</a><a>کیف پول</a><a>جوایز</a><a>دعوت دوستان</a><a>پروفایل</a>
+    </aside>
+    <div class="main">
+      <h2 style="font-size:40px">داشبورد</h2>
+      <p class="muted">اعتبار فعال تا ۱۴۰۶/۰۶/۳۰</p>
+      <div class="credit" style="margin-top:14px">
+        <div><p class="label" style="margin:0">اعتبار گاماس</p><div class="v">۱٬۰۰۰</div><div class="muted">امتیاز پاداش: ۱۲۰ · بسته: ۱۰۰۰ اعتبار</div></div>
+        <div class="row"><a class="btn">کیف پول</a><a class="btn primary">ساخت بستهٔ جدید</a></div>
+      </div>
+      <div class="grid3">
+        <div class="card"><p class="muted" style="margin:0">اعتبار باقی‌مانده</p><div class="n">۸۵۰</div></div>
+        <div class="card"><p class="muted" style="margin:0">امتیاز پاداش</p><div class="n">۱۲۰</div></div>
+        <div class="card"><p class="muted" style="margin:0">دوستان دعوت‌شده</p><div class="n">۳</div></div>
+      </div>
+      <div class="grid3" style="grid-template-columns:1.4fr 1fr">
+        <div class="card">
+          <div class="row"><h3 style="font-size:24px">کارهای من</h3><span class="muted">۲ در صف</span></div>
+          <ul class="list" style="margin-top:8px">
+            <li><span>جزوهٔ فیزیولوژی قلب<br><small class="muted">در حال پردازش · امروز</small></span><span class="pill ok">پیگیری</span></li>
+            <li><span>فصل ۳ — سیستم عصبی<br><small class="muted">تکمیل شد · دیروز</small></span><span class="pill ok">کتابخانه</span></li>
+            <li><span>اسلاید آمار مقدماتی<br><small class="muted">در صف · ۲ ساعت پیش</small></span><span class="pill">پیگیری</span></li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3 style="font-size:24px">شروع سریع</h3>
+          <div style="display:grid;gap:10px;margin-top:10px">
+            <div class="key hot" style="padding:12px"><strong>کتابخانه</strong><div class="muted" style="font-size:13px">بسته‌ها، جزوه‌ها و فایل‌ها</div></div>
+            <div class="key" style="padding:12px"><strong>مرور</strong><div class="muted" style="font-size:13px">سؤال‌های ساخته‌شده از بسته‌ها</div></div>
+            <div class="key" style="padding:12px"><strong>گفتار محلی</strong><div class="muted" style="font-size:13px">رونویسی صوت روی همین دستگاه</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="label">۳ · داشبورد — موبایل</p>
+<div class="frame mob" style="display:flex;flex-direction:column;min-height:760px">
+  <div class="m-top"><p class="muted" style="margin:0;font-size:13px">سلام، سارا</p><h2>داشبورد</h2></div>
+  <div class="m-credit">
+    <div class="muted" style="font-size:13px">اعتبار گاماس</div>
+    <div class="v">۱٬۰۰۰</div>
+    <div class="row" style="margin-top:12px"><span class="muted" style="font-size:13px">امتیاز پاداش: ۱۲۰</span><a class="btn primary" style="min-height:44px;padding:0 14px;font-size:14px">کیف پول</a></div>
+  </div>
+  <div class="m-tabs"><div class="on">خانه</div><div>کتابخانه</div><div>مرور</div><div>اکسپلور</div></div>
+  <div class="m-sec">
+    <div class="card" style="padding:16px">
+      <div class="row"><strong>در حال پردازش</strong><span class="pill ok">۱</span></div>
+      <p class="muted" style="font-size:13px;margin:6px 0 0">جزوهٔ فیزیولوژی قلب · ۴۰٪ از مسیر، بدون درصد جعلی</p>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
+      <div class="key hot" style="padding:14px"><strong style="font-size:15px">فایل به جزوه</strong></div>
+      <div class="key" style="padding:14px"><strong style="font-size:15px">گفتار محلی</strong></div>
+    </div>
+  </div>
+  <p class="note">اعتبار و امتیاز از سرور گاماس خوانده می‌شود.</p>
+  <div class="dock" style="margin-top:auto"><span class="on">خانه</span><span>کیف پول</span><span>دعوت دوستان</span><span>پروفایل</span></div>
+</div>
+
+</body>
+</html>

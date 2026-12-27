@@ -3,11 +3,34 @@ import type { ReactNode } from "react";
 import bookletWebp from "../assets/marketing/booklet-photo.webp";
 import micWebp from "../assets/marketing/mic-3d.webp";
 import gamasIconCutoutWebp from "../assets/brand/gamas-icon-cutout.webp";
-import { Beams } from "../ui/Beams";
 import { BentoCard, BentoGrid } from "../ui/BentoGrid";
 import { Icon } from "../ui/Icon";
+import { HeroField } from "../ui/HeroField";
 import { Kbd } from "../ui/Kbd";
 import { KeyTile } from "../ui/KeyTile";
+import FadeContent from "../ui/reactbits/FadeContent";
+import { toFa } from "../lib/format";
+
+const STEPS = [
+  {
+    fa: "ورود منبع",
+    en: "Bring the source",
+    faBody: "PDF، اسلاید، متن یا صدای درس را بفرست. صدا در همین مرورگر به متن تبدیل می‌شود.",
+    enBody: "Send a PDF, slides, text or a lecture recording. Audio turns into text in this browser.",
+  },
+  {
+    fa: "ساخت جزوه",
+    en: "Build the booklet",
+    faBody: "جزوه‌ای مرتب با ساختار روشن می‌گیری که هر بخش به صفحهٔ منبعش ارجاع دارد.",
+    enBody: "You get a structured booklet where every section points back to its source page.",
+  },
+  {
+    fa: "مرور",
+    en: "Review",
+    faBody: "پرسش‌های مرور را حل کن و برای هر پاسخ، همان جملهٔ منبع را دوباره ببین.",
+    enBody: "Answer the review questions, then open the exact source line behind each answer.",
+  },
+];
 
 const waveHeights = [22, 34, 48, 32, 68, 44, 84, 52, 31, 62, 40, 73, 51, 27, 55, 36, 44, 23];
 
@@ -25,8 +48,7 @@ export function HomePage() {
     <>
       <link rel="preload" as="image" href={gamasIconCutoutWebp} type="image/webp" />
       <section className="site-container hero-grid" aria-labelledby="home-title">
-        <Beams />
-        <span className="hero-glow" aria-hidden="true" style={{ top: "-4rem", left: "12%" }} />
+        <HeroField />
         <div className="hero-copy">
           <h1 id="home-title">
             {english ? (
@@ -118,6 +140,26 @@ export function HomePage() {
             </div>
           </div>
         </div>
+      </section>
+
+      <section className="site-container home-steps" aria-labelledby="home-steps-title">
+        <div className="home-section-head">
+          <h2 id="home-steps-title">{english ? "From file to review, in three steps" : "از فایل تا مرور، در سه قدم"}</h2>
+        </div>
+        <ol className="steps-list">
+          {STEPS.map((step, index) => {
+            const number = `0${index + 1}`;
+            return (
+              <li key={step.en}>
+                <FadeContent trigger="scroll" blur duration={0.8} threshold={0.2} delay={index * 0.12}>
+                  <span className="step-index nums">{english ? number : toFa(number)}</span>
+                  <h3>{english ? step.en : step.fa}</h3>
+                  <p>{english ? step.enBody : step.faBody}</p>
+                </FadeContent>
+              </li>
+            );
+          })}
+        </ol>
       </section>
 
       <section className="site-container home-key-row" aria-label={english ? "Workspace qualities" : "ویژگی‌های فضای کار"}>
