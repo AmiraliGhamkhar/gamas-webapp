@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "../auth/AuthContext";
 import { RequireAuth } from "../auth/RequireAuth";
 import { PublicLayout } from "../layouts/PublicLayout";
@@ -37,6 +37,19 @@ const RegisterPage = lazy(() =>
 );
 const RecoveryPage = lazy(() =>
   import("../pages/auth/AuthPages").then((m) => ({ default: m.RecoveryPage })),
+);
+
+// Redesign mockup — the new visual world, running beside the incumbent so
+// the two can be compared. Self-contained under src/mockup/; it touches no
+// service contract and no incumbent token.
+const MockupLanding = lazy(() =>
+  import("../mockup/MockupLanding").then((m) => ({ default: m.MockupLanding })),
+);
+const MockupWorkspace = lazy(() =>
+  import("../mockup/MockupWorkspace").then((m) => ({ default: m.MockupWorkspace })),
+);
+const MockupBooklet = lazy(() =>
+  import("../mockup/MockupBooklet").then((m) => ({ default: m.MockupBooklet })),
 );
 
 const AppLayout = lazy(() =>
@@ -135,89 +148,113 @@ function RouteFallback() {
 }
 
 /**
+ * The incumbent application: public site, web session identity screens, the
+ * authenticated workspace and admin moderation. It sits under a pathless
+ * layout route so that the redesign mockup above can run without the
+ * session bootstrap — the mockup is a public artefact and must not spend a
+ * network round trip on an identity it never uses.
+ */
+function IncumbentApp() {
+  return (
+    <AuthProvider>
+      <CommandPaletteProvider>
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
+      </CommandPaletteProvider>
+    </AuthProvider>
+  );
+}
+
+/**
  * The standalone web application: public site, web session identity screens,
  * the authenticated workspace and admin moderation. Private routes sit behind
  * `RequireAuth`; the backend remains the authority on every permission.
  */
 export function WebApp() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <CommandPaletteProvider>
-          <Suspense fallback={<RouteFallback />}>
-            <Routes>
-              <Route element={<PublicLayout />}>
-                <Route index element={<HomePage />} />
-                <Route path="en" element={<HomePage />} />
-                <Route path="features" element={<FeaturesPage />} />
-                <Route path="pricing" element={<PricingPage />} />
-                <Route path="faq" element={<FaqPage />} />
-                <Route path="blog" element={<BlogIndex />} />
-                <Route path="blog/:slug" element={<BlogArticle />} />
-                {/* Public/local route remains available offline when server auth cannot restore. */}
-                <Route path="transcribe" element={<div className="site-container page-section tool-page"><TinyAsrTranscribePage /></div>} />
-                <Route path="transcribe/models" element={<div className="site-container page-section tool-page"><TinyAsrModelsPage /></div>} />
-                <Route path="login" element={<LoginPage />} />
-                <Route path="register" element={<RegisterPage />} />
-                <Route path="recovery" element={<RecoveryPage />} />
-                <Route path="*" element={<NotFoundPage />} />
-              </Route>
+    <BrowserRouter>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          {/* Redesign mockup — new visual world, public so it can be
+              reviewed without an account, and independent of the session
+              bootstrap so it renders even with no backend behind it. */}
+          <Route path="mockup" element={<MockupLanding />} />
+          <Route path="mockup/workspace" element={<MockupWorkspace />} />
+          <Route path="mockup/booklet" element={<MockupBooklet />} />
 
-              <Route
-                path="/app"
-                element={
-                  <RequireAuth>
-                    <AppLayout />
-                  </RequireAuth>
-                }
-              >
-                <Route index element={<DashboardPage />} />
-                <Route path="library" element={<LibraryPage />} />
-                <Route path="review" element={<ReviewPage />} />
-                <Route path="booklets/:packId/edit" element={<BookletEditorPage />} />
-                <Route path="explore" element={<ExplorePage />} />
-                <Route path="media" element={<MediaPage />} />
-                <Route path="tinyasr" element={<TinyAsrTranscribePage />} />
-                <Route path="tinyasr-models" element={<TinyAsrModelsPage />} />
-                <Route path="wallet" element={<WalletPage />} />
-                <Route path="rewards" element={<RewardsPage />} />
-                <Route path="referrals" element={<ReferralsPage />} />
-                <Route path="ai" element={<AiPage />} />
-                <Route path="profile" element={<ProfilePage />} />
-              </Route>
+          <Route element={<IncumbentApp />}>
+            <Route element={<PublicLayout />}>
+              <Route index element={<HomePage />} />
+              <Route path="en" element={<HomePage />} />
+              <Route path="features" element={<FeaturesPage />} />
+              <Route path="pricing" element={<PricingPage />} />
+              <Route path="faq" element={<FaqPage />} />
+              <Route path="blog" element={<BlogIndex />} />
+              <Route path="blog/:slug" element={<BlogArticle />} />
+              {/* Public/local route remains available offline when server auth cannot restore. */}
+              <Route path="transcribe" element={<div className="site-container page-section tool-page"><TinyAsrTranscribePage /></div>} />
+              <Route path="transcribe/models" element={<div className="site-container page-section tool-page"><TinyAsrModelsPage /></div>} />
+              <Route path="login" element={<LoginPage />} />
+              <Route path="register" element={<RegisterPage />} />
+              <Route path="recovery" element={<RecoveryPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
 
-              <Route path="/dashboard" element={<Navigate to="/app" replace />} />
-              <Route path="/dashboard/*" element={<Navigate to="/app" replace />} />
+            <Route
+              path="app"
+              element={
+                <RequireAuth>
+                  <AppLayout />
+                </RequireAuth>
+              }
+            >
+              <Route index element={<DashboardPage />} />
+              <Route path="library" element={<LibraryPage />} />
+              <Route path="review" element={<ReviewPage />} />
+              <Route path="booklets/:packId/edit" element={<BookletEditorPage />} />
+              <Route path="explore" element={<ExplorePage />} />
+              <Route path="media" element={<MediaPage />} />
+              <Route path="tinyasr" element={<TinyAsrTranscribePage />} />
+              <Route path="tinyasr-models" element={<TinyAsrModelsPage />} />
+              <Route path="wallet" element={<WalletPage />} />
+              <Route path="rewards" element={<RewardsPage />} />
+              <Route path="referrals" element={<ReferralsPage />} />
+              <Route path="ai" element={<AiPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+            </Route>
 
-              {/* Administrative dashboard: the guard only renders the shell for
-                  admin sessions — every API call inside re-checks the role. */}
-              <Route
-                path="/admin"
-                element={
-                  <RequireAuth adminOnly>
-                    <AdminLayout />
-                  </RequireAuth>
-                }
-              >
-                <Route index element={<AdminOverviewPage />} />
-                <Route path="users" element={<AdminUsersPage />} />
-                <Route path="jobs" element={<AdminJobsPage />} />
-                <Route path="payments" element={<AdminPaymentsPage />} />
-                <Route path="credits" element={<AdminCreditsPage />} />
-                <Route path="blog" element={<AdminBlogListPage />} />
-                <Route path="blog/new" element={<AdminBlogEditorPage />} />
-                <Route path="blog/:id" element={<AdminBlogEditorPage />} />
-                <Route path="explore" element={<AdminPage />} />
-                <Route path="reports" element={<AdminReportsPage />} />
-                <Route path="status" element={<AdminStatusPage />} />
-                <Route path="audit" element={<AdminAuditPage />} />
-                <Route path="*" element={<AdminOverviewPage />} />
-              </Route>
-            </Routes>
-          </Suspense>
-          <PwaControls />
-        </CommandPaletteProvider>
-      </BrowserRouter>
-    </AuthProvider>
+            <Route path="dashboard" element={<Navigate to="/app" replace />} />
+            <Route path="dashboard/*" element={<Navigate to="/app" replace />} />
+
+            {/* Administrative dashboard: the guard only renders the shell for
+                admin sessions — every API call inside re-checks the role. */}
+            <Route
+              path="admin"
+              element={
+                <RequireAuth adminOnly>
+                  <AdminLayout />
+                </RequireAuth>
+              }
+            >
+              <Route index element={<AdminOverviewPage />} />
+              <Route path="users" element={<AdminUsersPage />} />
+              <Route path="jobs" element={<AdminJobsPage />} />
+              <Route path="payments" element={<AdminPaymentsPage />} />
+              <Route path="credits" element={<AdminCreditsPage />} />
+              <Route path="blog" element={<AdminBlogListPage />} />
+              <Route path="blog/new" element={<AdminBlogEditorPage />} />
+              <Route path="blog/:id" element={<AdminBlogEditorPage />} />
+              <Route path="explore" element={<AdminPage />} />
+              <Route path="reports" element={<AdminReportsPage />} />
+              <Route path="status" element={<AdminStatusPage />} />
+              <Route path="audit" element={<AdminAuditPage />} />
+              <Route path="*" element={<AdminOverviewPage />} />
+            </Route>
+          </Route>
+        </Routes>
+      </Suspense>
+      <PwaControls />
+    </BrowserRouter>
   );
 }
