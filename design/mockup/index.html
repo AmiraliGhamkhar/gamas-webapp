@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>گاماس — قفسهٔ مطالعه</title>
+    <meta
+      name="description"
+      content="Design mockup for Gamas: a Persian-first study workspace where every file becomes a sourced booklet."
+    />
+    <link rel="stylesheet" href="assets/mockup.css" />
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <a class="brand" href="#top">
+        <span class="brand-mark">
+          <img src="../../web/src/assets/brand/monogram.svg" alt="" width="38" height="38" />
+        </span>
+        <span class="brand-text">
+          <span class="brand-name" data-fa="گاماس" data-en="Gamas">گاماس</span>
+          <span class="brand-sub" data-fa="فضای کار مطالعه" data-en="study workspace">فضای کار مطالعه</span>
+        </span>
+      </a>
+
+      <nav class="tabs" id="tabs" aria-label="موضوع‌ها">
+        <span class="tab-indicator" id="tabIndicator" aria-hidden="true"></span>
+      </nav>
+
+      <div class="topbar-actions">
+        <a class="quiet-link" href="#how" data-fa="امکانات" data-en="Features">امکانات</a>
+        <button class="lang-toggle" id="langToggle" type="button" aria-label="Change language">EN</button>
+        <a class="btn" href="#closing">
+          <span data-fa="شروع رایگان" data-en="Start free">شروع رایگان</span>
+          <svg class="arrow" aria-hidden="true" viewBox="0 0 20 12" fill="none"><path d="M13 1l5 5-5 5M18 6H2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </a>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- ================= Hero: the shelf ================= -->
+      <section class="hero" id="hero">
+        <div class="hero-head">
+          <div>
+            <span class="hero-eyebrow lbl">
+              <span class="dot" aria-hidden="true"></span>
+              <span data-fa="کارگاه مطالعهٔ فارسی" data-en="a persian-first study workshop"
+                >کارگاه مطالعهٔ فارسی</span
+              >
+            </span>
+            <h1 class="hero-title">
+              <span data-fa="هر فایل، یک" data-en="every file becomes a">هر فایل، یک</span>
+              <span class="accent-word" data-fa="جزوهٔ منبع‌دار" data-en="sourced booklet">جزوهٔ منبع‌دار</span>
+            </h1>
+            <p class="hero-sub">
+              <span
+                data-fa="PDF، اسلاید یا صدای درس را وارد کن؛ گاماس آن را به جزوه‌ای خوانا با ارجاع صفحه‌به‌صفحه و پرسش‌های مرور تبدیل می‌کند."
+                data-en="Bring in a PDF, slides or a lecture recording. Gamas turns it into a clean booklet with page-level citations and review questions."
+                >PDF، اسلاید یا صدای درس را وارد کن؛ گاماس آن را به جزوه‌ای خوانا با ارجاع صفحه‌به‌صفحه و پرسش‌های مرور تبدیل می‌کند.</span
+              >
+            </p>
+            <div class="hero-actions">
+              <a class="btn" href="#closing">
+                <span data-fa="شروع رایگان" data-en="Start free">شروع رایگان</span>
+                <svg class="arrow" aria-hidden="true" viewBox="0 0 20 12" fill="none"><path d="M13 1l5 5-5 5M18 6H2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </a>
+              <a class="btn ghost" href="#how">
+                <span data-fa="چطور کار می‌کند" data-en="How it works">چطور کار می‌کند</span>
+              </a>
+            </div>
+            <p class="hero-note">
+              <span
+                data-fa="رونویسی صوت در مرورگر انجام می‌شود؛ فایل صدا از دستگاه بیرون نمی‌رود."
+                data-en="Audio transcription runs in your browser; the recording stays on this device."
+                >رونویسی صوت در مرورگر انجام می‌شود؛ فایل صدا از دستگاه بیرون نمی‌رود.</span
+              >
+            </p>
+          </div>
+
+          <div class="hero-meta">
+            <span class="lbl" data-fa="روی قفسه" data-en="on the shelf">روی قفسه</span>
+            <p>
+              <span
+                data-fa="بسته‌های نمونه از ویدیوی کلاس، فایل PDF و اسلاید. یکی را بیرون بکش تا جلد جزوه‌اش را ببینی."
+                data-en="Sample packs from a class recording, a PDF and slides. Pull one out to see its booklet cover."
+                >بسته‌های نمونه از ویدیوی کلاس، فایل PDF و اسلاید. یکی را بیرون بکش تا جلد جزوه‌اش را ببینی.</span
+              >
+            </p>
+            <span class="hero-meta-count">
+              <span id="shelfCount">۱۲</span>
+              <span data-fa="بسته" data-en="packs">بسته</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="shelf" id="shelf" role="group" aria-label="قفسهٔ جزوه‌ها">
+          <div class="stage" id="stage"></div>
+          <button class="playring" id="playBtn" type="button" aria-label="باز کردن جزوه">
+            <svg viewBox="0 0 12 14" fill="none" aria-hidden="true">
+              <path d="M1 1.2 11 7 1 12.8V1.2Z" fill="currentColor" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="caption-row">
+          <button class="round-arrow" id="prevBtn" type="button" aria-label="قبلی">
+            <svg viewBox="0 0 20 12" fill="none" aria-hidden="true">
+              <path d="M7 1 2 6l5 5M2 6h16" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <div class="caption" id="caption" aria-live="polite">
+            <div class="cap-line cap-title" id="capTitle"></div>
+            <div class="cap-line cap-sub" id="capSub"></div>
+            <div class="cap-line cap-meta" id="capMeta"></div>
+          </div>
+          <button class="round-arrow" id="nextBtn" type="button" aria-label="بعدی">
+            <svg viewBox="0 0 20 12" fill="none" aria-hidden="true">
+              <path d="M13 1l5 5-5 5M18 6H2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- ================= How it works ================= -->
+      <section class="section steps" id="how">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 class="section-title">
+              <span data-fa="از فایل تا جزوه" data-en="from file to booklet">از فایل تا جزوه</span>
+            </h2>
+            <p class="section-lede">
+              <span
+                data-fa="چهار قدم روشن. هیچ‌کدام از محتوای تو بدون اجازه از دستگاه بیرون نمی‌رود."
+                data-en="Four clear steps. Nothing leaves your device without your say-so."
+                >چهار قدم روشن. هیچ‌کدام از محتوای تو بدون اجازه از دستگاه بیرون نمی‌رود.</span
+              >
+            </p>
+          </div>
+
+          <div class="steps-grid">
+            <article class="step">
+              <span class="step-num">۰۱</span>
+              <h3>
+                <span data-fa="فایل را وارد کن" data-en="bring the file">فایل را وارد کن</span>
+              </h3>
+              <p>
+                <span
+                  data-fa="PDF، اسلاید، متن یا صدای درس. هر ورودی به یک منبع شماره‌گذاری‌شده تبدیل می‌شود."
+                  data-en="A PDF, a deck, a text or a lecture recording. Every input becomes a numbered source."
+                  >PDF، اسلاید، متن یا صدای درس. هر ورودی به یک منبع شماره‌گذاری‌شده تبدیل می‌شود.</span
+                >
+              </p>
+              <span class="step-tag" dir="ltr">PDF · DOCX · PPTX · MP4 · M4A</span>
+            </article>
+
+            <article class="step">
+              <span class="step-num">۰۲</span>
+              <h3>
+                <span data-fa="رونویسی روی دستگاه" data-en="transcribe on-device">رونویسی روی دستگاه</span>
+              </h3>
+              <p>
+                <span
+                  data-fa="صدای درس در مرورگر به متن تبدیل می‌شود؛ فایل صوتی از دستگاه بیرون نمی‌رود."
+                  data-en="Lecture audio becomes text inside the browser. The recording never leaves the device."
+                  >صدای درس در مرورگر به متن تبدیل می‌شود؛ فایل صوتی از دستگاه بیرون نمی‌رود.</span
+                >
+              </p>
+              <span class="step-tag" data-fa="TinyASR · محلی" data-en="TinyASR · local">TinyASR · محلی</span>
+            </article>
+
+            <article class="step">
+              <span class="step-num">۰۳</span>
+              <h3>
+                <span data-fa="ساختار و متن" data-en="outline and text">ساختار و متن</span>
+              </h3>
+              <p>
+                <span
+                  data-fa="مدل درس را می‌چیند: عنوان‌ها، نکته‌ها و ترتیب درست — سپس متن هر بخش راستی‌آزمایی می‌شود."
+                  data-en="The model reads the lesson: headings, key points, the right order — then every section is verified."
+                  >مدل درس را می‌چیند: عنوان‌ها، نکته‌ها و ترتیب درست — سپس متن هر بخش راستی‌آزمایی می‌شود.</span
+                >
+              </p>
+              <span class="step-tag" dir="ltr">Outline · Verify · Repair</span>
+            </article>
+
+            <article class="step">
+              <span class="step-num">۰۴</span>
+              <h3>
+                <span data-fa="جزوه و پرسش‌ها" data-en="booklet and questions">جزوه و پرسش‌ها</span>
+              </h3>
+              <p>
+                <span
+                  data-fa="جزوه‌ای که می‌شود خواند، با ارجاع هر بخش به صفحهٔ منبع، به‌همراه پرسش‌های مرور."
+                  data-en="A booklet worth reading, every section cited back to its page, plus review questions."
+                  >جزوه‌ای که می‌شود خواند، با ارجاع هر بخش به صفحهٔ منبع، به‌همراه پرسش‌های مرور.</span
+                >
+              </p>
+              <span class="step-tag" data-fa="PDF · DOCX · پرسش‌ها" data-en="PDF · DOCX · questions">PDF · DOCX · پرسش‌ها</span>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= Four qualities ================= -->
+      <section class="section">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 class="section-title">
+              <span data-fa="چهار چیزی که فرق می‌کند" data-en="four things that matter">چهار چیزی که فرق می‌کند</span>
+            </h2>
+            <p class="section-lede">
+              <span
+                data-fa="جزوهٔ خوب فقط متن نیست؛ باید بتوانی به منبعش برگردی."
+                data-en="A good booklet is not just text. You have to be able to walk back to its source."
+                >جزوهٔ خوب فقط متن نیست؛ باید بتوانی به منبعش برگردی.</span
+              >
+            </p>
+          </div>
+
+          <div class="keys">
+            <article class="key">
+              <span class="key-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M6 3h8l4 4v14H6V3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                  <path d="M14 3v4h4M9 12h6M9 16h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </span>
+              <h3><span data-fa="با ارجاع صفحه" data-en="page-cited">با ارجاع صفحه</span></h3>
+              <p>
+                <span
+                  data-fa="هر پاسخ به صفحهٔ منبعش وصل است؛ برگرد و دقیق بخوان."
+                  data-en="Every answer links back to its source page. Go back and read the exact line."
+                  >هر پاسخ به صفحهٔ منبعش وصل است؛ برگرد و دقیق بخوان.</span
+                >
+              </p>
+            </article>
+
+            <article class="key">
+              <span class="key-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" />
+                  <path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </span>
+              <h3><span data-fa="از فایل تا مرور" data-en="file to review">از فایل تا مرور</span></h3>
+              <p>
+                <span
+                  data-fa="PDF، اسلاید یا صدا؛ همه در یک فضای کار، کنار هم."
+                  data-en="PDF, slides or audio — all in one workspace, side by side."
+                  >PDF، اسلاید یا صدا؛ همه در یک فضای کار، کنار هم.</span
+                >
+              </p>
+            </article>
+
+            <article class="key">
+              <span class="key-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <rect x="5" y="10.5" width="14" height="10" rx="2.4" stroke="currentColor" stroke-width="1.6" />
+                  <path d="M8.5 10.5V8a3.5 3.5 0 1 1 7 0v2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </span>
+              <h3><span data-fa="صدا روی دستگاه" data-en="audio stays local">صدا روی دستگاه</span></h3>
+              <p>
+                <span
+                  data-fa="رونویسی در خود مرورگر انجام می‌شود؛ شبکه بی‌صدا می‌ماند."
+                  data-en="Transcription runs in the browser itself. The network stays quiet."
+                  >رونویسی در خود مرورگر انجام می‌شود؛ شبکه بی‌صدا می‌ماند.</span
+                >
+              </p>
+            </article>
+
+            <article class="key">
+              <span class="key-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M5 7h14M5 12h14M5 17h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </span>
+              <h3><span data-fa="فارسیِ کامل" data-en="fully persian">فارسیِ کامل</span></h3>
+              <p>
+                <span
+                  data-fa="اعداد فارسی، تاریخ شمسی، متن راست‌به‌چپ — بدون سازگاری‌های نیمه‌کاره."
+                  data-en="Persian digits, Jalali dates, right-to-left text — no half-measures."
+                  >اعداد فارسی، تاریخ شمسی، متن راست‌به‌چپ — بدون سازگاری‌های نیمه‌کاره.</span
+                >
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= Inside the booklet ================= -->
+      <section class="section inside">
+        <div class="wrap">
+          <div class="inside-grid">
+            <div>
+              <span class="lbl" data-fa="داخل جزوه" data-en="inside the booklet">داخل جزوه</span>
+              <h2 class="section-title" style="margin-top: 12px">
+                <span data-fa="ببینید پاسخ از کجا آمده" data-en="see where the answer came from">ببینید پاسخ از کجا آمده</span>
+              </h2>
+              <p class="section-lede" style="margin-top: 14px">
+                <span
+                  data-fa="هر پرسش، متن پاسخ و شمارهٔ صفحه را کنار هم نگه می‌دارد. مرور با زمینه، نه با حافظه."
+                  data-en="Each question keeps its answer text and page number together. Review with context, not from memory."
+                  >هر پرسش، متن پاسخ و شمارهٔ صفحه را کنار هم نگه می‌دارد. مرور با زمینه، نه با حافظه.</span
+                >
+              </p>
+
+              <div class="inside-list">
+                <div class="inside-item">
+                  <span class="num">۰۱</span>
+                  <div>
+                    <h3><span data-fa="منبع کنار پاسخ" data-en="the source sits beside it">منبع کنار پاسخ</span></h3>
+                    <p>
+                      <span
+                        data-fa="شمارهٔ صفحه و زمان گفتار، درست زیر پاسخ می‌نشیند."
+                        data-en="Page number and timestamp sit right under the answer."
+                        >شمارهٔ صفحه و زمان گفتار، درست زیر پاسخ می‌نشیند.</span
+                      >
+                    </p>
+                  </div>
+                </div>
+                <div class="inside-item">
+                  <span class="num">۰۲</span>
+                  <div>
+                    <h3><span data-fa="پرسش از متن خودِ جزوه" data-en="questions come from the booklet">پرسش از متن خودِ جزوه</span></h3>
+                    <p>
+                      <span
+                        data-fa="پرسش‌ها از متن ساخته‌شده‌اند، نه از حافظهٔ مدل؛ پس پاسخ در منبع هست."
+                        data-en="Questions are built from the text, not from the model's memory — so the answer is in the source."
+                        >پرسش‌ها از متن ساخته‌شده‌اند، نه از حافظهٔ مدل؛ پس پاسخ در منبع هست.</span
+                      >
+                    </p>
+                  </div>
+                </div>
+                <div class="inside-item">
+                  <span class="num">۰۳</span>
+                  <div>
+                    <h3><span data-fa="خروجی قابل چاپ" data-en="printable output">خروجی قابل چاپ</span></h3>
+                    <p>
+                      <span
+                        data-fa="جزوه را PDF یا DOCX بگیر و برای جلسهٔ بعدی چاپ کن."
+                        data-en="Take the booklet as PDF or DOCX and print it for the next session."
+                        >جزوه را PDF یا DOCX بگیر و برای جلسهٔ بعدی چاپ کن.</span
+                      >
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="paper-card">
+                <svg class="ecg" viewBox="0 0 480 12" preserveAspectRatio="none" aria-hidden="true">
+                  <path
+                    d="M0 6 H70 l5 -5 4 9 4 -9 5 5 H140 l5 -5 4 9 4 -9 5 5 H210 l5 -5 4 9 4 -9 5 5 H280 l5 -5 4 9 4 -9 5 5 H350 l5 -5 4 9 4 -9 5 5 H420 l5 -5 4 9 4 -9 5 5 H480"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+                <p class="paper-q">
+                  <span
+                    data-fa="دریچهٔ میترال بین کدام حفره‌ها قرار دارد؟"
+                    data-en="Which chambers does the mitral valve sit between?"
+                    >دریچهٔ میترال بین کدام حفره‌ها قرار دارد؟</span
+                  >
+                </p>
+                <div class="paper-options">
+                  <div class="paper-option">
+                    <span class="dot" aria-hidden="true"></span>
+                    <span data-fa="دهلیز راست و بطن راست" data-en="Right atrium and right ventricle">دهلیز راست و بطن راست</span>
+                  </div>
+                  <div class="paper-option correct">
+                    <span class="dot" aria-hidden="true"></span>
+                    <span data-fa="دهلیز چپ و بطن چپ" data-en="Left atrium and left ventricle">دهلیز چپ و بطن چپ</span>
+                  </div>
+                  <div class="paper-option">
+                    <span class="dot" aria-hidden="true"></span>
+                    <span data-fa="بطن چپ و راست" data-en="Left and right ventricles">بطن چپ و راست</span>
+                  </div>
+                  <div class="paper-option">
+                    <span class="dot" aria-hidden="true"></span>
+                    <span data-fa="آئورت و بطن چپ" data-en="Aorta and left ventricle">آئورت و بطن چپ</span>
+                  </div>
+                </div>
+                <div class="paper-source">
+                  <span data-fa="نمونهٔ آموزشی · درس سوم" data-en="sample lesson · lecture three">نمونهٔ آموزشی · درس سوم</span>
+                  <span class="cite" data-fa="صفحهٔ ۱۲" data-en="page 12">صفحهٔ ۱۲</span>
+                </div>
+              </div>
+
+              <figure class="booklet-photo">
+                <img
+                  src="../../web/src/assets/marketing/booklet-photo.webp"
+                  alt="جزوهٔ چاپی باز روی میز کتانی"
+                  width="1376"
+                  height="768"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= Closing ================= -->
+      <section class="section closing" id="closing">
+        <div class="wrap">
+          <h2>
+            <span data-fa="همین امروز اولین جزوه را بساز" data-en="build your first booklet today">همین امروز اولین جزوه را بساز</span>
+          </h2>
+          <p>
+            <span
+              data-fa="بدون کارت بانکی. رونویسی روی دستگاه خودت انجام می‌شود و فقط متنی که ذخیره می‌کنی در فضای کار می‌ماند."
+              data-en="No card required. Transcription runs on your own device, and only the text you save stays in the workspace."
+              >بدون کارت بانکی. رونویسی روی دستگاه خودت انجام می‌شود و فقط متنی که ذخیره می‌کنی در فضای کار می‌ماند.</span
+            >
+          </p>
+          <a class="btn accent" href="#top">
+            <span data-fa="شروع رایگان" data-en="Start free">شروع رایگان</span>
+            <svg class="arrow" aria-hidden="true" viewBox="0 0 20 12" fill="none"><path d="M13 1l5 5-5 5M18 6H2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span data-fa="گاماس · فضای کار مطالعه" data-en="Gamas · study workspace">گاماس · فضای کار مطالعه</span>
+      <nav aria-label="پیوندها">
+        <a href="#how" data-fa="امکانات" data-en="Features">امکانات</a>
+        <a href="#closing" data-fa="قیمت‌ها" data-en="Pricing">قیمت‌ها</a>
+        <a href="#inside" data-fa="مجله" data-en="Journal">مجله</a>
+        <a href="#top" data-fa="پرسش‌ها" data-en="Questions">پرسش‌ها</a>
+      </nav>
+      <span dir="ltr">GAMAS · STUDY WORKSPACE</span>
+    </footer>
+
+    <!-- Custom ring cursor -->
+    <div class="cursor" id="cursor" aria-hidden="true">
+      <span class="ring"></span>
+      <span class="dot"></span>
+      <span class="cur-label" id="curLabel">باز کن</span>
+    </div>
+
+    <!-- The booklet opened out of its cover -->
+    <div class="detail" id="detail" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="detailTitle">
+      <button class="detail-close" id="detailClose" type="button" aria-label="بستن">
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+      </button>
+      <div class="detail-col">
+        <span class="detail-label rise" id="detailLabel"><span></span></span>
+        <h2 class="rise" id="detailTitle"><span></span></h2>
+        <div class="detail-meta rise" id="detailMeta"><span></span></div>
+        <p class="rise" id="detailText"><span></span></p>
+        <div class="detail-actions rise" id="detailActions">
+          <span>
+            <a class="btn accent" href="#closing" id="detailCta">
+              <span data-fa="ساخت جزوهٔ مشابه" data-en="make a similar booklet">ساخت جزوهٔ مشابه</span>
+              <svg class="arrow" aria-hidden="true" viewBox="0 0 20 12" fill="none"><path d="M13 1l5 5-5 5M18 6H2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </a>
+          </span>
+        </div>
+      </div>
+      <div class="detail-poster" id="detailPoster"></div>
+    </div>
+
+    <script src="assets/mockup.js"></script>
+  </body>
+</html>
