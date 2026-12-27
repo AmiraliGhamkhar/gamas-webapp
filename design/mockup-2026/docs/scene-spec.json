@@ -1,0 +1,28 @@
+{
+  "scene": "gamas-mockup-2026 / booklet hero diorama",
+  "objective": "Hero centerpiece for the «کاغذی» papercraft redesign mockup: an RTL study booklet that opens and flips by itself, surrounded by floating index cards, a paper plane and studio-lit desk props.",
+  "representation": "illustration (stylized papercraft); no factual/simulation claims are made by the motion",
+  "runtime": {
+    "renderer": "three 0.180.0, WebGLRenderer, NeutralToneMapping",
+    "pipeline": "Vite build, static preview",
+    "loop": "demand-driven (IntersectionObserver + visibility), ~60 fps on GPU, adaptive quality on software GL"
+  },
+  "records_used": [
+    { "id": "knowledge.style-papercraft", "use": "sheet construction cues, layered panels, selective printed colour, palette starting points" },
+    { "id": "knowledge.style-origami", "use": "fold rhythm for the paper plane (weak influence)" },
+    { "id": "knowledge.lighting-mood-dark-studio-product (via templates/rigs/lighting-studio.js)", "use": "studio rig structure: three RectArea panels + contact shadow; re-tuned to warm daylight, departure recorded" },
+    { "id": "templates/scaffold-vite-threejs viewer contract", "use": "window.__sceneReady / window.__viewer capture contract" }
+  ],
+  "interactions": [
+    "drag to orbit (theta clamped, damped)",
+    "hover/click the booklet to flip a page",
+    "auto intro: cover opens after 0.55 s, pages flip on a timer, direction reverses at pile end",
+    "views: overview / closeup / top via window.__viewer.setView"
+  ],
+  "authoritative_state": "pile membership + rest angles (window.__booklet.state); decorative floats never alter it",
+  "reduced_motion": "intro flip skipped (cover pre-opened), floats/clouds parked, auto-flip timer disabled",
+  "known_limits": [
+    "captures in this sandbox run on SwiftShader (software GL): shadows drop to BasicShadowMap and time crawls ~8x; on a real GPU the scene runs at full rate",
+    "page count is 6 + cover for budget; print is abstract bars, not real Persian text (by design, see design-system.md)"
+  ]
+}
