@@ -5,16 +5,10 @@
  */
 
 import { useMemo, useState } from "react";
-import { toFa } from "../../lib/format";
+import { toFa, wordCount } from "../../lib/format";
 import { Button, Card, Group, Row, SectionTitle } from "../../ui/primitives";
 import type { TranscriptDraft } from "../../tinyasr/drafts";
 import { formatDate } from "../../lib/format";
-
-export function wordCount(text: string): number {
-  const trimmed = text.trim();
-  if (!trimmed) return 0;
-  return trimmed.split(/\s+/).length;
-}
 
 export function TranscriptEditor({
   value,

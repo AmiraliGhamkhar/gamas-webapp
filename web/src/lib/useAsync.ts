@@ -117,6 +117,15 @@ const API_MESSAGES: Record<string, string> = {
   receipt_not_accepted: "این سفارش دیگر رسید تازه نمی‌پذیرد.",
   not_card_payment: "این سفارش کارت به کارت نیست.",
   receipt_not_found: "تصویر رسید در دسترس نیست.",
+  // Booklet jobs, question generation and editing (API_CONTRACT.md § Jobs, § Editor).
+  insufficient_balance: "اعتبار کافی نیست. لطفاً اعتبار حساب را افزایش دهید.",
+  queue_capacity: "ظرفیت صف پردازش پر است؛ کمی بعد دوباره تلاش کنید.",
+  no_source_sections: "این بسته هنوز منبعی ندارد؛ ابتدا متن یا فایل درس را اضافه کنید.",
+  source_too_large: "منبع انتخاب‌شده برای یک درخواست بیش از حد بزرگ است؛ بخش‌های کمتری را انتخاب کنید.",
+  unknown_section: "بخش انتخاب‌شده دیگر در جزوه وجود ندارد؛ صفحه را تازه کنید.",
+  question_limit: "تعداد سؤال‌های این بسته به سقف مجاز رسیده است.",
+  booklet_not_editable: "این جزوه هنوز ساختار قابل ویرایش ندارد.",
+  payload_too_large: "حجم درخواست بیش از حد مجاز است.",
 };
 
 export function describeError(err: unknown): string {

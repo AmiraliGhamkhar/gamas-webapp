@@ -5,9 +5,9 @@ import { api, ApiError, saveBlob, type BookletJob, type StudyAsset } from "../..
 import { useAsync } from "../../lib/useAsync";
 import { toFa, formatCredits } from "../../lib/format";
 import { sha256Hex } from "../../tinyasr/integrity";
+import { isTerminalJob } from "../../services/jobContract";
 import { Button, Card, SectionTitle, Segmented } from "../../ui/primitives";
 
-const terminal = (job: BookletJob) => ["completed", "failed", "cancelled"].includes(job.status);
 const labels: Record<string, string> = { queued: "در صف", running: "در حال پردازش", retry_wait: "انتظار تلاش خودکار", completed: "تکمیل شد", failed: "ناموفق", cancelled: "لغو شد" };
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -77,7 +77,7 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
           const pack = await api.getPack(current.result_reference.pack_id, controller.signal);
           if (!controller.signal.aborted) setAssets(pack.assets);
         }
-        if (terminal(current)) {
+        if (isTerminalJob(current)) {
           credits.reload();
         } else {
           timer = setTimeout(poll, delay);
@@ -131,13 +131,13 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
     <p>واژه‌ها: {toFa(wordCount)} · اعتبار: {credits.data ? formatCredits(credits.data.credits) : "—"}</p>
     <p className="text-sm">هزینه در سرور تعیین و هنگام ثبت رزرو می‌شود. آزمون جداگانه است.</p>
     {!online && <p role="status">شما آفلاین هستید؛ رونوشت محلی حفظ شده است. برای ساخت کتابچه به اینترنت نیاز است و هیچ محتوایی خودکار ارسال نمی‌شود.</p>}
-    <Button variant="primary" disabled={!online || disabled || busy || !key || (!!job && !terminal(job))} onClick={() => void act("create")}>
+    <Button variant="primary" disabled={!online || disabled || busy || !key || (!!job && !isTerminalJob(job))} onClick={() => void act("create")}>
       {busy ? "در حال ثبت…" : "تولید کتابچهٔ ابری"}
     </Button>
     {credits.error && <p role="alert">{credits.error}<Button onClick={credits.reload}>بررسی حساب</Button></p>}
     {error && <p role="alert">{error}</p>}
     {job && <div role="status" className="space-y-2">
-      <p>{labels[job.status]} · <span dir="ltr">{job.job_id}</span>{!terminal(job) && typeof job.progress === "number" ? ` · ${toFa(Math.max(0, Math.min(100, Math.round(job.progress))))}٪` : ""}</p>
+      <p>{labels[job.status]} · <span dir="ltr">{job.job_id}</span>{!isTerminalJob(job) && typeof job.progress === "number" ? ` · ${toFa(Math.max(0, Math.min(100, Math.round(job.progress))))}٪` : ""}</p>
       {job.progress_message && <p>{job.progress_message}</p>}
       <p dir="ltr">{job.stage}</p>
       {(job.reserved_credits ?? 0) > 0 && <p>اعتبار رزروشده: {formatCredits(job.reserved_credits)}</p>}

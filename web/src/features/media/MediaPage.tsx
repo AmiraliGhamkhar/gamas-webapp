@@ -13,11 +13,11 @@ import { useAsync } from "../../lib/useAsync";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Button, Card, Progress, ScreenHeader, Segmented } from "../../ui/primitives";
 import { openSession, sendFile, type UploadSession } from "./upload";
+import { isTerminalJob } from "../../services/jobContract";
 
 const FIELD =
   "w-full rounded-field border border-line bg-surface px-3 py-2.5 font-sans text-sm text-text";
 const MB = 1024 * 1024;
-const terminal = (job: BookletJob) => ["completed", "failed", "cancelled"].includes(job.status);
 
 const STATUS: Record<string, string> = {
   queued: "در صف پردازش",
@@ -192,7 +192,7 @@ export function MediaPage() {
     if (jobId) return;
     const controller = new AbortController();
     void api.listJobs(controller.signal).then(({ jobs }) => {
-      const active = jobs.find((j) => UPLOAD_JOB_TYPES.has(j.job_type) && !terminal(j));
+      const active = jobs.find((j) => UPLOAD_JOB_TYPES.has(j.job_type) && !isTerminalJob(j));
       if (active && !controller.signal.aborted && !locked.current) showJob(active.job_id);
     }).catch(() => { /* starting fresh is fine */ });
     return () => controller.abort();
@@ -478,7 +478,7 @@ function JobTracker({ jobId, onJob, onSettled }: {
           if (!controller.signal.aborted) setAssets(pack.assets);
         }
         if (controller.signal.aborted) return;
-        if (terminal(current)) onSettled();
+        if (isTerminalJob(current)) onSettled();
         else timer = setTimeout(poll, delay);
       } catch (failure) {
         if (controller.signal.aborted) return;
@@ -530,7 +530,7 @@ function JobTracker({ jobId, onJob, onSettled }: {
         <div role="status" className="space-y-1">
           <p className="font-medium">{STATUS[job.status]}</p>
           {job.status === "running" && STAGE[job.stage] && <p className="text-sm text-muted">{STAGE[job.stage]}</p>}
-          {!terminal(job) && (
+          {!isTerminalJob(job) && (
             <p className="text-xs text-faint">می‌توانید این صفحه را ببندید؛ پردازش روی سرور ادامه دارد.</p>
           )}
           {["failed", "retry_wait"].includes(job.status) && job.safe_error_message && <p>{job.safe_error_message}</p>}
@@ -558,7 +558,7 @@ function JobTracker({ jobId, onJob, onSettled }: {
           </Button>
         ))}
         {job?.status === "completed" && <Link to="/app/library">مشاهده در کتابخانه</Link>}
-        {(!job || terminal(job)) && <Button onClick={() => onJob(null)}>فایل جدید</Button>}
+        {(!job || isTerminalJob(job)) && <Button onClick={() => onJob(null)}>فایل جدید</Button>}
       </div>
     </Card>
   );

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type BookletJob, type MeResponse, type PlanSummaryResponse } from "../../services/api";
+import { isActiveJob } from "../../services/jobContract";
 import { formatCredits, formatDate, formatNumber, packLabel, splitCredits, toFa } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
 import { BentoCard, BentoGrid } from "../../ui/BentoGrid";
@@ -20,7 +21,7 @@ export function DashboardPage() {
   const plan = useAsync<PlanSummaryResponse>(api.getPlan, []);
   const refs = useAsync(api.getReferrals, []);
   const jobs = useAsync(() => api.listJobs(), []);
-  const hasActiveJob = (jobs.data?.jobs ?? []).some((job) => ACTIVE_STATUSES.includes(job.status));
+  const hasActiveJob = (jobs.data?.jobs ?? []).some(isActiveJob);
   const reloadJobs = jobs.reload;
 
   // Poll only while something is queued or running; idle accounts stay quiet.
@@ -198,8 +199,6 @@ export function DashboardPage() {
     </div>
   );
 }
-
-const ACTIVE_STATUSES = ["queued", "running", "retry_wait"];
 
 const JOB_STATUS_LABEL: Record<string, string> = {
   queued: "در صف",

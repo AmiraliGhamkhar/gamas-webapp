@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { BookletPanel } from "../../features/tinyasr/BookletPanel";
-import { wordCount } from "../../features/tinyasr/TranscriptEditor";
-import { toFa } from "../../lib/format";
+import { toFa, wordCount } from "../../lib/format";
 import { Card, ScreenHeader } from "../../ui/primitives";
 
 const FIELD =

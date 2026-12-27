@@ -29,7 +29,8 @@ import {
   SectionTitle,
 } from "../../ui/primitives";
 import { megabytes, modelSize, statusChip } from "./shared";
-import { TranscriptEditor, DraftsList, wordCount } from "./TranscriptEditor";
+import { TranscriptEditor, DraftsList } from "./TranscriptEditor";
+import { wordCount } from "../../lib/format";
 import { BookletPanel } from "./BookletPanel";
 import type { Transcript } from "../../tinyasr/protocol";
 import { draftStoragePersistent, type TranscriptDraft } from "../../tinyasr/drafts";

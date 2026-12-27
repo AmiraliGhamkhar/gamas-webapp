@@ -2,6 +2,19 @@
 import { ApiError } from "./apiClient";
 import type { BookletJob, JobResponse, JobListResponse } from "./contracts";
 const statuses = new Set(["queued", "running", "retry_wait", "completed", "failed", "cancelled"]);
+
+/** Statuses after which a job no longer changes; polling stops here. */
+const TERMINAL_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
+/** Statuses of a job still waiting for or doing work. */
+const ACTIVE_STATUSES: ReadonlySet<string> = new Set(["queued", "running", "retry_wait"]);
+
+export function isTerminalJob(job: { status: string }): boolean {
+  return TERMINAL_STATUSES.has(job.status);
+}
+
+export function isActiveJob(job: { status: string }): boolean {
+  return ACTIVE_STATUSES.has(job.status);
+}
 function validateJob(job: BookletJob): void {
   if (!job || typeof job !== "object" || typeof job.job_id !== "string" ||
       !/^[A-Za-z0-9-]{1,64}$/.test(job.job_id) || !statuses.has(job.status) ||

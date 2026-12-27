@@ -187,3 +187,10 @@ export function formatRelative(iso: string | null | undefined): string {
   if (diff < 7 * day) return `${toFa(Math.floor(diff / day))} روز پیش`;
   return formatDate(iso);
 }
+
+/** Whitespace-separated word count; empty or blank text is 0. */
+export function wordCount(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, ApiError, type BookletJob } from "../../services/api";
+import { ApiError, type BookletJob } from "../../services/api";
+import { useJob } from "../../lib/useJob";
 import { clearDraft, readDraft, writeDraft } from "./drafts";
 
 export type SaveState = "idle" | "pending" | "saving" | "saved" | "conflict" | "error";
@@ -150,37 +151,15 @@ function writeDraftBase(key: string, base: number): void {
   if (current) writeDraft(key, base, current.value);
 }
 
-const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 
 /** Poll one durable job until it ends; `onDone` runs once with the final job. */
+/**
+ * Watches one durable job for an editor action. Kept as the editor-facing
+ * name; polling and backoff live in `lib/useJob`.
+ */
 export function useJobWatch(onDone: (job: BookletJob) => void, intervalMs = 2000) {
-  const [job, setJob] = useState<BookletJob | null>(null);
-  const doneRef = useRef(onDone);
-  useEffect(() => {
-    doneRef.current = onDone;
-  });
-
-  useEffect(() => {
-    if (!job || TERMINAL.has(job.status)) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      api.getJob(job.job_id, controller.signal)
-        .then(({ job: next }) => {
-          setJob(next);
-          if (TERMINAL.has(next.status)) doneRef.current(next);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setJob({ ...job });
-        });
-    }, intervalMs);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [job, intervalMs]);
-
-  const running = job !== null && !TERMINAL.has(job.status);
-  return { job, running, watch: setJob };
+  const { job, running, watch } = useJob({ intervalMs, onSettled: onDone });
+  return { job, running, watch };
 }
 
 export function newIdempotencyKey(prefix: string): string {
