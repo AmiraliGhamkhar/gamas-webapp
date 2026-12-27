@@ -54,6 +54,9 @@ const BookletEditorPage = lazy(() =>
 const ReviewPage = lazy(() =>
   import("../pages/app/StudyPages").then((m) => ({ default: m.ReviewPage })),
 );
+const WorkspacePage = lazy(() =>
+  import("../pages/app/WorkspacePage").then((m) => ({ default: m.WorkspacePage })),
+);
 const ExplorePage = lazy(() =>
   import("../pages/app/StudyPages").then((m) => ({ default: m.ExplorePage })),
 );
@@ -175,6 +178,8 @@ export function WebApp() {
                 <Route path="library" element={<LibraryPage />} />
                 <Route path="review" element={<ReviewPage />} />
                 <Route path="booklets/:packId/edit" element={<BookletEditorPage />} />
+                {/* Phase 1 hidden shell: intentionally not linked from navigation. */}
+                <Route path="workspace/:packId" element={<WorkspacePage />} />
                 <Route path="explore" element={<ExplorePage />} />
                 <Route path="media" element={<MediaPage />} />
                 <Route path="tinyasr" element={<TinyAsrTranscribePage />} />
