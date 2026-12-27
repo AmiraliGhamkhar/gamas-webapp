@@ -28,11 +28,12 @@ export function HomePage() {
         <Beams />
         <span className="hero-glow" aria-hidden="true" style={{ top: "-4rem", left: "12%" }} />
         <div className="hero-copy">
+          <p className="hero-eyebrow">{english ? "YOUR STUDY WORKSPACE" : "فضای کار مطالعهٔ گاماس"}</p>
           <h1 id="home-title">
             {english ? (
-              <>Your shortcut to any <MarkedWord>booklet</MarkedWord></>
+              <>From class material to <MarkedWord>focused study</MarkedWord></>
             ) : (
-              <>میانبر تو به هر <MarkedWord>جزوه‌ای</MarkedWord></>
+              <>از محتوای کلاس تا <MarkedWord>مطالعهٔ هدفمند</MarkedWord></>
             )}
           </h1>
           <p>
