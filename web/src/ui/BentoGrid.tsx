@@ -7,7 +7,7 @@ export function BentoGrid({
 }: HTMLAttributes<HTMLDivElement> & { children: ReactNode }) {
   return (
     <div
-      className={`grid grid-cols-1 gap-3 md:grid-cols-12 ${className}`}
+      className={`layout-grid ${className}`}
       {...rest}
     >
       {children}

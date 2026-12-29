@@ -49,10 +49,13 @@ export default {
         display: ["Lalezar", "Vazirmatn Variable", "sans-serif"],
       },
       fontSize: {
-        "display-xl": ["96px", { lineHeight: "1.15" }],
-        "display-l": ["58px", { lineHeight: "1.25" }],
-        "display-m": ["40px", { lineHeight: "1.3" }],
-        title: ["28px", { lineHeight: "1.3" }],
+        display: ["var(--type-display)", { lineHeight: "var(--leading-display)" }],
+        subheading: ["var(--type-subheading)", { lineHeight: "var(--leading-subheading)" }],
+        body: ["var(--type-body)", { lineHeight: "var(--leading-body)" }],
+        "display-xl": ["var(--type-display)", { lineHeight: "var(--leading-display)" }],
+        "display-l": ["var(--type-display)", { lineHeight: "var(--leading-display)" }],
+        "display-m": ["var(--type-subheading)", { lineHeight: "var(--leading-subheading)" }],
+        title: ["var(--type-subheading)", { lineHeight: "var(--leading-subheading)" }],
       },
       borderRadius: {
         card: "20px",

@@ -419,17 +419,28 @@ _hash_executor: tuple[int, ThreadPoolExecutor] | None = None
 _hash_executor_lock = threading.Lock()
 
 
-def _hasher() -> ThreadPoolExecutor:
-    """One hashing thread per process, fed first come, first served.
+def _scrypt_workers() -> int:
+    """Bounded scrypt worker count (default 2, ~32 MiB peak — fits 2 GB / 3 vCPU hosts)."""
+    raw = os.environ.get("GAMAS_SCRYPT_THREADS", "2").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return 2
+    return max(1, min(4, value))
 
-    Hashing on every request thread instead would leave each with its own
-    ~16 MiB scrypt buffer cached by the allocator, too much for small hosts.
+
+def _hasher() -> ThreadPoolExecutor:
+    """Bounded scrypt hashing pool per process, fed first come, first served.
+
+    Capped via ``GAMAS_SCRYPT_THREADS`` (default 2, max 4) so concurrent logins
+    do not serialise behind a single thread while keeping allocator buffers
+    bounded (~16 MiB per thread) for 2 GB RAM shared hosts.
     """
     global _hash_executor
     pid = os.getpid()  # a forked worker does not inherit the thread
     with _hash_executor_lock:
         if _hash_executor is None or _hash_executor[0] != pid:
-            executor = ThreadPoolExecutor(1, thread_name_prefix="gamas-scrypt")
+            executor = ThreadPoolExecutor(_scrypt_workers(), thread_name_prefix="gamas-scrypt")
             _hash_executor = (pid, executor)
         return _hash_executor[1]
 

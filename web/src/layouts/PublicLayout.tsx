@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import monogram from "../assets/brand/monogram.svg";
+import { useRevealObserver } from "../ui/motion/useRevealObserver";
+import { useScrollProgress } from "../ui/motion/useScrollProgress";
 
 export function PublicLayout() {
   const { pathname } = useLocation();
   const english = pathname === "/en" || pathname.startsWith("/en/");
   const [scrolled, setScrolled] = useState(false);
+  useRevealObserver(pathname);
+  useScrollProgress(pathname);
 
   useEffect(() => {
     document.documentElement.lang = english ? "en" : "fa";
@@ -37,11 +41,11 @@ export function PublicLayout() {
             <span className="brand-latin" dir="ltr">GAMAS</span>
           </Link>
 
-          <nav className="site-nav" aria-label={english ? "Main navigation" : "ناوبری اصلی"}>
-            <NavLink to="/features">{english ? "Features" : "امکانات"}</NavLink>
-            <NavLink to="/app/explore">{english ? "Explore" : "کاوش"}</NavLink>
-            <NavLink to="/pricing">{english ? "Pricing" : "قیمت‌ها"}</NavLink>
-            <NavLink to="/blog">{english ? "Journal" : "مجله"}</NavLink>
+          <nav className="site-nav" data-nav-stagger aria-label={english ? "Main navigation" : "ناوبری اصلی"}>
+            <NavLink to="/features" style={{ "--nav-i": 0 } as CSSProperties}>{english ? "Features" : "امکانات"}</NavLink>
+            <NavLink to="/app/explore" style={{ "--nav-i": 1 } as CSSProperties}>{english ? "Explore" : "کاوش"}</NavLink>
+            <NavLink to="/pricing" style={{ "--nav-i": 2 } as CSSProperties}>{english ? "Pricing" : "قیمت‌ها"}</NavLink>
+            <NavLink to="/blog" style={{ "--nav-i": 3 } as CSSProperties}>{english ? "Journal" : "مجله"}</NavLink>
           </nav>
 
           <div className="header-actions">
@@ -60,6 +64,7 @@ export function PublicLayout() {
             </Link>
           </div>
         </div>
+        <span className="header-scroll-progress" aria-hidden="true" />
       </header>
 
       <main id="main-content" className="site-main">

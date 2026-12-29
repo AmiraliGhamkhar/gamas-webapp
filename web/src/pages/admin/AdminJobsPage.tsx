@@ -94,7 +94,7 @@ export function AdminJobsPage() {
                       <span className="block truncate font-medium text-text">
                         {JOB_TYPE_LABEL[job.job_type] ?? job.job_type}
                       </span>
-                      <span className="block truncate text-[10px] text-faint" dir="ltr">
+                      <span className="block truncate text-[13px] text-faint" dir="ltr">
                         {job.stage}
                       </span>
                     </td>

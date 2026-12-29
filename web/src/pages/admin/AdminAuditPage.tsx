@@ -100,7 +100,7 @@ export function AdminAuditPage() {
             >
               قبلی
             </Button>
-            <span className="text-[11px] text-faint">
+            <span className="text-[13px] text-faint">
               {toFa(offset + 1)}–{toFa(Math.min(offset + data.entries.length, data.total))} از{" "}
               {toFa(data.total)}
             </span>

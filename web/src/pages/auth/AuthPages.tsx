@@ -4,7 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { toFa } from "../../lib/format";
 import { useCountdown } from "../../lib/useCountdown";
 import { describeError } from "../../lib/useAsync";
-import { Beams } from "../../ui/Beams";
+import { InteractiveStudyCanvas } from "../../ui/InteractiveStudyCanvas";
 
 /** Mirrors the backend's OTP_RESEND_COOLDOWN_SECONDS and OTP_TTL_SECONDS. */
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -37,18 +37,31 @@ function AuthShell({
 }) {
   return (
     <div className="site-container auth-wrap">
-      <Beams />
-      <div className="auth-steps" dir="rtl">
-        {steps.map((step, index) => (
-          <span key={step} className={index === activeStep ? "active" : ""}>
-            {step}
-          </span>
-        ))}
-      </div>
-      <div className="glass auth-card">
-        <h1>{title}</h1>
-        <p className="auth-lead">{lead}</p>
-        {children}
+      <InteractiveStudyCanvas />
+      <div className="auth-layout">
+        <aside className="auth-aside" aria-label="دربارهٔ گاماس">
+          <span className="auth-eyebrow">فضای کار مطالعهٔ فارسی</span>
+          <h2>درس را از فایل و صدا به جزوهٔ منبع‌دار تبدیل کنید</h2>
+          <ul className="auth-highlights">
+            <li>مرور و پرسش‌سازی متصل به صفحهٔ منبع</li>
+            <li>رونویسی محلی کلاس بدون خروج صدا از دستگاه</li>
+            <li>اعتبار بدون انقضا و مدیریت سادهٔ کتابخانه</li>
+          </ul>
+        </aside>
+        <div className="auth-form-col">
+          <div className="auth-steps" dir="rtl">
+            {steps.map((step, index) => (
+              <span key={step} className={index === activeStep ? "active" : ""}>
+                {step}
+              </span>
+            ))}
+          </div>
+          <div className="glass-3d auth-card">
+            <h1>{title}</h1>
+            <p className="auth-lead">{lead}</p>
+            {children}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -77,6 +90,8 @@ function Field({
       <input
         id={id}
         type={type}
+        dir={type === "email" || autoComplete === "one-time-code" ? "ltr" : undefined}
+        className={type === "email" || autoComplete === "one-time-code" ? "text-end" : undefined}
         value={value}
         autoComplete={autoComplete}
         required={required}
@@ -118,7 +133,7 @@ export function LoginPage() {
       steps={["ورود", "حساب کاربری"]}
       activeStep={0}
       title="ورود به گاماس"
-      lead="با ایمیل و گذرواژهٔ حساب خود وارد شوید."
+      lead="با ایمیل و گذرواژهٔ حساب خود وارد شوید"
     >
       {showExpired && (
         <p className="auth-note" role="status">
@@ -203,7 +218,7 @@ export function RegisterPage() {
       steps={["ایجاد حساب", "حساب کاربری"]}
       activeStep={0}
       title="ایجاد حساب گاماس"
-      lead="برای ساختن حساب، ایمیل و گذرواژه‌ای امن انتخاب کنید."
+      lead="برای ساختن حساب، ایمیل و گذرواژه‌ای امن انتخاب کنید"
     >
       {error && (
         <p className="auth-error" role="alert">
@@ -332,7 +347,7 @@ export function RecoveryPage() {
       steps={["۱ · ایمیل", "۲ · کد تأیید", "۳ · گذرواژهٔ جدید"]}
       activeStep={step === "email" ? 0 : step === "code" ? 1 : 2}
       title="بازیابی حساب"
-      lead="برای بازیابی گذرواژه، ایمیل حساب خود را وارد کنید تا کد یک‌بارمصرف برایتان ارسال شود."
+      lead="ایمیل حساب خود را وارد کنید تا کد یک‌بارمصرف برایتان ارسال شود"
     >
       {note && (
         <p className="auth-note" role="status">

@@ -7,6 +7,7 @@ last — a request that never matched an API route lands here or returns 404.
 from __future__ import annotations
 
 import gzip
+import html
 import mimetypes
 import re
 from pathlib import Path
@@ -273,6 +274,122 @@ def _serve_candidate(
     return [serve_path.read_bytes()]
 
 
+_BLOG_SLUG_RE = re.compile(r"^blog/([0-9a-z\u0600-\u06ff]+(?:-[0-9a-z\u0600-\u06ff]+)*)$")
+
+_STATIC_ROUTE_META: dict[str, tuple[str, str]] = {
+    "features": (
+        "امکانات گاماس — تبدیل کلاس و جزوه به یادگیری فعال",
+        "آشنایی با تبدیل صدا، اسلاید و PDF به جزوهٔ ساختاریافته، آزمون مرور و کارت‌های یادگیری در گاماس.",
+    ),
+    "pricing": (
+        "تعرفه‌ها و بسته‌های اعتبار گاماس",
+        "مشاهدهٔ بسته‌های اعتبار گاماس برای تولید جزوهٔ منبع‌دار و پردازش فایل‌های درسی بدون انقضا.",
+    ),
+    "faq": (
+        "پرسش‌های متداول — گاماس",
+        "پاسخ به پرسش‌های رایج دربارهٔ نحوهٔ کار گاماس، حریم خصوصی، اعتبار و خروجی جزوه‌ها.",
+    ),
+    "blog": (
+        "وبلاگ گاماس — یادداشت‌های مطالعه و یادگیری علمی",
+        "مقالات و راهنماهای کاربردی دربارهٔ جزوه‌نویسی، یادگیری فعال و استفاده از ابزارهای مطالعه.",
+    ),
+    "transcribe": (
+        "تبدیل گفتار به متن آفلاین در مرورگر — گاماس",
+        "تبدیل صدای کلاس و یادداشت‌های صوتی به متن فارسی به صورت محلی و آفلاین در مرورگر شما.",
+    ),
+}
+
+_TITLE_TAG_RE = re.compile(r"<title>.*?</title>", re.IGNORECASE | re.DOTALL)
+_META_DESC_RE = re.compile(
+    r'<meta\s+name="description"\s+content="[^"]*"\s*/?>', re.IGNORECASE
+)
+_OG_TITLE_RE = re.compile(
+    r'<meta\s+property="og:title"\s+content="[^"]*"\s*/?>', re.IGNORECASE
+)
+_OG_DESC_RE = re.compile(
+    r'<meta\s+property="og:description"\s+content="[^"]*"\s*/?>', re.IGNORECASE
+)
+_OG_TYPE_RE = re.compile(
+    r'<meta\s+property="og:type"\s+content="[^"]*"\s*/?>', re.IGNORECASE
+)
+
+
+def _resolve_route_meta(rel: str, deps: Any) -> tuple[str, str, str] | None:
+    """Return ``(title, description, og_type)`` for public SEO routes, else ``None``."""
+    clean = rel.strip("/")
+    if clean in _STATIC_ROUTE_META:
+        title, desc = _STATIC_ROUTE_META[clean]
+        return title, desc, "website"
+    match = _BLOG_SLUG_RE.fullmatch(clean)
+    if match is None:
+        return None
+    slug = match.group(1)
+    if len(slug) > 160 or not hasattr(deps, "run_db_read"):
+        return None
+    try:
+        article = deps.run_db_read(lambda db: db.blog.published_by_slug(slug))
+    except Exception:  # noqa: BLE001 — SEO enrichment must never break SPA delivery
+        return None
+    if not isinstance(article, dict):
+        return None
+    title = str(article.get("meta_title") or article.get("title") or "").strip()
+    desc = str(
+        article.get("meta_description") or article.get("summary") or article.get("excerpt") or ""
+    ).strip()
+    if not title:
+        return None
+    full_title = f"{title} — وبلاگ گاماس"
+    return full_title, desc or "مقاله‌ای در وبلاگ گاماس، فضای کار مطالعه.", "article"
+
+
+def _inject_seo_meta(raw_html: bytes, title: str, description: str, og_type: str) -> bytes:
+    """Inject escaped title/description/OG tags into ``index.html`` without touching CSP."""
+    try:
+        text = raw_html.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw_html
+    safe_title = html.escape(title, quote=True)
+    safe_desc = html.escape(description, quote=True)
+    safe_type = html.escape(og_type, quote=True)
+    text = _TITLE_TAG_RE.sub(lambda _m: f"<title>{safe_title}</title>", text, count=1)
+    text = _META_DESC_RE.sub(
+        lambda _m: f'<meta name="description" content="{safe_desc}" />', text, count=1
+    )
+    text = _OG_TITLE_RE.sub(
+        lambda _m: f'<meta property="og:title" content="{safe_title}" />', text, count=1
+    )
+    text = _OG_DESC_RE.sub(
+        lambda _m: f'<meta property="og:description" content="{safe_desc}" />', text, count=1
+    )
+    text = _OG_TYPE_RE.sub(
+        lambda _m: f'<meta property="og:type" content="{safe_type}" />', text, count=1
+    )
+    return text.encode("utf-8")
+
+
+def _serve_html_bytes(
+    html_bytes: bytes,
+    environ: dict[str, Any],
+    method: str,
+    start_response: Callable,
+) -> list[bytes]:
+    encoding: str | None = None
+    body = html_bytes
+    if _accepts_gzip(str(environ.get("HTTP_ACCEPT_ENCODING") or "")) and len(body) >= _GZIP_MIN_BYTES:
+        body = gzip.compress(body, compresslevel=6)
+        encoding = "gzip"
+    headers = [
+        ("Content-Type", "text/html; charset=utf-8"),
+        ("Content-Length", str(len(body))),
+        ("Cache-Control", "no-store"),
+        ("Vary", "Accept-Encoding"),
+        *SECURITY_HEADERS,
+    ]
+    if encoding is not None:
+        headers.append(("Content-Encoding", encoding))
+    start_response("200 OK", headers)
+    return [b"" if method == "HEAD" else body]
+
 def serve_spa(ctx: Any, start_response: Callable, deps: Any) -> list[bytes]:
     """Serve the SPA shell and its static assets; never serves API paths.
 
@@ -336,6 +453,12 @@ def serve_spa(ctx: Any, start_response: Callable, deps: Any) -> list[bytes]:
             },
             method=method,
         )
+
+    if spa_fallback and candidate.name == "index.html":
+        meta = _resolve_route_meta(rel, deps)
+        if meta is not None:
+            injected = _inject_seo_meta(candidate.read_bytes(), *meta)
+            return _serve_html_bytes(injected, environ, method, start_response)
 
     return cast(
         "list[bytes]",

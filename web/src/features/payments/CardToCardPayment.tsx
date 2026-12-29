@@ -42,7 +42,7 @@ export function PaymentTimeline({ payment }: { payment: PaymentItem }) {
           aria-current={step.state === "current" ? "step" : undefined}
         >
           <span
-            className={`nums mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${STEP_STYLE[step.state]}`}
+            className={`nums mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[13px] font-semibold ${STEP_STYLE[step.state]}`}
             aria-hidden
           >
             {step.state === "done" ? "✓" : step.state === "failed" ? "✕" : toFa(index + 1)}
@@ -54,7 +54,7 @@ export function PaymentTimeline({ payment }: { payment: PaymentItem }) {
             </span>
             {step.hint && (
               <span
-                className={`block text-[11px] leading-5 ${step.state === "failed" ? "text-bad" : "text-faint"}`}
+                className={`block text-[13px] leading-5 ${step.state === "failed" ? "text-bad" : "text-faint"}`}
               >
                 {step.hint}
               </span>
@@ -98,7 +98,7 @@ function CopyField({
   return (
     <div className="flex items-center justify-between gap-3 rounded-field border border-line2 bg-surface px-3 py-2">
       <div className="min-w-0">
-        <p className="text-[11px] text-faint">{label}</p>
+        <p className="text-[13px] text-faint">{label}</p>
         <p dir="ltr" className="nums mt-0.5 select-all text-left font-mono text-sm tracking-wide text-text">
           {display}
         </p>
@@ -138,12 +138,12 @@ export function CardTransferPanel({
       />
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="rounded-field border border-line2 bg-surface px-3 py-2">
-          <p className="text-[11px] text-faint">به نام</p>
+          <p className="text-[13px] text-faint">به نام</p>
           <p className="mt-0.5 text-sm font-medium text-text">{details.card_holder}</p>
         </div>
         {details.bank_name && (
           <div className="rounded-field border border-line2 bg-surface px-3 py-2">
-            <p className="text-[11px] text-faint">بانک</p>
+            <p className="text-[13px] text-faint">بانک</p>
             <p className="mt-0.5 text-sm font-medium text-text">{details.bank_name}</p>
           </div>
         )}
@@ -157,9 +157,9 @@ export function CardTransferPanel({
         />
       )}
       <div className="rounded-field border border-brand/35 bg-brandSoft/40 px-3 py-2">
-        <p className="text-[11px] text-muted">مبلغ دقیق واریز</p>
+        <p className="text-[13px] text-muted">مبلغ دقیق واریز</p>
         <p className="nums mt-0.5 text-base font-semibold text-text">{formatMoney(amountToman)}</p>
-        <p className="nums text-[11px] text-muted">معادل {formatNumber(amountRial)} ریال</p>
+        <p className="nums text-[13px] text-muted">معادل {formatNumber(amountRial)} ریال</p>
       </div>
       <CopyField
         label="مبلغ به ریال"
@@ -167,7 +167,7 @@ export function CardTransferPanel({
         display={amountRial.toLocaleString("en-US")}
         copyLabel="کپی مبلغ به ریال"
       />
-      <p className="px-1 text-[11px] leading-5 text-faint">
+      <p className="px-1 text-[13px] leading-5 text-faint">
         دقیقاً همین مبلغ را واریز کنید؛ پرداخت با مبلغ متفاوت تأیید نمی‌شود. پس از واریز، تصویر رسید را ارسال کنید.
       </p>
     </div>
@@ -266,23 +266,23 @@ export function ReceiptUploadForm({
           onChange={pick}
           disabled={uploading}
           aria-describedby={`${ids}-file-hint`}
-          className="block w-full text-xs text-muted file:ml-3 file:min-h-[44px] file:rounded-field file:border file:border-line2 file:bg-surface2 file:px-3 file:text-xs file:text-text"
+          className="block w-full text-xs text-muted file:ms-3 file:min-h-[44px] file:rounded-field file:border file:border-line2 file:bg-surface2 file:px-3 file:text-xs file:text-text"
         />
-        <p id={`${ids}-file-hint`} className="text-[11px] text-faint">
+        <p id={`${ids}-file-hint`} className="text-[13px] text-faint">
           JPG، PNG یا WebP تا {formatSize(maxBytes)}. تصویر روی سرور به‌صورت خصوصی نگهداری می‌شود.
         </p>
       </div>
       {preview && file && (
         <figure className="overflow-hidden rounded-field border border-line2 bg-surface">
           <img src={preview} alt="پیش‌نمایش رسید انتخاب‌شده" className="max-h-64 w-full object-contain" />
-          <figcaption className="px-3 py-1.5 text-[11px] text-faint">
+          <figcaption className="px-3 py-1.5 text-[13px] text-faint">
             <span dir="ltr">{file.name}</span> · {formatSize(file.size)}
           </figcaption>
         </figure>
       )}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1">
-          <label htmlFor={`${ids}-ref`} className="block text-[11px] text-muted">
+          <label htmlFor={`${ids}-ref`} className="block text-[13px] text-muted">
             شمارهٔ پیگیری (اختیاری)
           </label>
           <input
@@ -297,7 +297,7 @@ export function ReceiptUploadForm({
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor={`${ids}-last4`} className="block text-[11px] text-muted">
+          <label htmlFor={`${ids}-last4`} className="block text-[13px] text-muted">
             ۴ رقم آخر کارت شما (اختیاری)
           </label>
           <input
@@ -313,7 +313,7 @@ export function ReceiptUploadForm({
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor={`${ids}-paid`} className="block text-[11px] text-muted">
+          <label htmlFor={`${ids}-paid`} className="block text-[13px] text-muted">
             زمان واریز (اختیاری)
           </label>
           <input
@@ -330,7 +330,7 @@ export function ReceiptUploadForm({
       {uploading && (
         <div className="space-y-1">
           <Progress value={Math.round(state.fraction * 100)} total={100} label="پیشرفت ارسال رسید" />
-          <p className="nums text-[11px] text-muted" aria-live="polite">
+          <p className="nums text-[13px] text-muted" aria-live="polite">
             در حال ارسال… {toFa(Math.round(state.fraction * 100))}٪
           </p>
         </div>
@@ -389,7 +389,7 @@ export function CardOrderPanel({
           <Chip tone={status.tone}>{status.label}</Chip>
           <Chip tone="neutral">کارت به کارت</Chip>
         </div>
-        <span className="nums text-[11px] text-faint">سفارش #{toFa(payment.payment_id)}</span>
+        <span className="nums text-[13px] text-faint">سفارش #{toFa(payment.payment_id)}</span>
       </div>
 
       <PaymentTimeline payment={payment} />
@@ -400,7 +400,7 @@ export function CardOrderPanel({
           {payment.review_reason && (
             <p className="mt-1 text-xs leading-6 text-text">دلیل: {payment.review_reason}</p>
           )}
-          <p className="mt-1 text-[11px] text-muted">
+          <p className="mt-1 text-[13px] text-muted">
             اعتباری بابت این سفارش افزوده نشد. اگر مبلغ را واریز کرده‌اید، رسید درست را دوباره ارسال کنید.
           </p>
         </div>
@@ -415,7 +415,7 @@ export function CardOrderPanel({
       {awaitingReceipt && <ReceiptUploadForm payment={payment} maxBytes={maxBytes} onSubmitted={onChanged} />}
 
       {payment.status === "pending_review" && (
-        <div className="rounded-field border border-line2 bg-surface px-3 py-2 text-[11px] leading-6 text-muted">
+        <div className="rounded-field border border-line2 bg-surface px-3 py-2 text-[13px] leading-6 text-muted">
           <p>رسید شما ثبت شد و پس از بررسی، اعتبار به کیف پول افزوده می‌شود.</p>
           <p className="nums">
             مبلغ: {formatMoney(payment.amount_toman)}

@@ -139,7 +139,7 @@ function ExploreCardInner({
               <Chip onPaper>در انتظار راستی‌آزمایی</Chip>
             )}
           </div>
-          <span className="nums shrink-0 text-[11px] text-inkMuted">
+          <span className="nums shrink-0 text-[13px] text-inkMuted">
             {toFa(position)}
           </span>
         </div>
@@ -173,12 +173,12 @@ function ExploreCardInner({
         {submitting && (
           <div className="flex items-center justify-center gap-2 py-1">
             <EcgLoader label="در حال ثبت پاسخ" className="text-trace" />
-            <span className="text-[11px] text-inkMuted">در حال ثبت پاسخ…</span>
+            <span className="text-[13px] text-inkMuted">در حال ثبت پاسخ…</span>
           </div>
         )}
 
         {error && (
-          <p className="rounded-field bg-bad/12 px-3 py-2 text-[11px] leading-6 text-badInk" role="alert">
+          <p className="rounded-field bg-bad/12 px-3 py-2 text-[13px] leading-6 text-badInk" role="alert">
             {error}
           </p>
         )}
@@ -197,13 +197,13 @@ function ExploreCardInner({
             >
               {/* Never colour alone: an icon and a word carry the verdict. */}
               <Icon name={result.is_correct ? "check" : "close"} size={15} />
-              {result.is_correct ? "درست!" : "پاسخ درست نبود"}
+              {result.is_correct ? "پاسخ درست" : "پاسخ درست نبود"}
             </p>
             {result.explanation && (
-              <p className="text-[12px] leading-6 text-inkMuted">{result.explanation}</p>
+              <p className="text-[13px] leading-6 text-inkMuted">{result.explanation}</p>
             )}
             {earned !== null && (
-              <p className="flex items-center gap-1 text-[11px] font-medium text-okInk">
+              <p className="flex items-center gap-1 text-[13px] font-medium text-okInk">
                 <Icon name="spark" size={13} />
                 <span className="nums">+{toFa(earned)} امتیاز</span>
               </p>

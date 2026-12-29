@@ -90,7 +90,7 @@ export function AdminPage() {
                   ))}
                 </ul>
                 {item.explanation && (
-                  <p className="rounded-field bg-surface2 px-3 py-2 text-[11px] leading-6 text-faint">
+                  <p className="rounded-field bg-surface2 px-3 py-2 text-[13px] leading-6 text-faint">
                     {item.explanation}
                   </p>
                 )}
@@ -118,7 +118,7 @@ export function AdminPage() {
         )}
       </section>
 
-      <p className="pt-1 text-center text-[10px] leading-5 text-faint">
+      <p className="pt-1 text-center text-[13px] leading-5 text-faint">
         مجوز مدیریت را سرور تعیین می‌کند؛ درخواست‌های بدون مجوز ۴۰۳ می‌شوند.
       </p>
     </div>

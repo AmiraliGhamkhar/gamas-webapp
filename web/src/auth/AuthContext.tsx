@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { api, apiClient, ApiError, type SessionUser } from "../services/api";
-import { describeError } from "../lib/useAsync";
+import { describeError, invalidateAsyncCache } from "../lib/useAsync";
 
 export type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -67,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     apiClient.setOnUnauthorized(() => {
       if (!mounted.current) return;
+      invalidateAsyncCache();
       apiClient.setCsrfToken(null);
       setUser(null);
       setExpired(true);
@@ -128,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await api.auth.logout();
+      invalidateAsyncCache();
     } catch (err) {
       // A 401 means the server no longer recognizes this session; the shared
       // unauthorized hook already clears the local identity. A network/5xx

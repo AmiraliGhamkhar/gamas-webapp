@@ -59,7 +59,7 @@ export function DownloadProgress({
   const percent = total > 0 ? Math.round((loaded / total) * 100) : 0;
   return (
     <div className="mt-2 space-y-1.5">
-      <div className="flex items-center justify-between text-[11px] text-faint">
+      <div className="flex items-center justify-between text-[13px] text-faint">
         <span>
           {megabytes(loaded)}/{megabytes(total)} مگابایت ({toFa(percent)}٪)
         </span>

@@ -198,7 +198,7 @@ export function RewardsPage() {
         )}
       </section>
 
-      <p className="pt-1 text-center text-[10px] leading-5 text-faint">
+      <p className="pt-1 text-center text-[13px] leading-5 text-faint">
         موجودی و تراکنش‌ها از دفتر امتیاز سرور خوانده می‌شوند.
       </p>
     </div>

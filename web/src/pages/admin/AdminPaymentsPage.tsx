@@ -55,9 +55,9 @@ function ReceiptViewer({ paymentId, onClose }: { paymentId: number; onClose: () 
 
   return (
     <figure className="space-y-2 rounded-field border border-line2 bg-surface p-2" aria-live="polite">
-      {!src && !error && <p className="px-1 text-[11px] text-muted">در حال بارگیری رسید…</p>}
+      {!src && !error && <p className="px-1 text-[13px] text-muted">در حال بارگیری رسید…</p>}
       {error && (
-        <p role="alert" className="px-1 text-[11px] text-bad">
+        <p role="alert" className="px-1 text-[13px] text-bad">
           {error}
         </p>
       )}
@@ -96,7 +96,7 @@ function RejectForm({
   };
   return (
     <form className="w-full space-y-2" onSubmit={submit} aria-label={`رد پرداخت #${toFa(paymentId)}`}>
-      <label htmlFor={id} className="block text-[11px] text-muted">
+      <label htmlFor={id} className="block text-[13px] text-muted">
         دلیل رد (برای کاربر نمایش داده می‌شود)
       </label>
       <textarea
@@ -233,7 +233,7 @@ export function AdminPaymentsPage() {
                     <Chip tone="neutral">ارسال مجدد #{toFa(item.resubmission_of)}</Chip>
                   )}
                 </div>
-                <p className="text-[11px] text-faint">
+                <p className="text-[13px] text-faint">
                   کاربر <span className="nums">{toFa(item.user_id)}</span> · طرح{" "}
                   <span className="nums" dir="ltr">{item.plan_code}</span> ·{" "}
                   {formatNumber(item.purchased_price)} تومان
@@ -241,7 +241,7 @@ export function AdminPaymentsPage() {
                   {formatCredits(item.purchased_credits)}
                 </p>
                 {item.payment_channel === "manual" && item.has_receipt && (
-                  <p className="text-[11px] text-muted">
+                  <p className="text-[13px] text-muted">
                     {item.receipt_submitted_at ? `ارسال رسید: ${formatDate(item.receipt_submitted_at)}` : "رسید ثبت شده"}
                     {item.receipt_reference && (
                       <>
@@ -259,7 +259,7 @@ export function AdminPaymentsPage() {
                   </p>
                 )}
                 {item.review_reason && (
-                  <p className="text-[11px] text-muted">دلیل: {item.review_reason}</p>
+                  <p className="text-[13px] text-muted">دلیل: {item.review_reason}</p>
                 )}
               </div>
               <div className="flex flex-wrap gap-2">

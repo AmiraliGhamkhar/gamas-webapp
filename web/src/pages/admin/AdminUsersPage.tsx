@@ -127,14 +127,14 @@ export function AdminUsersPage() {
                   {item.banned && <Chip tone="bad">ممنوع</Chip>}
                   {item.is_unlimited && <Chip tone="brand">نامحدود</Chip>}
                 </div>
-                <p className="truncate text-[11px] text-faint" dir="auto">
+                <p className="truncate text-[13px] text-faint" dir="auto">
                   {item.email} · شناسه <span className="nums">{toFa(item.user_id)}</span> ·
                   {formatCredits(item.available_credits)}
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 {isSuper && (
-                  <label className="flex items-center gap-1.5 text-[11px] text-faint">
+                  <label className="flex items-center gap-1.5 text-[13px] text-faint">
                     نقش
                     <select
                       value={item.role}

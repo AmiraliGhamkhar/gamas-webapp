@@ -108,6 +108,25 @@ class DatabaseBroker:
             return self._submit(db_path, fn).result()
         raise RuntimeError("run_sync() cannot be called from a running event loop")
 
+    async def run_read(
+        self, db_path: Path, fn: Callable[[Database], Awaitable[T]]
+    ) -> T:
+        """Execute a read-only ``fn(db)`` on the owner loop without the write guard.
+
+        SQLite WAL allows concurrent readers against ``db.read_db()`` without
+        serialising behind in-flight writes. Callers must only invoke read-only
+        repository methods inside ``fn``.
+        """
+        return await asyncio.wrap_future(self._submit_read(db_path, fn))
+
+    def run_read_sync(self, db_path: Path, fn: Callable[[Database], Awaitable[T]]) -> T:
+        """:meth:`run_read` for synchronous WSGI callers."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return self._submit_read(db_path, fn).result()
+        raise RuntimeError("run_read_sync() cannot be called from a running event loop")
+
     def close(self) -> None:
         """Close every cached connection and stop the owner loop (tests/shutdown)."""
         with self._thread_lock:
@@ -134,6 +153,12 @@ class DatabaseBroker:
         loop = self._ensure_loop()
         return asyncio.run_coroutine_threadsafe(self._run_guarded(db_path, fn), loop)
 
+    def _submit_read(
+        self, db_path: Path, fn: Callable[[Database], Awaitable[T]]
+    ) -> concurrent.futures.Future[T]:
+        loop = self._ensure_loop()
+        return asyncio.run_coroutine_threadsafe(self._run_unguarded(db_path, fn), loop)
+
     async def _close_all(self) -> None:
         for entry in list(self._entries.values()):
             try:
@@ -148,6 +173,12 @@ class DatabaseBroker:
         entry = await self._checkout(db_path)
         async with entry.guard:
             return await fn(entry.db)
+
+    async def _run_unguarded(
+        self, db_path: Path, fn: Callable[[Database], Awaitable[T]]
+    ) -> T:
+        entry = await self._checkout(db_path)
+        return await fn(entry.db)
 
     async def _checkout(self, db_path: Path) -> _Entry:
         async with self._checkout_lock:

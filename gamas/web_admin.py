@@ -677,7 +677,8 @@ def handle(
     path: str,
     user_id: int,
     *,
-    with_db: Any,
+    with_db: Any = None,
+    run_db: Any = None,
 ) -> list[bytes] | None:
     """Dispatch one ``/api/v1/admin/*`` request; ``None`` when not one.
 
@@ -725,7 +726,10 @@ def handle(
             # Status line and payload come from the central web-layer table.
             return decide("admin", exc)
 
-    status, payload = asyncio.run(with_db(cfg, _dispatch))
+    if run_db is not None:
+        status, payload = run_db(_dispatch)
+    else:
+        status, payload = asyncio.run(with_db(cfg, _dispatch))
     if isinstance(payload, AdminFile):
         return _file_response(start_response, status, payload, method=method)
     return json_response(start_response, status, payload, method=method)

@@ -68,9 +68,9 @@ export function AdminReportsPage() {
             </div>
             {report.processing.errors.length > 0 && (
               <div className="space-y-1">
-                <p className="text-[11px] font-medium text-faint">خطاها</p>
+                <p className="text-[13px] font-medium text-faint">خطاها</p>
                 {report.processing.errors.map((item) => (
-                  <p key={item.kind} className="text-[11px] leading-6 text-muted">
+                  <p key={item.kind} className="text-[13px] leading-6 text-muted">
                     <span dir="ltr">{item.kind}</span> · {toFa(item.count)}
                   </p>
                 ))}
@@ -78,7 +78,7 @@ export function AdminReportsPage() {
             )}
             {report.processing.series.length > 0 && (
               <div className="overflow-x-auto">
-                <table className="w-full text-[11px]">
+                <table className="w-full text-[13px]">
                   <thead>
                     <tr className="border-b border-line text-faint">
                       <th className="px-2 py-1.5 text-start font-medium">روز</th>

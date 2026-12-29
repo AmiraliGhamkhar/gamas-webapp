@@ -130,9 +130,10 @@ def _private_dispatch(
         ctx.method,
         ctx.path,
         int(session.user_id),
-        # The admin dispatcher keeps its historical ``with_db(cfg, fn)``
-        # signature; adapt it onto the injected dependency.
+        # Run admin callbacks directly on the broker owner loop (zero per-request
+        # asyncio.run event-loop churn), while preserving with_db for legacy callers.
         with_db=lambda _cfg, fn: deps._with_db(fn),
+        run_db=deps.run_db,
     )
     if admin_response is not None:
         return admin_response

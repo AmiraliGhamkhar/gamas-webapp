@@ -274,7 +274,7 @@ describe("Gamas workspace", () => {
     // Partial results: the referrals card has its own value.
     expect(await screen.findByText("۳")).toBeTruthy();
     // Purchased credit never expires: no "active until" date is shown.
-    expect(await screen.findByText("اعتبار شما محدودیت زمانی ندارد.")).toBeTruthy();
+    expect(await screen.findByText("اعتبار شما محدودیت زمانی ندارد")).toBeTruthy();
     expect(screen.queryByText(/فعال تا/)).toBeNull();
   });
 
@@ -476,7 +476,7 @@ describe("Gamas workspace", () => {
     visit("/app/explore");
     expect(await screen.findByText("واحد ساختاری بدن چیست؟")).toBeTruthy();
     await user.click(screen.getByText("سلول"));
-    expect(await screen.findByText("درست!")).toBeTruthy();
+    expect(await screen.findByText("پاسخ درست")).toBeTruthy();
     expect(screen.getByText("+۱۰ امتیاز")).toBeTruthy();
   });
 

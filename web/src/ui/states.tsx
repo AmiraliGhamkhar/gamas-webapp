@@ -81,7 +81,7 @@ export function ErrorState({
 
 export function InlineNote({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-field border border-line bg-surface2 px-3 py-2 font-sans text-[11px] leading-6 text-muted">
+    <p className="rounded-field border border-line bg-surface2 px-3 py-2 font-sans text-[13px] leading-6 text-muted">
       {children}
     </p>
   );

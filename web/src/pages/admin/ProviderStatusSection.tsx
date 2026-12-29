@@ -39,7 +39,7 @@ export function ProviderStatusSection({ providers }: { providers: AdminProviders
           {llmRows.map((row) => (
             <li
               key={row.slug}
-              className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted"
+              className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted"
             >
               <span className="flex items-center gap-2">
                 {row.position !== null && (
@@ -47,7 +47,7 @@ export function ProviderStatusSection({ providers }: { providers: AdminProviders
                 )}
                 <span dir="ltr">{row.label}</span>
                 {row.model && (
-                  <span dir="ltr" className="text-[11px] text-faint">
+                  <span dir="ltr" className="text-[13px] text-faint">
                     {row.model}
                     {row.host ? ` @ ${row.host}` : ""}
                   </span>
@@ -60,7 +60,7 @@ export function ProviderStatusSection({ providers }: { providers: AdminProviders
           ))}
         </ul>
         {llm.problems.length > 0 && (
-          <ul className="space-y-1 text-[11px] text-bad" dir="ltr">
+          <ul className="space-y-1 text-[13px] text-bad" dir="ltr">
             {llm.problems.map((problem) => (
               <li key={problem}>{problem}</li>
             ))}
@@ -74,14 +74,14 @@ export function ProviderStatusSection({ providers }: { providers: AdminProviders
         />
         <ul className="space-y-2">
           {asrRows.map((row) => (
-            <li key={row.name} className="space-y-1 text-[12px] text-muted">
+            <li key={row.name} className="space-y-1 text-[13px] text-muted">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-2">
                   {row.position !== null && (
                     <span className="nums text-faint">{toFa(row.position)}.</span>
                   )}
                   <span>{ASR_LABELS[row.name] ?? row.name}</span>
-                  <span dir="ltr" className="text-[11px] text-faint">{row.model}</span>
+                  <span dir="ltr" className="text-[13px] text-faint">{row.model}</span>
                 </span>
                 <Chip
                   tone={
@@ -103,12 +103,12 @@ export function ProviderStatusSection({ providers }: { providers: AdminProviders
                 </Chip>
               </div>
               {row.selected && row.problems.length > 0 && (
-                <p className="text-[11px] text-bad">
+                <p className="text-[13px] text-bad">
                   {row.problems.map((p) => ASR_PROBLEM_LABELS[p] ?? p).join(" · ")}
                 </p>
               )}
               {row.health && row.health.consecutive_failures > 0 && (
-                <p className="text-[11px] text-faint">
+                <p className="text-[13px] text-faint">
                   خطای پیاپی: {toFa(row.health.consecutive_failures)}
                   {row.health.last_error_code ? (
                     <span dir="ltr"> ({row.health.last_error_code})</span>

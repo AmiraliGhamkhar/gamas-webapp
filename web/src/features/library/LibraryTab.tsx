@@ -111,7 +111,7 @@ function PackRow({
       type="button"
       onClick={onOpen}
       style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
-      className="pressable flex w-full items-center gap-3 px-4 py-3.5 text-right"
+      className="pressable flex w-full items-center gap-3 px-4 py-3.5 text-start"
     >
       <Icon
         name={pack.source_type === "audio" ? "audio" : pack.source_type === "video" ? "video" : "doc"}
@@ -120,7 +120,7 @@ function PackRow({
       />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-text">{pack.title}</span>
-        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
+        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-faint">
           <span>{sourceLabel(pack)}</span>
           <span aria-hidden>·</span>
           <span>{formatRelative(pack.created_at)}</span>
@@ -439,7 +439,7 @@ function CreatePackForm({
           {busy ? "در حال ساخت…" : "ساخت بسته"}
         </Button>
       </div>
-      <p className="text-[10px] leading-5 text-faint">
+      <p className="text-[13px] leading-5 text-faint">
         وضعیت پردازش بسته پس از ساخت در همین صفحه نمایش داده می‌شود؛ همهٔ قیمت‌ها و
         وضعیت‌ها را سرور تعیین می‌کند.
       </p>
@@ -610,17 +610,17 @@ export function LibraryTab({
               <Icon
                 name="search"
                 size={17}
-                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-faint"
+                className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-faint"
               />
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="جستجو در بسته‌ها"
-                className="min-h-[44px] w-full rounded-field border border-line bg-surface pr-10 pl-3 text-base text-text placeholder:text-faint focus:border-brand/50 focus:outline-none"
+                className="min-h-[44px] w-full rounded-field border border-line bg-surface pe-10 ps-3 text-base text-text placeholder:text-faint focus:border-brand/50 focus:outline-none"
               />
             </label>
             <div className="flex items-center justify-between px-0.5">
-              <span className="text-[11px] text-faint">
+              <span className="text-[13px] text-faint">
                 {query.trim() ? `${toFa(visible.length)} نتیجه` : "همهٔ بسته‌ها"}
               </span>
               <Segmented

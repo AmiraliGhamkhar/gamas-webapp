@@ -114,14 +114,14 @@ export function Row({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-text">{title}</span>
         {meta && (
-          <span className="mt-0.5 block truncate text-[11px] text-faint">{meta}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-faint">{meta}</span>
         )}
       </span>
       {trailing ??
         (onClick ? <Icon name="forward" size={15} className="shrink-0" /> : null)}
     </>
   );
-  const classes = `flex min-h-[60px] w-full items-center gap-3 px-4 py-3 text-right ${className}`;
+  const classes = `flex min-h-[60px] w-full items-center gap-3 px-4 py-3 text-start ${className}`;
   return onClick ? (
     <button type="button" onClick={onClick} className={`pressable ${classes}`}>
       {body}
@@ -250,7 +250,7 @@ export function Chip({
 }) {
   return (
     <span
-      className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-pill border px-2.5 py-1 font-sans text-[11px] font-medium ${
+      className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-pill border px-2.5 py-1 font-sans text-[13px] font-medium ${
         onPaper ? PAPER_TONES[tone] : TONES[tone]
       } ${className}`}
     >
@@ -264,7 +264,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "border border-paper bg-paper text-ink hover:bg-paper2 disabled:border-surface3 disabled:bg-surface3 disabled:text-faint",
+    "border border-primary bg-primary text-onPrimary hover:bg-primaryHover disabled:border-surface3 disabled:bg-surface3 disabled:text-faint",
   secondary:
     "border border-line2 bg-surface/80 text-text hover:border-brand/40 hover:bg-surface2 disabled:text-faint",
   ghost: "border border-transparent bg-transparent text-brand hover:bg-brandSoft disabled:text-faint",
@@ -377,14 +377,14 @@ export function Stat({
 }) {
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-1.5 font-sans text-[11px] text-faint">
+      <div className="flex items-center gap-1.5 font-sans text-[13px] text-faint">
         {icon && <Icon name={icon} size={14} />}
         <span>{label}</span>
       </div>
       <div className="nums mt-1 truncate font-display text-[26px] leading-tight text-text">
         {value}
       </div>
-      {hint && <div className="mt-0.5 truncate font-sans text-[11px] text-faint">{hint}</div>}
+      {hint && <div className="mt-0.5 truncate font-sans text-[13px] text-faint">{hint}</div>}
     </div>
   );
 }
@@ -414,7 +414,7 @@ export function Segmented<T extends string>({
             type="button"
             onClick={() => onChange(option.value)}
             aria-pressed={active}
-            className={`min-h-[44px] rounded-pill px-3.5 font-sans text-[11px] font-medium transition-colors ${
+            className={`min-h-[44px] rounded-pill px-3.5 font-sans text-[13px] font-medium transition-colors ${
               active ? "bg-brand text-brandInk" : "text-faint hover:bg-surface2 hover:text-text"
             }`}
           >
@@ -460,10 +460,10 @@ export function PaperOption({
       type="button"
       onClick={onPick}
       disabled={disabled}
-      className={`pressable flex min-h-[48px] w-full items-start gap-3 rounded-field border px-3.5 py-3 text-right font-sans text-[13px] leading-6 transition-colors ${PAPER_OPTION_STYLES[state]}`}
+      className={`pressable flex min-h-[48px] w-full items-start gap-3 rounded-field border px-3.5 py-3 text-start font-sans text-[13px] leading-6 transition-colors ${PAPER_OPTION_STYLES[state]}`}
     >
       <span
-        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] ${
+        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[13px] ${
           state === "correct"
             ? "border-okInk bg-okInk text-paper"
             : state === "wrong"

@@ -44,7 +44,7 @@ export function TinyAsrModelsPage() {
               پایدارترین حافظهٔ در دسترس: <span className="nums">{backend}</span>. مدل‌ها فقط در همین
               دستگاه می‌مانند و هیچ فایل صوتی به سرور ارسال نمی‌شود.
             </p>
-            <p className="mt-1 text-[11px] text-faint">{persisted}</p>
+            <p className="mt-1 text-[13px] text-faint">{persisted}</p>
             <Button onClick={() => void tiny.session?.repo.requestPersistence().then(setPersistent)}>درخواست حفظ مدل در مرورگر</Button>
             {tiny.error && <p role="alert">{tiny.error}</p>}
           </div>
@@ -65,12 +65,12 @@ export function TinyAsrModelsPage() {
                 trailing={<ModelStatusChip status={view.status} />}
               />
               {view.meta && (
-                <p className="mt-1 px-1 text-[11px] text-faint">
+                <p className="mt-1 px-1 text-[13px] text-faint">
                   آخرین دریافت: {formatDate(new Date(view.meta.downloadedAt).toISOString())}
                 </p>
               )}
               {outdated && (
-                <p className="mt-1 px-1 text-[11px] text-brand">
+                <p className="mt-1 px-1 text-[13px] text-brand">
                   نسخهٔ جدید موجود است؛ برای به‌روزرسانی دوباره دریافت کنید.
                 </p>
               )}
@@ -145,17 +145,17 @@ export function TinyAsrModelsPage() {
                   </>
                 )}
                 {view.status === "corrupt" && (
-                  <span className="text-[11px] text-bad">
+                  <span className="text-[13px] text-bad">
                     خرابی یا عدم تطابق SHA-256؛ فایل ناقص حذف و دوباره دریافت می‌شود.
                   </span>
                 )}
                 {view.status === "partial" && view.meta?.partSize && (
-                  <span className="text-[11px] text-faint">
+                  <span className="text-[13px] text-faint">
                     دوباره از {megabytes(view.meta.partSize)} مگابایت ادامه می‌یابد.
                   </span>
                 )}
               </div>
-              {view.error && <p className="mt-1 px-1 text-[11px] text-bad">{view.error}</p>}
+              {view.error && <p className="mt-1 px-1 text-[13px] text-bad">{view.error}</p>}
             </div>
           );
         })}
@@ -197,7 +197,7 @@ export function TinyAsrModelsPage() {
         </div>
       </Card>
 
-      <Card className="space-y-1 px-4 py-3 text-[11px] leading-5 text-faint">
+      <Card className="space-y-1 px-4 py-3 text-[13px] leading-5 text-faint">
         <p>
           موتور TinyASR و فایل‌های مدل تحت مجوز GPL-3.0-or-later منتشر شده‌اند. این نسخه آن‌ها را
           به‌صورت جداسازی‌شده از یک نگهدارندهٔ جدا دریافت می‌کند و هیچ کد یا مدلی در توزیع اختصاصی

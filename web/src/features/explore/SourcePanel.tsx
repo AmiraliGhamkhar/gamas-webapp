@@ -55,7 +55,7 @@ export function SourcePanel({
 
   if (!source) {
     return (
-      <p className="flex items-center gap-1.5 rounded-field border border-dashed border-ink/20 px-3 py-2 text-[11px] leading-5 text-inkMuted">
+      <p className="flex items-center gap-1.5 rounded-field border border-dashed border-ink/20 px-3 py-2 text-[13px] leading-5 text-inkMuted">
         <Icon name="info" size={13} className="shrink-0" />
         برای این سؤال هنوز منبع تأییدشده‌ای ثبت نشده است.
       </p>
@@ -75,12 +75,12 @@ export function SourcePanel({
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        className="pressable flex min-h-[44px] w-full items-center gap-2 px-3 py-2 text-right"
+        className="pressable flex min-h-[44px] w-full items-center gap-2 px-3 py-2 text-start"
       >
         <Icon name="library" size={14} className="shrink-0 text-trace" />
         <span className="min-w-0 flex-1">
-          <span className="block text-[11px] font-medium text-trace">منبع علمی</span>
-          <span className="mt-0.5 block truncate text-[11px] leading-5 text-inkMuted">
+          <span className="block text-[13px] font-medium text-trace">منبع علمی</span>
+          <span className="mt-0.5 block truncate text-[13px] leading-5 text-inkMuted">
             {citationLine(source)}
           </span>
         </span>
@@ -92,8 +92,8 @@ export function SourcePanel({
       </button>
 
       {open && (
-        <div className="animate-fade space-y-1.5 border-t border-ink/10 px-3 py-2.5 text-[11px] leading-6 text-inkMuted">
-          <p className="text-[12px] font-medium leading-6 text-ink">{source.source_title}</p>
+        <div className="animate-fade space-y-1.5 border-t border-ink/10 px-3 py-2.5 text-[13px] leading-6 text-inkMuted">
+          <p className="text-[13px] font-medium leading-6 text-ink">{source.source_title}</p>
           {source.source_author && <p>نویسنده: {source.source_author}</p>}
           <p>ناشر: {source.source_institution}</p>
           {source.source_year && <p className="nums">سال: {toFa(source.source_year)}</p>}
@@ -110,13 +110,13 @@ export function SourcePanel({
               onClick={() => {
                 openExternal(verifiedUrl);
               }}
-              className="pressable mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border border-trace/40 px-3 text-[11px] font-medium text-trace"
+              className="pressable mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border border-trace/40 px-3 text-[13px] font-medium text-trace"
             >
               <Icon name="forward" size={13} />
               مشاهده منبع
             </button>
           ) : (
-            <p className="text-[11px] text-inkMuted">نشانی این منبع در دسترس نیست.</p>
+            <p className="text-[13px] text-inkMuted">نشانی این منبع در دسترس نیست.</p>
           )}
         </div>
       )}

@@ -235,8 +235,6 @@ export function AppLayout() {
           </button>
         </div>
 
-        {commandButton}
-
         <nav className="workspace-sidebar-nav" aria-label="بخش‌های فضای کار">
           <div className="workspace-nav-group">
             <p className="workspace-nav-label">بخش‌های اصلی</p>

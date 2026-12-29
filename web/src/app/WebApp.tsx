@@ -6,6 +6,7 @@ import { PublicLayout } from "../layouts/PublicLayout";
 import { HomePage } from "../pages/HomePage";
 import { PwaControls } from "../pwa/PwaControls";
 import { CommandPaletteProvider } from "../ui/CommandPaletteProvider";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 
 // Route-level code splitting: every screen behind the landing route loads
 // on demand, so first paint never pays for admin or TinyASR code. TinyASR's
@@ -141,10 +142,12 @@ function RouteFallback() {
  */
 export function WebApp() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <CommandPaletteProvider>
-          <Suspense fallback={<RouteFallback />}>
+    <ErrorBoundary scope="app">
+      <AuthProvider>
+        <BrowserRouter>
+          <CommandPaletteProvider>
+            <ErrorBoundary scope="route">
+              <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route element={<PublicLayout />}>
                 <Route index element={<HomePage />} />
@@ -214,10 +217,12 @@ export function WebApp() {
                 <Route path="*" element={<AdminOverviewPage />} />
               </Route>
             </Routes>
-          </Suspense>
-          <PwaControls />
-        </CommandPaletteProvider>
-      </BrowserRouter>
-    </AuthProvider>
+              </Suspense>
+            </ErrorBoundary>
+            <PwaControls />
+          </CommandPaletteProvider>
+        </BrowserRouter>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
