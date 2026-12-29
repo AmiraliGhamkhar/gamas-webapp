@@ -23,7 +23,7 @@ def _list(ctx: Any, deps: AppDependencies, start_response: Callable) -> list[byt
     limit, offset = paging(params, default=20, maximum=50)
     category = str(params.get("category") or "").strip() or None
     tag = str(params.get("tag") or "").strip() or None
-    payload = deps.run_db(
+    payload = deps.run_db_read(
         lambda db: db.blog.list_published(
             limit=limit, offset=offset, category=category, tag=tag
         )
@@ -38,7 +38,7 @@ def _list(ctx: Any, deps: AppDependencies, start_response: Callable) -> list[byt
 
 
 def _taxonomy(ctx: Any, deps: AppDependencies, start_response: Callable) -> list[bytes]:
-    payload = deps.run_db(lambda db: db.blog.taxonomy())
+    payload = deps.run_db_read(lambda db: db.blog.taxonomy())
     return json_response(
         start_response,
         "200 OK",
@@ -56,7 +56,7 @@ def _slug(ctx: Any, deps: AppDependencies, start_response: Callable) -> list[byt
         return json_response(
             start_response, "404 Not Found", {"error": "not found"}, method=ctx.method
         )
-    article = deps.run_db(lambda db: db.blog.published_by_slug(slug))
+    article = deps.run_db_read(lambda db: db.blog.published_by_slug(slug))
     if article is None:
         return json_response(
             start_response, "404 Not Found", {"error": "not found"}, method=ctx.method

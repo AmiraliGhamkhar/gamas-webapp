@@ -159,7 +159,7 @@ export function BlogIndex() {
                   key={item.name}
                   type="button"
                   onClick={() => applyFilter({ tag: item.name })}
-                  className={`min-h-[40px] rounded-pill border px-3 text-[11px] ${tag === item.name ? "border-brand font-bold text-brand" : "border-line2 text-muted hover:text-text"}`}
+                  className={`min-h-[40px] rounded-pill border px-3 text-[13px] ${tag === item.name ? "border-brand font-bold text-brand" : "border-line2 text-muted hover:text-text"}`}
                 >
                   #{item.name} ({toFa(item.count)})
                 </button>
@@ -168,7 +168,7 @@ export function BlogIndex() {
                 <button
                   type="button"
                   onClick={() => applyFilter({})}
-                  className="min-h-[44px] px-2 text-[11px] text-muted underline hover:text-text"
+                  className="min-h-[44px] px-2 text-[13px] text-muted underline hover:text-text"
                 >
                   حذف فیلتر برچسب
                 </button>

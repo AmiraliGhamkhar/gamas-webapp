@@ -4,7 +4,7 @@ import bookletWebp from "../assets/marketing/booklet-photo.webp";
 import micWebp from "../assets/marketing/mic-3d.webp";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { formatCredits, formatValidity, packLabel } from "../lib/format";
+import { formatCredits, formatValidity, toFa } from "../lib/format";
 import { api, type CreditTariffs, type PlanOption } from "../services/api";
 
 export function FeaturesPage() {
@@ -50,7 +50,7 @@ export function FeaturesPage() {
           <div>
             <h2>رونویسی محلی</h2>
             <p>
-              TinyASR صدای درس را در مرورگر به متن قابل ویرایش تبدیل می‌کند؛ فایل
+              <bdi dir="ltr">TinyASR</bdi> صدای درس را در مرورگر به متن قابل ویرایش تبدیل می‌کند؛ فایل
               صوتی از دستگاه بیرون نمی‌رود.
             </p>
           </div>
@@ -112,19 +112,54 @@ export function PricingPage() {
         </div>
       )}
       {plans && plans.length === 0 && <p>در حال حاضر بسته‌ای برای فروش فعال نیست.</p>}
-      {plans && plans.length > 0 && (
-        <div className="pricing-grid">
-          {plans.map((plan) => (
-            <article className="pricing-card" key={plan.code}>
-              <span className="article-category" dir="ltr">{plan.code}</span>
-              <h2>{packLabel(plan.credits)}</h2>
-              <div className="price-value nums">{formatCredits(plan.credits)}</div>
-              <p>{formatValidity(plan.validity_days)}</p>
-              <Link className="site-button secondary" to="/login">رفتن به کیف پول</Link>
-            </article>
-          ))}
-        </div>
-      )}
+      {plans && plans.length > 0 && (() => {
+        const featuredCredits =
+          plans.length >= 3 ? Math.max(...plans.map((item) => item.credits)) : 0;
+        return (
+          <div className="pricing-grid">
+            {plans.map((plan) => {
+              const isFeatured = featuredCredits > 0 && plan.credits === featuredCredits;
+              const hasDiscount =
+                plan.original_price != null && plan.original_price > plan.price;
+              const discountPct = hasDiscount
+                ? Math.round(((plan.original_price! - plan.price) / plan.original_price!) * 100)
+                : 0;
+              return (
+                <article
+                  className={`pricing-card${isFeatured ? " is-featured" : ""}`}
+                  key={plan.code}
+                >
+                  <div className="pricing-card-head">
+                    <span className="article-category">
+                      {isFeatured ? "پیشنهادی برای ترم" : "بستهٔ مطالعاتی"}
+                    </span>
+                    {isFeatured ? (
+                      <span className="pricing-badge">بیشترین صرفه</span>
+                    ) : discountPct > 0 ? (
+                      <span className="pricing-badge is-discount nums">
+                        {toFa(discountPct)}٪ تخفیف
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="price-value nums">{formatCredits(plan.credits)}</div>
+                  {tariffs && tariffs.booklet_credits > 0 && (
+                    <p className="nums">
+                      معادل حدود {toFa(Math.floor(plan.credits / tariffs.booklet_credits))} کتابچهٔ کامل
+                    </p>
+                  )}
+                  <p>{formatValidity(plan.validity_days)}</p>
+                  <Link
+                    className={`site-button${isFeatured ? "" : " secondary"}`}
+                    to="/login"
+                  >
+                    انتخاب و خرید
+                  </Link>
+                </article>
+              );
+            })}
+          </div>
+        );
+      })()}
       <Link className="text-link" to="/faq">پرسش‌های متداول <span aria-hidden="true">←</span></Link>
     </div>
   );
@@ -153,7 +188,7 @@ export function FaqPage() {
   return (
     <div className="site-container page-section">
       <h1 className="page-heading">پرسش‌های متداول</h1>
-      <p className="page-intro">پاسخ‌هایی درباره استفاده از نسخهٔ مستقل وب گاماس.</p>
+      <p className="page-intro">پاسخ‌هایی دربارهٔ استفاده از نسخهٔ وب گاماس</p>
       <div className="faq-list">
         {questions.map(([question, answer]) => (
           <details key={question}>
@@ -172,7 +207,7 @@ export function FaqPage() {
 export function NotFoundPage() {
   return (
     <div className="site-container page-section">
-      <h1 className="page-heading">صفحه پیدا نشد.</h1>
+      <h1 className="page-heading">صفحه پیدا نشد</h1>
       <Link className="site-button secondary" to="/">بازگشت به خانه</Link>
     </div>
   );

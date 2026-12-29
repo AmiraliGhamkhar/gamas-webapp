@@ -96,7 +96,7 @@ def test_callbacks_stay_serialized_across_threads(path: Path) -> None:
 # -- login -------------------------------------------------------------------
 
 
-def test_concurrent_logins_hash_on_one_thread() -> None:
+def test_concurrent_logins_hash_on_a_bounded_pool() -> None:
     seen: set[str] = set()
 
     def record(password, stored):
@@ -112,7 +112,23 @@ def test_concurrent_logins_hash_on_one_thread() -> None:
             thread.start()
         for thread in threads:
             thread.join()
-    assert len(seen) == 1
+    # Hashing stays on the dedicated scrypt pool, never on request threads,
+    # and never uses more threads than GAMAS_SCRYPT_THREADS allows.
+    assert seen
+    assert all(name.startswith("gamas-scrypt") for name in seen)
+    assert len(seen) <= web_auth._scrypt_workers()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, 2), ("1", 1), ("3", 3), ("4", 4), ("9", 4), ("0", 1), ("-2", 1), ("abc", 2)],
+)
+def test_scrypt_workers_are_bounded(monkeypatch, raw, expected) -> None:
+    if raw is None:
+        monkeypatch.delenv("GAMAS_SCRYPT_THREADS", raising=False)
+    else:
+        monkeypatch.setenv("GAMAS_SCRYPT_THREADS", raw)
+    assert web_auth._scrypt_workers() == expected
 
 
 def test_database_stays_usable_while_a_login_is_hashing(path: Path) -> None:

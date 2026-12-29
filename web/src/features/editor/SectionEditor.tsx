@@ -137,7 +137,7 @@ export function SectionEditor({
             onChange={(event) => change({ body: event.target.value })}
             className="w-full rounded-field border border-line bg-surface2 p-3 text-sm leading-7 text-text focus:border-brand/50 focus:outline-none"
           />
-          <p className="text-[11px] text-faint">
+          <p className="text-[13px] text-faint">
             پاراگراف‌ها را با یک خط خالی جدا کنید؛ خط‌هایی که با «- » شروع می‌شوند فهرست می‌شوند.
           </p>
         </>

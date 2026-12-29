@@ -135,7 +135,7 @@ export function ProfilePage() {
               setCopied(done);
               setTimeout(() => setCopied(false), 1800);
             }}
-            className="pressable mt-1 inline-flex items-center gap-1 text-[11px] text-faint"
+            className="pressable mt-1 inline-flex items-center gap-1 text-[13px] text-faint"
             aria-label="کپی شناسهٔ کاربری"
           >
             <span className="nums" dir="ltr">
@@ -280,7 +280,7 @@ export function ProfilePage() {
       </Group>
       {logoutError && <p className="text-sm text-bad" role="alert">{logoutError}</p>}
 
-      <p className="pt-1 text-center text-[10px] leading-5 text-faint">
+      <p className="pt-1 text-center text-[13px] leading-5 text-faint">
         نشست شما با کوکی امن HttpOnly نگه‌داری می‌شود و هیچ توکنی در حافظهٔ مرورگر ذخیره
         نمی‌شود.
       </p>

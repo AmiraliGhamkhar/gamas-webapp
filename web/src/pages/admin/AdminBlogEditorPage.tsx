@@ -351,7 +351,7 @@ export function AdminBlogEditorPage() {
                       type="button"
                       title={item.title}
                       onClick={item.onClick}
-                      className="min-h-[32px] rounded-field px-2.5 text-[11px] font-medium text-muted hover:bg-surface hover:text-text"
+                      className="min-h-[32px] rounded-field px-2.5 text-[13px] font-medium text-muted hover:bg-surface hover:text-text"
                     >
                       {item.label}
                     </button>
@@ -418,7 +418,7 @@ export function AdminBlogEditorPage() {
               className="w-full rounded-field border border-line bg-surface px-3 py-2.5 text-sm focus:border-brand/50 focus:outline-none"
             />
           </Field>
-          <div className="rounded-card border border-line bg-surface2 p-3 text-[11px] leading-6 text-faint">
+          <div className="rounded-card border border-line bg-surface2 p-3 text-[13px] leading-6 text-faint">
             خواندن زمان: حدود {toFa(toFaMinutes(form.body_text ?? ""))} دقیقه ·
             برچسب‌ها: {tags.length ? tags.join("، ") : "—"}
           </div>
@@ -431,7 +431,7 @@ export function AdminBlogEditorPage() {
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block space-y-1">
-      <span className="text-[11px] font-medium text-faint">{label}</span>
+      <span className="text-[13px] font-medium text-faint">{label}</span>
       {children}
     </label>
   );

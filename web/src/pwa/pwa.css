@@ -2,10 +2,9 @@
    Uses the shared tokens from index.css. */
 
 .pwa-offline-bar {
-  position: fixed;
+  position: sticky;
   top: 0;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   z-index: 70;
   display: flex;
   align-items: center;
@@ -14,7 +13,7 @@
   padding: calc(0.45rem + env(safe-area-inset-top, 0px)) 1rem 0.45rem;
   background: rgb(var(--accent-soft));
   color: rgb(var(--fg));
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   line-height: 1.7;
   border-bottom: 1px solid var(--hairline-strong);
   text-align: center;
@@ -75,7 +74,7 @@
 
 .pwa-card-body small {
   color: rgb(var(--muted));
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   line-height: 1.9;
 }
 

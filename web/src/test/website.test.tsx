@@ -78,7 +78,7 @@ describe("standalone public website", () => {
       }),
     );
     visit("/pricing");
-    expect(await screen.findByText("بستهٔ ۱٬۰۰۰ اعتباری")).toBeTruthy();
+    expect(await screen.findByText("۱٬۰۰۰ اعتبار")).toBeTruthy();
     expect(screen.getByText("۱٬۰۰۰ اعتبار")).toBeTruthy();
     expect(screen.getByText("بدون محدودیت زمانی")).toBeTruthy();
     expect(screen.queryByText(/روزه|انقضا/)).toBeNull();

@@ -29,15 +29,15 @@ export function AdminLayout() {
         ? "مدیر"
         : "کاربر";
   return (
-    <div className="mx-auto w-full max-w-[1240px] space-y-4 px-4 py-6 sm:px-6">
+    <div className="layout-container space-y-4 py-6">
       <header className="flex flex-wrap items-center gap-3 border-b border-line pb-3">
         <NavLink to="/app" className="text-sm font-semibold text-text hover:text-brand">
           گاماس
         </NavLink>
-        <span className="text-[10px] tracking-[0.18em] text-faint" dir="ltr">
+        <span className="text-[13px] tracking-[0.18em] text-faint" dir="ltr">
           ADMIN
         </span>
-        <span className="mr-auto rounded-pill border border-brand/35 bg-brandSoft px-2.5 py-1 text-[11px] font-medium text-brand">
+        <span className="me-auto rounded-pill border border-brand/35 bg-brandSoft px-2.5 py-1 text-[13px] font-medium text-brand">
           {roleLabel}
         </span>
       </header>

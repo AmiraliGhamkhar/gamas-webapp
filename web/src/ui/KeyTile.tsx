@@ -25,7 +25,7 @@ export function KeyTile({
   className = "",
   ariaLabel,
 }: KeyTileProps) {
-  const classes = `key group relative flex min-h-[150px] flex-col justify-between overflow-hidden p-4 text-right text-text no-underline ${
+  const classes = `key group relative flex min-h-[150px] flex-col justify-between overflow-hidden p-4 text-start text-text no-underline ${
     hot ? "key-hot" : ""
   } ${className}`;
   const content = (

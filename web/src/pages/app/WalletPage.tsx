@@ -3,20 +3,29 @@ import { useSearchParams } from "react-router-dom";
 import {
   api,
   CheckoutMethod,
-  CreditTariffs,
   MeResponse,
   PaymentItem,
   PlanOption,
 } from "../../services/api";
 import { CardOrderPanel } from "../../features/payments/CardToCardPayment";
+import { OpenOrdersSection } from "../../features/wallet/OpenOrdersSection";
+import { PaymentHistorySection } from "../../features/wallet/PaymentHistorySection";
+import { PlanCatalogSection } from "../../features/wallet/PlanCatalogSection";
+import {
+  callbackFallbackBanner,
+  FAILED_STATUSES,
+  type HistoryFilter,
+  OPEN_STATUSES,
+  planLabel,
+  planTitle,
+  type WalletTone as Tone,
+} from "../../features/wallet/walletHelpers";
 import {
   formatCredits,
   formatDate,
-  formatMoney,
   formatNumber,
   formatValidity,
   NO_TIME_LIMIT,
-  packLabel,
   splitCredits,
   toFa,
 } from "../../lib/format";
@@ -31,113 +40,14 @@ import {
   Row,
   ScreenHeader,
   SectionTitle,
-  Segmented,
 } from "../../ui/primitives";
-import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 
-type Tone = "neutral" | "brand" | "ok" | "bad";
-type HistoryFilter = "all" | "open" | "approved" | "failed";
-
-const PAYMENT_STATUS: Record<string, { label: string; tone: Tone }> = {
-  approved: { label: "تأییدشده", tone: "ok" },
-  pending: { label: "در انتظار پرداخت", tone: "neutral" },
-  processing: { label: "در انتظار درگاه", tone: "brand" },
-  awaiting_payment: { label: "در انتظار پرداخت", tone: "neutral" },
-  pending_review: { label: "در انتظار بررسی", tone: "brand" },
-  verification_failed: { label: "نیازمند استعلام مجدد", tone: "brand" },
-  failed: { label: "ناموفق", tone: "bad" },
-  expired: { label: "منقضی‌شده", tone: "neutral" },
-  rejected: { label: "ردشده", tone: "bad" },
-  canceled: { label: "لغوشده", tone: "neutral" },
-  cancelled: { label: "لغوشده", tone: "neutral" },
-};
-
-const OPEN_STATUSES = new Set([
-  "pending",
-  "processing",
-  "awaiting_payment",
-  "pending_review",
-  "verification_failed",
-]);
-const FAILED_STATUSES = new Set(["failed", "rejected", "cancelled", "canceled", "expired"]);
-
-function planLabel(plan: Pick<PlanOption, "credits">): string {
-  return packLabel(plan.credits);
-}
-
-function tariffHint(tariffs: CreditTariffs | undefined): string {
-  if (!tariffs) return "اعتبار هر بسته و هزینهٔ هر کار را سرور گاماس تعیین می‌کند.";
-  const exportText =
-    tariffs.export_credits > 0 ? `خروجی ${formatCredits(tariffs.export_credits)}` : "خروجی گرفتن رایگان است";
-  return `ساخت هر کتابچه ${formatCredits(tariffs.booklet_credits)} و هر سؤال ${formatCredits(tariffs.question_credits)}؛ ${exportText}.`;
-}
-
-function planTitle(payment: PaymentItem, options: PlanOption[]): string {
-  if (payment.purchased_credits && payment.purchased_credits > 0) {
-    return packLabel(payment.purchased_credits);
-  }
-  const matched = options.find((opt) => opt.code === payment.plan_code);
-  if (matched) return planLabel(matched);
-  return payment.plan_code ? `بستهٔ ${payment.plan_code}` : "بستهٔ اعتبار";
-}
-
-function callbackFallbackBanner(code: string): {
-  tone: Tone;
-  title: string;
-  body: string;
-} {
-  switch (code) {
-    case "paid":
-    case "already_paid":
-      return {
-        tone: "ok",
-        title: "بازگشت از درگاه پرداخت",
-        body: "وضعیت نهایی سفارش از سرور گاماس خوانده شد.",
-      };
-    case "cancelled":
-      return {
-        tone: "neutral",
-        title: "پرداخت لغو شد",
-        body: "عملیات پرداخت در درگاه لغو شد و مبلغی به عنوان خرید نهایی ثبت نگردید.",
-      };
-    case "amount_mismatch":
-      return {
-        tone: "bad",
-        title: "عدم تطابق مبلغ تراکنش",
-        body: "مبلغ گزارش‌شده توسط درگاه با مبلغ سفارش مطابقت نداشت و پرداخت تأیید نشد.",
-      };
-    case "verification_failed":
-      return {
-        tone: "brand",
-        title: "در انتظار تأیید نهایی درگاه",
-        body: "ارتباط با درگاه برای تأیید نهایی با تأخیر مواجه شد؛ از دکمهٔ «استعلام وضعیت» استفاده کنید.",
-      };
-    case "invalid_callback":
-      return {
-        tone: "bad",
-        title: "پاسخ بازگشت نامعتبر بود",
-        body: "پارامترهای بازگشت از درگاه معتبر نبودند. وضعیت واقعی سفارش را در فهرست زیر ببینید.",
-      };
-    default:
-      return {
-        tone: "bad",
-        title: "پرداخت انجام نشد",
-        body: "تراکنش در درگاه بانکی تأیید نشد. در صورت کسر وجه، مبلغ طبق ضوابط بانکی به کارت شما بازمی‌گردد.",
-      };
-  }
-}
-
-/**
- * Credits, online web payment checkout, callback verification display, and
- * transaction history. All prices, credit balances, and verification outcomes
- * come strictly from the server; browser query parameters are never trusted as
- * proof of payment.
- */
 export function WalletPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const me = useAsync<MeResponse>(api.getMe, []);
   const plan = useAsync(api.getPlan, []);
-  const plans = useAsync(api.getPlans, []);
+  const plans = useAsync(api.getPlans, [], { cacheKey: "wallet:plans", ttlMs: 30_000 });
   const pays = useAsync(api.getPayments, []);
 
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
@@ -463,7 +373,7 @@ export function WalletPage() {
               <p className="text-sm font-semibold text-text">{callbackBanner.title}</p>
               <p className="text-xs leading-6 text-muted">{callbackBanner.body}</p>
               {(callbackBanner.refId || callbackBanner.paymentId) && (
-                <p className="nums pt-1 text-[11px] text-faint">
+                <p className="nums pt-1 text-[13px] text-faint">
                   {callbackBanner.paymentId
                     ? `سفارش #${toFa(callbackBanner.paymentId)}`
                     : ""}
@@ -486,33 +396,45 @@ export function WalletPage() {
       )}
 
       <Banner>
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-4 pb-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs text-muted">اعتبار گاماس</p>
-            <p className="mt-1.5 flex items-baseline gap-1.5">
-              <span className="nums text-[30px] font-semibold leading-none text-text">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-medium text-muted">اعتبار گاماس</p>
+              {unlimited && <Chip tone="brand">ویژه</Chip>}
+            </div>
+            <p className="mt-2 flex items-baseline gap-2">
+              <span className="nums text-[34px] font-semibold leading-none text-text">
                 {unlimited ? "نامحدود" : credit.value}
               </span>
               {!unlimited && (
-                <span className="text-xs text-muted">{credit.unit}</span>
+                <span className="text-sm text-muted">{credit.unit}</span>
               )}
             </p>
           </div>
-          {unlimited && <Chip tone="brand">ویژه</Chip>}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 pb-1.5 text-[11px] text-muted">
-          <span>
-            امتیاز پاداش:{" "}
-            <span className="nums">{formatNumber(me.data.reward_points)}</span>
-          </span>
-          <span aria-hidden>·</span>
-          <span>
-            {unlimited
-              ? "اعتبار نامحدود"
-              : plan.data?.expires_at
-                ? `فعال تا ${formatDate(plan.data.expires_at)}`
-                : NO_TIME_LIMIT}
-          </span>
+          <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-3 sm:border-t-0 sm:border-s sm:pt-0 sm:ps-5">
+            <div>
+              <p className="text-[13px] text-faint">امتیاز پاداش</p>
+              <p className="nums mt-0.5 text-sm font-semibold text-text">
+                {formatNumber(me.data.reward_points)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[13px] text-faint">سفارش باز</p>
+              <p className="nums mt-0.5 text-sm font-semibold text-text">
+                {formatNumber(openOrders.length)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[13px] text-faint">وضعیت اعتبار</p>
+              <p className="mt-0.5 text-xs font-semibold text-text">
+                {unlimited
+                  ? "نامحدود"
+                  : plan.data?.expires_at
+                    ? `تا ${formatDate(plan.data.expires_at)}`
+                    : NO_TIME_LIMIT}
+              </p>
+            </div>
+          </div>
         </div>
       </Banner>
 
@@ -524,97 +446,18 @@ export function WalletPage() {
         </InlineNote>
       )}
 
-      {/* Open / pending orders requiring user attention */}
-      {openOrders.length > 0 && (
-        <section className="space-y-2.5">
-          <SectionTitle
-            title="سفارش در جریان"
-            hint="پیش از ثبت سفارش تازه، وضعیت سفارش باز خود را تکمیل یا لغو کنید."
-          />
-          {openOrders
-            .filter((o) => o.payment_channel === "manual")
-            .map((cardOrder) => (
-              <CardOrderPanel
-                key={cardOrder.payment_id}
-                payment={cardOrder}
-                title={planTitle(cardOrder, options)}
-                details={cardTransfer}
-                maxBytes={pays.data?.receipt_max_bytes}
-                busy={busyPaymentId === cardOrder.payment_id || creatingOrder}
-                onChanged={handleReceiptSubmitted}
-                onCancel={(pid) => void handleCancelOrder(pid)}
-                onResubmit={(p) => void startCardOrder(p.plan_code, p.payment_id)}
-              />
-            ))}
-          {openOrders.some((o) => o.payment_channel !== "manual") && (
-          <Group>
-            {openOrders.filter((o) => o.payment_channel !== "manual").map((openOrder) => {
-              const st = PAYMENT_STATUS[openOrder.status] ?? {
-                label: openOrder.status,
-                tone: "brand" as Tone,
-              };
-              const busy = busyPaymentId === openOrder.payment_id;
-              const isGateway = openOrder.payment_channel === "gateway";
-              const canVerify =
-                openOrder.can_verify ??
-                (isGateway &&
-                  (openOrder.status === "processing" ||
-                    openOrder.status === "verification_failed"));
-              const canCancel =
-                openOrder.can_cancel ??
-                (isGateway &&
-                  (openOrder.status === "pending" ||
-                    openOrder.status === "processing"));
-              return (
-                <Row
-                  key={openOrder.payment_id}
-                  icon="clock"
-                  title={
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span>{planTitle(openOrder, options)}</span>
-                      <Chip tone={st.tone}>{st.label}</Chip>
-                    </span>
-                  }
-                  meta={
-                    <>
-                      <span className="nums">سفارش #{toFa(openOrder.payment_id)}</span>
-                      {" · "}
-                      <span className="nums">{formatMoney(openOrder.amount_toman)}</span>
-                    </>
-                  }
-                  trailing={
-                    (canVerify || canCancel) ? (
-                      <div className="flex items-center gap-1.5">
-                        {canVerify && (
-                          <Button
-                            variant="secondary"
-                            disabled={busy || creatingOrder}
-                            onClick={() => void handleVerifyOrder(openOrder.payment_id)}
-                            className="min-h-[44px] px-3 text-xs"
-                          >
-                            {busy ? "در حال بررسی…" : "استعلام وضعیت"}
-                          </Button>
-                        )}
-                        {canCancel && (
-                          <Button
-                            variant="danger"
-                            disabled={busy || creatingOrder}
-                            onClick={() => void handleCancelOrder(openOrder.payment_id)}
-                            className="min-h-[44px] px-3 text-xs"
-                          >
-                            لغو
-                          </Button>
-                        )}
-                      </div>
-                    ) : undefined
-                  }
-                />
-              );
-            })}
-          </Group>
-          )}
-        </section>
-      )}
+      <OpenOrdersSection
+        openOrders={openOrders}
+        options={options}
+        cardTransfer={cardTransfer}
+        receiptMaxBytes={pays.data?.receipt_max_bytes}
+        busyPaymentId={busyPaymentId}
+        creatingOrder={creatingOrder}
+        onReceiptSubmitted={handleReceiptSubmitted}
+        onVerifyOrder={(pid) => void handleVerifyOrder(pid)}
+        onCancelOrder={(pid) => void handleCancelOrder(pid)}
+        onResubmitCard={(item) => void startCardOrder(item.plan_code, item.payment_id)}
+      />
 
       {latestRejectedCard && (
         <section className="space-y-2.5">
@@ -639,6 +482,31 @@ export function WalletPage() {
         </section>
       )}
 
+      <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
+        <div className="lg:col-span-7">
+      <PlanCatalogSection
+        loading={plans.loading}
+        error={plans.error}
+        hasData={Boolean(plans.data)}
+        onRetry={plans.reload}
+        tariffs={plans.data?.tariffs}
+        gatewaySandbox={gatewaySandbox}
+        gatewayEnabled={gatewayEnabled}
+        options={options}
+        chosenPlan={chosenPlan}
+        onSelectPlan={setSelectedPlan}
+        methods={methods}
+        method={method}
+        onChooseMethod={setChosenMethod}
+        creatingOrder={creatingOrder}
+        busyPaymentId={busyPaymentId}
+        hasOpenOrders={openOrders.length > 0}
+        onStartCardOrder={(code) => void startCardOrder(code)}
+        onStartGatewayCheckout={() => void startCheckout()}
+      />
+
+        </div>
+        <div className="space-y-4 lg:col-span-5">
       {/* Current plan, straight from the API. */}
       <Group title="اشتراک فعلی">
         {plan.loading && !plan.data && <ListSkeleton rows={1} />}
@@ -664,242 +532,30 @@ export function WalletPage() {
         )}
       </Group>
 
-      {/* Purchase options: server-priced catalog. */}
-      <section className="space-y-2.5">
-        <SectionTitle
-          title="بسته‌های اعتبار"
-          hint={tariffHint(plans.data?.tariffs)}
-          action={
-            gatewaySandbox ? (
-              <Chip tone="brand">محیط آزمایشی (Sandbox)</Chip>
-            ) : undefined
-          }
-        />
-        {plans.loading && !plans.data && <ListSkeleton rows={1} />}
-        {plans.error && !plans.data && (
-          <ErrorState compact message={plans.error} onRetry={plans.reload} />
-        )}
-        {!plans.loading && !plans.error && options.length === 0 && (
-          <EmptyState
-            emblem="capsule"
-            title="فروش اشتراک در حال حاضر فعال نیست"
-            description="در حال حاضر بستهٔ فعالی برای خرید تعریف نشده است؛ بعداً دوباره بررسی کنید."
-          />
-        )}
-        {options.length > 0 && (
-          <div className="space-y-3">
-            <div
-              className="divide-y divide-line2 overflow-hidden rounded-card border border-line bg-surface2"
-              role="radiogroup"
-              aria-label="بسته‌های اعتبار"
-            >
-              {options.map((option) => {
-                const active = chosenPlan?.code === option.code;
-                return (
-                  <button
-                    key={option.code}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setSelectedPlan(option.code)}
-                    className={`pressable flex w-full items-center gap-3 px-3 py-3 text-right transition-colors ${
-                      active ? "bg-brandSoft" : "hover:bg-surface3"
-                    }`}
-                  >
-                    <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
-                        active ? "border-brand bg-brand text-brandInk" : "border-line"
-                      }`}
-                      aria-hidden
-                    >
-                      {active && (
-                        <svg
-                          width="12"
-                          height="12"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="3"
-                        >
-                          <path d="M5 12.5l4.5 4.5L19 7.5" />
-                        </svg>
-                      )}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="nums block text-lg font-semibold leading-tight text-text">
-                        {formatCredits(option.credits)}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] text-faint">
-                        {formatValidity(option.validity_days)}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {chosenPlan && (
-              <p className="flex flex-wrap items-baseline justify-between gap-2 px-1 text-xs text-muted">
-                <span>مبلغ قابل پرداخت برای {planLabel(chosenPlan)}</span>
-                <span className="nums">
-                  {chosenPlan.original_price && chosenPlan.original_price > chosenPlan.price && (
-                    <span className="me-1.5 text-[10px] text-faint line-through">
-                      {formatMoney(chosenPlan.original_price)}
-                    </span>
-                  )}
-                  <span className="font-semibold text-text">{formatMoney(chosenPlan.price)}</span>
-                </span>
-              </p>
-            )}
-
-            {methods.length > 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-muted">روش پرداخت</span>
-                <Segmented<CheckoutMethod>
-                  ariaLabel="روش پرداخت"
-                  value={method ?? "gateway"}
-                  onChange={setChosenMethod}
-                  options={[
-                    { value: "gateway", label: "درگاه آنلاین" },
-                    { value: "card", label: "کارت به کارت" },
-                  ]}
-                />
-              </div>
-            )}
-            {method === "card" ? (
-              <div className="space-y-2">
-                <Button
-                  variant="primary"
-                  block
-                  icon="cards"
-                  disabled={!chosenPlan || creatingOrder || busyPaymentId !== null || openOrders.length > 0}
-                  onClick={() => chosenPlan && void startCardOrder(chosenPlan.code)}
-                >
-                  {creatingOrder
-                    ? "در حال ثبت سفارش…"
-                    : chosenPlan
-                      ? `پرداخت کارت به کارت ${planLabel(chosenPlan)} (${formatMoney(chosenPlan.price)})`
-                      : "پرداخت کارت به کارت"}
-                </Button>
-                <p className="px-1 text-[11px] leading-5 text-faint">
-                  پس از ثبت سفارش، شمارهٔ کارت و مبلغ دقیق نمایش داده می‌شود. مبلغ را واریز کنید و تصویر رسید را بفرستید؛ اعتبار پس از تأیید پشتیبانی افزوده می‌شود.
-                </p>
-              </div>
-            ) : gatewayEnabled && method === "gateway" ? (
-              <div className="space-y-2">
-                <Button
-                  variant="primary"
-                  block
-                  icon="wallet"
-                  disabled={!chosenPlan || creatingOrder || busyPaymentId !== null}
-                  onClick={() => void startCheckout()}
-                >
-                  {creatingOrder
-                    ? "در حال اتصال به درگاه پرداخت…"
-                    : chosenPlan
-                      ? `پرداخت آنلاین ${planLabel(chosenPlan)} (${formatMoney(chosenPlan.price)})`
-                      : "پرداخت آنلاین"}
-                </Button>
-                <p className="px-1 text-[11px] leading-5 text-faint">
-                  پس از تکمیل پرداخت در درگاه شاپرک، اعتبار بلافاصله پس از تأیید سرور به کیف پول شما اضافه می‌شود.
-                </p>
-              </div>
-            ) : (
-              <InlineNote>
-                درگاه پرداخت آنلاین در حال حاضر روی این سرور فعال نشده است. قیمت‌ها و سوابق پرداخت از سرور خوانده می‌شوند.
-              </InlineNote>
-            )}
+          <div className="rounded-card border border-line bg-surface2/70 p-4 space-y-2">
+            <p className="text-xs font-semibold text-text">ضمانت شفافیت پرداخت</p>
+            <ul className="space-y-1.5 text-[13px] leading-5 text-muted">
+              <li>مبلغ و اعتبار هر سفارش فقط از سرور گاماس خوانده می‌شود.</li>
+              <li>اعتبار بسته‌های خریداری‌شده پس از تأیید تراکنش بلافاصله فعال می‌شود.</li>
+              <li>سوابق و کد پیگیری تمام پرداخت‌ها همیشه در دسترس است.</li>
+            </ul>
           </div>
-        )}
-      </section>
+        </div>
+      </div>
 
-      {/* Transaction history: the order-time snapshot the server stores. */}
-      <section className="space-y-2.5">
-        <SectionTitle
-          title="تاریخچهٔ پرداخت‌ها"
-          action={
-            allPayments.length > 0 ? (
-              <Segmented<HistoryFilter>
-                ariaLabel="فیلتر پرداخت‌ها"
-                value={historyFilter}
-                onChange={setHistoryFilter}
-                options={[
-                  { value: "all", label: "همه" },
-                  { value: "approved", label: "موفق" },
-                  { value: "open", label: "در انتظار" },
-                  { value: "failed", label: "ناموفق" },
-                ]}
-              />
-            ) : undefined
-          }
-        />
-        {pays.loading && !pays.data && <ListSkeleton rows={2} />}
-        {pays.error && !pays.data && (
-          <ErrorState compact message={pays.error} onRetry={pays.reload} />
-        )}
-        {pays.data && allPayments.length === 0 && (
-          <EmptyState
-            emblem="capsule"
-            title="هنوز پرداختی ثبت نشده است"
-            description="پرداخت‌های آنلاین و سوابق خرید شما در این بخش نمایش داده می‌شوند."
-          />
-        )}
-        {pays.data && allPayments.length > 0 && filteredPayments.length === 0 && (
-          <InlineNote>در این دسته‌بندی تراکنشی ثبت نشده است.</InlineNote>
-        )}
-        {pays.data && filteredPayments.length > 0 && (
-          <Group listClassName="stagger">
-            {filteredPayments.map((payment: PaymentItem) => {
-              const status = PAYMENT_STATUS[payment.status] ?? {
-                label: payment.status,
-                tone: "neutral" as const,
-              };
-              return (
-                <Row
-                  key={payment.payment_id}
-                  icon="wallet"
-                  title={
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span>{planTitle(payment, options)}</span>
-                      <Chip tone={status.tone}>{status.label}</Chip>
-                    </span>
-                  }
-                  meta={
-                    <>
-                      <span className="nums">{formatMoney(payment.amount_toman)}</span>
-                      {payment.purchased_credits != null && payment.purchased_credits > 0 && (
-                        <>
-                          {" · "}
-                          <span className="nums">{formatCredits(payment.purchased_credits)}</span>
-                        </>
-                      )}
-                      {payment.gateway_ref_id && (
-                        <>
-                          {" · "}
-                          <span className="nums">پیگیری {toFa(payment.gateway_ref_id)}</span>
-                        </>
-                      )}
-                      {payment.payment_channel === "manual" && (
-                        <>
-                          {" · "}
-                          <span>کارت به کارت</span>
-                        </>
-                      )}
-                      {" · "}
-                      {formatDate(payment.created_at)}
-                      {payment.status === "rejected" && payment.review_reason && (
-                        <span className="block text-bad">دلیل رد: {payment.review_reason}</span>
-                      )}
-                    </>
-                  }
-                />
-              );
-            })}
-          </Group>
-        )}
-      </section>
+      <PaymentHistorySection
+        loading={pays.loading}
+        error={pays.error}
+        hasData={Boolean(pays.data)}
+        onRetry={pays.reload}
+        allPayments={allPayments}
+        filteredPayments={filteredPayments}
+        options={options}
+        historyFilter={historyFilter}
+        onFilterChange={setHistoryFilter}
+      />
 
-      <p className="pt-1 text-center text-[10px] leading-5 text-faint">
+      <p className="pt-1 text-center text-[13px] leading-5 text-faint">
         قیمت، اعتبار و وضعیت پرداخت را سرور گاماس تعیین می‌کند.
       </p>
     </div>

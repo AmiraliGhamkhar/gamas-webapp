@@ -16,27 +16,109 @@ export interface AsyncState<T> {
  * A stale response can never overwrite a newer one, and a reload keeps the last
  * good data on screen while it refreshes — the tab does not blink to a skeleton.
  */
+export interface UseAsyncOptions {
+  /** Optional cache key enabling stale-while-revalidate & in-flight deduplication. */
+  cacheKey?: string;
+  /** How long a cached entry is served fresh without refetching (default 15s). */
+  ttlMs?: number;
+}
+
+interface CacheEntry {
+  value: unknown;
+  expiresAt: number;
+}
+
+const MAX_CACHE_ENTRIES = 64;
+const _cache = new Map<string, CacheEntry>();
+const _inflight = new Map<string, Promise<unknown>>();
+
+function readCache<T>(key: string): { hit: boolean; fresh: boolean; value: T | null } {
+  const entry = _cache.get(key);
+  if (!entry) return { hit: false, fresh: false, value: null };
+  return { hit: true, fresh: Date.now() < entry.expiresAt, value: entry.value as T };
+}
+
+function writeCache(key: string, value: unknown, ttlMs: number): void {
+  if (_cache.size >= MAX_CACHE_ENTRIES && !_cache.has(key)) {
+    const oldest = _cache.keys().next().value;
+    if (oldest !== undefined) _cache.delete(oldest);
+  }
+  _cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+/** Drop cached entries (all entries, or those starting with `prefix`). */
+export function invalidateAsyncCache(prefix?: string): void {
+  if (!prefix) {
+    _cache.clear();
+    return;
+  }
+  for (const key of Array.from(_cache.keys())) {
+    if (key.startsWith(prefix)) _cache.delete(key);
+  }
+}
+
 export function useAsync<T>(
   loader: () => Promise<T>,
   deps: readonly unknown[] = [],
+  options?: UseAsyncOptions,
 ): AsyncState<T> {
-  const [data, setData] = useState<T | null>(null);
+  const cacheKey = options?.cacheKey;
+  const ttlMs = options?.ttlMs ?? 15_000;
+  const initial = cacheKey ? readCache<T>(cacheKey) : null;
+
+  const [data, setData] = useState<T | null>(initial?.hit ? initial.value : null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initial?.fresh);
   const [nonce, setNonce] = useState(0);
   const runRef = useRef(0);
+  const loaderRef = useRef(loader);
+  loaderRef.current = loader;
 
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const reload = useCallback(() => {
+    if (cacheKey) _cache.delete(cacheKey);
+    setNonce((n) => n + 1);
+  }, [cacheKey]);
 
   useEffect(() => {
     const run = ++runRef.current;
     let alive = true;
-    setLoading(true);
+    const force = nonce > 0;
+    const cached = cacheKey && !force ? readCache<T>(cacheKey) : null;
+    if (cached?.hit) {
+      setData(cached.value);
+      if (cached.fresh) {
+        setError(null);
+        setStatus(null);
+        setLoading(false);
+        return () => {
+          alive = false;
+        };
+      }
+    }
+
+    setLoading(!cached?.hit);
     setError(null);
     setStatus(null);
-    loader()
+
+    let pending: Promise<T>;
+    if (cacheKey && !force && _inflight.has(cacheKey)) {
+      pending = _inflight.get(cacheKey) as Promise<T>;
+    } else {
+      pending = loaderRef.current();
+      if (cacheKey) {
+        _inflight.set(cacheKey, pending);
+        pending
+          .finally(() => {
+            if (_inflight.get(cacheKey) === pending) _inflight.delete(cacheKey);
+          })
+          .catch(() => {});
+      }
+    }
+
+    pending
       .then((result) => {
+        if (cacheKey) writeCache(cacheKey, result, ttlMs);
         if (!alive || run !== runRef.current) return;
         setData(result);
       })
@@ -53,7 +135,7 @@ export function useAsync<T>(
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, nonce]);
+  }, [...deps, nonce, cacheKey, ttlMs]);
 
   return { data, error, status, loading, reload };
 }

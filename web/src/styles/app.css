@@ -32,8 +32,8 @@
   width: var(--sidebar-w, 268px);
   display: flex;
   flex-direction: column;
-  gap: 1.2rem;
-  padding: 1.2rem 1rem 1rem;
+  gap: 0.85rem;
+  padding: 1rem 0.9rem 0.85rem;
   border-left: 1px solid var(--hairline);
   background: rgb(var(--canvas));
   transition: width 200ms var(--ease-smooth);
@@ -99,21 +99,21 @@
 .workspace-brand-copy strong,
 .workspace-mobile-brand span {
   font-family: "Lalezar", "Vazirmatn Variable", sans-serif;
-  font-size: 1.2rem;
+  font-size: var(--type-subheading);
   font-weight: 400;
 }
 
 .workspace-brand-copy small {
   margin-top: 0.2rem;
   color: rgb(var(--faint));
-  font-size: 0.7rem;
+  font-size: var(--type-body);
 }
 
 .workspace-brand-latin {
   margin-inline-start: auto;
   color: rgb(var(--faint));
-  font-size: 0.58rem;
-  letter-spacing: 0.16em;
+  font-size: var(--type-body);
+  letter-spacing: 0.06em;
 }
 
 .workspace-command-button {
@@ -150,7 +150,7 @@
 
 .workspace-command-button > span:first-of-type {
   flex: 1;
-  font-size: 0.78rem;
+  font-size: var(--type-body);
 }
 
 .workspace-command-shortcut {
@@ -167,29 +167,31 @@
 }
 
 .workspace-nav-group + .workspace-nav-group {
-  margin-top: 1.15rem;
+  margin-top: 0.8rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--hairline);
 }
 
 .workspace-nav-label {
   margin: 0 0 0.45rem;
   padding-inline: 0.65rem;
   color: rgb(var(--faint));
-  font-size: 0.72rem;
+  font-size: var(--type-body);
   font-weight: 600;
   line-height: 1.6;
 }
 
-.workspace-nav-link,
+ .workspace-nav-link,
 .workspace-admin-link {
-  min-height: 46px;
+  min-height: 40px;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.55rem 0.7rem;
+  gap: 0.7rem;
+  padding: 0.45rem 0.65rem;
   border-inline-start: 2px solid transparent;
   border-radius: 10px;
   color: rgb(var(--muted));
-  font-size: 0.83rem;
+  font-size: var(--type-body);
   text-decoration: none;
   transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
 }
@@ -350,7 +352,7 @@
   background: rgb(var(--accent-soft));
   color: rgb(var(--accent));
   font-family: "Lalezar", "Vazirmatn Variable", sans-serif;
-  font-size: 1rem;
+  font-size: var(--type-body);
 }
 
 .workspace-account-copy {
@@ -362,7 +364,7 @@
 
 .workspace-account-copy strong {
   overflow: hidden;
-  font-size: 0.78rem;
+  font-size: var(--type-body);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -371,7 +373,7 @@
 .workspace-account-copy small {
   overflow: hidden;
   color: rgb(var(--faint));
-  font-size: 0.66rem;
+  font-size: var(--type-body);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -404,7 +406,7 @@
   gap: 0.6rem;
   margin: 0;
   color: rgb(var(--faint));
-  font-size: 0.77rem;
+  font-size: var(--type-body);
 }
 
 .workspace-breadcrumb strong {
@@ -426,14 +428,14 @@
 
 .workspace-content header.mb-4 h1 {
   overflow: visible;
-  font-size: clamp(1.75rem, 3vw, 2.35rem);
+  font-size: var(--type-subheading);
   line-height: 1.25;
   text-overflow: clip;
   white-space: normal;
 }
 
 .workspace-content header.mb-4 > div > div {
-  font-size: 0.82rem;
+  font-size: var(--type-body);
 }
 
 .workspace-mobile-header {
@@ -471,12 +473,12 @@
 
 .workspace-account-details strong {
   color: rgb(var(--fg));
-  font-size: 0.88rem;
+  font-size: var(--type-body);
 }
 
 .workspace-account-details span {
   color: rgb(var(--muted));
-  font-size: 0.75rem;
+  font-size: var(--type-body);
 }
 
 .workspace-popover-link {
@@ -488,7 +490,7 @@
   padding-inline: 0.5rem;
   border-radius: 10px;
   color: rgb(var(--muted));
-  font-size: 0.82rem;
+  font-size: var(--type-body);
   text-decoration: none;
 }
 
@@ -504,7 +506,7 @@
 .workspace-logout-error {
   margin: 0.35rem 0;
   color: rgb(var(--bad));
-  font-size: 0.75rem;
+  font-size: var(--type-body);
 }
 
 .workspace-bottom-nav {
@@ -530,13 +532,13 @@
 .workspace-section-heading h2 {
   margin: 0;
   color: rgb(var(--fg));
-  font-size: 1.25rem;
+  font-size: var(--type-subheading);
 }
 
 .workspace-section-heading p {
   margin: 0;
   color: rgb(var(--faint));
-  font-size: 0.78rem;
+  font-size: var(--type-body);
 }
 
 .dashboard-credit-banner > div:first-child {
@@ -553,7 +555,7 @@
 .dashboard-overline {
   margin: 0;
   color: rgb(var(--muted));
-  font-size: 0.78rem;
+  font-size: var(--type-body);
 }
 
 .dashboard-credit-value {
@@ -563,14 +565,14 @@
   margin: 0.25rem 0 0;
   color: rgb(var(--fg));
   font-family: "Lalezar", "Vazirmatn Variable", sans-serif;
-  font-size: clamp(2.25rem, 5vw, 3rem);
+  font-size: var(--type-display);
   line-height: 1.15;
 }
 
 .dashboard-credit-unit {
   color: rgb(var(--muted));
   font-family: "Vazirmatn Variable", sans-serif;
-  font-size: 0.95rem;
+  font-size: var(--type-body);
   font-weight: 400;
 }
 
@@ -581,7 +583,7 @@
   gap: 0.55rem;
   margin-top: 0.8rem;
   color: rgb(var(--muted));
-  font-size: 0.76rem;
+  font-size: var(--type-body);
 }
 
 .dashboard-summary-grid {
@@ -599,7 +601,7 @@
   align-items: center;
   gap: 0.55rem;
   color: rgb(var(--muted));
-  font-size: 0.78rem;
+  font-size: var(--type-body);
 }
 
 .dashboard-summary-label svg {
@@ -611,7 +613,7 @@
   overflow-wrap: anywhere;
   color: rgb(var(--fg));
   font-family: "Lalezar", "Vazirmatn Variable", sans-serif;
-  font-size: 1.8rem;
+  font-size: var(--type-subheading);
   line-height: 1.2;
 }
 
@@ -638,7 +640,7 @@
 .dashboard-source-note {
   margin: 0.3rem 0 0;
   color: rgb(var(--faint));
-  font-size: 0.72rem;
+  font-size: var(--type-body);
   line-height: 1.8;
   text-align: center;
 }
@@ -680,7 +682,7 @@
   }
 
   .workspace-mobile-brand span {
-    font-size: 1.1rem;
+    font-size: var(--type-subheading);
   }
 
   .workspace-mobile-actions {
@@ -766,11 +768,11 @@
     flex: none;
     border: 1px solid var(--hairline-strong);
     border-radius: 999px;
-    background: linear-gradient(160deg, rgb(var(--panel-3)), rgb(var(--panel)) 74%);
+    background: var(--color-surface);
     color: rgb(var(--accent));
     font-weight: 700;
-    font-size: 0.95rem;
-    letter-spacing: 0.02em;
+    font-size: var(--type-body);
+    letter-spacing: 0;
     text-decoration: none;
     box-shadow: inset 0 1px 0 rgb(var(--highlight) / 0.64), var(--shadow-lift);
     transition: color 140ms ease, background-color 140ms ease;
@@ -830,7 +832,7 @@
   }
 
   .dashboard-quick-grid .key > span:last-child > span:first-child {
-    font-size: 1.35rem;
+    font-size: var(--type-subheading);
   }
 
   .dashboard-credit-banner > div:first-child {
@@ -853,5 +855,150 @@
   .workspace-sidebar,
   .workspace-main {
     transition-duration: 0.001ms;
+  }
+}
+
+/* Interior hierarchy pass: keep h1 as the sole display anchor, calm section headings */
+.workspace-content h1 {
+  font-size: var(--type-display);
+  line-height: 1.24;
+  color: rgb(var(--fg));
+}
+
+.workspace-section-heading h2 {
+  font-family: "Vazirmatn Variable", "Vazirmatn", sans-serif;
+  font-size: var(--type-subheading);
+  font-weight: 700;
+  line-height: 1.45;
+  color: rgb(var(--fg));
+}
+
+.workspace-section-heading p {
+  font-size: var(--type-body);
+  color: rgb(var(--faint));
+}
+
+.workspace-section + .workspace-section {
+  margin-top: 2rem;
+}
+
+.workspace-source-note {
+  font-size: var(--type-body);
+  color: rgb(var(--faint));
+  opacity: 0.9;
+}
+
+@media (max-width: 768px) {
+  .workspace-content {
+    padding: 1.25rem 1rem 6rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-summary-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.75rem !important;
+  }
+}
+
+/* 12-Column Responsive Layout Architecture (Workspace) */
+.workspace-desktop-toolbar {
+  padding-inline: var(--container-margin);
+}
+
+.workspace-content {
+  width: min(100%, var(--container-max));
+  padding: 2rem var(--container-margin) 3.5rem;
+}
+
+.dashboard-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+  gap: var(--grid-gutter) !important;
+}
+
+.dashboard-summary-card {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 640px) {
+  .dashboard-summary-card {
+    grid-column: span 4 / span 4;
+  }
+}
+
+.dashboard-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--grid-gutter);
+}
+
+.dashboard-quick-grid > * {
+  grid-column: span 6 / span 6;
+}
+
+@media (min-width: 1024px) {
+  .dashboard-quick-grid > * {
+    grid-column: span 3 / span 3;
+  }
+}
+
+@media (max-width: 479px) {
+  .dashboard-quick-grid > * {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Controlled Single-Accent Color System (Workspace) */
+.workspace-nav-link.is-active,
+.workspace-nav-link.is-active:hover {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.workspace-bottom-link.is-active {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+.workspace-bottom-ai.is-active {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+/* Floating mobile dock: controlled frosted glass over scrolling workspace content. */
+@media (max-width: 900px) {
+  .workspace-bottom-pill,
+  .workspace-bottom-ai {
+    background: var(--glass-bg-elevated);
+    border-color: var(--glass-border-outer);
+    box-shadow:
+      0 14px 30px -16px rgb(var(--shadow) / 0.28),
+      inset 0 1px 0 var(--glass-specular-top),
+      inset 0 -1px 0 var(--glass-specular-bottom);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  }
+
+  .workspace-bottom-ai.is-active {
+    background: rgb(var(--primary));
+    border-color: rgb(var(--primary));
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .workspace-bottom-pill,
+    .workspace-bottom-ai:not(.is-active) {
+      background: var(--glass-bg-fallback);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .workspace-bottom-pill,
+    .workspace-bottom-ai:not(.is-active) {
+      background: rgb(var(--panel));
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 }

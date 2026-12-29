@@ -151,6 +151,13 @@ class AppContext:
             return get_broker().run_sync(shared, fn)
         return asyncio.run(self._with_db(fn))
 
+    def run_db_read(self, fn: Callable[[Database], Awaitable[Any]]) -> Any:
+        """Run a read-only ``fn(db)`` without blocking behind the write guard."""
+        shared = self._shared_db_path()
+        if shared is not None:
+            return get_broker().run_read_sync(shared, fn)
+        return asyncio.run(self._with_db(fn))
+
 
 #: Pre-Phase-7 name: same class object, kept for existing imports/annotations.
 AppDependencies = AppContext
@@ -159,3 +166,8 @@ AppDependencies = AppContext
 def run_db(deps: AppContext, fn: Callable[[Database], Awaitable[Any]]) -> Any:
     """One helper for every route: run ``fn`` against the shared database."""
     return deps.run_db(fn)
+
+
+def run_db_read(deps: AppContext, fn: Callable[[Database], Awaitable[Any]]) -> Any:
+    """Run a read-only route callback without acquiring the write guard."""
+    return deps.run_db_read(fn)

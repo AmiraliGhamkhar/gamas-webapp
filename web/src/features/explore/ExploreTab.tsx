@@ -154,7 +154,7 @@ export function ExploreTab({ onReward }: { onReward: () => void }) {
           title="اکسپلور"
           subtitle="مرور پیوستهٔ سؤال‌های دانشگاهی علوم پزشکی."
           actions={
-            <span className="flex items-center gap-1 rounded-pill border border-line bg-surface px-2.5 py-1 text-[11px] text-muted">
+            <span className="flex items-center gap-1 rounded-pill border border-line bg-surface px-2.5 py-1 text-[13px] text-muted">
               <Icon name="spark" size={13} className="text-brand" />
               <span className="nums">{toFa(answeredCount)} پاسخ</span>
             </span>
@@ -209,13 +209,13 @@ export function ExploreTab({ onReward }: { onReward: () => void }) {
           {feed.loadingMore && (
             <div className="flex flex-col items-center gap-1.5">
               <EcgLoader label="در حال آوردن سؤال‌های بعدی" className="text-trace" />
-              <p className="text-[11px] text-faint">سؤال‌های بعدی در راه است…</p>
+              <p className="text-[13px] text-faint">سؤال‌های بعدی در راه است…</p>
             </div>
           )}
 
           {feed.error && (
             <div className="space-y-2" role="alert">
-              <p className="text-[11px] leading-6 text-faint">{feed.error}</p>
+              <p className="text-[13px] leading-6 text-faint">{feed.error}</p>
               <Button variant="secondary" icon="refresh" onClick={feed.loadMore}>
                 تلاش دوباره
               </Button>
@@ -224,7 +224,7 @@ export function ExploreTab({ onReward }: { onReward: () => void }) {
 
           {feed.exhausted && (
             <div className="space-y-2">
-              <p className="text-[11px] leading-6 text-faint">
+              <p className="text-[13px] leading-6 text-faint">
                 سؤال تازه‌ای برای این دور نمانده است.
               </p>
               <Button variant="secondary" icon="refresh" onClick={restart}>

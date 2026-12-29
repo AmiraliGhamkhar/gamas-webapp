@@ -272,7 +272,7 @@ export function TinyAsrTranscribePage() {
         <div className="flex flex-wrap items-center gap-2">
           <SectionTitle title="مدل محلی" />
           {modelStatus && <Chip tone={modelStatus.tone}>{modelStatus.label}</Chip>}
-          <span className="text-[11px] text-faint">
+          <span className="text-[13px] text-faint">
             {model.name} · {requiredMb} مگابایت
           </span>
         </div>
@@ -283,7 +283,7 @@ export function TinyAsrTranscribePage() {
               تلاش مجدد ادامه می‌یابد.
             </p>
             {view?.status === "downloading" && view.progress && (
-              <div className="flex items-center gap-2 text-[11px] text-faint">
+              <div className="flex items-center gap-2 text-[13px] text-faint">
                 <Progress value={view.progress.loaded} total={view.progress.total} label="پیشرفت دریافت مدل" />
                 <span className="nums">
                   {toFa(Math.round((view.progress.loaded / view.progress.total) * 100))}٪
@@ -300,13 +300,13 @@ export function TinyAsrTranscribePage() {
                 {view?.status === "partial" ? "تلاش مجدد دریافت" : "دریافت مدل"}
               </Button>
             </div>
-            <Link to="/transcribe/models" className="text-[11px] text-brand hover:underline">
+            <Link to="/transcribe/models" className="text-[13px] text-brand hover:underline">
               مدیریت مدل‌ها و کش محلی
             </Link>
           </div>
         )}
         {installed && (
-          <p className={`px-1 text-[11px] ${view?.status === "ephemeral" ? "text-brand" : "text-ok"}`}>
+          <p className={`px-1 text-[13px] ${view?.status === "ephemeral" ? "text-brand" : "text-ok"}`}>
             {view?.status === "ephemeral"
               ? "این مرورگر ذخیره‌سازی پایدار در دسترس ندارد؛ مدل فقط تا زمان باز بودن صفحه در حافظه است و برای استفادهٔ آفلاین قابل اتکا نیست."
               : view?.status === "ready"
@@ -336,7 +336,7 @@ export function TinyAsrTranscribePage() {
         />
         <div className="rounded-field border border-dashed border-line bg-bg p-4 text-center">
           <p className="text-sm text-muted">فایل صوتی یا ویدیو را اینجا رها کنید</p>
-          <p className="mt-1 text-[11px] text-faint">یا</p>
+          <p className="mt-1 text-[13px] text-faint">یا</p>
           <div className="mt-2">
             <Button variant="secondary" icon="audio" onClick={() => inputRef.current?.click()}>
               انتخاب فایل
@@ -368,14 +368,14 @@ export function TinyAsrTranscribePage() {
         )}
 
         <div className="flex flex-wrap items-center gap-2 px-1">
-          <span className="text-[11px] text-faint">زبان گفتار:</span>
+          <span className="text-[13px] text-faint">زبان گفتار:</span>
           {model.langs.map((code) => (
             <button
               key={code}
               type="button"
               onClick={() => setLang(code)}
               aria-pressed={lang === code}
-              className={`pressable min-h-[44px] rounded-pill border px-3.5 text-[11px] font-medium ${
+              className={`pressable min-h-[44px] rounded-pill border px-3.5 text-[13px] font-medium ${
                 lang === code
                   ? "border-brand/40 bg-brandSoft text-brand"
                   : "border-line bg-surface text-faint"
@@ -415,17 +415,17 @@ export function TinyAsrTranscribePage() {
         </div>
 
         {micOn && (
-          <p className="px-1 text-[11px] text-ok">در حال ضبط و تشخیص زنده…</p>
+          <p className="px-1 text-[13px] text-ok">در حال ضبط و تشخیص زنده…</p>
         )}
-        {micError && <p className="px-1 text-[11px] text-bad">{micError}</p>}
-        {tiny.mediaError && <p className="px-1 text-[11px] text-bad">{tiny.mediaError}</p>}
+        {micError && <p className="px-1 text-[13px] text-bad">{micError}</p>}
+        {tiny.mediaError && <p className="px-1 text-[13px] text-bad">{tiny.mediaError}</p>}
         {!tiny.capabilities?.audioDecode && <p className="text-sm">رمزگشای لازم در دسترس نیست؛ مرورگر را به‌روز کنید یا از رونوشت متنی استفاده کنید.</p>}
-        {tiny.error && <p className="px-1 text-[11px] text-bad">{tiny.error}</p>}
-        {notice && <p className="px-1 text-[11px] text-faint">{notice}</p>}
+        {tiny.error && <p className="px-1 text-[13px] text-bad">{tiny.error}</p>}
+        {notice && <p className="px-1 text-[13px] text-faint">{notice}</p>}
 
         {(tiny.phase === "decoding" || tiny.phase === "running") && (
           <div className="space-y-1.5 px-1">
-            <div className="flex items-center justify-between text-[11px] text-faint">
+            <div className="flex items-center justify-between text-[13px] text-faint">
               <span>
                 {tiny.phase === "decoding"
                   ? "در حال رمزگشایی و نمونه‌برداری مجدد در مرورگر…"
@@ -434,7 +434,7 @@ export function TinyAsrTranscribePage() {
               <span className="nums">{toFa(Math.round(progress * 100))}٪</span>
             </div>
             <Progress value={progress} total={1} label="پیشرفت تشخیص گفتار" />
-            <p className="text-[11px] text-faint">
+            <p className="text-[13px] text-faint">
               اجرای محلی WebAssembly · ارسال شبکه: ۰ بایت (کاملاً محلی)
               {rtf > 0 ? ` · ضریب زمانی ${toFa(rtf.toFixed(2))}` : ""}
             </p>
@@ -467,7 +467,7 @@ export function TinyAsrTranscribePage() {
               </Button>
             </div>
             {savedDraft && (
-              <p className="px-1 text-[11px] text-ok">
+              <p className="px-1 text-[13px] text-ok">
                 ذخیره شد: {savedDraft.title} · {formatDate(new Date(savedDraft.updatedAt).toISOString())}
               </p>
             )}
@@ -484,7 +484,7 @@ export function TinyAsrTranscribePage() {
         wordCount={wordCount(edited)} disabled={live || !edited.trim()} />
 
       {!transcript && !live && (
-        <Card className="px-4 py-3 text-[11px] leading-5 text-faint">
+        <Card className="px-4 py-3 text-[13px] leading-5 text-faint">
           <p>
             پس از پردازش، رونوشت در همین صفحه قابل ویرایش است. می‌توانید آن را کپی یا بهصورت متن
             ساده دریافت کنید؛ فایل صوتی یا ویدیو هرگز از دستگاه شما خارج نمی‌شود.

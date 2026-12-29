@@ -64,7 +64,7 @@ export function AdminStatusPage() {
                 icon="check"
               />
             </div>
-            <p className="mt-3 text-[11px] text-faint">
+            <p className="mt-3 text-[13px] text-faint">
               نسخهٔ اسکیما: <span className="nums" dir="ltr">{data.schema_version ?? "—"}</span>
             </p>
           </section>
@@ -77,7 +77,7 @@ export function AdminStatusPage() {
               <Stat label="کامل" value={toFa(Number(data.queue["completed"] ?? 0))} icon="check" />
               <Stat label="ناموفق" value={toFa(Number(data.queue["failed"] ?? 0))} icon="alert" />
             </div>
-            <p className="mt-3 text-[11px] text-faint">
+            <p className="mt-3 text-[13px] text-faint">
               اجاره‌های منقضی: {toFa(Number(data.queue["expired_leases"] ?? 0))} ·
               قدیمی‌ترین صف:{" "}
               <span className="nums" dir="ltr">
@@ -91,12 +91,12 @@ export function AdminStatusPage() {
           <section className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-card border border-line bg-surface p-4 space-y-2">
               <SectionTitle title="مجله" />
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Stat label="منتشر" value={toFa(data.blog.published)} icon="text" />
                 <Stat label="پیش‌نویس" value={toFa(data.blog.draft)} icon="sheet" />
                 <Stat label="بایگانی" value={toFa(data.blog.archived)} icon="library" />
               </div>
-              <p className="text-[11px] text-faint">
+              <p className="text-[13px] text-faint">
                 پرداخت در انتظار بررسی: {toFa(data.pending_review_payments)}
               </p>
             </div>
@@ -109,7 +109,7 @@ export function AdminStatusPage() {
                   {Object.entries(data.runtime_metrics).map(([key, value]) => (
                     <li
                       key={key}
-                      className="flex items-center justify-between text-[11px] text-muted"
+                      className="flex items-center justify-between text-[13px] text-muted"
                     >
                       <span dir="ltr">{key}</span>
                       <span className="nums">{toFa(value)}</span>

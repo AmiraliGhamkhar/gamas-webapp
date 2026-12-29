@@ -70,7 +70,7 @@ export function AdminOverviewPage() {
               <Stat label="ناقص" value={toFa(data.processing.partial)} icon="alert" />
               <Stat label="ناموفق" value={toFa(data.processing.undelivered)} icon="close" />
             </div>
-            <p className="mt-3 text-[11px] leading-6 text-faint">
+            <p className="mt-3 text-[13px] leading-6 text-faint">
               نرخ موفقیت:{" "}
               {data.processing.success_rate === null
                 ? "—"

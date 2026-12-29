@@ -46,7 +46,7 @@ export function ReferralsPage() {
             <p className="nums mt-1.5 text-[30px] font-semibold leading-none text-text">
               {toFa(refs.data.invited_count)}
             </p>
-            <p className="mt-2 text-[11px] leading-5 text-muted">
+            <p className="mt-2 text-[13px] leading-5 text-muted">
               کد دعوت شما ثابت است و به شناسهٔ حساب گره نمی‌خورد.
             </p>
           </Banner>
@@ -104,14 +104,14 @@ export function ReferralsPage() {
                     }
                   />
                 </Group>
-                <p className="px-1 text-[10px] leading-5 text-faint">
+                <p className="px-1 text-[13px] leading-5 text-faint">
                   اشتراک‌گذاری از طریق مرورگر شما انجام می‌شود.
                 </p>
               </div>
             )}
           </section>
 
-          <p className="pt-1 text-center text-[10px] leading-5 text-faint">
+          <p className="pt-1 text-center text-[13px] leading-5 text-faint">
             تعداد دعوت‌ها و کد دعوت از سرور گاماس خوانده می‌شود؛{" "}
             <span className="nums">{formatNumber(refs.data.invited_count)}</span> دعوت ثبت
             شده است.

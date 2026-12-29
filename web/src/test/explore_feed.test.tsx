@@ -145,7 +145,7 @@ describe("Explore continuous feed", () => {
 
     await userEvent.click(screen.getAllByText("سلول")[0]);
 
-    expect(await screen.findByText("درست!")).toBeTruthy();
+    expect(await screen.findByText("پاسخ درست")).toBeTruthy();
     expect(screen.getByText("+۱۰ امتیاز")).toBeTruthy();
     expect(screen.getByText("سلول واحد ساختاری بدن است.")).toBeTruthy();
     expect(onReward).toHaveBeenCalled();

@@ -105,7 +105,7 @@ function QuestionView({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2 px-1">
-        <span className="nums text-[11px] text-faint">
+        <span className="nums text-[13px] text-faint">
           سؤال {toFa(position)} از {toFa(total)}
         </span>
         <Progress value={position} total={total} label="پیشرفت مرور" />
@@ -158,7 +158,7 @@ function QuestionView({
               )}
             </p>
             {shown.explanation && (
-              <p className="text-[12px] leading-6 text-inkMuted">{shown.explanation}</p>
+              <p className="text-[13px] leading-6 text-inkMuted">{shown.explanation}</p>
             )}
           </div>
         )}
@@ -168,7 +168,7 @@ function QuestionView({
         {meta ? (
           <Chip tone={meta.tone}>{meta.label}</Chip>
         ) : (
-          <span className="text-[11px] text-faint">این سؤال برای خودتان است.</span>
+          <span className="text-[13px] text-faint">این سؤال برای خودتان است.</span>
         )}
         {!meta && (
           <Button
@@ -176,7 +176,7 @@ function QuestionView({
             icon="share"
             disabled={shareBusy}
             onClick={share}
-            className="mr-auto"
+            className="me-auto"
           >
             {shareBusy ? "در حال ارسال…" : "ارسال به اکسپلور"}
           </Button>
@@ -398,19 +398,19 @@ export function ReviewTab({
         <>
           <div className="grid grid-cols-3 divide-x divide-line2 rounded-card border border-line bg-surface">
             <div className="px-4 py-3">
-              <p className="text-[11px] text-faint">سؤال‌ها</p>
+              <p className="text-[13px] text-faint">سؤال‌ها</p>
               <p className="nums mt-1 text-lg font-semibold text-text">
                 {toFa(totals.questions)}
               </p>
             </div>
             <div className="px-4 py-3">
-              <p className="text-[11px] text-faint">پاسخ‌داده</p>
+              <p className="text-[13px] text-faint">پاسخ‌داده</p>
               <p className="nums mt-1 text-lg font-semibold text-text">
                 {toFa(totals.answered)}
               </p>
             </div>
             <div className="px-4 py-3">
-              <p className="text-[11px] text-faint">درست</p>
+              <p className="text-[13px] text-faint">درست</p>
               <p className="nums mt-1 text-lg font-semibold text-ok">
                 {toFa(totals.correct)}
               </p>
@@ -429,14 +429,14 @@ export function ReviewTab({
                     setActiveKey(group.group_key);
                     setActiveTitle(group.title);
                   }}
-                  className="pressable w-full space-y-2.5 px-4 py-3.5 text-right"
+                  className="pressable w-full space-y-2.5 px-4 py-3.5 text-start"
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-text">
                         {group.title}
                       </span>
-                      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
+                      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-faint">
                         <span>{SOURCE_LABELS[group.source_type] ?? group.source_type}</span>
                         <span aria-hidden>·</span>
                         <span className="nums">{toFa(group.question_count)} سؤال</span>

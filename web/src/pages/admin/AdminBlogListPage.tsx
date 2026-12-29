@@ -179,7 +179,7 @@ export function AdminBlogListPage() {
                   </Chip>
                   {article.category && <Chip tone="neutral">{article.category}</Chip>}
                 </div>
-                <p className="truncate text-[11px] text-faint" dir="ltr">
+                <p className="truncate text-[13px] text-faint" dir="ltr">
                   /{article.slug} · {article.reading_minutes} min ·{" "}
                   {article.updated_at.slice(0, 10)}
                 </p>
@@ -193,7 +193,7 @@ export function AdminBlogListPage() {
                 </Button>
                 {article.status !== "published" && (
                   <Button
-                    variant="primary"
+                    variant="secondary"
                     disabled={busyId !== null}
                     onClick={() => void setStatusFor(article, "publish")}
                   >

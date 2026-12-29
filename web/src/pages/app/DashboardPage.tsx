@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type BookletJob, type MeResponse, type PlanSummaryResponse } from "../../services/api";
-import { formatCredits, formatDate, formatNumber, packLabel, splitCredits, toFa } from "../../lib/format";
+import { formatDate, formatNumber, packLabel, splitCredits, toFa } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
 import { BentoCard, BentoGrid } from "../../ui/BentoGrid";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -51,10 +51,10 @@ export function DashboardPage() {
         subtitle={
           plan.data
             ? unlimited
-              ? "اعتبار نامحدود فعال است."
+              ? "اعتبار نامحدود فعال است"
               : plan.data.expires_at
                 ? `اعتبار فعال تا ${formatDate(plan.data.expires_at)}`
-                : "اعتبار شما محدودیت زمانی ندارد."
+                : "اعتبار شما محدودیت زمانی ندارد"
             : undefined
         }
       />
@@ -65,7 +65,7 @@ export function DashboardPage() {
         </InlineNote>
       )}
 
-      <Banner className="dashboard-credit-banner">
+      <Banner className="dashboard-credit-banner pb-3">
         <div className="dashboard-credit-main">
           <div>
             <p className="dashboard-overline">اعتبار گاماس</p>
@@ -76,14 +76,23 @@ export function DashboardPage() {
               )}
             </p>
           </div>
-          <Button
-            variant="secondary"
-            icon="wallet"
-            onClick={() => navigate("/app/wallet")}
-            className="dashboard-wallet-action"
-          >
-            کیف پول
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              icon="spark"
+              onClick={() => navigate("/app/library")}
+            >
+              ساخت جزوه
+            </Button>
+            <Button
+              variant="secondary"
+              icon="wallet"
+              onClick={() => navigate("/app/wallet")}
+              className="dashboard-wallet-action"
+            >
+              کیف پول
+            </Button>
+          </div>
         </div>
         <div className="dashboard-credit-meta">
           <span>
@@ -109,20 +118,18 @@ export function DashboardPage() {
       <section className="workspace-section" aria-label="خلاصهٔ حساب">
         <div className="workspace-section-heading">
           <h2>خلاصهٔ حساب</h2>
-          <p>اعتبار، پاداش و دعوت‌ها</p>
+          <p>پاداش، دعوت‌ها و خروجی‌ها</p>
         </div>
         <BentoGrid className="dashboard-summary-grid">
           <SummaryCard
-            icon="clock"
-            label="اعتبار باقی‌مانده"
-            loading={plan.loading && !plan.data}
-            error={plan.error && !plan.data ? plan.error : null}
-            onRetry={plan.reload}
+            icon="doc"
+            label="کارهای تکمیل‌شده"
+            loading={jobs.loading && !jobs.data}
+            error={jobs.error && !jobs.data ? jobs.error : null}
+            onRetry={jobs.reload}
             value={
-              plan.data
-                ? unlimited
-                  ? "نامحدود"
-                  : formatCredits(plan.data.credits)
+              jobs.data
+                ? toFa(jobs.data.jobs.filter((job) => job.status === "completed").length)
                 : "—"
             }
           />
@@ -272,7 +279,7 @@ function JobsOverview({
 function JobCount({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-field border border-line bg-surface2 px-3 py-2">
-      <p className="text-xs text-faint">{label}</p>
+      <p className="text-[13px] text-faint">{label}</p>
       <p className="nums text-lg font-semibold text-text">{toFa(value)}</p>
     </div>
   );
