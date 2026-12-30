@@ -10,6 +10,7 @@ import json
 import logging
 import aiohttp
 from collections.abc import Awaitable, Callable, Sequence
+from typing import Any
 from dataclasses import replace
 
 from ..document_model import ContentPlan, NormalizedDocument, PlannedTopic
@@ -631,18 +632,7 @@ async def _structure_booklet(
     # Bound scheduled tasks without imposing a cap on the number of source
     # units. Each batch is gathered in source order and failed units do not
     # cancel their siblings; completed leaves remain available in the checkpoint.
-    outcomes: list[StructuredNotes | BaseException] = []
-    try:
-        outcomes.append(await write(1, units[0]))
-    except asyncio.CancelledError:
-        raise
-    except BaseException as exc:  # noqa: BLE001 - handled identically to gather(return_exceptions=True)
-        outcomes.append(exc)
-    for start in range(1, len(units), _facade.MAX_NOTE_CHUNKS):
-        batch = await asyncio.gather(*(
-            write(index, unit) for index, unit in enumerate(units[start:start + _facade.MAX_NOTE_CHUNKS], start + 1)
-        ), return_exceptions=True)
-        outcomes.extend(batch)
+    outcomes = await _dispatch_warm_first(write, units, _facade.MAX_NOTE_CHUNKS)
     for outcome in outcomes:
         if isinstance(outcome, asyncio.CancelledError):
             raise outcome
@@ -654,6 +644,23 @@ async def _structure_booklet(
     input_ranges = tuple(span for piece in pieces for span in piece.input_ranges)
     merged = merge_structured_notes(pieces)
     return await finish_and_synthesize(merged)
+
+
+async def _dispatch_warm_first(
+    write: Any, units: Sequence[Any], batch_size: int,
+) -> list[Any]:
+    """Run unit 1 alone, then the rest in source-ordered batches of ``batch_size``.
+
+    Every outcome is collected like ``gather(return_exceptions=True)``: a failed
+    unit never cancels its siblings, and the caller decides what to re-raise.
+    """
+    outcomes: list[Any] = list(await asyncio.gather(write(1, units[0]), return_exceptions=True))
+    for start in range(1, len(units), batch_size):
+        batch = await asyncio.gather(*(
+            write(index, unit) for index, unit in enumerate(units[start:start + batch_size], start + 1)
+        ), return_exceptions=True)
+        outcomes.extend(batch)
+    return outcomes
 
 
 async def structure_document(

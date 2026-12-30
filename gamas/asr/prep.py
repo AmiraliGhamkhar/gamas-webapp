@@ -12,6 +12,7 @@ from __future__ import annotations
 import array
 import asyncio
 import logging
+from typing import Any
 import math
 import os
 import secrets
@@ -32,10 +33,12 @@ from .errors import AsrError, MediaStorageError  # noqa: F401  (re-exported from
 
 logger = logging.getLogger("gamas.asr.prep")
 
+_audioop: Any
 try:  # Python 3.11/3.12 stdlib C-accelerated RMS; safe fallback on 3.13+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
-        import audioop as _audioop  # type: ignore[import-not-found]
+        import audioop as _audioop_module  # type: ignore[import-not-found,unused-ignore]
+    _audioop = _audioop_module
 except ImportError:  # pragma: no cover
     _audioop = None
 

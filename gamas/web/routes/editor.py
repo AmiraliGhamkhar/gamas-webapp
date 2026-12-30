@@ -613,8 +613,8 @@ def _studio(ctx: RequestContext, deps: AppDependencies, start_response: Callable
             text = str(transcript_row.get("text") or "")
             return {
                 "pack": {"pack_id": pack_id, "title": pack["title"], "status": pack["status"]},
-                "booklet": notes.to_dict() if notes is not None else None,
-                "summary_booklet": summary_notes.to_dict() if summary_notes is not None else None,
+                "booklet": notes.to_payload() if notes is not None else None,
+                "summary_booklet": summary_notes.to_payload() if summary_notes is not None else None,
                 "highlights": extract_highlights(notes) if notes is not None else [],
                 "transcript": {
                     "text": text,

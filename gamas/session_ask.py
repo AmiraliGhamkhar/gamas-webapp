@@ -68,6 +68,123 @@ def _citation_from_segment(seg: dict[str, Any], section_heading: str = "") -> di
     }
 
 
+_GLOSSARY_KEYS = ("اصطلاح", "معنی", "تعریف", "واژه")
+_SUMMARY_KEYS = ("شب امتحان", "خلاصه", "جمع‌بندی", "جمع بندی", "مهم‌ترین", "مهمترین")
+_QUESTION_KEYS = ("نمونه‌سؤال", "نمونه سؤال", "سؤال مفهومی", "سوال مفهومی", "تست")
+_NOT_FOUND = (
+    "در متن و جزوهٔ این جلسه عبارت مستقیمی برای این پرسش پیدا نشد. می‌توانید کلیدواژهٔ دقیق‌تری از همین درس وارد کنید یا یکی از پیشنهادهای سریع بالا را بزنید."
+)
+
+
+def _term_line(term: str, term_en: str | None, definition: str) -> str:
+    en = f" ({term_en})" if term_en else ""
+    return f"• **{term}{en}:** {definition}"
+
+
+def _glossary_answer(notes: StructuredNotes) -> str | None:
+    terms = [_term_line(g.term, g.term_en, g.definition) for g in notes.glossary]
+    for sec in notes.sections:
+        for d in sec.definitions:
+            line = _term_line(d.term, d.term_en, d.definition)
+            if line not in terms:
+                terms.append(line)
+    if not terms:
+        return None
+    return "اصطلاح‌ها و تعاریف کلیدی این جلسه:\n\n" + "\n".join(terms[:12])
+
+
+def _bulleted(title: str, items: Any, limit: int) -> list[str]:
+    items = list(items)[:limit]
+    return [title, *(f"• {item}" for item in items)] if items else []
+
+
+def _summary_answer(notes: StructuredNotes) -> str | None:
+    summary_notes = build_summary_notes(notes)
+    lines: list[str] = [summary_notes.summary] if summary_notes.summary else []
+    emphasis = [
+        f"[{h['label']}] {h['body']}"
+        for h in extract_highlights(notes)
+        if h["kind"] in ("professor", "warning", "exam")
+    ]
+    lines += _bulleted("\n**تأکیدهای استاد و نکات آزمونی:**", emphasis, 6)
+    lines += _bulleted("\n**نکات کلیدی مرور سریع:**", summary_notes.key_points, 6)
+    lines += _bulleted("\n**مرور پایانی:**", summary_notes.final_review, 4)
+    return "\n".join(lines) if lines else None
+
+
+def _questions_answer(notes: StructuredNotes) -> str | None:
+    if not (notes.practice_questions or notes.review_questions):
+        return None
+    lines = ["**پرسش‌های مفهومی و تمرینی این جلسه:**"]
+    for idx, pq in enumerate(notes.practice_questions[:10], 1):
+        lines.append(f"\n{idx}. **{pq.question}**")
+        if pq.answer:
+            lines.append(f"   پاسخ: {pq.answer}")
+    used = len(notes.practice_questions)
+    if used < 10:
+        for idx, rq in enumerate(notes.review_questions[: 10 - used], used + 1):
+            lines.append(f"\n{idx}. {rq}")
+    lines.append("\nبرای ساخت سؤال‌های بیشتر یا تمرین تعاملی، از تب «سؤال‌ها» در همین صفحه استفاده کنید.")
+    return "\n".join(lines)
+
+
+def _section_matches(q: str, notes: StructuredNotes | None) -> list[str]:
+    if notes is None:
+        return []
+    q_tokens = _tokens(q)
+    scored_sections: list[tuple[int, str, list[str]]] = []
+    for sec in notes.sections:
+        pool = [
+            *sec.paragraphs,
+            *sec.bullets,
+            *sec.key_points,
+            *(f"{d.term}: {d.definition}" for d in sec.definitions),
+            *(c.text for c in sec.callouts),
+            *sec.formulas,
+        ]
+        best_lines = sorted(
+            ((len(q_tokens & _tokens(line)), line) for line in pool if line.strip()),
+            key=lambda item: item[0],
+            reverse=True,
+        )
+        top = [line for score, line in best_lines[:3] if score > 0]
+        if top:
+            scored_sections.append((best_lines[0][0], sec.heading, top))
+    scored_sections.sort(key=lambda item: item[0], reverse=True)
+    points: list[str] = []
+    for _score, heading, top in scored_sections[:2]:
+        points.append(f"**بخش «{heading}»:**")
+        points.extend(f"• {line}" for line in top)
+    return points
+
+
+def _retrieval_answer(matched_points: list[str], citations: list[dict[str, Any]]) -> str:
+    parts: list[str] = []
+    if matched_points:
+        parts.append("بر اساس محتوای علمی جزوه و سخنان استاد در این جلسه:\n" + "\n".join(matched_points))
+    if citations:
+        parts.append("\n**بخش‌های مرتبط در سخنان استاد:**")
+        parts.extend(f"• [{c['timestamp']} · {c['speaker']}] {c['quote']}" for c in citations[:3])
+    return "\n".join(parts)
+
+
+def _intent_answer(q: str, notes: StructuredNotes | None) -> tuple[str, int] | None:
+    """Answer a glossary, summary or practice-question intent; ``(text, citation_count)``."""
+    if notes is None:
+        return None
+    intents = (
+        (_GLOSSARY_KEYS, _glossary_answer, 3),
+        (_SUMMARY_KEYS, _summary_answer, 3),
+        (_QUESTION_KEYS, _questions_answer, 2),
+    )
+    for keys, build, cite in intents:
+        if any(k in q for k in keys):
+            answer = build(notes)
+            if answer:
+                return answer, cite
+    return None
+
+
 def answer_session_question(
     question: str,
     *,
@@ -80,108 +197,21 @@ def answer_session_question(
         raise ValueError("question_required")
 
     segments = parse_transcript_segments(transcript)
-    matched_segments = _rank_segments(q, segments, limit=4)
-    citations = [_citation_from_segment(seg) for seg in matched_segments]
+    citations = [_citation_from_segment(seg) for seg in _rank_segments(q, segments, limit=4)]
 
-    # Intent 1: Glossary / terminology request
-    if any(k in q for k in ("اصطلاح", "معنی", "تعریف", "واژه")):
-        terms: list[str] = []
-        if notes is not None:
-            for g in notes.glossary:
-                en = f" ({g.term_en})" if g.term_en else ""
-                terms.append(f"• **{g.term}{en}:** {g.definition}")
-            for sec in notes.sections:
-                for d in sec.definitions:
-                    en = f" ({d.term_en})" if d.term_en else ""
-                    line = f"• **{d.term}{en}:** {d.definition}"
-                    if line not in terms:
-                        terms.append(line)
-        if terms:
-            answer = "اصطلاح‌ها و تعاریف کلیدی این جلسه:\n\n" + "\n".join(terms[:12])
-            return {"answer": answer, "citations": citations[:3], "grounded": True}
+    intent = _intent_answer(q, notes)
+    if intent is not None:
+        answer, cite = intent
+        return {"answer": answer, "citations": citations[:cite], "grounded": True}
 
-    # Intent 2: Exam-night summary request
-    if any(k in q for k in ("شب امتحان", "خلاصه", "جمع‌بندی", "جمع بندی", "مهم‌ترین", "مهمترین")):
-        if notes is not None:
-            summary_notes = build_summary_notes(notes)
-            lines: list[str] = []
-            if summary_notes.summary:
-                lines.append(summary_notes.summary)
-            highlights = extract_highlights(notes)
-            prof_and_warn = [h for h in highlights if h["kind"] in ("professor", "warning", "exam")]
-            if prof_and_warn:
-                lines.append("\n**تأکیدهای استاد و نکات آزمونی:**")
-                for item in prof_and_warn[:6]:
-                    lines.append(f"• [{item['label']}] {item['body']}")
-            if summary_notes.key_points:
-                lines.append("\n**نکات کلیدی مرور سریع:**")
-                for kp in summary_notes.key_points[:6]:
-                    lines.append(f"• {kp}")
-            if summary_notes.final_review:
-                lines.append("\n**مرور پایانی:**")
-                for fr in summary_notes.final_review[:4]:
-                    lines.append(f"• {fr}")
-            if lines:
-                return {"answer": "\n".join(lines), "citations": citations[:3], "grounded": True}
-
-    # Intent 3: Conceptual questions request
-    if any(k in q for k in ("نمونه‌سؤال", "نمونه سؤال", "سؤال مفهومی", "سوال مفهومی", "تست")):
-        if notes is not None and (notes.practice_questions or notes.review_questions):
-            lines = ["**پرسش‌های مفهومی و تمرینی این جلسه:**"]
-            for idx, pq in enumerate(notes.practice_questions[:10], 1):
-                lines.append(f"\n{idx}. **{pq.question}**")
-                if pq.answer:
-                    lines.append(f"   پاسخ: {pq.answer}")
-            if len(notes.practice_questions) < 10:
-                start = len(notes.practice_questions) + 1
-                for idx, rq in enumerate(notes.review_questions[: 10 - len(notes.practice_questions)], start):
-                    lines.append(f"\n{idx}. {rq}")
-            lines.append("\nبرای ساخت سؤال‌های بیشتر یا تمرین تعاملی، از تب «سؤال‌ها» در همین صفحه استفاده کنید.")
-            return {"answer": "\n".join(lines), "citations": citations[:2], "grounded": True}
-
-    # General grounded retrieval over booklet sections + professor transcript quotes
-    q_tokens = _tokens(q)
-    matched_points: list[str] = []
-    if notes is not None:
-        scored_sections: list[tuple[int, str, list[str]]] = []
-        for sec in notes.sections:
-            pool = [
-                *sec.paragraphs,
-                *sec.bullets,
-                *sec.key_points,
-                *(f"{d.term}: {d.definition}" for d in sec.definitions),
-                *(c.text for c in sec.callouts),
-                *sec.formulas,
-            ]
-            best_lines = sorted(
-                ((len(q_tokens & _tokens(line)), line) for line in pool if line.strip()),
-                key=lambda item: item[0],
-                reverse=True,
-            )
-            top = [line for score, line in best_lines[:3] if score > 0]
-            if top:
-                scored_sections.append((best_lines[0][0], sec.heading, top))
-        scored_sections.sort(key=lambda item: item[0], reverse=True)
-        for _score, heading, top in scored_sections[:2]:
-            matched_points.append(f"**بخش «{heading}»:**")
-            for line in top:
-                matched_points.append(f"• {line}")
-
+    matched_points = _section_matches(q, notes)
     if matched_points or citations:
-        parts: list[str] = []
-        if matched_points:
-            parts.append("بر اساس محتوای علمی جزوه و سخنان استاد در این جلسه:\n" + "\n".join(matched_points))
-        if citations:
-            parts.append("\n**بخش‌های مرتبط در سخنان استاد:**")
-            for c in citations[:3]:
-                parts.append(f"• [{c['timestamp']} · {c['speaker']}] {c['quote']}")
-        return {"answer": "\n".join(parts), "citations": citations[:3], "grounded": True}
-
-    return {
-        "answer": "در متن و جزوهٔ این جلسه عبارت مستقیمی برای این پرسش پیدا نشد. می‌توانید کلیدواژهٔ دقیق‌تری از همین درس وارد کنید یا یکی از پیشنهادهای سریع بالا را بزنید.",
-        "citations": [],
-        "grounded": True,
-    }
+        return {
+            "answer": _retrieval_answer(matched_points, citations),
+            "citations": citations[:3],
+            "grounded": True,
+        }
+    return {"answer": _NOT_FOUND, "citations": [], "grounded": True}
 
 
 __all__ = [
