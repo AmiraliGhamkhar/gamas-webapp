@@ -227,15 +227,6 @@ def exit_job_scope(token: Any) -> None:
         _JOB_ID.reset(token)
 
 
-@contextmanager
-def job_id_scope(job_id: str) -> Iterator[str]:
-    token = _JOB_ID.set(str(job_id))
-    try:
-        yield str(job_id)
-    finally:
-        _JOB_ID.reset(token)
-
-
 @_failure_safe
 def current_telemetry() -> BookletTelemetry | None:
     return _CURRENT.get()

@@ -288,6 +288,20 @@ def _smtp_transient(exc: Exception) -> bool:
     return False
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse HTTP 3xx redirects so OTP payloads/auth headers cannot be forwarded."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ARG002
+        raise urllib.error.HTTPError(
+            req.full_url, code, "redirects are not permitted", headers, fp
+        )
+
+
+def _default_no_redirect_open(request: urllib.request.Request, *, timeout: float):
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    return opener.open(request, timeout=timeout)
+
+
 class HttpJsonOtpSender:
     """Production delivery through any JSON HTTP API (stdlib :mod:`urllib`).
 
@@ -352,7 +366,7 @@ class HttpJsonOtpSender:
         self.max_attempts = int(max_attempts)
         self.retry_backoff_seconds = float(retry_backoff_seconds)
         self._sleep = sleep
-        self._opener = opener or urllib.request.urlopen
+        self._opener = opener or _default_no_redirect_open
         self.last_status = DeliveryStatus(DELIVERED)
 
     def send(self, *, to_email: str, purpose: str, code: str) -> bool:
@@ -378,7 +392,7 @@ class HttpJsonOtpSender:
                 status = self._deliver_once(body, auth_value)
             except urllib.error.HTTPError as exc:
                 last_error = _scrub(f"http {exc.code}", [code, self.api_key])
-                if 400 <= exc.code < 500:
+                if 400 <= exc.code < 500 and exc.code != 429:
                     self.last_status = DeliveryStatus(REJECTED, last_error)
                     logger.warning(
                         "otp http delivery rejected (purpose=%s status=%d)",
@@ -509,6 +523,10 @@ def _smtp_sender_from_env() -> SmtpOtpSender:
     if starttls and use_ssl:
         raise OtpConfigError(
             "GAMAS_OTP_SMTP_STARTTLS and GAMAS_OTP_SMTP_SSL are mutually exclusive"
+        )
+    if _production_mode() and not starttls and not use_ssl:
+        raise OtpConfigError(
+            "GAMAS_OTP_SMTP_STARTTLS or GAMAS_OTP_SMTP_SSL must be enabled when GAMAS_ENV=production"
         )
     try:
         return SmtpOtpSender(

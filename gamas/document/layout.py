@@ -42,10 +42,6 @@ class PdfFrame:
     def bottom(self) -> float:
         return self.margin_bottom
 
-    @property
-    def top_from_bottom(self) -> float:
-        return self.margin_bottom + self.height
-
 
 def pdf_frame() -> PdfFrame:
     geometry = THEME.geometry

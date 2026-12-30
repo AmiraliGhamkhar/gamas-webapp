@@ -16,7 +16,7 @@ def main() -> None:
     configure_logging()
     settings = from_web_env()
     configure_logging(settings)
-    result = asyncio.run(maintenance_cli(settings, seed=args.seed_explore, optimize=True))
+    result = asyncio.run(maintenance_cli(settings, seed=args.seed_explore, optimize=args.maintenance))
     print(result)
 
 

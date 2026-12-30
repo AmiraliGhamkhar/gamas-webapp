@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Settings
-from ..media import run_command, worker_env
+from ..media import TINYASR_MEMORY_BYTES, run_command, worker_env
 from .errors import AsrError
 from .tinyasr_runner import MODEL, RUNTIMES, VAD
 
@@ -67,6 +67,7 @@ async def tinyasr_inference(
         settings.asr_external_request_timeout,
         label="tinyasr",
         env=worker_env(),
+        memory_limit_bytes=TINYASR_MEMORY_BYTES,
     )
     if code != 0:
         raise AsrError(

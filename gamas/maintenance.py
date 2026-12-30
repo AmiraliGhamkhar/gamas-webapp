@@ -24,11 +24,22 @@ async def cleanup_receipts(db: Database, settings: Settings) -> int:
     if not receipt_dir.is_dir():
         return 0
     cutoff = datetime.now(timezone.utc) - timedelta(days=settings.receipt_retention_days)
-    protected = {p["receipt_path"] for p in await db.pending_payments() if p.get("receipt_path")}
+    protected_names: set[str] = set()
+    protected_resolved: set[Path] = set()
+    for p in await db.pending_payments():
+        raw_path = p.get("receipt_path")
+        if raw_path:
+            protected_names.add(Path(raw_path).name)
+            try:
+                protected_resolved.add(Path(raw_path).resolve())
+            except OSError:
+                pass
     deleted: list[str] = []
     for path in receipt_dir.glob("receipt-*.jpg"):
         try:
-            if (str(path) not in protected and _is_safe_receipt_path(receipt_dir, path)
+            resolved = path.resolve()
+            if (path.name not in protected_names and resolved not in protected_resolved
+                    and _is_safe_receipt_path(receipt_dir, path)
                     and datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < cutoff):
                 path.unlink(missing_ok=True)
                 deleted.append(str(path))

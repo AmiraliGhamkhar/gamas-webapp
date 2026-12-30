@@ -361,39 +361,6 @@ def fallback_table(document: OfficeDocument) -> OfficeTable:
     return OfficeTable(headers=("متن",), rows=rows)
 
 
-def office_document_tables(document: OfficeDocument) -> list[OfficeTable]:
-    """Represent all document blocks as ordered Excel sheets, without dropping prose."""
-    tables: list[OfficeTable] = []
-    text_lines: list[str] = []
-
-    def flush_text() -> None:
-        if not text_lines:
-            return
-        if len(text_lines) > MAX_TABLE_ROWS:
-            raise OfficeError(
-                f"متن بیش از سقف مجاز {MAX_TABLE_ROWS} ردیف برای Excel دارد؛ "
-                "سند را به چند بخش تقسیم کنید."
-            )
-        tables.append(OfficeTable(("متن",), tuple((line,) for line in text_lines)))
-        text_lines.clear()
-
-    for block in document.blocks:
-        if block.kind != "table":
-            if block.text:
-                text_lines.append(block.text)
-            continue
-        flush_text()
-        if not block.rows:
-            continue
-        if len(block.rows) > MAX_TABLE_ROWS + 1 or len(block.rows[0]) > MAX_TABLE_COLUMNS:
-            raise OfficeError("جدول از سقف ردیف یا ستون Excel بیشتر است.")
-        tables.append(OfficeTable(block.rows[0], tuple(block.rows[1:])))
-    flush_text()
-    if not tables:
-        tables.append(fallback_table(document))
-    return tables
-
-
 # ---------------------------------------------------------------------------
 # Excel
 # ---------------------------------------------------------------------------
@@ -1258,14 +1225,14 @@ def read_text_file(path: Path, *, max_bytes: int) -> str:
     readable text instead of a failed job.
     """
     try:
-        size = path.stat().st_size
+        with path.open("rb") as fh:
+            payload = fh.read(max_bytes + 1)
     except OSError as exc:
         raise OfficeError("فایل ارسالی خوانده نشد.") from exc
-    if size > max_bytes:
+    if len(payload) > max_bytes:
         raise OfficeError(
             f"حجم فایل بیش از حد مجاز است (حداکثر {max_bytes // 1024} کیلوبایت)."
         )
-    payload = path.read_bytes()
     if payload.startswith(_BINARY_TEXT_SIGNATURES):
         raise OfficeError("این فایل محتوای متنی نیست؛ فایل متنی یا CSV/TSV معتبر بفرستید.")
     if payload.startswith((b"\xff\xfe", b"\xfe\xff")):

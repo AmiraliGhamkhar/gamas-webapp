@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from collections.abc import Collection
 from typing import Iterator, Sequence
 
-from ...textnorm import normalize_for_compare
+from ...textnorm import normalize_for_compare, polarity_contradicts
 from .signals import (
     Signal,
     _comparison_phrase,
@@ -267,23 +267,36 @@ class _SourceSentences:
     """Source sentences prepared for lexical overlap scoring."""
 
     def __init__(self, source: str) -> None:
-        prepared = [(content_words(sentence), span) for sentence, span in _source_sentence_spans(source)]
-        self.prepared = [(words, span) for words, span in prepared if words]
+        prepared = [
+            (content_words(sentence), span, sentence)
+            for sentence, span in _source_sentence_spans(source)
+        ]
+        self.prepared = [(words, span, sentence) for words, span, sentence in prepared if words]
         self.postings: dict[str, list[int]] = {}
-        for index, (words, _span) in enumerate(self.prepared):
+        for index, (words, _span, _sentence) in enumerate(self.prepared):
             for word in words:
                 self.postings.setdefault(word, []).append(index)
 
     def best_match(self, words: Collection[str]) -> tuple[float, tuple[int, int]]:
         """Return the best shared-word ratio and the span that produced it."""
+        ratio, span, _sentence = self.best_match_with_sentence(words)
+        return ratio, span
+
+    def best_match_with_sentence(
+        self, words: Collection[str]
+    ) -> tuple[float, tuple[int, int], str]:
+        """Return the best shared-word ratio, span, and raw source sentence."""
         counts: dict[int, int] = {}
         for word in words:
             for index in self.postings.get(word, ()):
                 counts[index] = counts.get(index, 0) + 1
         if not counts:
-            return 0.0, (0, 0)
+            return 0.0, (0, 0), ""
         best_index, count = min(counts.items(), key=lambda item: (-item[1], item[0]))
-        return count / len(words), self.prepared[best_index][1]
+        return count / len(words), self.prepared[best_index][1], self.prepared[best_index][2]
+
+
+POLARITY_CHECK_MIN_RATIO = 0.45
 
 
 def _unsupported_claim(
@@ -293,12 +306,21 @@ def _unsupported_claim(
     prepared: _SourceSentences,
     minimum_ratio: float,
 ) -> ClaimEvidence | None:
-    """Return the claim record when its vocabulary is absent from the source."""
+    """Return the claim record when its vocabulary is absent or polarity flips."""
     words = content_words(claim)
     if len(words) < MIN_CLAIM_WORDS or _is_meta_sentence(claim):
         return None
-    best_ratio, best_span = prepared.best_match(words)
+    best_ratio, best_span, best_sentence = prepared.best_match_with_sentence(words)
     if best_ratio >= minimum_ratio:
+        if best_ratio >= POLARITY_CHECK_MIN_RATIO and polarity_contradicts(claim, best_sentence):
+            return ClaimEvidence(
+                span=best_span,
+                shared_ratio=best_ratio,
+                claim=claim,
+                section_index=section_index,
+                field=field_path,
+                risk="high",
+            )
         return None
     return ClaimEvidence(
         span=best_span,

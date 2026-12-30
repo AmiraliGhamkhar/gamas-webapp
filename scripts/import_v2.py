@@ -80,7 +80,7 @@ def _without_applied_columns(target: sqlite3.Connection, raw_sql: str) -> str:
             table, column = match.group(1), match.group(2)
             if table not in known:
                 known[table] = {
-                    row[1] for row in target.execute(f"PRAGMA table_info({table})")
+                    row[1] for row in target.execute(f'PRAGMA table_info("{table}")')
                 }
             if column in known[table]:
                 continue
@@ -128,7 +128,7 @@ def import_v2(source_path: Path, target_path: Path) -> int:
         return 2
     target_path.parent.mkdir(parents=True, exist_ok=True)
 
-    source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True)
+    source = sqlite3.connect(f"{source_path.resolve().as_uri()}?mode=ro", uri=True)
     source.row_factory = sqlite3.Row
     target = sqlite3.connect(target_path)
     # The database holds Telegram ids and full transcripts; never leave it

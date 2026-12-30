@@ -49,11 +49,9 @@ def save_private_asset(
             f".{safe_name}.{os.getpid()}.{secrets.token_hex(6)}.tmp"
         )
         try:
-            tmp_path.write_bytes(data)
-            try:
-                os.chmod(tmp_path, 0o600)
-            except OSError:
-                pass
+            fd = os.open(tmp_path, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
             os.replace(tmp_path, target_path)
         finally:
             if tmp_path.exists():

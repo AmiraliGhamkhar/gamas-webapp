@@ -380,7 +380,8 @@ def test_repair_request_and_result_retain_target_lineage() -> None:
 
 
 def test_packed_generation_links_each_section_to_its_outline_topic() -> None:
-    source = "# Lens\nThe lens bends light.\n\n# Mirror\nThe mirror reflects light."
+    prism_body = "The prism splits white light into a spectrum. " * 120
+    source = f"# Lens\nThe lens bends light.\n\n# Mirror\nThe mirror reflects light.\n\n# Prism\n{prism_body}"
     trace = PipelineTrace()
 
     async def provider(_session, _settings, *, task, user, **_kwargs):
@@ -388,6 +389,7 @@ def test_packed_generation_links_each_section_to_its_outline_topic() -> None:
             source_units = json.loads(user)["source_units"]
             lens_ids = [item["id"] for item in source_units if "lens" in item["source"].casefold()]
             mirror_ids = [item["id"] for item in source_units if "mirror" in item["source"].casefold()]
+            prism_ids = [item["id"] for item in source_units if "prism" in item["source"].casefold()]
             return {
                 "title": "Optics",
                 "chapters": [{"id": "chapter-optics", "title": "Optics", "topics": [
@@ -397,13 +399,19 @@ def test_packed_generation_links_each_section_to_its_outline_topic() -> None:
                     {"id": "outline-mirror", "title": "Mirror", "description": "The mirror reflects light.",
                      "source_unit_ids": mirror_ids, "required_dimensions": [], "key_terms": [],
                      "important_numbers": [], "dependencies": []},
+                    {"id": "outline-prism", "title": "Prism", "description": "The prism splits white light.",
+                     "source_unit_ids": prism_ids, "required_dimensions": [], "key_terms": [],
+                     "important_numbers": [], "dependencies": []},
                 ]}],
             }
         assert task == "BOOKLET_GENERATION"
-        assert '"Lens"' in user and '"Mirror"' in user
+        if '"Lens"' in user and '"Mirror"' in user:
+            return {"title": "Optics", "sections": [
+                {"heading": "Lens", "paragraphs": ["The lens bends light."]},
+                {"heading": "Mirror", "paragraphs": ["The mirror reflects light."]},
+            ]}
         return {"title": "Optics", "sections": [
-            {"heading": "Lens", "paragraphs": ["The lens bends light."]},
-            {"heading": "Mirror", "paragraphs": ["The mirror reflects light."]},
+            {"heading": "Prism", "paragraphs": ["The prism splits white light into a spectrum."]},
         ]}
 
     settings = make_settings(
@@ -417,14 +425,46 @@ def test_packed_generation_links_each_section_to_its_outline_topic() -> None:
         notes = asyncio.run(generate(source, settings, object(), trace=trace))
 
     rows = trace.final_coverage_report["section_lineage"]
-    assert {row["plan_topic_ids"][0] for row in rows} == {"outline-lens", "outline-mirror"}
-    assert {row["outline_entry_ids"][0] for row in rows} == {"outline-lens", "outline-mirror"}
-    assert trace.final_coverage_report["represented_topic_count"] == 2
+    assert {row["plan_topic_ids"][0] for row in rows} == {"outline-lens", "outline-mirror", "outline-prism"}
+    assert {row["outline_entry_ids"][0] for row in rows} == {"outline-lens", "outline-mirror", "outline-prism"}
+    assert trace.final_coverage_report["represented_topic_count"] == 3
     assert trace.final_coverage_report["omitted_topic_ids"] == []
-    assert {section.topic_id for section in notes.sections} == {"outline-lens", "outline-mirror"}
-    packed_event = next(event for event in trace.lineage_events if event["event"] == "section_generated")
+    assert {section.topic_id for section in notes.sections} == {"outline-lens", "outline-mirror", "outline-prism"}
+    packed_event = next(
+        event for event in trace.lineage_events
+        if event["event"] == "section_generated" and len(event["topic_ids"]) == 2
+    )
     assert packed_event["topic_ids"] == ["outline-lens", "outline-mirror"]
-    assert set(packed_event["section_ids"]) == {section.section_id for section in notes.sections}
+    assert set(packed_event["section_ids"]).issubset({section.section_id for section in notes.sections})
+
+
+def test_single_chunk_source_skips_llm_global_outline() -> None:
+    source = "# Lens\nThe lens bends light.\n\n# Mirror\nThe mirror reflects light."
+    trace = PipelineTrace()
+    seen_tasks: list[str] = []
+
+    async def provider(_session, _settings, *, task, **_kwargs):
+        seen_tasks.append(task)
+        return {"title": "Optics", "sections": [
+            {"heading": "Lens", "paragraphs": ["The lens bends light."]},
+            {"heading": "Mirror", "paragraphs": ["The mirror reflects light."]},
+        ]}
+
+    settings = make_settings(
+        avalai_api_key="trace-fixture-key", note_global_outline=True, note_compile=False,
+        note_strict_grounding=False, note_completeness_fill=False,
+        note_pack_target_chars=4000,
+    )
+    with patch("gamas.booklet.outline.complete_json", new=provider), patch.object(
+        n, "complete_json", new=provider,
+    ):
+        asyncio.run(generate(source, settings, object(), trace=trace))
+
+    assert "BOOKLET_PLAN" not in seen_tasks
+    assert any(
+        e["stage"] == "global_outline" and e["status"] == "skipped" and e.get("reason") == "single_chunk_source"
+        for e in trace.lineage_events
+    )
 
 
 def test_pipeline_emits_content_free_end_to_end_lineage_and_coverage_report() -> None:

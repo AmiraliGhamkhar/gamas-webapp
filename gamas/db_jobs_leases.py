@@ -643,6 +643,8 @@ class _JobLeases(_JobRepositoryBase):
                         (code, safe_msg, now_str, now_str, str(job_id), wid, str(lease_token)),
                     )
                 )
+                if not rows:
+                    await self._raise_lease_error_locked(str(job_id), wid, str(lease_token))
                 record = _row_to_record(rows[0])
                 await self._close_submission_on_terminal_failure_locked(
                     record, now_sec=iso(now_dt), now_str=now_str

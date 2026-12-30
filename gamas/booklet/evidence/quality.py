@@ -98,7 +98,12 @@ def _table_cells(
             if numbers:
                 numeric_total += len(numbers)
                 numeric_failed.extend(_cell_numbers(cell, idx.number_lookup))
-                continue
+                non_numeric = [
+                    w for w in content_words(cell)
+                    if not w.replace(".", "", 1).isdigit()
+                ]
+                if len(non_numeric) <= 1:
+                    continue
             text_total += 1
             if _cell_grounded(cell, idx.masked_words, idx.compare_masked):
                 continue

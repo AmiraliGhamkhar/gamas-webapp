@@ -148,11 +148,6 @@ def _dedupe_items(items: list[dict[str, Any]], field: str) -> list[dict[str, Any
             unique.append(item)
     return unique
 
-
-
-def dedupe_questions(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return _dedupe_items(questions, "question")
-
 #: Persian option labels, indexed exactly like ``correct_index``.
 OPTION_LABELS = ("الف", "ب", "ج", "د")
 

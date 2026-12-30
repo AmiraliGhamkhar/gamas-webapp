@@ -233,6 +233,9 @@ export class ApiClient {
     }
     const token = this.csrfToken();
     if (!token) return Promise.reject(new ApiError("csrf_required"));
+    if (options.signal?.aborted) {
+      return Promise.reject(new DOMException("Aborted", "AbortError"));
+    }
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${this.base}${path}`);
@@ -241,16 +244,23 @@ export class ApiClient {
       xhr.setRequestHeader(CSRF_HEADER, token);
       xhr.responseType = "text";
       const abort = () => xhr.abort();
+      const cleanup = () => options.signal?.removeEventListener("abort", abort);
       options.signal?.addEventListener("abort", abort, { once: true });
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && event.total > 0) {
           options.onProgress?.(Math.min(1, event.loaded / event.total));
         }
       };
-      xhr.onerror = () => reject(new ApiError("network"));
-      xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+      xhr.onerror = () => {
+        cleanup();
+        reject(new ApiError("network"));
+      };
+      xhr.onabort = () => {
+        cleanup();
+        reject(new DOMException("Aborted", "AbortError"));
+      };
       xhr.onload = () => {
-        options.signal?.removeEventListener("abort", abort);
+        cleanup();
         let payload: unknown;
         try {
           payload = xhr.responseText ? JSON.parse(xhr.responseText) : null;

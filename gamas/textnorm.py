@@ -169,3 +169,44 @@ def normalize_for_compare(text: str) -> str:
         return text
     folded = _WHITESPACE_RUN.sub(" ", text.translate(_COMPARE_TRANSLATION_TABLE)).strip()
     return unicodedata.normalize("NFKC", folded).casefold()
+
+
+_NEGATION_TOKENS: frozenset[str] = frozenset({
+    # Persian explicit negation verbs & particles (normalized: ی/ک/ه, no ZWNJ)
+    "نیست", "نیستند", "نیستم", "نیستی", "نیستیم", "نیستید",
+    "نبود", "نبودند", "نبوده", "نباشد", "نباشند",
+    "نباید", "نمیتوان", "نمیتواند", "نمیتوانند", "نتوان", "نتواند",
+    "نمیشود", "نمیشوند", "نشد", "نشده", "نشود", "نشوند",
+    "نمیکند", "نمیکنند", "نکرد", "نکرده", "نکند", "نکنند",
+    "ندارد", "ندارند", "نداشت", "نداشته", "نداریم",
+    "ممنوع", "غیرمجاز", "هرگز", "هیچگاه", "بدون", "عدم", "فاقد", "منع",
+    # English explicit negation markers
+    "not", "never", "no", "none", "cannot", "cant", "wont", "doesnt",
+    "dont", "didnt", "isnt", "arent", "wasnt", "werent", "without",
+    "prohibited", "forbidden", "contraindicated",
+})
+_NEGATION_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_PERSIAN_NEMI_RE = re.compile(r"(?:^|\s)نمی\s*[\u0600-\u06FF]{2,}")
+
+
+def has_negation(text: str) -> bool:
+    """Return True when *text* contains an explicit Persian or English negation."""
+    if not text:
+        return False
+    folded = unicodedata.normalize("NFKC", text)
+    folded = normalize_persian(folded, digits=True).replace("'", "").replace("\u2019", "")
+    # Check ZWNJ-free compact form for Persian verbs (e.g. «نمی‌شود» -> «نمیشود»)
+    compact = folded.replace("\u200c", "").replace("\u200d", "").casefold()
+    tokens = _NEGATION_WORD_RE.findall(compact)
+    if any(tok in _NEGATION_TOKENS for tok in tokens):
+        return True
+    # Also catch space-separated «نمی شود» / «نمی کند»
+    spaced = folded.replace("\u200c", " ").casefold()
+    return bool(_PERSIAN_NEMI_RE.search(spaced))
+
+
+def polarity_contradicts(claim: str, evidence: str) -> bool:
+    """Return True when *claim* and *evidence* have opposite negation polarity."""
+    if not claim or not evidence:
+        return False
+    return has_negation(claim) != has_negation(evidence)

@@ -147,8 +147,10 @@ export function createGamasHeroScene(
 
   // Studio PMREM reflections (zero network HDRI fetches)
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environment = envTex;
+  const roomEnv = new RoomEnvironment();
+  const envRT = pmrem.fromScene(roomEnv, 0.04);
+  roomEnv.dispose();
+  scene.environment = envRT.texture;
 
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 60);
   camera.position.set(0.35, 3.05, 5.55);
@@ -557,7 +559,7 @@ export function createGamasHeroScene(
       document.removeEventListener("visibilitychange", onVis);
       renderer.domElement.removeEventListener("webglcontextlost", onLost);
       disposeObject(scene);
-      envTex.dispose();
+      envRT.dispose();
       pmrem.dispose();
       renderer.dispose();
       renderer.domElement.remove();

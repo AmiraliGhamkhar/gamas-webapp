@@ -18,7 +18,12 @@ interface LocationState {
 function useLoginTarget(): { from: string; expired: boolean } {
   const location = useLocation();
   const state = (location.state ?? {}) as LocationState;
-  return { from: state.from || "/app", expired: Boolean(state.expired) };
+  const raw = state.from;
+  const from =
+    typeof raw === "string" && raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("\\")
+      ? raw
+      : "/app";
+  return { from, expired: Boolean(state.expired) };
 }
 
 /** Shared shell for the three identity screens (Stitch identity register). */

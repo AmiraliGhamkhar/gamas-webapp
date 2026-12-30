@@ -41,7 +41,7 @@ def test_approved_default_models_and_operational_budgets():
         settings.note_chunk_chars,
         settings.note_pack_target_chars,
         settings.note_max_output_tokens,
-    ) == (262144, 64000, 20000, 65536)
+    ) == (262144, 64000, 12000, 65536)
     assert not settings.note_compile
 
 

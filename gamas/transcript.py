@@ -131,10 +131,6 @@ class RawTranscript:
     def from_text(cls, text: str, confidence: float | None = None, engine: str = "") -> "RawTranscript":
         return cls(words=[], text=text, confidence=confidence, engine=engine)
 
-    @property
-    def is_diarized(self) -> bool:
-        return self.speakers > 0
-
 
 @dataclass(frozen=True, slots=True)
 class Paragraph:

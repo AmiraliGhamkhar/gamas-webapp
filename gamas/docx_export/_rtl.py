@@ -491,7 +491,12 @@ def _set_paragraph_alignment(paragraph, align) -> None:
         p_pr.remove(found)
     if align in (None, WD_ALIGN_PARAGRAPH.RIGHT):
         return
-    value = "both" if align == WD_ALIGN_PARAGRAPH.JUSTIFY else "center"
+    if align == WD_ALIGN_PARAGRAPH.JUSTIFY:
+        value = "both"
+    elif align == WD_ALIGN_PARAGRAPH.LEFT:
+        value = "left"
+    else:
+        value = "center"
     element = OxmlElement("w:jc")
     element.set(qn("w:val"), value)
     _insert_ppr_child(p_pr, element, PPR_AFTER_JC)

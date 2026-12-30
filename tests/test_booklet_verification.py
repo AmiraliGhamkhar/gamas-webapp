@@ -440,3 +440,41 @@ def test_sections_sharing_one_scope_share_one_analysis_and_keep_their_findings()
     assert not [item for item in codes if item[0] == "number_mismatch" and item[1] == "n0"]
     # Both sections cite the same span, so the analysis ran once for both.
     assert len(calls) == 1
+
+
+def test_semantic_verification_batches_claims_across_multiple_sections() -> None:
+    s1 = "دارو فقط همراه غذا مصرف شود تا از عارضه گوارشی جلوگیری شود."
+    s2 = "بیمار باید پس از جراحی هر شش ساعت از نظر تب و علائم حیاتی بررسی شود."
+    document, plan, notes = artifact(s1, s2)
+    a1 = "برای جلوگیری از عارضه گوارشی دارو باید فقط با غذا مصرف شود."
+    a2 = "پس از عمل جراحی بررسی تب و علائم حیاتی بیمار هر شش ساعت ضروری است."
+    draft = replace(
+        notes,
+        sections=(
+            replace(notes.sections[0], paragraphs=(a1,)),
+            replace(notes.sections[1], paragraphs=(a2,)),
+        ),
+    )
+    calls: list[dict] = []
+
+    async def fake_complete(_session, _settings, *, task, user, **_kwargs):
+        assert task == "BOOKLET_VERIFY"
+        payload = json.loads(user)
+        calls.append(payload)
+        return {
+            "verdicts": [
+                {"id": item["id"], "verdict": "supported"}
+                for item in payload["claims"]
+            ]
+        }
+
+    settings = make_settings(note_compile=False, note_strict_grounding=True)
+    with patch.object(n, "complete_json", new=fake_complete):
+        result = asyncio.run(
+            verify_and_repair(draft, document, plan, n.SectionWriter(settings, object()))
+        )
+
+    assert len(calls) == 1
+    assert len(calls[0]["claims"]) == 2
+    assert result.verification_report.passed
+    assert result.verification_report.verification_calls == 1

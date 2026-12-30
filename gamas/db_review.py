@@ -328,32 +328,6 @@ class ReviewRepository:
             }
 
     # ------------------------------------------------------------ publication
-    async def review_share_candidate(
-        self, user_id: int, question_id: int
-    ) -> dict[str, Any] | None:
-        """The fields needed to offer one owned question to Explore."""
-        rows = await _rows(
-            self._core.read_db,
-            self._QUESTION_SELECT
-            + " WHERE s.user_id = ? AND q.question_id = ?"
-            + self._QUESTION_VISIBLE,
-            (int(user_id), int(question_id)),
-        )
-        if not rows:
-            return None
-        row = dict(rows[0])
-        return {
-            "question_id": int(row["question_id"]),
-            "question": str(row["question"]),
-            "options_json": str(row["options_json"]),
-            "correct_index": int(row["correct_index"]),
-            "explanation": str(row["explanation"] or ""),
-            "publication_status": (
-                str(row["publication_status"])
-                if row.get("publication_status") in PUBLICATION_STATES
-                else None
-            ),
-        }
 
     async def review_share(
         self, user_id: int, question_id: int

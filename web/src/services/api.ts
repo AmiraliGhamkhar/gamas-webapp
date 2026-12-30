@@ -60,6 +60,10 @@ import type {
   RewardCatalogItem,
   SessionResponse,
   BookletEditorResponse,
+  BookletStudioResponse,
+  BookletVariant,
+  SessionAskResponse,
+  StudioTranscript,
   BookletExportsResponse,
   EditorQuestion,
   EditorTable,
@@ -84,6 +88,25 @@ const editorBase = (packId: number) => `/api/v1/booklets/${encodeURIComponent(St
 export const api = {
   getBookletEditor: (packId: number, signal?: AbortSignal) =>
     apiClient.json<BookletEditorResponse>(`${editorBase(packId)}/editor`, { signal, timeoutMs: 30000 }),
+  getBookletStudio: (packId: number, signal?: AbortSignal) =>
+    apiClient.json<BookletStudioResponse>(`${editorBase(packId)}/studio`, { signal, timeoutMs: 30000 }),
+  saveTranscript: (packId: number, text: string) =>
+    apiClient.json<StudioTranscript>(`${editorBase(packId)}/transcript`, {
+      method: "PUT",
+      body: { text },
+      timeoutMs: 30000,
+    }),
+  askSession: (packId: number, question: string) =>
+    apiClient.json<SessionAskResponse>(`${editorBase(packId)}/ask`, {
+      method: "POST",
+      body: { question },
+      timeoutMs: 45000,
+    }),
+  downloadStudioFile: (packId: number, format: "pdf" | "docx" | "txt", variant: BookletVariant = "full", signal?: AbortSignal) =>
+    apiClient.download(
+      `${editorBase(packId)}/download?format=${encodeURIComponent(format)}&variant=${encodeURIComponent(variant)}`,
+      signal,
+    ),
   saveSection: (
     packId: number,
     section: Pick<EditorSection, "section_id" | "heading" | "body_md" | "version"> & { tables?: EditorTable[] },
@@ -132,9 +155,15 @@ export const api = {
     apiClient.json<JobAdmissionResponse>(`${editorBase(packId)}/questions/generate`, { method: "POST", body, timeoutMs: 30000 }).then(jobResponse),
   regenerateQuestion: (packId: number, questionId: number, body: { idempotency_key?: string } = {}) =>
     apiClient.json<JobAdmissionResponse>(`${editorBase(packId)}/questions/${questionId}/regenerate`, { method: "POST", body, timeoutMs: 30000 }).then(jobResponse),
-  exportBooklet: (packId: number, outputFormats: ("pdf" | "docx")[]) =>
+  exportBooklet: (packId: number, outputFormats: ("pdf" | "docx")[], idempotencyKey?: string, variant?: BookletVariant) =>
     apiClient.json<JobResponse & { deduplicated: boolean }>(`${editorBase(packId)}/export`, {
-      method: "POST", body: { output_formats: outputFormats }, timeoutMs: 30000,
+      method: "POST",
+      body: {
+        output_formats: outputFormats,
+        ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+        ...(variant ? { variant } : {}),
+      },
+      timeoutMs: 30000,
     }).then(jobResponse),
   createBookletJob: (body: CreateBookletRequest, signal?: AbortSignal) =>
     apiClient.json<JobAdmissionResponse>("/api/v1/jobs", { method: "POST", body, signal, timeoutMs: 30000 }).then(jobResponse),

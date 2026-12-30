@@ -170,13 +170,18 @@ def _send_otp(
 def _register(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:
     body = ctx.body
     try:
+        email_norm = web_auth.normalize_email(body.get("email"))
+        password_norm = web_auth.validate_password(body.get("password"))
+        name = web_auth.validate_display_name(body.get("display_name"))
+        password_hash = web_auth.hash_password(password_norm)
         user = deps.run_db(
             lambda db: web_auth.create_web_account(
                 db,
-                email=body.get("email"),
-                password=body.get("password"),
-                display_name=body.get("display_name"),
+                email=email_norm,
+                password=password_norm,
+                display_name=name,
                 referral_code=body.get("referral_code"),
+                password_hash=password_hash,
             )
         )
     except web_auth.AuthError as exc:
@@ -328,7 +333,7 @@ def _password_reset(ctx: RequestContext, deps: AppDependencies, start_response: 
     # Validate the new password BEFORE consuming the one-use reset token so a
     # typo/weak password does not force a brand-new recovery email.
     try:
-        web_auth.validate_password(body.get("password"))
+        password_norm = web_auth.validate_password(body.get("password"))
     except web_auth.AuthError as exc:
         return _auth_error(start_response, exc)
     email = deps.run_db(
@@ -343,8 +348,11 @@ def _password_reset(ctx: RequestContext, deps: AppDependencies, start_response: 
         return json_response(
             start_response, "400 Bad Request", {"error": "invalid_token"}
         )
+    password_hash = web_auth.hash_password(password_norm)
     deps.run_db(
-        lambda db: web_auth.update_password(db, user_id, body.get("password"))
+        lambda db: web_auth.update_password(
+            db, user_id, password_norm, password_hash=password_hash
+        )
     )
     # A recovered account must not leave old sessions behind.
     deps.run_db(lambda db: web_auth.revoke_user_sessions(db, user_id))
@@ -374,9 +382,14 @@ def _password_change(ctx: RequestContext, deps: AppDependencies, start_response:
         return json_response(
             start_response, "401 Unauthorized", {"error": "authentication_required"}
         )
-    ok = deps.run_db(
-        lambda db: web_auth.verify_user_password(
-            db, session.user_id, ctx.body.get("current_password")
+    stored_hash = deps.run_db(
+        lambda db: web_auth.user_password_hash(db, session.user_id)
+    )
+    current_pw = ctx.body.get("current_password")
+    ok = (
+        stored_hash is not None
+        and web_auth.verify_password(
+            str(current_pw if current_pw is not None else ""), stored_hash
         )
     )
     if not ok:
@@ -384,9 +397,11 @@ def _password_change(ctx: RequestContext, deps: AppDependencies, start_response:
             start_response, "400 Bad Request", {"error": "invalid_credentials"}
         )
     try:
+        new_pw = web_auth.validate_password(ctx.body.get("new_password"))
+        new_hash = web_auth.hash_password(new_pw)
         deps.run_db(
             lambda db: web_auth.update_password(
-                db, session.user_id, ctx.body.get("new_password")
+                db, session.user_id, new_pw, password_hash=new_hash
             )
         )
     except web_auth.AuthError as exc:

@@ -213,13 +213,21 @@ async def _check_adaptive_capacity(
     payload: dict,
     ratio: float,
 ) -> int | None:
-    """Refuse a request over the model's input budget; return the native count."""
+    """Refuse a request over the model's input budget; return the native count.
+
+    Skips the remote ``:countTokens`` round-trip when the conservative local
+    estimate is well below 50% of the model's remaining input budget, reserving
+    the extra HTTP call for prompts actually approaching the context limit.
+    """
     capacity = model_capacity(route, settings)
     output = request_payload_output_tokens(payload) or settings.note_max_output_tokens
+    remaining = _estimated_budget(settings, capacity, system, "", payload, output_tokens=output)
+    estimated_user = estimate_tokens(user, chars_per_token=settings.llm_token_estimation_chars_per_token)
+    if remaining > 0 and estimated_user <= remaining * 0.5:
+        return None
     counted = await _native_prompt_tokens(route, session, headers, payload, ratio)
     if counted is None:
-        remaining = _estimated_budget(settings, capacity, system, "", payload, output_tokens=output)
-        oversized = estimate_tokens(user, chars_per_token=settings.llm_token_estimation_chars_per_token) > remaining
+        oversized = estimated_user > remaining
     else:
         # Native count includes the submitted system/user instructions.
         # Still reserve the serialized framing/schema conservatively.

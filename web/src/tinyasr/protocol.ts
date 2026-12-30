@@ -258,17 +258,3 @@ export function partialWords(events: TinyAsrEvent[]): TranscriptWord[] {
   }
   return open.concat(tail);
 }
-
-export function isWorkerResponse(value: unknown): value is WorkerResponse {
-  if (!value || typeof value !== "object") return false;
-  const type = (value as { type?: unknown }).type;
-  return (
-    type === "ready" ||
-    type === "loaded" ||
-    type === "events" ||
-    type === "progress" ||
-    type === "filedone" ||
-    type === "stopped" ||
-    type === "error"
-  );
-}

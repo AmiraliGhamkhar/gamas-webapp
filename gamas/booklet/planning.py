@@ -495,14 +495,26 @@ async def build_content_plan(
     its separately opt-in local refinement, avoiding an extra provider call in
     callers that only requested section generation.
     """
-    if use_global_outline:
+    pack_target = int(getattr(settings, "note_pack_target_chars", 0) or 0)
+    short_single_chunk = pack_target > 0 and len(document.text) <= pack_target
+    if use_global_outline and short_single_chunk:
+        plan = await asyncio.to_thread(build_deterministic_plan, document)
+        if lineage_events is not None:
+            record_lineage_event(
+                lineage_events, stage="global_outline", event="outline_result", status="skipped",
+                reason="single_chunk_source",
+            )
+    elif use_global_outline:
         from .outline import generate_global_outline
 
         try:
             plan = await generate_global_outline(
                 document, settings, session, lineage_events=lineage_events,
             )
-        except Exception as exc:  # noqa: BLE001 - planning failure has a safe source-derived fallback
+        except Exception as exc:  # noqa: BLE001 - narrow fallback to provider/validation failures
+            from .failure_policy import is_recoverable_provider_failure
+            if not is_recoverable_provider_failure(exc) and not isinstance(exc, ValueError):
+                raise
             logger.warning("global booklet outline unavailable; using deterministic plan error=%s",
                            type(exc).__name__)
             plan = await asyncio.to_thread(build_deterministic_plan, document)

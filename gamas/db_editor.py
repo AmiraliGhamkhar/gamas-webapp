@@ -104,6 +104,39 @@ class EditorRepository:
         pack = await self.owned_pack(user_id, pack_id)
         return await self._notes_json(pack["submission_id"]) if pack else None
 
+    async def booklet_transcript(self, user_id: int, pack_id: int) -> dict[str, Any] | None:
+        """Return the pack's owned transcript text and timestamp metadata."""
+        pack = await self.owned_pack(user_id, pack_id)
+        if pack is None or pack["submission_id"] is None:
+            return None
+        rows = await self._fetch(
+            "SELECT text, created_at FROM transcriptions WHERE submission_id = ?",
+            (int(pack["submission_id"]),),
+        )
+        if not rows:
+            return {"text": "", "updated_at": None, "editable": False}
+        return {
+            "text": str(rows[0]["text"] or ""),
+            "updated_at": rows[0]["created_at"],
+            "editable": True,
+        }
+
+    async def update_transcript(self, user_id: int, pack_id: int, text: str) -> dict[str, Any] | None:
+        """Persist an owner-scoped inline edit to the pack's class transcript."""
+        pack = await self.owned_pack(user_id, pack_id)
+        if pack is None or pack["submission_id"] is None:
+            return None
+        sub_id = int(pack["submission_id"])
+        async with self._core._transaction():
+            cursor = await self._core.db.execute(
+                "UPDATE transcriptions SET text = ? WHERE submission_id = ?",
+                (text, sub_id),
+            )
+            changed = cursor.rowcount
+        if not changed:
+            return None
+        return {"text": text, "updated_at": self._now(), "editable": True}
+
     # ------------------------------------------------------------ sections
 
     async def list_sections(self, user_id: int, pack_id: int) -> list[dict[str, Any]]:
@@ -339,11 +372,11 @@ class EditorRepository:
     async def create_question(
         self, user_id: int, pack_id: int, fields: dict[str, Any], *, section_id: Any = None,
     ) -> dict[str, Any] | None:
-        if await self.owned_pack(user_id, pack_id) is None:
-            return None
-        section = await self._valid_section_id(user_id, pack_id, section_id)
         now = self._now()
         async with self._core._transaction():
+            if await self.owned_pack(user_id, pack_id) is None:
+                return None
+            section = await self._valid_section_id(user_id, pack_id, section_id)
             position = await self._next_position_locked(pack_id, 1)
             cursor = await self._core.db.execute(
                 "INSERT INTO booklet_questions(pack_id, user_id, section_id, position, qtype, "
@@ -360,13 +393,13 @@ class EditorRepository:
         self, user_id: int, pack_id: int, question_id: int, fields: dict[str, Any], *,
         expected_version: int, section_id: Any = None, keep_section: bool = True,
     ) -> tuple[str, dict[str, Any] | None]:
-        current = await self.question(user_id, pack_id, question_id)
-        if current is None:
-            return "not_found", None
-        section = current["section_id"] if keep_section else await self._valid_section_id(
-            user_id, pack_id, section_id
-        )
         async with self._core._transaction():
+            current = await self.question(user_id, pack_id, question_id)
+            if current is None:
+                return "not_found", None
+            section = current["section_id"] if keep_section else await self._valid_section_id(
+                user_id, pack_id, section_id
+            )
             cursor = await self._core.db.execute(
                 "UPDATE booklet_questions SET qtype = ?, difficulty = ?, stem = ?, options_json = ?, "
                 "correct_index = ?, answer = ?, explanation = ?, section_id = ?, "

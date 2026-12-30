@@ -14,6 +14,8 @@ from typing import Any, Callable
 
 from gamas.http.wsgi import SECURITY_HEADERS, json_response, query_params, read_json_body
 
+from .client_ip import is_trusted_proxy_peer, trusted_proxies_from_env
+
 
 def request_cookies(environ: dict[str, Any]) -> SimpleCookie:
     """Parse the Cookie header; a malformed header behaves as empty."""
@@ -46,11 +48,11 @@ def decode_path_info(raw: str) -> str:
 
 def session_cookie_flags(environ: dict[str, Any]) -> tuple[bool, str]:
     """``(secure, samesite)`` for cookies on this request's scheme."""
-    forwarded = str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0]
-    secure = (
-        forwarded.strip().lower() == "https"
-        or environ.get("wsgi.url_scheme") == "https"
-    )
+    trusted = trusted_proxies_from_env()
+    trusted_proto = ""
+    if not trusted or is_trusted_proxy_peer(environ, trusted):
+        trusted_proto = str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0].strip().lower()
+    secure = trusted_proto == "https" or environ.get("wsgi.url_scheme") == "https"
     return secure, "Lax"
 
 
@@ -115,11 +117,6 @@ class RequestContext:
 
     def cookie(self, name: str) -> str:
         return cookie_value(self.environ, name)
-
-    def with_params(self, params: dict[str, str]) -> "RequestContext":
-        from dataclasses import replace
-
-        return replace(self, params=params)
 
     def with_session(self, session: Any) -> "RequestContext":
         from dataclasses import replace

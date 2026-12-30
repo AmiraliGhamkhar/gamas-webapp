@@ -220,11 +220,15 @@ class ApprovedRoutingEntryPointTests(unittest.IsolatedAsyncioTestCase):
 class ProviderDialectContractTests(unittest.TestCase):
     """Approved Gemini, AvalAI and OpenRouter contracts; all HTTP is scripted."""
 
-    def test_model_profiles_registry_contains_strictly_the_three_active_models(self) -> None:
+    def test_model_profiles_registry_contains_strictly_the_active_models(self) -> None:
         self.assertEqual(
             set(MODEL_PROFILES.keys()),
             {
                 "gemini-3.5-flash-lite",
+                "gemini-3.5-flash",
+                "gemini-3.6-flash",
+                "gemini-3.8-flash",
+                "gemini-3-flash-preview",
                 "deepseek-v4.1-flash",
                 "nvidia/nemotron-3.5-super-vl:free",
             },
@@ -235,6 +239,11 @@ class ProviderDialectContractTests(unittest.TestCase):
         self.assertEqual(gem.gemini_response_format_style, "response_format")
         self.assertEqual(gem.gemini_thinking_style, "thinking_level")
 
+        gem38 = get_model_profile("gemini-3.8-flash", provider_slug="gemini")
+        self.assertEqual((gem38.context_window, gem38.max_output_tokens), (1_048_576, 65_536))
+        self.assertFalse(gem38.send_sampling_params)
+        self.assertTrue(gem38.supports_prompt_caching)
+
         av = get_model_profile("deepseek-v4.1-flash", provider_slug="avalai")
         self.assertEqual((av.context_window, av.max_output_tokens), (1_000_000, 393_216))
         self.assertEqual(av.reasoning_param_style, "none")
@@ -242,9 +251,10 @@ class ProviderDialectContractTests(unittest.TestCase):
         self.assertTrue(av.supports_prompt_caching)
 
         or_m = get_model_profile("nvidia/nemotron-3.5-super-vl:free", provider_slug="openrouter")
-        self.assertEqual((or_m.context_window, or_m.max_output_tokens), (1_000_000, 131_072))
+        self.assertEqual((or_m.context_window, or_m.max_output_tokens), (1_048_576, 131_072))
         self.assertEqual(or_m.reasoning_param_style, "openrouter_reasoning")
         self.assertEqual(or_m.structured_output_mode, "json_object")
+        self.assertTrue(or_m.supports_prompt_caching)
 
     def test_register_model_profile_extends_wire_behavior_without_editing_llm(self) -> None:
         custom_id = "vendor/future-reasoning-model"
@@ -540,13 +550,31 @@ class StreamingAndExtractionTests(unittest.IsolatedAsyncioTestCase):
             llm.LLM_CONNECT_TIMEOUT_SECONDS,
         )
 
-    async def test_rejected_stream_options_retries_without_stream_options(self) -> None:
-        """A gateway that rejects ``stream_options`` gets one bounded retry.
+    async def test_openrouter_omits_deprecated_stream_options_by_default(self) -> None:
+        settings = make_settings(
+            openrouter_api_key="or-test-key",
+            note_providers=("openrouter",),
+            note_ttfb_timeout=10.0,
+        )
+        route = note_routes(settings)[0]
+        ok_sse = [
+            b'data: {"choices":[{"delta":{"content":"{\\"a\\":1}"},"finish_reason":"stop"}]}\n\n',
+            b"data: [DONE]\n\n",
+        ]
+        session = _FakeHTTPSession([_FakeHTTPResponse(200, chunks=ok_sse)])
+        result = await llm._complete_on_route(
+            route, session, settings, system="S", user="U"
+        )
+        self.assertEqual(result, '{"a":1}')
+        self.assertNotIn("stream_options", session.calls[0]["json"])
 
-        OpenRouter is the shipped provider whose profile documents
-        ``stream_options``; AvalAI's profile does not, so this retry ladder is
-        exercised on the route that sends the field.
-        """
+    async def test_rejected_stream_options_retries_without_stream_options(self) -> None:
+        """A gateway whose profile enables ``stream_options`` gets one bounded retry on rejection."""
+        from dataclasses import replace
+
+        from gamas.llm_profiles import PROVIDER_PROFILES, register_provider_profile
+
+        original_profile = PROVIDER_PROFILES["openrouter"]
         settings = make_settings(
             openrouter_api_key="or-test-key",
             note_providers=("openrouter",),
@@ -562,9 +590,13 @@ class StreamingAndExtractionTests(unittest.IsolatedAsyncioTestCase):
             b"data: [DONE]\n\n",
         ]
         session = _FakeHTTPSession([err_resp, _FakeHTTPResponse(200, chunks=ok_sse)])
-        result = await llm._complete_on_route(
-            route, session, settings, system="S", user="U"
-        )
+        try:
+            register_provider_profile(replace(original_profile, documented_stream_options=True))
+            result = await llm._complete_on_route(
+                route, session, settings, system="S", user="U"
+            )
+        finally:
+            register_provider_profile(original_profile)
         self.assertEqual(result, '{"a":1}')
         self.assertEqual(len(session.calls), 2)
         self.assertIn("stream_options", session.calls[0]["json"])

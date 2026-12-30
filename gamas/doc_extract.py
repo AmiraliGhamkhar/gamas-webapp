@@ -30,6 +30,7 @@ from .errors import GamasError
 import hashlib
 import logging
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -210,6 +211,46 @@ def looks_scanned(sections: Iterable[DocSection], page_count: int) -> bool:
     return total < threshold
 
 
+
+_ARABIC_PRESENTATION_RE = re.compile(r"[\uFB50-\uFDFF\uFE70-\uFEFF]")
+_LTR_RUN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:+-]*")
+_LOGICAL_FA_MARKERS = frozenset({"است", "در", "به", "از", "این", "های", "می", "نیست", "شود", "برای"})
+_REVERSED_FA_MARKERS = frozenset({"تسا", "رد", "هب", "زا", "نیا", "یاه", "یم", "تسین", "دوش", "یارب"})
+
+
+def _reverse_visual_rtl_line(line: str) -> str:
+    """Reverse a visual-order RTL line while preserving internal LTR runs."""
+    tokens = _LTR_RUN_RE.split(line)
+    ltrs = _LTR_RUN_RE.findall(line)
+    pieces: list[str] = []
+    for idx, seg in enumerate(tokens):
+        if seg:
+            pieces.append(seg[::-1])
+        if idx < len(ltrs):
+            pieces.append(ltrs[idx])
+    return "".join(reversed(pieces))
+
+
+def _repair_pdf_persian_bidi(text: str) -> str:
+    """Normalize Arabic Presentation Forms and repair visual-order Persian PDF lines."""
+    if not text or not _ARABIC_PRESENTATION_RE.search(text):
+        return text
+    repaired: list[str] = []
+    for line in text.splitlines():
+        if not _ARABIC_PRESENTATION_RE.search(line):
+            repaired.append(line)
+            continue
+        normalized = unicodedata.normalize("NFKC", line)
+        words = normalized.split()
+        rev_hits = sum(1 for w in words if w in _REVERSED_FA_MARKERS)
+        log_hits = sum(1 for w in words if w in _LOGICAL_FA_MARKERS)
+        if rev_hits > log_hits:
+            repaired.append(_reverse_visual_rtl_line(normalized))
+        else:
+            repaired.append(normalized)
+    return "\n".join(repaired)
+
+
 def _read_pdf_pages(path: Path, *, max_pages: int | None = None) -> list[str]:
     """Cleaned text of every PDF page, index 0 holding page 1.
 
@@ -259,7 +300,7 @@ def _read_pdf_pages(path: Path, *, max_pages: int | None = None) -> list[str]:
             raise DocExtractError(
                 f"خواندن متن صفحهٔ {to_persian_digits(number)} ناموفق بود؛ استخراج ناقص ذخیره نشد."
             ) from None
-        cleaned = _clean_block(text)
+        cleaned = _clean_block(_repair_pdf_persian_bidi(text))
         total_chars += len(cleaned)
         _check_extracted_text_size(total_chars)
         texts.append(cleaned)
@@ -291,16 +332,29 @@ def _check_office_package(path: Path, *, max_unpacked_bytes: int = OFFICE_UNPACK
                 "فایل Office معتبر نیست؛ اگر قالب قدیمی است آن را به docx یا pptx تبدیل کنید."
             )
         presentations._preflight_zip_directory(path)
+        from .upload_kinds import MAX_COMPRESSION_RATIO, RATIO_EXEMPT_BYTES
+
         with zipfile.ZipFile(path) as archive:
-            total = 0
+            total = compressed = 0
             for info in archive.infolist():
-                if info.flag_bits & 1 or info.file_size < 0:
+                if info.flag_bits & 1 or info.file_size < 0 or info.compress_size < 0:
                     raise DocExtractError("فایل Office رمزدار یا آسیب‌دیده است.")
+                if info.file_size > RATIO_EXEMPT_BYTES and (
+                    info.compress_size == 0 or info.file_size > info.compress_size * MAX_COMPRESSION_RATIO
+                ):
+                    from .metrics import METRICS
+                    METRICS.record_document_unpack_rejection()
+                    raise DocExtractError("نسبت فشرده‌سازی فایل Office غیرعادی است و پردازش نشد.")
                 total += info.file_size
+                compressed += info.compress_size
                 if total > max_unpacked_bytes:
                     from .metrics import METRICS
                     METRICS.record_document_unpack_rejection()
                     raise DocExtractError("حجم بازشدهٔ فایل Office بیش از حد مجاز است.")
+            if total > RATIO_EXEMPT_BYTES and total > max(1, compressed) * MAX_COMPRESSION_RATIO:
+                from .metrics import METRICS
+                METRICS.record_document_unpack_rejection()
+                raise DocExtractError("نسبت فشرده‌سازی فایل Office غیرعادی است و پردازش نشد.")
     except DocExtractError:
         raise
     except Exception as exc:

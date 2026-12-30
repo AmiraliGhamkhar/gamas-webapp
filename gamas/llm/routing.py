@@ -176,7 +176,7 @@ async def _acquire_route(
     )
     orig_idx, route = ordered[picked_pos]
     state.indexed_routes = [
-        item for item in state.indexed_routes if item[1].slug != chosen_slug
+        item for item in state.indexed_routes if item[0] != orig_idx
     ]
     _record_route_choice(state, ordered, picked_pos, chosen_slug)
     return orig_idx, route, lease
@@ -325,10 +325,10 @@ def _reserved_call(
             _WIRE_ATTEMPTS.reset(wire_token)
             record_wire(_REQUEST_STAGE.get(), wire_attempts)
             _REQUEST_STAGE.reset(stage_scope)
-            await asyncio.to_thread(
+            await asyncio.shield(asyncio.to_thread(
                 finish_quota, hold, actual_tokens=actual_tokens, succeeded=succeeded,
                 circuit_failure=circuit_failure, attempts_used=wire_attempts,
-            )
+            ))
             METRICS.record_llm_operation(
                 task=task,
                 provider=route.slug,

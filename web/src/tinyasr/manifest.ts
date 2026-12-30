@@ -157,7 +157,3 @@ export const STORAGE_KEYS = {
   wasm: (name: string) => `wasm:${name}`,
   draft: (id: string) => `draft:${id}`,
 } as const;
-
-export function shortHash(hash: string): string {
-  return hash ? `${hash.slice(0, 12)}…` : "—";
-}

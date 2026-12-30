@@ -46,14 +46,21 @@ function writeCache(key: string, value: unknown, ttlMs: number): void {
   _cache.set(key, { value, expiresAt: Date.now() + ttlMs });
 }
 
+let _cacheEpoch = 0;
+
 /** Drop cached entries (all entries, or those starting with `prefix`). */
 export function invalidateAsyncCache(prefix?: string): void {
+  _cacheEpoch += 1;
   if (!prefix) {
     _cache.clear();
+    _inflight.clear();
     return;
   }
   for (const key of Array.from(_cache.keys())) {
     if (key.startsWith(prefix)) _cache.delete(key);
+  }
+  for (const key of Array.from(_inflight.keys())) {
+    if (key.startsWith(prefix)) _inflight.delete(key);
   }
 }
 
@@ -101,6 +108,7 @@ export function useAsync<T>(
     setError(null);
     setStatus(null);
 
+    const epoch = _cacheEpoch;
     let pending: Promise<T>;
     if (cacheKey && !force && _inflight.has(cacheKey)) {
       pending = _inflight.get(cacheKey) as Promise<T>;
@@ -118,7 +126,7 @@ export function useAsync<T>(
 
     pending
       .then((result) => {
-        if (cacheKey) writeCache(cacheKey, result, ttlMs);
+        if (cacheKey && epoch === _cacheEpoch) writeCache(cacheKey, result, ttlMs);
         if (!alive || run !== runRef.current) return;
         setData(result);
       })

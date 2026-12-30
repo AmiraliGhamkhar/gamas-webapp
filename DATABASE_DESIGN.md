@@ -15,7 +15,7 @@ prefix — `016_office_library_kind.sql` and `016_subscription_enforcement.sql` 
 which already shipped with identical meaning when they were added; both are
 kept under their original names, never renamed, because ledger history and
 downstream workflows refer to those exact file names. The prefix sequence runs
-001–055 with exactly one duplicate (016) and no gaps. Duplicate-ness is also
+001–063 with exactly one duplicate (016) and no gaps. Duplicate-ness is also
 locked by `tests/test_migration_ordering.py`, which asserts the deterministic
 order, prefix uniqueness (with the documented 016 pair), gap-less numbering,
 and idempotent re-apply.
@@ -45,10 +45,8 @@ tables are marked):
   `user_topic_preferences`, `reward_points_ledger`, `reward_redemptions`.
 - **Public content:** `blog_articles` (article metadata; Markdown or plain
   body with `body_format`; public queries return published rows only).
-- **Administration:** `internal_users.role` (RBAC); `audit` (where the
-  application writes audit rows, see `docs/PERMISSIONS.md`);
-  `internal_users_audit_events` and `admin_financial_events` (created by `051`,
-  not currently written).
+- **Administration:** `internal_users.role` (RBAC) and `audit` (where the
+  application writes audit rows, see `docs/PERMISSIONS.md`).
 - **Support and operations:** `support_tickets`, `support_messages`,
   `support_ticket_seq`, `pending_gate_actions`, `learning_charges`, `audit`,
   `broadcast_runs`, `runtime_metric_totals`, `speaker_names`,
@@ -128,7 +126,8 @@ queries only return published articles with a valid non-future publication
 instant. No route exposes a non-published article outside `/api/v1/admin/`.
 
 Migration 051 rebuilt the table for the CMS: `body_format` (`markdown` |
-`plain`), `author_user_id` (FK to `internal_users`, `ON DELETE SET NULL`),
+`plain`), `author_user_id` (nullable `INTEGER` holding `users.telegram_id` /
+`internal_users.legacy_user_id`, without a foreign-key constraint),
 `archived` folded into `status`, `published_at` (restamped on every publish and
 retained on unpublish/archive), and a `UNIQUE` slug (the partial index was
 replaced by a full constraint inside the rebuilt table).
@@ -136,10 +135,8 @@ Slug validation is one canonical grammar (`[a-z0-9\u0600-\u06ff]+(-[a-z0-9\u0600
 so a generated slug and a user-supplied slug can never diverge.
 
 The same migration added `internal_users.role` (RBAC, see
-`docs/PERMISSIONS.md`), and the `internal_users_audit_events` and
-`admin_financial_events` tables (the application currently writes its audit
-rows to `audit`, not to these). No financial or user-owned rows are modified by
-the migration itself.
+`docs/PERMISSIONS.md`); audit rows continue to be written to `audit`. No
+financial or user-owned rows are modified by the migration itself.
 
 ## 2. Study Packs (migration 037)
 

@@ -161,6 +161,7 @@ MAX_PROVIDER_RESPONSE_BYTES = 64 * 1024 * 1024
 _RESPONSE_CHUNK_BYTES = 256 * 1024
 #: Speechmatics status polling cadence (seconds) and per-call timeouts.
 SPEECHMATICS_POLL_SECONDS = 5.0
+_SPEECHMATICS_POLL_SCHEDULE: tuple[float, ...] = (3.0, 5.0, 8.0, 12.0, 15.0)
 _SPEECHMATICS_STATUS_TIMEOUT = 60.0
 _SPEECHMATICS_TRANSCRIPT_TIMEOUT = 120.0
 #: Ceiling of the best-effort ``DELETE /v2/jobs/{id}`` after a job ends.
@@ -307,13 +308,17 @@ class DeepgramAdapter(BaseProviderAdapter):
 
     @staticmethod
     def build_params(model: str, language_code: str) -> dict[str, str]:
-        return {
+        params: dict[str, str] = {
             "model": model,
             "language": language_code,
-            "diarize": "true",
             "smart_format": "true",
-            "punctuate": "true",
+            "mip_opt_out": "true",
         }
+        # ``diarize_model=latest`` replaces deprecated ``diarize=true`` (v1) and
+        # selects the v2 batch diarizer; Whisper models do not support diarization.
+        if not (model or "").strip().lower().startswith("whisper"):
+            params["diarize_model"] = "latest"
+        return params
 
     async def transcribe(
         self,
@@ -446,14 +451,22 @@ class SpeechmaticsAdapter(BaseProviderAdapter):
 
     def _config(self, language: str, model: str | None) -> dict[str, Any]:
         code = provider_language_code(language, "speechmatics")
-        op = self._settings.speechmatics_operating_point
+        selected = (model or self._settings.speechmatics_operating_point or "enhanced").strip().lower()
+        transcription_config: dict[str, Any] = {
+            "model": selected,
+            "diarization": "speaker",
+        }
+        if selected in ("melia-1", "oak-1"):
+            transcription_config["language"] = "multi"
+            transcription_config["language_hints"] = ["fa", "en"] if code == "fa" else [code]
+        else:
+            transcription_config["language"] = code
+            transcription_config["speaker_diarization_config"] = {
+                "prefer_current_speaker": True,
+            }
         return {
             "type": "transcription",
-            "transcription_config": {
-                "language": code,
-                "operating_point": op,
-                "diarization": "speaker",
-            },
+            "transcription_config": transcription_config,
         }
 
     async def transcribe(
@@ -595,6 +608,7 @@ class SpeechmaticsAdapter(BaseProviderAdapter):
         self, session: Any, base: str, job_id: str, headers: dict[str, str], deadline: float,
     ) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
+        poll_attempt = 0
         while True:
             remaining = deadline - loop.time()
             if remaining <= 0:
@@ -616,7 +630,12 @@ class SpeechmaticsAdapter(BaseProviderAdapter):
                     f"Speechmatics job {status}",
                     safe_message="پردازش درخواست تشخیص ناموفق بود.",
                 )
-            await asyncio.sleep(min(SPEECHMATICS_POLL_SECONDS, max(0.0, deadline - loop.time())))
+            if SPEECHMATICS_POLL_SECONDS != 5.0:
+                delay = SPEECHMATICS_POLL_SECONDS
+            else:
+                delay = _SPEECHMATICS_POLL_SCHEDULE[min(poll_attempt, len(_SPEECHMATICS_POLL_SCHEDULE) - 1)]
+            poll_attempt += 1
+            await asyncio.sleep(min(delay, max(0.0, deadline - loop.time())))
         remaining = deadline - loop.time()
         if remaining <= 0:
             raise asyncio.TimeoutError()
@@ -682,11 +701,6 @@ class SpeechmaticsAdapter(BaseProviderAdapter):
             )
             pending_prefix = ""
         return words
-
-    @staticmethod
-    async def _raise_for_submit(resp: Any) -> None:
-        if not 200 <= resp.status < 300:
-            raise _status_error("Speechmatics", resp.status)
 
     @staticmethod
     async def _raise_for_status(resp: Any) -> None:

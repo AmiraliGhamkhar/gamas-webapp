@@ -587,7 +587,10 @@ def _render_shell(
         "</body>\n"
         "</html>\n"
     )
-    return doc.encode("utf-8")
+    encoded = doc.encode("utf-8")
+    if len(encoded) > MAX_LEARNING_HTML_BYTES:
+        raise LearningHtmlRenderError("rendered learning HTML exceeds size limit")
+    return encoded
 
 
 def render_quiz_html(
@@ -606,7 +609,12 @@ def render_quiz_html(
         raw_correct = item.get("correct_index")
         if raw_correct is None:
             raw_correct = item.get("correct", 0)
-        correct = int(raw_correct)
+        if isinstance(raw_correct, bool):
+            continue
+        try:
+            correct = int(raw_correct)
+        except (TypeError, ValueError):
+            continue
         explanation = _clean_text(item.get("explanation") or item.get("explain"), limit=1000)
         source = _clean_text(item.get("source") or item.get("source_hint"), limit=200)
         diff_val = str(item.get("difficulty") or "medium").strip().lower()

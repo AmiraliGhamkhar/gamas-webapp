@@ -34,6 +34,7 @@ NEW_MIGRATIONS = (
     "056_media_transcription_admission.sql",
     "059_booklet_editor_questions.sql",
     "063_document_ingestion_job_type.sql",
+    "064_fk_indexes.sql",  # indexes 059 tables, so it cannot run on a pre-059 schema
 )
 
 
@@ -192,7 +193,7 @@ class LegacyMediaJobUpgradeTests(_Base):
             )
             await old.close()
 
-        db = await self._open()  # applies 055, 056, 059 and 063
+        db = await self._open()  # applies 055, 056, 059, 063 and 064
         kept = await db.jobs.get(legacy.job.job_id)
         self.assertEqual((kept.status, kept.billing_status), ("queued", "reserved"))
 

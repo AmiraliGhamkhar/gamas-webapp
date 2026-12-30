@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 from gamas import payment_gateway
-from gamas.config import Settings
 from gamas.credits import seconds_to_credits, seconds_to_credits_ceil
 
 _INT64_MIN = -(1 << 63)
@@ -161,10 +160,15 @@ def sanitize_payment(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def public_origin(environ: dict[str, Any]) -> str:
+    from .client_ip import is_trusted_proxy_peer, trusted_proxies_from_env
+
     configured = payment_gateway.payment_callback_base_url()
     if configured:
         return configured
-    forwarded_proto = str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0].strip().lower()
+    trusted = trusted_proxies_from_env()
+    forwarded_proto = ""
+    if not trusted or is_trusted_proxy_peer(environ, trusted):
+        forwarded_proto = str(environ.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0].strip().lower()
     scheme = forwarded_proto if forwarded_proto in {"http", "https"} else str(environ.get("wsgi.url_scheme") or "http")
     host = str(environ.get("HTTP_HOST") or "").strip()
     if not host or any(ch in host for ch in "/\\ \r\n\t@"):
@@ -181,11 +185,3 @@ def wallet_return_url(payment_id: int | None, result_code: str) -> str:
     if payment_id is not None and payment_id > 0:
         params["payment_id"] = str(int(payment_id))
     return f"/app/wallet?{urlencode(params)}"
-
-
-def assets_root(settings: Settings, private_assets_dir: Any) -> Any:
-    from pathlib import Path
-
-    if private_assets_dir is not None:
-        return Path(private_assets_dir)
-    return Path(settings.temp_dir).parent / "private_assets"

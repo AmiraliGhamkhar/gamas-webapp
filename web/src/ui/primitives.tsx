@@ -1,8 +1,6 @@
 import {
   type ButtonHTMLAttributes,
   type ReactNode,
-  useEffect,
-  useRef,
 } from "react";
 import { toFa } from "../lib/format";
 import { EcgRule } from "./Ecg";
@@ -128,73 +126,6 @@ export function Row({
     </button>
   ) : (
     <div className={classes}>{body}</div>
-  );
-}
-
-/** Glass bottom sheet over the current tab. */
-export function Sheet({
-  open,
-  onClose,
-  title,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  children: ReactNode;
-}) {
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open, onClose]);
-
-  if (!open) return null;
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      className="fixed inset-0 z-40 flex items-end justify-center"
-    >
-      <button
-        type="button"
-        aria-label="بستن"
-        onClick={onClose}
-        className="absolute inset-0 bg-bg/80"
-      />
-      <div
-        ref={panelRef}
-        className="glass safe-bottom relative max-h-[85vh] w-full max-w-md animate-sheet overflow-y-auto rounded-t-[24px] border-t border-line2 pb-4"
-      >
-        <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line2 bg-surface/90 px-4 pb-3 pt-2.5">
-          <span
-            aria-hidden
-            className="absolute inset-x-0 top-1 mx-auto h-1 w-10 rounded-pill bg-line2"
-          />
-          <h2 className="flex-1 pt-1 font-display text-[20px] text-text">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="بستن"
-            className="pressable flex min-h-[44px] min-w-[44px] items-center justify-center rounded-field text-muted hover:bg-surface2"
-          >
-            <Icon name="close" size={17} />
-          </button>
-        </div>
-        <div className="space-y-5 p-4">{children}</div>
-      </div>
-    </div>
   );
 }
 
@@ -424,10 +355,6 @@ export function Segmented<T extends string>({
       })}
     </div>
   );
-}
-
-export function Divider() {
-  return <div className="h-px w-full bg-line2" aria-hidden />;
 }
 
 /* Paper quiz vocabulary (مرور and اکسپلور share it). */

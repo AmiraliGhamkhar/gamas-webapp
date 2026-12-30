@@ -201,7 +201,9 @@ def test_topic_writer_parallel_is_bounded_ordered_and_only_receives_relevant_evi
     settings = make_settings(note_concurrency=2, note_structured_output=True, note_compile=False)
     with patch("gamas.notes.complete_json", side_effect=provider):
         notes = asyncio.run(structure_document(doc, settings, object()))
-    assert len(seen) == 3 and peak == 2 and finished[0] != 0
+    # Warm-first dispatch: topic 0 runs alone (warms the provider prompt cache),
+    # then the rest run in parallel, still bounded by note_concurrency.
+    assert len(seen) == 3 and peak == 2 and seen[0] == 0 and finished[0] == 0
     assert [section.heading for section in notes.sections] == ["Optics", "Lenses", "Sound"]
     assert [section.topic_id for section in notes.sections] == [topic.id for topic in plan.topics]
     assert notes.sections[1].parent_topic_id == plan.topics[0].id

@@ -198,7 +198,7 @@ def test_gemini_native_count_is_used_before_generation_and_can_fall_back(count, 
     counted = _FakeResponse(200, {"totalTokens": count}) if count is not None else _FakeResponse(404, {})
     generated = _FakeResponse(200, {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]})
     session = FakeSession([counted, generated])
-    request = complete_json(session, settings, system="instructions", user="sample", adaptive_capacity=True)
+    request = complete_json(session, settings, system="instructions", user="x" * 20_000, adaptive_capacity=True)
     if count == 50_000:
         with pytest.raises(LLMContextOverflowError):
             asyncio.run(request)
@@ -240,3 +240,16 @@ def test_task_and_unknown_model_clamps_reach_wire(tmp_path):
 
     asyncio.run(request())
     assert [call["json"]["max_tokens"] for call in session.calls] == [2400, 1400]
+
+
+def test_gemini_native_count_is_skipped_when_prompt_well_below_budget(tmp_path):
+    settings = make_settings(gemini_api_key="gemini-synthetic", note_providers=("gemini",),
+                             note_context_tokens=64_000, db_path=tmp_path / "quota.db")
+    generated = _FakeResponse(200, {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]})
+    session = FakeSession([generated])
+    result = asyncio.run(
+        complete_json(session, settings, system="instructions", user="short prompt", adaptive_capacity=True)
+    )
+    assert result == {"ok": True}
+    assert len(session.calls) == 1
+    assert session.calls[0]["url"].endswith(":generateContent")

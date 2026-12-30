@@ -97,6 +97,7 @@ def _answer(ctx: RequestContext, deps: AppDependencies, start_response: Callable
         or not isinstance(chosen, int)
         or chosen < 0
         or chosen > 3
+        or dwell_ms < 0
     ):
         return json_response(start_response, "400 Bad Request", {"error": "invalid payload"})
 

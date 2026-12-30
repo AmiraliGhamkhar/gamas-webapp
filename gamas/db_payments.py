@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import logging
 import secrets
 import sqlite3
@@ -32,18 +32,6 @@ def _plan_amounts(plan: dict[str, Any]) -> tuple[int, float]:
     if credits <= 0:
         raise ValueError(f"plan {plan.get('code')!r} grants no credits")
     return credits, credits_to_seconds(credits) / SECONDS_PER_HOUR
-
-
-def _parse_iso_utc(raw: str | None) -> datetime | None:
-    if not raw:
-        return None
-    try:
-        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt
 
 
 class PaymentsRepository:
@@ -308,7 +296,10 @@ class PaymentsRepository:
                 )
                 if idem_rows:
                     existing = dict(idem_rows[0])
-                    if str(existing["plan_code"]) != str(plan_code):
+                    if (
+                        str(existing["plan_code"]) != str(plan_code)
+                        or existing.get("payment_channel") != "gateway"
+                    ):
                         raise ValueError("idempotency_key_plan_mismatch")
                     return existing, True
 
@@ -919,6 +910,15 @@ class PaymentsRepository:
         *, receipt_hash: str | None = None,
     ) -> bool:
         async with self._core._transaction():
+            if receipt_hash is not None:
+                dup_rows = await _rows(
+                    self._core.db,
+                    "SELECT payment_id FROM payments WHERE receipt_hash = ? AND payment_id != ? "
+                    "AND status != 'cancelled' LIMIT 1",
+                    (receipt_hash, int(payment_id)),
+                )
+                if dup_rows:
+                    return False
             ownership = "AND user_id = ? " if user_id is not None else ""
             params: tuple[Any, ...] = (receipt_path, receipt_hash, payment_id)
             if user_id is not None:
@@ -927,7 +927,8 @@ class PaymentsRepository:
                 "UPDATE payments SET receipt_path = ?, receipt_hash = ?, status = 'pending_review' "
                 f"WHERE payment_id = ? {ownership}"
                 "AND payment_channel = 'manual' "
-                "AND status IN ('pending','awaiting_payment')",
+                "AND status IN ('pending','awaiting_payment') "
+                "AND receipt_path IS NULL",
                 params,
             )
             changed = bool(cursor.rowcount)
@@ -959,12 +960,14 @@ class PaymentsRepository:
                     "UPDATE payments SET receipt_path = NULL WHERE receipt_path = ?",
                     (path,),
                 )
-                cleared += max(0, int(cursor.rowcount or 0))
-                await self._core.db.execute(
-                    "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
-                    "VALUES (0, 'receipt_expired', ?, NULL, ?)",
-                    (path, now),
-                )
+                matched = max(0, int(cursor.rowcount or 0))
+                cleared += matched
+                if matched:
+                    await self._core.db.execute(
+                        "INSERT INTO audit(admin_id, action, detail, subject_user, created_at) "
+                        "VALUES (0, 'receipt_expired', ?, NULL, ?)",
+                        (path, now),
+                    )
             return cleared
 
     async def payment(self, payment_id: int) -> dict[str, Any] | None:
@@ -1070,11 +1073,13 @@ class PaymentsRepository:
     async def all_payments(
         self, limit: int = 50, offset: int = 0, status: str | None = None
     ) -> list[dict[str, Any]]:
+        capped_limit = max(1, min(500, int(limit)))
+        safe_offset = max(0, int(offset))
         where = ""
-        params: tuple[Any, ...] = (int(limit), int(offset))
+        params: tuple[Any, ...] = (capped_limit, safe_offset)
         if status:
             where = "WHERE status = ? "
-            params = (str(status), int(limit), int(offset))
+            params = (str(status), capped_limit, safe_offset)
         rows = await _rows(
             self._core.read_db,
             f"SELECT {self._PAYMENT_COLUMNS} FROM payments {where}"

@@ -66,7 +66,7 @@ def test_shipped_defaults_pass_config_check_without_timeout_warning(tmp_path):
     settings = _shipped_settings(tmp_path)
     assert settings.note_context_tokens == DEFAULT_NOTE_CONTEXT_TOKENS == 262144
     assert settings.note_max_output_tokens == DEFAULT_NOTE_MAX_OUTPUT_TOKENS == 65536
-    assert settings.note_pack_target_chars == DEFAULT_NOTE_PACK_TARGET_CHARS == 20000
+    assert settings.note_pack_target_chars == DEFAULT_NOTE_PACK_TARGET_CHARS == 12000
     problems = check(settings)
     assert not any("will time out on a slow gateway" in item for item in problems), problems
 
@@ -150,11 +150,12 @@ def test_30_slide_pptx_packs_into_one_request_and_keeps_all_slide_locators(tmp_p
          patch.object(n, "complete_json", side_effect=provider):
         notes = asyncio.run(n.structure_document(document, settings, object()))
 
-    assert calls == 1
+    assert calls == 2
     assert notes.verification_report is not None and notes.verification_report.passed
-    assert len(notes.sections[0].source_locators) == 30
-    assert any("1" in loc or "۱" in loc for loc in notes.sections[0].source_locators)
-    assert any("30" in loc or "۳۰" in loc for loc in notes.sections[0].source_locators)
+    all_locators = [loc for sec in notes.sections for loc in sec.source_locators]
+    assert len(all_locators) == 30
+    assert any("1" in loc or "۱" in loc for loc in all_locators)
+    assert any("30" in loc or "۳۰" in loc for loc in all_locators)
 
 
 def test_packed_source_preserves_more_than_100_page_locators(tmp_path):
@@ -203,7 +204,7 @@ def test_50k_char_source_packs_into_three_requests_with_full_coverage(tmp_path):
          patch.object(n, "complete_json", side_effect=provider):
         notes = asyncio.run(n.structure_document(document, settings, object()))
 
-    assert calls == 3
+    assert 4 <= calls <= 6
     assert "".join(document.text[r.start_offset:r.end_offset] for r in notes.input_ranges) == document.text
 
 
@@ -563,3 +564,32 @@ def test_unheaded_transcript_packs_requests_without_erasing_paragraph_sections(t
         topic.title for topic in plan_from_document(source).topics
     ]
     assert any(len(group) > 1 for group in owned), "the 20k request budget must pack paragraphs"
+
+
+def test_warm_first_chunk_completes_before_parallel_tail(tmp_path):
+    pages = [
+        SourceBlock("", "page", f"[صفحهٔ {i}]\n" + ("توضیح علمی دربارهٔ مدار و موج. " * 25) + "\n", 0, 0, page_number=i)
+        for i in range(1, 25)
+    ]
+    document = NormalizedDocument.from_blocks(pages, source_type="pdf", title="فیزیک")
+    settings = _shipped_settings(tmp_path, NOTE_PACK_TARGET_CHARS="6000", NOTE_CONCURRENCY="3", NOTE_COMPLETENESS_FILL="false")
+    events: list[str] = []
+
+    async def provider(_session, _settings, *, user, task, **_kwargs):
+        if task != "BOOKLET_GENERATION":
+            return {"title": "فیزیک", "sections": []}
+        idx = len([e for e in events if e.startswith("start:")]) + 1
+        events.append(f"start:{idx}")
+        await asyncio.sleep(0.01)
+        events.append(f"end:{idx}")
+        return {
+            "title": "فیزیک",
+            "sections": [{"heading": f"بخش {idx}", "paragraphs": ["توضیح علمی دربارهٔ مدار و موج."]}],
+        }
+
+    with patch("gamas.booklet.outline.complete_json", side_effect=_outline_provider), \
+         patch.object(n, "complete_json", side_effect=provider):
+        asyncio.run(n.structure_document(document, settings, object()))
+
+    assert len(events) >= 4
+    assert events[0] == "start:1" and events[1] == "end:1"

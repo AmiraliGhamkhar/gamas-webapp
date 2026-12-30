@@ -146,6 +146,22 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
       {["queued", "retry_wait"].includes(job.status) && <Button disabled={busy} onClick={() => void act("cancel")}>لغو کار</Button>}
       {job.can_retry && <Button disabled={busy} onClick={() => void act("retry")}>تلاش دوباره با رزرو اعتبار</Button>}
       {assets.map(asset => <Button key={asset.asset_id} onClick={() => void download(asset)}>دریافت {asset.kind.toUpperCase()}</Button>)}
+      {job.status === "completed" && job.result_reference?.pack_id && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Link
+            to={`/app/booklets/${job.result_reference.pack_id}`}
+            className="inline-flex items-center rounded-xl bg-brand px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95"
+          >
+            باز کردن در استودیوی جزوه (کامل و خلاصه)
+          </Link>
+          <Link
+            to={`/app/booklets/${job.result_reference.pack_id}?mode=summary`}
+            className="inline-flex items-center rounded-xl border border-line bg-surface2 px-3 py-2 text-xs font-semibold text-text hover:bg-surface"
+          >
+            مشاهدهٔ نسخهٔ خلاصهٔ علمی
+          </Link>
+        </div>
+      )}
       {job.status === "completed" && <Link to="/app/library">مشاهده در کتابخانه</Link>}
     </div>}
   </Card>;

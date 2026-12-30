@@ -173,10 +173,17 @@ async function navigationResponse(request) {
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(SHELL_CACHE);
+      const [shellCache, assetCache] = await Promise.all([
+        caches.open(SHELL_CACHE),
+        caches.open(ASSET_CACHE),
+      ]);
       // Best-effort precache: a flaky install network must not wedge the
       // worker forever, but production builds always have these files.
-      await Promise.allSettled([...PRECACHE_URLS, ...BUILD_ASSET_URLS].map((url) => cache.add(url)));
+      // Route /assets/* bundles into ASSET_CACHE so fetch() cacheFirst hits them.
+      await Promise.allSettled([
+        ...PRECACHE_URLS.map((url) => shellCache.add(url)),
+        ...BUILD_ASSET_URLS.map((url) => assetCache.add(url)),
+      ]);
     })(),
   );
 });
@@ -221,6 +228,9 @@ self.addEventListener("fetch", (event) => {
     // Even nominally public endpoints must not share a cached response when
     // the request carries credentials. This avoids a future auth-aware blog
     // response leaking between users through the origin-wide SW cache.
+    // Browsers strip Cookie from Request.headers (so cookie isolation relies on
+    // cacheablePublicBlogResponse()), while keeping this check preserves parity
+    // with non-browser / mock harnesses.
     const carriesCredentials = request.headers.get("authorization") !== null ||
       request.headers.get("cookie") !== null;
     if (blogCacheablePath(pathname) && !carriesCredentials) {

@@ -39,7 +39,7 @@ def test_reference_model_profiles_keep_context_and_output_distinct():
     assert get_provider_profile("gemini").max_output_tokens_cap == 65_536
     assert get_provider_profile("avalai").context_window_tokens == 1_000_000
     assert get_provider_profile("avalai").max_output_tokens_cap == 393_216
-    assert get_provider_profile("openrouter").context_window_tokens == 1_000_000
+    assert get_provider_profile("openrouter").context_window_tokens == 1_048_576
     assert get_provider_profile("openrouter").max_output_tokens_cap == 131_072
 
 

@@ -91,10 +91,6 @@ class CapacityPool:
     def peak_in_flight(self, key: str) -> int:
         return self._peak_in_flight.get(key, 0)
 
-    @property
-    def waiters(self) -> int:
-        return self._waiters
-
     def try_acquire(self, key: str, limit: int) -> SlotLease | None:
         """Reserve one slot on *key* immediately without yielding, or return ``None``."""
         effective_limit = max(1, int(limit))
@@ -238,25 +234,45 @@ class LoopCooldownRegistry:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._by_loop: weakref.WeakKeyDictionary[
-            asyncio.AbstractEventLoop, CooldownRegistry
+            asyncio.AbstractEventLoop,
+            tuple[weakref.WeakKeyDictionary[object, CooldownRegistry], CooldownRegistry],
         ] = weakref.WeakKeyDictionary()
+
+    def _bucket(
+        self, loop: asyncio.AbstractEventLoop, create: bool
+    ) -> tuple[weakref.WeakKeyDictionary[object, CooldownRegistry], CooldownRegistry] | None:
+        bucket = self._by_loop.get(loop)
+        if bucket is None and create:
+            bucket = (weakref.WeakKeyDictionary(), CooldownRegistry(clock=self._clock))
+            self._by_loop[loop] = bucket
+        return bucket
 
     def set(self, owner: object, slug: str, seconds: float) -> None:
         if seconds <= 0:
             return
-        loop = asyncio.get_running_loop()
-        registry = self._by_loop.get(loop)
-        if registry is None:
-            registry = CooldownRegistry(clock=self._clock)
-            self._by_loop[loop] = registry
-        registry.set((id(owner), slug), seconds)
+        bucket = self._bucket(asyncio.get_running_loop(), create=True)
+        assert bucket is not None
+        by_owner, fallback = bucket
+        try:
+            registry = by_owner.get(owner)
+            if registry is None:
+                registry = CooldownRegistry(clock=self._clock)
+                by_owner[owner] = registry
+        except TypeError:
+            fallback.set((id(owner), slug), seconds)
+            return
+        registry.set(slug, seconds)
 
     def remaining(self, owner: object, slug: str) -> float:
-        loop = asyncio.get_running_loop()
-        registry = self._by_loop.get(loop)
-        if registry is None:
+        bucket = self._bucket(asyncio.get_running_loop(), create=False)
+        if bucket is None:
             return 0.0
-        return registry.remaining((id(owner), slug))
+        by_owner, fallback = bucket
+        try:
+            registry = by_owner.get(owner)
+        except TypeError:
+            return fallback.remaining((id(owner), slug))
+        return 0.0 if registry is None else registry.remaining(slug)
 
     def clear(self) -> None:
         self._by_loop.clear()

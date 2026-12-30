@@ -50,7 +50,21 @@ export async function sendFile(
         break;
       } catch (error) {
         if (signal.aborted || attempt >= RETRIES || !isTransient(error)) throw error;
-        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        await new Promise<void>((resolve, reject) => {
+          const onAbort = () => {
+            clearTimeout(timer);
+            reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+          };
+          const timer = setTimeout(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+          }, retryDelayMs);
+          if (signal.aborted) {
+            onAbort();
+            return;
+          }
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
       }
     }
     session.next += 1;

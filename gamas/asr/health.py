@@ -30,7 +30,17 @@ class ProviderHealthStore:
         if recent is not None and (now - recent).total_seconds() < self._cooldown_seconds:
             return False
         record = await self._repo.health_record(provider)
-        return bool(record.get("healthy", 1))
+        if bool(record.get("healthy", 1)):
+            return True
+        last_err = record.get("last_error_at")
+        if not last_err:
+            return False
+        try:
+            err_dt = datetime.fromisoformat(str(last_err))
+            ref_now = now if err_dt.tzinfo is None else now.astimezone(err_dt.tzinfo)
+            return (ref_now - err_dt).total_seconds() >= self._cooldown_seconds
+        except (TypeError, ValueError):
+            return False
 
     async def note_success(self, provider: str) -> None:
         self._recent_failure.pop(provider, None)

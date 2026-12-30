@@ -46,6 +46,10 @@ OPUS_ENCODE_SPEED = 300.0
 
 WORKER_MODULE = "gamas.media_worker"
 CHECK_TIMEOUT_SECONDS = 60
+MAX_SUBPROCESS_OUTPUT_BYTES = 8 * 1024 * 1024
+DEFAULT_WORKER_MEMORY_BYTES = 2 * 1024 * 1024 * 1024
+TINYASR_MEMORY_BYTES = 4 * 1024 * 1024 * 1024
+_READ_CHUNK_BYTES = 64 * 1024
 
 
 class MediaToolError(GamasError, RuntimeError):
@@ -100,6 +104,98 @@ def worker_env() -> dict[str, str]:
     return {"PYTHONPATH": value}
 
 
+class _OutputLimitExceeded(RuntimeError):
+    """Raised when a child process exceeds its stdout/stderr byte cap."""
+
+
+def _make_rlimit_preexec(
+    memory_limit_bytes: int | None,
+    cpu_limit_seconds: int | None,
+):
+    if os.name != "posix" or (memory_limit_bytes is None and cpu_limit_seconds is None):
+        return None
+    import resource
+
+    def _apply_limits() -> None:
+        os.setsid()
+        if memory_limit_bytes is not None and hasattr(resource, "RLIMIT_AS"):
+            try:
+                _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+                target = memory_limit_bytes if hard == resource.RLIM_INFINITY else min(memory_limit_bytes, hard)
+                resource.setrlimit(resource.RLIMIT_AS, (target, hard))
+            except (OSError, ValueError):
+                pass
+        if cpu_limit_seconds is not None and hasattr(resource, "RLIMIT_CPU"):
+            try:
+                _soft, hard = resource.getrlimit(resource.RLIMIT_CPU)
+                target = cpu_limit_seconds if hard == resource.RLIM_INFINITY else min(cpu_limit_seconds, hard)
+                resource.setrlimit(resource.RLIMIT_CPU, (target, hard))
+            except (OSError, ValueError):
+                pass
+
+    return _apply_limits
+
+
+async def _read_bounded_stream(
+    reader: asyncio.StreamReader | None,
+    max_bytes: int,
+) -> bytes:
+    if reader is None:
+        return b""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await reader.read(_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise _OutputLimitExceeded(f"subprocess output exceeded {max_bytes} bytes")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _communicate_bounded(
+    process: asyncio.subprocess.Process,
+    max_output_bytes: int,
+) -> tuple[bytes, bytes]:
+    stdout, stderr = await asyncio.gather(
+        _read_bounded_stream(process.stdout, max_output_bytes),
+        _read_bounded_stream(process.stderr, max_output_bytes),
+    )
+    await process.wait()
+    return stdout, stderr
+
+
+async def _terminate_process(
+    process: asyncio.subprocess.Process,
+    communication: asyncio.Task[tuple[bytes, bytes]],
+) -> None:
+    if os.name == "posix":
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    try:
+        process.kill()
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    try:
+        await asyncio.wait_for(asyncio.shield(communication), timeout=5.0)
+    except Exception:
+        communication.cancel()
+    try:
+        await asyncio.wait_for(process.wait(), timeout=2.0)
+    except Exception:
+        pass
+    transport = getattr(process, "_transport", None)
+    if transport is not None:
+        try:
+            transport.close()
+        except Exception:
+            pass
+
+
 async def run_command(
     command: list[str],
     timeout: float,
@@ -107,11 +203,20 @@ async def run_command(
     capture_output: bool = True,
     label: str | None = None,
     env: dict[str, str] | None = None,
+    max_output_bytes: int = MAX_SUBPROCESS_OUTPUT_BYTES,
+    memory_limit_bytes: int | None = DEFAULT_WORKER_MEMORY_BYTES,
+    cpu_limit_seconds: int | None = None,
 ) -> tuple[int, str, str]:
     """Run a command without a shell and return (returncode, stdout, stderr)."""
     stream = asyncio.subprocess.PIPE if capture_output else asyncio.subprocess.DEVNULL
     started = time.monotonic()
     tool = label or Path(command[0]).name
+    effective_cpu = (
+        cpu_limit_seconds
+        if cpu_limit_seconds is not None
+        else (max(15, int(math.ceil(timeout)) + 5) if timeout > 0 else None)
+    )
+    preexec = _make_rlimit_preexec(memory_limit_bytes, effective_cpu)
     logger.info("External command started tool=%s timeout_seconds=%s", tool, timeout)
     try:
         process = await asyncio.create_subprocess_exec(
@@ -120,60 +225,35 @@ async def run_command(
             stdout=stream,
             stderr=stream,
             env=({**os.environ, **env} if env else None),
-            start_new_session=(os.name == "posix"),
+            preexec_fn=preexec,
+            start_new_session=(os.name == "posix" and preexec is None),
         )
     except FileNotFoundError as exc:
         raise MediaToolError(f"ابزار «{command[0]}» روی سرور نصب نیست.") from exc
     except OSError as exc:
         raise MediaToolError(f"اجرای «{command[0]}» ممکن نشد: {exc}") from exc
-    communication = asyncio.create_task(process.communicate())
-
-    async def terminate() -> None:
-        # A worker may still be spinning up. Kill both its process group on POSIX
-        # and the direct process handle so nothing outlives a cancelled/timed-out job.
-        if os.name == "posix":
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
-                pass
-        try:
-            process.kill()
-        except (ProcessLookupError, PermissionError, OSError):
-            pass
-        # Drain pipes and reap child before closing the subprocess transport so
-        # rapid event-loop teardown never trips BaseSubprocessTransport.__del__.
-        try:
-            await asyncio.wait_for(asyncio.shield(communication), timeout=5.0)
-        except Exception:
-            communication.cancel()
-        try:
-            await asyncio.wait_for(process.wait(), timeout=2.0)
-        except Exception:
-            pass
-        transport = getattr(process, "_transport", None)
-        if transport is not None:
-            try:
-                transport.close()
-            except Exception:
-                pass
-
+    communication = asyncio.create_task(_communicate_bounded(process, max_output_bytes))
     try:
         stdout, stderr = await asyncio.wait_for(asyncio.shield(communication), timeout=timeout)
+    except _OutputLimitExceeded as exc:
+        await _terminate_process(process, communication)
+        logger.error("External command output limit exceeded tool=%s max_bytes=%s", tool, max_output_bytes)
+        raise MediaToolError(f"خروجی «{tool}» از سقف مجاز بیشتر شد.") from exc
     except asyncio.TimeoutError as exc:
-        await terminate()
+        await _terminate_process(process, communication)
         logger.error(
             "External command timed out tool=%s elapsed_seconds=%.3f timeout_seconds=%s",
             tool, time.monotonic() - started, timeout,
         )
         raise MediaToolError(f"زمان اجرای «{tool}» به پایان رسید.") from exc
     except asyncio.CancelledError:
-        await terminate()
+        await _terminate_process(process, communication)
         logger.info(
             "External command cancelled tool=%s elapsed_seconds=%.3f",
             tool, time.monotonic() - started,
         )
         raise
-    returncode = process.returncode or 0
+    returncode = -1 if process.returncode is None else process.returncode
     elapsed = time.monotonic() - started
     log = logger.info if returncode == 0 else logger.warning
     log(

@@ -39,7 +39,7 @@ class LLMSettings(DomainFieldsMixin):
     openai_compatible_tpm_limit: int = 0
     openai_compatible_rpd_limit: int = 0
     openai_compatible_max_in_flight: int = 2
-    llm_token_estimation_chars_per_token: float = 1.5
+    llm_token_estimation_chars_per_token: float = 2.4
     llm_connector_limit: int = 32
     llm_connector_limit_per_host: int = 8
     llm_connector_ttl_dns_cache: int = 300
@@ -91,7 +91,7 @@ class LLMSettings(DomainFieldsMixin):
         openai_compatible_max_in_flight = primitives.env_int("OPENAI_COMPAT_MAX_IN_FLIGHT", 2, minimum=1, maximum=64)
         llm_token_estimation_chars_per_token = (
             primitives.env_float(
-                "LLM_TOKEN_ESTIMATION_CHARS_PER_TOKEN", 1.5, minimum=0.5, maximum=8.0
+                "LLM_TOKEN_ESTIMATION_CHARS_PER_TOKEN", 2.4, minimum=0.5, maximum=8.0
             )
         )
         llm_connector_limit = primitives.env_int("LLM_CONNECTOR_LIMIT", 32, minimum=1)

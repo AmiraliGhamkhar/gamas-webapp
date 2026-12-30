@@ -14,7 +14,7 @@ main.tsx → App.tsx → app/WebApp.tsx
 │   │        RewardsPage, StudyPages, WalletPage
 │   ├── auth: AuthPages
 │   └── admin: AdminLayout and Admin* pages
-├── features/ (explore, library, review, tinyasr)
+├── features/ (editor, explore, library, media, payments, review, tinyasr, wallet)
 ├── ui/ (shared primitives, navigation, command palette, visual primitives)
 ├── services/ (apiClient, API operations, contracts, job contract, blog)
 ├── lib/ (formatting, markdown, navigation, SEO, sharing, async/countdown hooks)
@@ -82,8 +82,8 @@ similarity because endpoint-specific status and user feedback differ.
 no additional explicit flags such as `noUncheckedIndexedAccess` or
 `exactOptionalPropertyTypes`. A source scan found no `any`, `@ts-ignore`, or
 `@ts-nocheck` usages under `src/` (two `any` assertions remain in service-worker
-tests). ESLint is not configured in `web/` at this audit point; the project uses
-`tsc -b`, Vitest, and Vite build in its frontend checks. Existing image asset
+tests). ESLint is configured in `web/eslint.config.js` and runs in CI alongside
+`tsc -b`, Vitest, and Vite build. Existing image asset
 handling, including WebP and the generated asset pipeline, is outside the scope
 of structural changes.
 

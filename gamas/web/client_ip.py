@@ -53,6 +53,14 @@ def _address(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     return address
 
 
+def is_trusted_proxy_peer(environ: dict[str, Any], trusted: TrustedProxies) -> bool:
+    """Return ``True`` only when ``REMOTE_ADDR`` is in ``trusted``."""
+    if not trusted:
+        return False
+    peer_address = _address(str(environ.get("REMOTE_ADDR") or ""))
+    return peer_address is not None and any(peer_address in net for net in trusted)
+
+
 def resolve_client_ip(environ: dict[str, Any], trusted: TrustedProxies) -> str:
     """The rightmost ``X-Forwarded-For`` address that is not a trusted proxy.
 

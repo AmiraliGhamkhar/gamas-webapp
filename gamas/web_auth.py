@@ -367,6 +367,7 @@ async def create_web_account(
     password: Any,
     display_name: Any = "",
     referral_code: Any = "",
+    password_hash: str | None = None,
 ) -> dict[str, Any]:
     """Register a web account in one transaction and return its payload.
 
@@ -376,9 +377,10 @@ async def create_web_account(
     records are never touched.
     """
     email_norm = normalize_email(email)
-    password_norm = validate_password(password)
     name = validate_display_name(display_name) or email_norm.split("@", 1)[0]
-    password_hash = hash_password(password_norm)
+    if password_hash is None:
+        password_norm = validate_password(password)
+        password_hash = hash_password(password_norm)
     now = _utc_now()
 
     async with transaction(db) as tx:
@@ -543,19 +545,25 @@ async def authenticate_password(
     )
 
 
-async def update_password(db: Database, user_id: int, new_password: Any) -> None:
-    password_norm = validate_password(new_password)
+async def update_password(
+    db: Database,
+    user_id: int,
+    new_password: Any,
+    *,
+    password_hash: str | None = None,
+) -> None:
+    if password_hash is None:
+        password_norm = validate_password(new_password)
+        password_hash = hash_password(password_norm)
     await repo.web_account_set_password(
-        db, int(user_id), hash_password(password_norm), _utc_now()
+        db, int(user_id), password_hash, _utc_now()
     )
 
 
-async def verify_user_password(db: Database, user_id: int, password: Any) -> bool:
-    """Check a password against one account's stored digest (no side effects)."""
+async def user_password_hash(db: Database, user_id: int) -> str | None:
+    """Return the stored password digest for ``user_id`` without hashing."""
     row = await repo.web_account_password_hash(db, int(user_id))
-    if row is None:
-        return False
-    return verify_password(str(password if password is not None else ""), str(row["password_hash"]))
+    return str(row["password_hash"]) if row is not None else None
 
 
 async def mark_email_verified(db: Database, user_id: int) -> None:
@@ -709,6 +717,13 @@ async def verify_otp(
         await repo.web_otp_count_attempt(db, int(row["otp_id"]), OTP_MAX_ATTEMPTS)
         return False
     async with transaction(db) as tx:
+        latest = await repo.web_otp_latest_open(db, purpose, identifier_norm)
+        if (
+            latest is None
+            or int(latest["otp_id"]) != int(row["otp_id"])
+            or int(latest["attempts"] or 0) >= OTP_MAX_ATTEMPTS
+        ):
+            return False
         claimed = await repo.web_otp_claim(tx, int(row["otp_id"]), _utc_now())
     return claimed
 

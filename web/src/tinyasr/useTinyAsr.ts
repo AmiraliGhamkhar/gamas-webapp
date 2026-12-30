@@ -260,9 +260,13 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
   }, []);
 
   const dispose = useCallback(() => {
-    sessionRef.current?.dispose();
+    if (workerFactory) {
+      sessionRef.current?.dispose();
+    } else {
+      tinyAsrRuntime.reset();
+    }
     sessionRef.current = null;
-  }, []);
+  }, [workerFactory]);
 
   return {
     session,

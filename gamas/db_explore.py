@@ -105,25 +105,25 @@ class ExploreRepository:
         answer creates (the impression and, on a correct pick, the rewards
         ledger entry) commit atomically in a single transaction.
         """
-        rows = await self._core.db.execute_fetchall(
-            """
-            SELECT correct_index, explanation, source_type,
-                   source_title, source_author, source_institution,
-                   source_url, source_year, source_page_or_section,
-                   evidence_level
-            FROM explore_questions
-            WHERE question_id = ? AND status = 'approved'
-            """,
-            (int(question_id),),
-        )
-        first = next(iter(rows), None)
-        if first is None:
-            return None
-        correct_idx = int(first["correct_index"])
-        is_correct = 1 if int(chosen_index) == correct_idx else 0
         now = shown_at
         points_awarded = 0
         async with self._core._transaction():
+            rows = await self._core.db.execute_fetchall(
+                """
+                SELECT correct_index, explanation, source_type,
+                       source_title, source_author, source_institution,
+                       source_url, source_year, source_page_or_section,
+                       evidence_level
+                FROM explore_questions
+                WHERE question_id = ? AND status = 'approved'
+                """,
+                (int(question_id),),
+            )
+            first = next(iter(rows), None)
+            if first is None:
+                return None
+            correct_idx = int(first["correct_index"])
+            is_correct = 1 if int(chosen_index) == correct_idx else 0
             await self._core.db.execute(
                 """
                 INSERT INTO explore_impressions(user_id, question_id, shown_at, dwell_ms, signal, is_correct)
@@ -153,7 +153,3 @@ class ExploreRepository:
             "source": source,
             "verified": source is not None,
         }
-
-
-def explore_repository(core: Any) -> ExploreRepository:
-    return ExploreRepository(core)

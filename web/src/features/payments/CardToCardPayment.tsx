@@ -194,6 +194,7 @@ export function ReceiptUploadForm({
   const [paidAt, setPaidAt] = useState("");
   const [state, setState] = useState<UploadState>({ phase: "idle" });
   const controller = useRef<AbortController | null>(null);
+  const readerRef = useRef<FileReader | null>(null);
 
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -217,9 +218,13 @@ export function ReceiptUploadForm({
     setFile(chosen);
     setState({ phase: "idle" });
     // A data: URL keeps the preview inside the app's CSP (no blob: images).
+    readerRef.current?.abort();
     const reader = new FileReader();
+    readerRef.current = reader;
     reader.onload = () => {
-      if (typeof reader.result === "string") setPreview(reader.result);
+      if (readerRef.current === reader && typeof reader.result === "string") {
+        setPreview(reader.result);
+      }
     };
     reader.readAsDataURL(chosen);
   };

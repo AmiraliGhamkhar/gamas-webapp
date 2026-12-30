@@ -37,7 +37,7 @@ def _shallow(ctx: Any, _deps: AppDependencies, start_response: Callable) -> list
 
 def _deep(ctx: Any, deps: AppDependencies, start_response: Callable) -> list[bytes]:
     try:
-        payload = deps.run_db(_healthz)
+        payload = deps.run_db_read(_healthz)
         return json_response(start_response, "200 OK", payload, method=ctx.method)
     except Exception as exc:  # noqa: BLE001
         logger.warning("healthz database check failed", exc_info=True)

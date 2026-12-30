@@ -80,8 +80,10 @@ def _cached_env_settings() -> Settings:
     return settings
 
 
-AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE = 30
-AUTH_OTP_POSTS_PER_IP_PER_MINUTE = 20
+from .web.limiters import (  # noqa: E402
+    AUTH_CREDENTIAL_POSTS_PER_IP_PER_MINUTE,
+    AUTH_OTP_POSTS_PER_IP_PER_MINUTE,
+)
 
 
 def _spa_policy_from_env() -> str:
