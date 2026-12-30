@@ -3,8 +3,8 @@
 Compiles a validated :class:`~gamas.notes.StructuredNotes` instance into an
 A4 Persian RTL academic booklet using the self-contained :mod:`typst` engine
 (HarfBuzz native shaping, real clickable Table of Contents with page numbers,
-multi-page repeating-header comparative tables, formula cards, professor
-emphasis highlights, and practice Q&A blocks).
+multi-page repeating-header comparative tables, custom vector iconography,
+formula cards, professor emphasis highlights, and practice Q&A blocks).
 
 Every colour, spacing step, font size, and page measurement is pulled from
 :mod:`gamas.document` so the Typst PDF, ReportLab fallback, and Word
@@ -26,8 +26,7 @@ from .document.assets import booklet_text, optional as optional_asset, topic_for
 from .document.layout import pdf_frame
 from .document.rtl import parse_emphasis_spans, strip_emphasis_markers
 from .notes import NoteSection, NoteTable, PracticeQuestion, StructuredNotes
-from .textnorm import to_persian_digits
-from .textnorm import normalize_display
+from .textnorm import normalize_display, to_persian_digits
 
 if TYPE_CHECKING:
     from .docx_export import DocumentMeta
@@ -37,7 +36,10 @@ logger = logging.getLogger(__name__)
 #: Quoted verbatim from the Gamas editorial cover; never reworded.
 QUOTE_TEXT = "دانش اگر در ثریا باشد مردمی از سرزمین پارس به آن دست خواهند یافت"
 
-_FONT_DIR = PROJECT_DIR / "assets" / "fonts"
+_ASSETS_DIR = PROJECT_DIR / "assets"
+_FONT_DIR = _ASSETS_DIR / "fonts"
+_UI_ICON_DIR = _ASSETS_DIR / "booklet" / "icons" / "ui"
+_ORNAMENT_DIVIDER = _ASSETS_DIR / "booklet" / "decorative" / "ornament-divider.svg"
 
 #: Typst markup characters that must be escaped in user/LLM plain-text spans.
 _TYPST_ESCAPE_RE = re.compile(r'([\\#$*_<>@~`\[\]])')
@@ -68,6 +70,17 @@ def _clean_text(value: str) -> str:
     text = normalize_display(value or "")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     return text.strip()
+
+
+def _truncate_title(text: str, max_len: int = 54) -> str:
+    """Truncate a title cleanly at a word boundary with an ellipsis."""
+    cleaned = strip_emphasis_markers(_clean_text(text))
+    if len(cleaned) <= max_len:
+        return cleaned
+    cut = cleaned[: max_len - 1].rsplit(" ", 1)[0].rstrip("،؛:–-ـ ")
+    if not cut or len(cut) < max_len // 2:
+        cut = cleaned[: max_len - 1].rstrip()
+    return f"{cut}…"
 
 
 def _escape_typst(text: str) -> str:
@@ -148,13 +161,9 @@ def _typst_inline(
         if not is_bold:
             out.append(body)
         elif highlight_emphasis:
-            out.append(
-                f'#gamas-em[{body}]'
-            )
+            out.append(f"#gamas-em[{body}]")
         else:
-            out.append(
-                f'#text(weight: "bold", fill: {emphasis_color})[{body}]'
-            )
+            out.append(f'#text(weight: "bold", fill: {emphasis_color})[{body}]')
     return "".join(out)
 
 
@@ -164,11 +173,26 @@ def _asset_typst_path(key: str) -> str | None:
     if asset is None:
         return None
     try:
-        rel = asset.path.resolve().relative_to(PROJECT_DIR.resolve())
+        rel = asset.path.resolve().relative_to(_ASSETS_DIR.resolve())
     except ValueError:
-        logger.warning("booklet asset %s is outside PROJECT_DIR; skipping in Typst", key)
+        logger.warning("booklet asset %s is outside assets dir; skipping in Typst", key)
         return None
     return "/" + rel.as_posix()
+
+
+def _ui_icon_path(name: str) -> str:
+    """Return the Typst root-relative path for a bundled custom UI SVG icon."""
+    candidate = _UI_ICON_DIR / f"{name}.svg"
+    if candidate.is_file():
+        return f"/booklet/icons/ui/{name}.svg"
+    return ""
+
+
+def _ornament_divider_path() -> str:
+    """Return the Typst root-relative path for the custom vector divider."""
+    if _ORNAMENT_DIVIDER.is_file():
+        return "/booklet/decorative/ornament-divider.svg"
+    return ""
 
 
 def _is_ltr_formula(formula: str) -> bool:
@@ -208,43 +232,51 @@ def _column_fractions(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> 
 
 def _preamble_titles(title: str) -> tuple[str, str]:
     """Return ``(safe_title, doc_title)`` for the running header and metadata."""
-    safe_title = _escape_typst_string(strip_emphasis_markers(_clean_text(title))[:54])
+    safe_title = _escape_typst(_truncate_title(title, max_len=54))
     doc_title = _escape_typst_string(strip_emphasis_markers(_clean_text(title)) or "جزوهٔ کلاس")
     return safe_title, doc_title
 
 
 def _callout_specs_dict() -> str:
     """Render the ``callout-specs`` Typst dictionary body (one line per kind)."""
+    badge_map = {
+        "تأکید استاد": ("تأکید ویژهٔ استاد", "prof"),
+        "هشدار": ("هشدار مهم", "warning"),
+        "نکته": ("نکتهٔ علمی", "note"),
+        "یادآوری": ("یادآوری", "reminder"),
+    }
     callout_lines: list[str] = []
     for kind, spec in design.CALLOUTS.items():
-        badge_map = {
-            "تأکید استاد": "تأکید ویژهٔ استاد",
-            "هشدار": "هشدار",
-            "نکته": "نکته",
-            "یادآوری": "یادآوری",
-        }
-        badge = badge_map.get(kind, kind)
+        badge, icon_key = badge_map.get(kind, (kind, "note"))
+        icon_path = _ui_icon_path(icon_key)
         callout_lines.append(
             f'  "{_escape_typst_string(kind)}": ('
             f'fill: rgb("{spec.fill}"), '
             f'border: rgb("{spec.border}"), '
             f'title-color: rgb("{spec.accent}"), '
             f'body-color: rgb("{spec.text}"), '
-            f'label: "{_escape_typst_string(badge)}"),'
+            f'label: "{_escape_typst_string(badge)}", '
+            f'icon: "{_escape_typst_string(icon_path)}"),'
         )
     return "\n".join(callout_lines)
 
 
 def _tip_specs_dict() -> str:
     """Render the ``tip-specs`` Typst dictionary body (one line per kind)."""
+    icon_map = {
+        "آزمونی": "tip-exam",
+        "کاربردی": "tip-practical",
+    }
     tip_lines: list[str] = []
     for kind, spec in design.TIPS.items():
+        icon_path = _ui_icon_path(icon_map.get(kind, "tip-practical"))
         tip_lines.append(
             f'  "{_escape_typst_string(kind)}": ('
             f'fill: rgb("{spec.fill}"), '
             f'border: rgb("{spec.border}"), '
             f'title-color: rgb("{spec.accent}"), '
-            f'body-color: rgb("{spec.text}")),'
+            f'body-color: rgb("{spec.text}"), '
+            f'icon: "{_escape_typst_string(icon_path)}"),'
         )
     return "\n".join(tip_lines)
 
@@ -279,6 +311,7 @@ def _preamble_palette(doc_title: str) -> str:
 #let c-warning = rgb("{pal.warning}")
 #let c-success = rgb("{pal.success}")
 #let c-highlight = rgb("{pal.highlight}")
+#let c-gold = rgb("{pal.tip_border}")
 #let c-def-fill = rgb("{design.DEFINITION.fill}")
 #let c-def-border = rgb("{design.DEFINITION.border}")
 #let c-ex-fill = rgb("{design.EXAMPLE.fill}")
@@ -317,25 +350,34 @@ def _preamble_specs(callouts_dict: str, tips_dict: str) -> str:
 
 
 def _preamble_helpers() -> str:
-    """Persian-digit and ECG-rule helpers (static Typst)."""
-    return '''#let fa-digits(val) = {
+    """Persian-digit, custom icon, and vector ornament helpers."""
+    ornament_path = _ornament_divider_path()
+    ornament_body = (
+        f'image("{ornament_path}", width: w)'
+        if ornament_path
+        else 'line(length: w, stroke: 0.8pt + c-gold)'
+    )
+    return f'''#let fa-digits(val) = {{
   let s = str(val)
   s.replace("0", "۰").replace("1", "۱").replace("2", "۲").replace("3", "۳").replace("4", "۴").replace("5", "۵").replace("6", "۶").replace("7", "۷").replace("8", "۸").replace("9", "۹")
-}
+}}
 
-#let ecg-rule(w: 92pt, col: c-teal-400) = {
-  curve(
-    stroke: 0.85pt + col,
-    curve.move((0pt, 4pt)),
-    curve.line((w * 0.34, 4pt)),
-    curve.line((w * 0.39, 1.5pt)),
-    curve.line((w * 0.44, 7.5pt)),
-    curve.line((w * 0.49, 0.5pt)),
-    curve.line((w * 0.54, 5.2pt)),
-    curve.line((w * 0.59, 4pt)),
-    curve.line((w, 4pt)),
-  )
-}
+#let gamas-icon(path, size: 13pt) = {{
+  if path != "" {{
+    box(baseline: -2.2pt, image(path, width: size, height: size))
+  }} else {{
+    box(baseline: -1pt, rect(width: 5pt, height: 5pt, radius: 1pt, fill: c-teal-500))
+  }}
+}}
+
+#let gamas-diamond(col, size: 5pt) = box(
+  baseline: -0.6pt,
+  rotate(45deg, reflow: true, rect(width: size, height: size, radius: 0.6pt, fill: col)),
+)
+
+#let gamas-ornament(w: 120pt) = {{
+  {ornament_body}
+}}
 
 '''
 
@@ -363,54 +405,51 @@ def _preamble_text() -> str:
   fill: c-highlight,
   top-edge: "ascender",
   bottom-edge: "descender",
-  extent: 1.5pt,
+  extent: 1pt,
   radius: 2.5pt,
 )[#text(weight: "bold", fill: c-navy-900)[#body]]
-
-#let gamas-dot(col, size: 5pt) = box(
-  baseline: -1pt,
-  rect(width: size, height: size, radius: 1.2pt, fill: col),
-)
 
 '''
 
 
 def _preamble_backgrounds() -> str:
-    """Cover and body page backgrounds."""
+    """Redesigned editorial cover and double-accent body page backgrounds."""
     frame = pdf_frame()
     return f'''// --- Cover background (Page 1 only) ---
 #let cover-bg = {{
   let pw = {frame.page_width:.2f}pt
   let ph = {frame.page_height:.2f}pt
   let fi = {frame.frame_inset:.2f}pt
+  // Warm editorial ivory canvas
   place(top + left, rect(width: pw, height: ph, fill: c-cream-50, stroke: none))
-  // Soft editorial teal/cyan decorative sweeps behind upper cover artwork.
-  place(top + left, dy: ph * 0.24, curve(
-    stroke: 1.05pt + c-teal-400,
-    curve.move((0pt, 32pt)),
-    curve.cubic((pw * 0.30, -14pt), (pw * 0.65, 56pt), (pw, 8pt)),
-  ))
-  place(top + left, dy: ph * 0.285, curve(
-    stroke: 0.7pt + c-cyan-500,
-    curve.move((0pt, 30pt)),
-    curve.cubic((pw * 0.32, -8pt), (pw * 0.66, 52pt), (pw, 12pt)),
-  ))
-  // Outer navy frame + inner cyan hairline.
+  // Subtle top editorial navy bar (above frame inset, decorative accent)
+  place(top + left, rect(width: pw, height: 10pt, fill: c-navy-950, stroke: none))
+  place(top + left, dy: 10pt, rect(width: pw, height: 2pt, fill: c-gold, stroke: none))
+  // Bottom matching editorial bar
+  place(bottom + left, dy: -10pt, rect(width: pw, height: 1.5pt, fill: c-cyan-500, stroke: none))
+  place(bottom + left, rect(width: pw, height: 10pt, fill: c-navy-950, stroke: none))
+  // Outer deep navy architectural frame + inner warm-gold hairline
   place(top + left, dx: fi, dy: fi, rect(
     width: pw - 2 * fi,
     height: ph - 2 * fi,
-    stroke: 1.2pt + c-navy-900,
+    stroke: 1.1pt + c-navy-900,
+    radius: 3pt,
     fill: none,
   ))
-  place(top + left, dx: fi + 5pt, dy: fi + 5pt, rect(
-    width: pw - 2 * (fi + 5pt),
-    height: ph - 2 * (fi + 5pt),
-    stroke: 0.35pt + c-cyan-500,
+  place(top + left, dx: fi + 4.5pt, dy: fi + 4.5pt, rect(
+    width: pw - 2 * (fi + 4.5pt),
+    height: ph - 2 * (fi + 4.5pt),
+    stroke: 0.5pt + c-gold,
+    radius: 2pt,
     fill: none,
   ))
+  // Subtle geometric corner accents on the cover frame
+  for (cx, cy) in ((fi + 4.5pt, fi + 4.5pt), (pw - fi - 10.5pt, fi + 4.5pt), (fi + 4.5pt, ph - fi - 10.5pt), (pw - fi - 10.5pt, ph - fi - 10.5pt)) {{
+    place(top + left, dx: cx, dy: cy, rect(width: 6pt, height: 6pt, fill: c-navy-900, stroke: none))
+  }}
 }}
 
-// --- Body page background (subtle frame border) ---
+// --- Body page background (crisp double-accent textbook frame) ---
 #let body-bg = {{
   let pw = {frame.page_width:.2f}pt
   let ph = {frame.page_height:.2f}pt
@@ -418,40 +457,60 @@ def _preamble_backgrounds() -> str:
   place(top + left, dx: fi, dy: fi, rect(
     width: pw - 2 * fi,
     height: ph - 2 * fi,
-    stroke: 0.55pt + c-line,
+    stroke: 0.6pt + c-border,
+    radius: 2pt,
     fill: none,
   ))
+  place(top + left, dx: fi + 3pt, dy: fi + 3pt, rect(
+    width: pw - 2 * (fi + 3pt),
+    height: ph - 2 * (fi + 3pt),
+    stroke: 0.25pt + c-line,
+    radius: 1.5pt,
+    fill: none,
+  ))
+  // Subtle top-right & top-left accent corner ticks
+  place(top + left, dx: fi, dy: fi, line(length: 14pt, stroke: 1.3pt + c-teal-600))
+  place(top + left, dx: pw - fi - 14pt, dy: fi, line(length: 14pt, stroke: 1.3pt + c-gold))
 }}
 
 '''
 
 
 def _preamble_header_footer(safe_title: str) -> str:
-    """Running header and footer."""
+    """Redesigned editorial running header and ornamental footer."""
     return f'''// --- Body running header & footer (kept strictly inside QA header/footer bands) ---
 #let body-header = {{
-  set text(size: 8.2pt)
+  set text(size: 8.1pt)
   grid(
     columns: (1fr, auto),
     align: (right + bottom, left + bottom),
-    text(fill: c-muted)[{safe_title}],
-    text(dir: ltr, weight: "bold", fill: c-teal-600, tracking: 0.8pt)[GAMAS],
+    text(fill: c-muted, weight: "medium")[{safe_title}],
+    [#gamas-diamond(c-gold, size: 4pt) #h(4pt) #text(dir: ltr, weight: "bold", fill: c-navy-900, tracking: 1.1pt)[GAMAS]],
   )
-  v(-5pt)
-  line(length: 100%, stroke: 0.55pt + c-cyan-500)
+  v(-1.5pt)
+  grid(
+    columns: (1fr, 34pt),
+    line(length: 100%, stroke: 0.5pt + c-line),
+    line(length: 100%, stroke: 1.2pt + c-teal-500),
+  )
 }}
 
 #let body-footer = context {{
   let pg = counter(page).get().first()
-  set text(size: 8.2pt, fill: c-muted)
+  set text(size: 8.1pt, fill: c-muted)
   line(length: 100%, stroke: 0.45pt + c-line)
   v(-4pt)
   grid(
     columns: (1fr, auto, 1fr),
     align: (right + horizon, center + horizon, left + horizon),
-    [#ecg-rule(w: 44pt, col: c-teal-400)],
-    [GAMAS · صفحهٔ #fa-digits(pg)],
-    [],
+    text(size: 7.6pt, fill: c-muted)[دستیار هوشمند مطالعهٔ گاماس],
+    box(
+      fill: c-cream-100,
+      stroke: 0.5pt + c-gold,
+      radius: 9pt,
+      inset: (x: 9pt, y: 1.5pt),
+    )[#text(weight: "bold", fill: c-navy-900, size: 8.2pt)[صفحهٔ #fa-digits(pg)]],
+    text(dir: ltr, size: 7.6pt, weight: "bold", fill: c-teal-700, tracking: 0.8pt)[GAMAS],
   )
 }}
 
@@ -481,35 +540,35 @@ def _preamble_page() -> str:
 
 
 def _preamble_outline() -> str:
-    """Styled outline entries and the invisible heading override (static)."""
+    """Styled outline entries and the invisible heading override."""
     return '''// --- Styled Outline (Table of Contents) ---
 #show outline.entry: it => {
   let loc = it.element.location()
   let pg = counter(page).at(loc).first()
   link(loc, block(
     width: 100%,
-    below: 4pt,
-    inset: (x: 4pt, y: 4pt),
-    stroke: (bottom: 0.4pt + c-line),
+    below: 3.5pt,
+    inset: (x: 6pt, y: 4.2pt),
+    fill: c-cream-50,
+    stroke: (right: 2.4pt + c-teal-500, bottom: 0.4pt + c-line, top: 0.35pt + c-line, left: 0.35pt + c-line),
+    radius: (left: 3.5pt),
   )[
     #grid(
       columns: (1fr, auto),
       gutter: 10pt,
       align: (right + horizon, left + horizon),
-      text(weight: "bold", fill: c-navy-900, size: 9.6pt)[#it.element.body],
+      text(weight: "bold", fill: c-navy-900, size: 9.4pt)[#it.element.body],
       box(
-        fill: c-key-fill,
-        stroke: 0.5pt + c-teal-400,
+        fill: c-navy-900,
         inset: (x: 7pt, y: 2pt),
         radius: 3pt,
-      )[#text(weight: "bold", fill: c-teal-700, size: 8.5pt)[صفحهٔ #fa-digits(pg)]],
+      )[#text(weight: "bold", fill: c-on-dark, size: 8.2pt)[صفحهٔ #fa-digits(pg)]],
     )
   ])
 }
 
 // --- Headings (invisible visual override: components supply styled banners) ---
 #show heading.where(level: 1): it => {
-  // Rendered via gamas-chapter / gamas-section-banner helpers below.
   it
 }
 
@@ -517,58 +576,85 @@ def _preamble_outline() -> str:
 
 
 def _preamble_headings() -> str:
-    """Display/subheading/chapter banner components."""
+    """Redesigned display headings, subheadings, and editorial chapter banners."""
     typ = THEME.type
     spc = THEME.space
+    chapter_icon = _ui_icon_path("chapter")
     return f'''// --- Editorial Components ---
-#let gamas-display-heading(label) = block(sticky: true, above: {spc.md:.1f}pt, below: 6pt)[
-  #stack(
-    dir: ttb,
-    spacing: 3pt,
+#let gamas-display-heading(label, icon: "") = block(sticky: true, above: {spc.md:.1f}pt, below: 6pt)[
+  #grid(
+    columns: (auto, 1fr),
+    gutter: 6.5pt,
+    align: (right + horizon, right + horizon),
+    if icon != "" {{ gamas-icon(icon, size: 15pt) }} else {{ rect(width: 4pt, height: 14pt, radius: 1.5pt, fill: c-teal-600) }},
     text(size: {typ.h2:.1f}pt, weight: "bold", fill: c-navy-900)[#label],
-    line(length: 48pt, stroke: 1.8pt + c-teal-500),
+  )
+  #v(-2pt)
+  #grid(
+    columns: (56pt, 1fr),
+    line(length: 100%, stroke: 1.8pt + c-teal-500),
+    line(length: 100%, stroke: 0.45pt + c-line),
   )
 ]
 
-#let gamas-subheading(label) = block(sticky: true, above: 9pt, below: 5pt)[
+#let gamas-subheading(label, icon: "") = block(sticky: true, above: 9pt, below: 5pt)[
   #grid(
     columns: (auto, 1fr),
     gutter: 6pt,
     align: (right + horizon, right + horizon),
-    rect(width: 4pt, height: 12pt, radius: 1.5pt, fill: c-teal-500),
+    if icon != "" {{ gamas-icon(icon, size: 13pt) }} else {{ rect(width: 3.5pt, height: 11.5pt, radius: 1.5pt, fill: c-teal-500) }},
     text(size: {typ.h3:.1f}pt, weight: "bold", fill: c-navy-800)[#label],
   )
+  #v(-3pt)
+  #line(length: 100%, stroke: 0.4pt + c-line)
 ]
 
 #let gamas-chapter(chapter-num, title-body, outline-text, locators: none) = {{
-  block(sticky: true, above: 13pt, below: 7pt, breakable: false)[
-    #if chapter-num != none [
-      #box(
-        fill: c-teal-600,
-        inset: (x: 8pt, y: 2.5pt),
-        radius: (top: 4pt, bottom: 0pt),
-      )[#text(size: 8.2pt, weight: "bold", fill: c-on-dark)[فصل #chapter-num]]
-      #v(-1pt)
-    ]
+  block(sticky: true, above: 13pt, below: 8pt, breakable: false)[
     #block(
       width: 100%,
       fill: c-navy-900,
-      stroke: (right: 4pt + c-cyan-500),
-      radius: (left: 5pt, bottom-right: 5pt, top-right: if chapter-num != none {{ 0pt }} else {{ 5pt }}),
-      inset: (x: 12pt, y: 8.5pt),
+      stroke: (bottom: 2.2pt + c-gold, right: 4pt + c-cyan-500),
+      radius: (top-left: 5pt, bottom-left: 5pt, top-right: 4pt, bottom-right: 4pt),
+      inset: (x: 11pt, y: 8.5pt),
     )[
-      #show heading.where(level: 1): it => text(
-        size: {typ.banner:.1f}pt,
-        weight: "bold",
-        fill: c-on-dark,
-      )[#title-body]
-      #heading(level: 1, outlined: true)[#outline-text]
+      #grid(
+        columns: if chapter-num != none {{ (auto, 1fr, auto) }} else {{ (auto, 1fr) }},
+        gutter: 9pt,
+        align: (center + horizon, right + horizon, left + horizon),
+        ..if chapter-num != none {{
+          (
+            box(
+              fill: c-teal-600,
+              stroke: 0.7pt + c-gold,
+              radius: 4.5pt,
+              inset: (x: 8pt, y: 4pt),
+            )[#align(center)[
+              #text(size: 7pt, fill: c-cream-50)[فصل] \\
+              #text(size: 11pt, weight: "bold", fill: white)[#chapter-num]
+            ]],
+          )
+        }} else {{
+          (gamas-icon("{chapter_icon}", size: 16pt),)
+        }},
+        [
+          #show heading.where(level: 1): it => text(
+            size: {typ.banner - 0.6:.1f}pt,
+            weight: "bold",
+            fill: c-on-dark,
+          )[#title-body]
+          #heading(level: 1, outlined: true)[#outline-text]
+        ],
+        ..if chapter-num != none {{
+          (gamas-icon("{chapter_icon}", size: 15pt),)
+        }} else {{ () }}
+      )
     ]
     #v(4pt)
-    #align(center)[#ecg-rule(w: 96pt, col: c-teal-400)]
+    #align(center)[#gamas-ornament(w: 118pt)]
     #if locators != none [
       #v(2pt)
-      #text(size: 8.2pt, fill: c-muted)[#locators]
+      #text(size: 8pt, fill: c-muted)[#locators]
     ]
   ]
 }}
@@ -577,8 +663,11 @@ def _preamble_headings() -> str:
 
 
 def _preamble_cards() -> str:
-    """Card, definition, formula and example components (static Typst)."""
-    return '''#let gamas-card(fill-col, border-col, body, pad-x: 11pt, pad-y: 8.5pt, breakable: true) = block(
+    """Redesigned card, definition, formula and example components with SVG icons."""
+    def_icon = _ui_icon_path("definition")
+    form_icon = _ui_icon_path("formula")
+    ex_icon = _ui_icon_path("example")
+    return f'''#let gamas-card(fill-col, border-col, body, pad-x: 11pt, pad-y: 8.5pt, breakable: true) = block(
   width: 100%,
   breakable: breakable,
   above: 4pt,
@@ -590,7 +679,7 @@ def _preamble_cards() -> str:
     top: 0.45pt + c-line,
     bottom: 0.45pt + c-line,
   ),
-  radius: (left: 4.5pt),
+  radius: (left: 5pt),
   inset: (x: pad-x, y: pad-y),
 )[#body]
 
@@ -601,30 +690,31 @@ def _preamble_cards() -> str:
   below: 7pt,
   fill: c-def-fill,
   stroke: (
-    right: 3.5pt + c-def-border,
-    left: 0.45pt + c-line,
-    top: 0.45pt + c-line,
-    bottom: 0.45pt + c-line,
+    right: 3.6pt + c-navy-900,
+    left: 0.5pt + c-def-border,
+    top: 0.5pt + c-def-border,
+    bottom: 0.5pt + c-def-border,
   ),
   radius: (left: 5pt),
   inset: (x: 11pt, y: 8pt),
 )[
   #grid(
-    columns: if term-en != none { (1fr, auto) } else { (1fr,) },
-    gutter: 8pt,
-    align: (right + horizon, left + horizon),
-    text(weight: "bold", fill: c-navy-900, size: 10.4pt)[#term],
-    ..if term-en != none {
+    columns: if term-en != none {{ (auto, 1fr, auto) }} else {{ (auto, 1fr) }},
+    gutter: 7pt,
+    align: (right + horizon, right + horizon, left + horizon),
+    gamas-icon("{def_icon}", size: 13.5pt),
+    text(weight: "bold", fill: c-navy-900, size: 10.3pt)[#term],
+    ..if term-en != none {{
       (box(
         fill: white,
-        stroke: 0.6pt + c-def-border,
+        stroke: 0.65pt + c-teal-500,
         inset: (x: 7pt, y: 2pt),
         radius: 3.5pt,
-      )[#text(dir: ltr, size: 8.6pt, weight: "bold", fill: c-teal-700)[#term-en]],)
-    } else { () }
+      )[#text(dir: ltr, size: 8.5pt, weight: "bold", fill: c-teal-700)[#term-en]],)
+    }} else {{ () }}
   )
   #v(4pt)
-  #text(fill: c-body, size: 10pt)[#body]
+  #text(fill: c-body, size: 9.9pt)[#body]
 ]
 
 #let gamas-formula(body, is-ltr: false) = block(
@@ -633,139 +723,171 @@ def _preamble_cards() -> str:
   above: 5pt,
   below: 7pt,
   fill: c-form-fill,
-  stroke: 0.85pt + c-form-border,
-  radius: 5pt,
+  stroke: 0.9pt + c-form-border,
+  radius: 5.5pt,
   inset: (x: 12pt, y: 8.5pt),
 )[
-  #align(right)[
-    #box(
+  #grid(
+    columns: (auto, 1fr),
+    gutter: 6pt,
+    align: (right + horizon, right + horizon),
+    gamas-icon("{form_icon}", size: 13pt),
+    box(
       fill: white,
-      stroke: 0.45pt + c-form-border,
-      inset: (x: 6pt, y: 1.5pt),
+      stroke: 0.5pt + c-form-border,
+      inset: (x: 6.5pt, y: 1.5pt),
       radius: 3pt,
-    )[#text(size: 7.8pt, weight: "bold", fill: c-teal-700)[فرمول / رابطهٔ علمی]]
-  ]
-  #v(4pt)
+    )[#text(size: 7.9pt, weight: "bold", fill: c-teal-700)[فرمول / رابطهٔ علمی]],
+  )
+  #v(5pt)
   #if is-ltr [
-    #block(width: 100%)[
+    #block(width: 100%, fill: white, stroke: 0.45pt + c-line, radius: 4pt, inset: (x: 10pt, y: 6pt))[
       #set text(dir: ltr)
       #set par(justify: false)
       #align(center)[#text(weight: "bold", size: 10.6pt, fill: c-navy-900)[#body]]
     ]
   ] else [
-    #align(center)[#text(weight: "bold", size: 10.4pt, fill: c-navy-900)[#body]]
+    #block(width: 100%, fill: white, stroke: 0.45pt + c-line, radius: 4pt, inset: (x: 10pt, y: 6pt))[
+      #align(center)[#text(weight: "bold", size: 10.3pt, fill: c-navy-900)[#body]]
+    ]
   ]
 ]
 
-#let gamas-example(num, body) = block(
+#let gamas-example(num, body, breakable: false) = block(
   width: 100%,
-  breakable: true,
-  above: 4pt,
+  breakable: breakable,
+  above: 4.5pt,
   below: 7pt,
   fill: c-ex-fill,
   stroke: (
-    right: 3.4pt + c-ex-border,
-    left: 0.45pt + c-line,
-    top: 0.45pt + c-line,
-    bottom: 0.45pt + c-line,
+    right: 3.6pt + c-success,
+    left: 0.5pt + c-ex-border,
+    top: 0.5pt + c-ex-border,
+    bottom: 0.5pt + c-ex-border,
   ),
-  radius: (left: 4.5pt),
+  radius: (left: 5pt),
   inset: (x: 11pt, y: 8pt),
 )[
-  #box(
-    fill: c-ex-border,
-    inset: (x: 6.5pt, y: 1.8pt),
-    radius: 3pt,
-  )[#text(size: 8pt, weight: "bold", fill: white)[مثال #fa-digits(num)]]
-  #v(4pt)
-  #text(fill: c-ink, size: 10pt)[#body]
+  #block(sticky: true, below: 4pt)[
+    #grid(
+      columns: (auto, auto, 1fr),
+      gutter: 5.5pt,
+      align: (right + horizon, right + horizon, right + horizon),
+      gamas-icon("{ex_icon}", size: 13pt),
+      box(
+        fill: c-success,
+        inset: (x: 6.5pt, y: 1.8pt),
+        radius: 3pt,
+      )[#text(size: 8pt, weight: "bold", fill: white)[مثال #fa-digits(num)]],
+      [],
+    )
+  ]
+  #text(fill: c-ink, size: 9.9pt)[#body]
 ]
 
 '''
 
 
 def _preamble_callouts() -> str:
-    """Callout, tip, high-yield, steps and Q&A components (static Typst)."""
-    return '''#let gamas-callout(kind, body) = {
+    """Redesigned callout, tip, high-yield, steps and Q&A components."""
+    qa_icon = _ui_icon_path("qa")
+    key_icon = _ui_icon_path("key")
+    return f'''#let gamas-callout(kind, body, breakable: false) = {{
   let spec = callout-specs.at(kind, default: callout-specs.at("نکته"))
   block(
     width: 100%,
-    breakable: true,
+    breakable: breakable,
     above: 5pt,
     below: 7pt,
     fill: spec.fill,
     stroke: (
-      right: 3.8pt + spec.border,
+      right: 3.8pt + spec.title-color,
+      left: 0.55pt + spec.border,
+      top: 0.55pt + spec.border,
+      bottom: 0.55pt + spec.border,
+    ),
+    radius: (left: 5pt),
+    inset: (x: 11pt, y: 8.5pt),
+  )[
+    #block(sticky: true, below: 3.5pt)[
+      #grid(
+        columns: (auto, 1fr),
+        gutter: 6pt,
+        align: (right + horizon, right + horizon),
+        gamas-icon(spec.icon, size: 13.5pt),
+        text(weight: "bold", size: 9.5pt, fill: spec.title-color)[#spec.label],
+      )
+    ]
+    #text(fill: spec.body-color, size: 9.9pt)[#body]
+  ]
+}}
+
+#let gamas-tip(kind, body, breakable: false) = {{
+  let spec = tip-specs.at(kind, default: tip-specs.at("کاربردی"))
+  block(
+    width: 100%,
+    breakable: breakable,
+    above: 4.5pt,
+    below: 6.5pt,
+    fill: spec.fill,
+    stroke: (
+      right: 3.6pt + spec.border,
       left: 0.5pt + spec.border,
       top: 0.5pt + spec.border,
       bottom: 0.5pt + spec.border,
     ),
     radius: (left: 5pt),
-    inset: (x: 11pt, y: 8.5pt),
-  )[
-    #grid(
-      columns: (auto, 1fr),
-      gutter: 5pt,
-      align: (right + horizon, right + horizon),
-      gamas-dot(spec.border, size: 6pt),
-      text(weight: "bold", size: 9.4pt, fill: spec.title-color)[#spec.label],
-    )
-    #v(3pt)
-    #text(fill: spec.body-color, size: 10pt)[#body]
-  ]
-}
-
-#let gamas-tip(kind, body) = {
-  let spec = tip-specs.at(kind, default: tip-specs.at("کاربردی"))
-  block(
-    width: 100%,
-    breakable: true,
-    above: 4pt,
-    below: 6pt,
-    fill: spec.fill,
-    stroke: (
-      right: 3.4pt + spec.border,
-      left: 0.45pt + c-line,
-      top: 0.45pt + c-line,
-      bottom: 0.45pt + c-line,
-    ),
-    radius: (left: 4.5pt),
     inset: (x: 11pt, y: 8pt),
   )[
-    #box(
-      fill: spec.border,
-      inset: (x: 6.5pt, y: 1.8pt),
-      radius: 3pt,
-    )[#text(size: 8pt, weight: "bold", fill: white)[نکتهٔ #kind]]
-    #v(3.5pt)
-    #text(fill: spec.body-color, size: 10pt)[#body]
+    #block(sticky: true, below: 3.5pt)[
+      #grid(
+        columns: (auto, auto, 1fr),
+        gutter: 5.5pt,
+        align: (right + horizon, right + horizon, right + horizon),
+        gamas-icon(spec.icon, size: 13pt),
+        box(
+          fill: if kind == "آزمونی" {{ c-teal-600 }} else {{ spec.title-color }},
+          inset: (x: 6.5pt, y: 1.8pt),
+          radius: 3pt,
+        )[#text(size: 8pt, weight: "bold", fill: white)[نکتهٔ #kind]],
+        [],
+      )
+    ]
+    #text(fill: spec.body-color, size: 9.9pt)[#body]
   ]
-}
+}}
 
-#let gamas-high-yield(title, items, fill-col: c-key-fill, border-col: c-key-border, title-col: c-teal-700) = block(
+#let gamas-high-yield(title, items, fill-col: c-key-fill, border-col: c-key-border, title-col: c-teal-700, icon: "{key_icon}") = block(
   width: 100%,
   breakable: true,
   above: 5pt,
   below: 8pt,
   fill: fill-col,
   stroke: (
-    right: 3.5pt + border-col,
-    left: 0.45pt + c-line,
-    top: 0.45pt + c-line,
-    bottom: 0.45pt + c-line,
+    right: 3.6pt + title-col,
+    left: 0.5pt + border-col,
+    top: 0.5pt + border-col,
+    bottom: 0.5pt + border-col,
   ),
   radius: (left: 5pt),
   inset: (x: 11pt, y: 8.5pt),
 )[
-  #text(weight: "bold", size: 9.8pt, fill: title-col)[#title]
-  #v(4pt)
+  #block(sticky: true, below: 4.5pt)[
+    #grid(
+      columns: (auto, 1fr),
+      gutter: 6pt,
+      align: (right + horizon, right + horizon),
+      gamas-icon(icon, size: 13.5pt),
+      text(weight: "bold", size: 9.8pt, fill: title-col)[#title],
+    )
+  ]
   #for item in items [
     #grid(
       columns: (auto, 1fr),
       gutter: 6.5pt,
       align: (right + top, right + top),
-      box(baseline: -2.5pt, rect(width: 4.5pt, height: 4.5pt, radius: 1pt, fill: border-col)),
-      text(size: 9.9pt, fill: c-ink)[#item],
+      gamas-diamond(title-col, size: 4.2pt),
+      text(size: 9.8pt, fill: c-ink)[#item],
     )
     #v(2.5pt)
   ]
@@ -777,22 +899,23 @@ def _preamble_callouts() -> str:
       width: 100%,
       breakable: false,
       below: 4.5pt,
-      fill: if calc.rem(idx, 2) == 0 { c-cream-50 } else { white },
-      stroke: 0.45pt + c-line,
-      radius: 4.5pt,
+      fill: if calc.rem(idx, 2) == 0 {{ c-cream-50 }} else {{ white }},
+      stroke: (right: 2.6pt + if calc.rem(idx, 2) == 0 {{ c-teal-600 }} else {{ c-navy-800 }}, left: 0.45pt + c-line, top: 0.45pt + c-line, bottom: 0.45pt + c-line),
+      radius: (left: 4.5pt),
       inset: (x: 9pt, y: 6.5pt),
     )[
       #grid(
         columns: (auto, 1fr),
-        gutter: 8pt,
+        gutter: 8.5pt,
         align: (center + horizon, right + horizon),
         box(
-          width: 20pt,
-          height: 20pt,
-          radius: 10pt,
+          width: 21pt,
+          height: 21pt,
+          radius: 10.5pt,
           fill: c-navy-900,
+          stroke: 0.8pt + c-gold,
         )[#align(center + horizon)[#text(size: 8.8pt, weight: "bold", fill: white)[#fa-digits(idx + 1)]]],
-        text(size: 10pt, fill: c-body)[#item],
+        text(size: 9.9pt, fill: c-body)[#item],
       )
     ]
   ]
@@ -804,34 +927,35 @@ def _preamble_callouts() -> str:
   above: 5pt,
   below: 7pt,
   fill: white,
-  stroke: 0.65pt + c-qa-border,
-  radius: 5pt,
+  stroke: 0.7pt + c-qa-border,
+  radius: 5.5pt,
   clip: true,
 )[
   #block(
     width: 100%,
     fill: c-qa-fill,
-    stroke: (bottom: 0.5pt + c-qa-border),
+    stroke: (bottom: 0.55pt + c-qa-border),
     inset: (x: 11pt, y: 7.5pt),
   )[
     #grid(
-      columns: (auto, 1fr, auto),
-      gutter: 7pt,
-      align: (right + top, right + top, left + top),
+      columns: (auto, auto, 1fr, auto),
+      gutter: 6.5pt,
+      align: (right + top, right + top, right + top, left + top),
+      gamas-icon("{qa_icon}", size: 13.5pt),
       box(
         fill: c-navy-900,
         inset: (x: 6pt, y: 1.8pt),
         radius: 3pt,
-      )[#text(size: 8.2pt, weight: "bold", fill: white)[پرسش #fa-digits(num)]],
-      text(weight: "bold", size: 10pt, fill: c-navy-900)[#question],
-      ..if kind != "" {
+      )[#text(size: 8.1pt, weight: "bold", fill: white)[پرسش #fa-digits(num)]],
+      text(weight: "bold", size: 9.9pt, fill: c-navy-900)[#question],
+      ..if kind != "" {{
         (box(
           fill: white,
           stroke: 0.5pt + c-qa-border,
           inset: (x: 5.5pt, y: 1.5pt),
           radius: 3pt,
-        )[#text(size: 7.8pt, weight: "bold", fill: c-teal-700)[#kind]],)
-      } else { () }
+        )[#text(size: 7.7pt, weight: "bold", fill: c-teal-700)[#kind]],)
+      }} else {{ () }}
     )
   ]
   #if answer != none [
@@ -849,12 +973,7 @@ def _preamble_callouts() -> str:
 
 
 def _preamble(title: str) -> str:
-    """Emit Typst palette tokens, page setup, headers/footers, and components.
-
-    Composed from small section builders in the original order; the
-    concatenation is byte-identical to the former single f-string (pinned by
-    ``tests/test_notes_typst_characterization.py``).
-    """
+    """Emit Typst palette tokens, page setup, headers/footers, and components."""
     safe_title, doc_title = _preamble_titles(title)
     return "".join([
         _preamble_palette(doc_title),
@@ -872,7 +991,7 @@ def _preamble(title: str) -> str:
 
 
 def _cover_markup(notes: StructuredNotes) -> str:
-    """Render Page 1 editorial cover matching the Gamas visual identity."""
+    """Render Page 1 redesigned editorial cover matching the Gamas identity."""
     topic = topic_for(booklet_text(notes))
     monogram = _asset_typst_path("brand/monogram")
     hero = _asset_typst_path(topic.cover)
@@ -901,75 +1020,129 @@ def _cover_markup(notes: StructuredNotes) -> str:
     if term_count:
         stats.append((to_persian_digits(term_count), "اصطلاح علمی"))
     table_count = sum(len(s.all_tables) for s in notes.sections)
-    qa_count = len(notes.practice_questions) + len(notes.review_questions)
     if table_count:
         stats.append((to_persian_digits(table_count), "جدول مقایسه‌ای"))
-    elif qa_count:
+    qa_count = len(notes.practice_questions) + len(notes.review_questions)
+    if qa_count:
         stats.append((to_persian_digits(qa_count), "پرسش تمرینی"))
 
     parts: list[str] = [
         "#page(background: cover-bg, header: none, footer: none)[",
         "  #set par(justify: false)",
-        '  #align(center)[#text(size: 11.5pt, fill: c-navy-800, weight: "bold")[به نام خدا]]',
-        "  #v(6pt)",
+        '  #align(center)[#text(size: 10.2pt, fill: c-navy-800, weight: "bold")[به نام خدا]]',
+        "  #v(5pt)",
     ]
-    if monogram:
-        parts.append(f'  #align(center)[#image("{monogram}", width: 2.1cm, height: 2.1cm)]')
-        parts.append("  #v(3pt)")
+
+    # Top editorial masthead: Brand crest + GAMAS lockup + Topic pill
+    logo_cell = (
+        f'image("{monogram}", width: 1.55cm, height: 1.55cm)'
+        if monogram
+        else 'box(width: 1.4cm, height: 1.4cm, radius: 0.7cm, fill: c-navy-900)[#align(center + horizon)[#text(fill: c-gold, weight: "bold", size: 14pt)[G]]]'
+    )
     parts.extend([
-        '  #align(center)[#text(dir: ltr, size: 17pt, weight: "bold", fill: c-navy-900, tracking: 2pt)[GAMAS]]',
-        "  #v(-4pt)",
-        '  #align(center)[#text(dir: ltr, size: 7.6pt, weight: "bold", fill: c-teal-600, tracking: 1.4pt)[SMART STUDY ASSISTANT]]',
-        "  #v(8pt)",
-        "  #align(center)[#block(",
-        "    width: 94%,",
+        "  #block(width: 100%, inset: (x: 4pt, y: 4pt), stroke: (bottom: 0.6pt + c-line))[",
+        "    #grid(",
+        "      columns: (auto, 1fr, auto),",
+        "      gutter: 10pt,",
+        "      align: (right + horizon, right + horizon, left + horizon),",
+        f"      {logo_cell},",
+        "      stack(dir: ttb, spacing: 2.5pt,",
+        '        text(dir: ltr, size: 15.5pt, weight: "bold", fill: c-navy-900, tracking: 1.8pt)[GAMAS],',
+        '        text(size: 8.3pt, weight: "bold", fill: c-teal-700)[دستیار هوشمند مطالعه و تدوین علمی],',
+        "      ),",
+        f'      box(fill: c-navy-900, stroke: 0.7pt + c-gold, radius: 12pt, inset: (x: 10pt, y: 4pt))['
+        f'#text(size: 8.2pt, weight: "bold", fill: c-on-dark)[جزوهٔ علمی · {_escape_typst(topic.label)}]],',
+        "    )",
+        "  ]",
+        "  #v(10pt)",
+    ])
+
+    # Full-width framed editorial hero visual showcase
+    if hero:
+        parts.extend([
+            "  #block(",
+            "    width: 100%,",
+            "    radius: 7pt,",
+            "    clip: true,",
+            "    stroke: 1.1pt + c-navy-900,",
+            f'  )[#image("{hero}", width: 100%)]',
+            "  #v(10pt)",
+        ])
+
+    # Monumental dark-navy editorial title card with gold accent bar
+    parts.extend([
+        "  #block(",
+        "    width: 100%,",
         "    fill: c-navy-900,",
-        "    clip: true,",
-        "    radius: 9pt,",
-        "    inset: (x: 18pt, y: 15pt),",
+        "    stroke: (top: 2.6pt + c-gold, bottom: 1.4pt + c-cyan-500),",
+        "    radius: 7pt,",
+        "    inset: (x: 18pt, y: 14pt),",
         "  )[",
-        "    #align(center)[#rect(width: 64pt, height: 2.6pt, radius: 1.3pt, fill: c-cyan-500)]",
-        "    #v(8pt)",
-        f'    #align(center)[#box(fill: c-teal-600, inset: (x: 10pt, y: 2.5pt), radius: 10pt)[#text(size: 8.6pt, weight: "bold", fill: white)[جزوهٔ علمی · {_escape_typst(topic.label)}]]]',
-        "    #v(7pt)",
-        f'    #align(center)[#text(size: 18pt, weight: "bold", fill: c-on-dark)[{title_markup}]]',
+        f'    #align(center)[#text(size: 18.5pt, weight: "bold", fill: c-on-dark)[{title_markup}]]',
     ])
     if subtitle_markup:
-        parts.append("    #v(5pt)")
+        parts.append("    #v(6pt)")
         parts.append(
-            f'    #align(center)[#text(size: 10.6pt, fill: c-cyan-300)[{subtitle_markup}]]'
+            f'    #align(center)[#text(size: 10.2pt, fill: c-cyan-300)[{subtitle_markup}]]'
         )
-    parts.append("  ]]")
+    parts.append("  ]")
 
+    # KPI Stat Strip (up to 4 clean academic metrics)
     if stats:
+        shown_stats = stats[:4]
         stat_cells = ", ".join(
-            f'box(fill: white, stroke: 0.6pt + c-line, radius: 5pt, inset: (x: 10pt, y: 5pt))['
-            f'#text(weight: "bold", size: 10.5pt, fill: c-teal-700)[{_escape_typst(val)}] '
-            f'#text(size: 8.5pt, fill: c-muted)[{_escape_typst(lbl)}]]'
-            for val, lbl in stats[:3]
+            "block(width: 100%, fill: white, stroke: (top: 2pt + c-teal-500, left: 0.45pt + c-line, right: 0.45pt + c-line, bottom: 0.45pt + c-line), radius: 5pt, inset: (x: 6pt, y: 6pt))["
+            f'#align(center)[#text(weight: "bold", size: 12pt, fill: c-navy-900)[{_escape_typst(val)}] \\ '
+            f'#text(size: 7.9pt, fill: c-muted)[{_escape_typst(lbl)}]]]'
+            for val, lbl in shown_stats
         )
-        parts.append("  #v(7pt)")
-        parts.append(
-            f"  #align(center)[#grid(columns: ({', '.join(['auto'] * len(stats[:3]))}), gutter: 8pt, {stat_cells})]"
-        )
+        col_spec = ", ".join(["1fr"] * len(shown_stats))
+        parts.append("  #v(9pt)")
+        parts.append(f"  #grid(columns: ({col_spec}), gutter: 7pt, {stat_cells})")
 
-    if hero:
-        parts.append("  #v(8pt)")
-        parts.append(
-            f'  #align(center)[#box(radius: 6pt, clip: true, stroke: 0.6pt + c-line)[#image("{hero}", width: 92%)]]'
-        )
+    # Dynamic 2-column Session Roadmap Preview on Cover (when 2+ chapters exist)
+    if len(notes.sections) >= 2:
+        preview_sections = notes.sections[:6]
+        roadmap_items: list[str] = []
+        for idx, sec in enumerate(preview_sections, start=1):
+            num_fa = to_persian_digits(f"{idx:02d}")
+            sec_title = _escape_typst(_truncate_title(sec.heading, max_len=38))
+            roadmap_items.append(
+                "block(width: 100%, fill: white, stroke: 0.45pt + c-line, radius: 4pt, inset: (x: 7pt, y: 4.5pt))["
+                "#grid(columns: (auto, 1fr), gutter: 6pt, align: (right + horizon, right + horizon), "
+                f'box(fill: c-teal-600, radius: 3pt, inset: (x: 5pt, y: 1.5pt))[#text(size: 7.6pt, weight: "bold", fill: white)[{num_fa}]], '
+                f'text(size: 8.3pt, weight: "bold", fill: c-navy-900)[{sec_title}])]'
+            )
+        extra_note = ""
+        if len(notes.sections) > 6:
+            more = to_persian_digits(len(notes.sections) - 6)
+            extra_note = (
+                f'  #v(3pt)\n  #align(left)[#text(size: 7.8pt, fill: c-muted)[و {more} فصل دیگر در فهرست مطالب]]'
+            )
+        parts.extend([
+            "  #v(9pt)",
+            "  #block(width: 100%, fill: c-cream-100, stroke: 0.55pt + c-gold, radius: 6pt, inset: (x: 10pt, y: 8pt))[",
+            '    #text(size: 8.5pt, weight: "bold", fill: c-navy-800)[نقشهٔ سریع فصل‌های این درس]',
+            "    #v(5pt)",
+            f"    #grid(columns: (1fr, 1fr), gutter: 5.5pt, {', '.join(roadmap_items)})",
+        ])
+        if extra_note:
+            parts.append(extra_note)
+        parts.append("  ]")
 
     parts.extend([
         "  #v(1fr)",
+        "  #align(center)[#gamas-ornament(w: 110pt)]",
+        "  #v(5pt)",
         "  #block(",
         "    width: 100%,",
         "    fill: c-quote-fill,",
-        "    stroke: (right: 3.2pt + c-quote-border, left: 0.4pt + c-line, top: 0.4pt + c-line, bottom: 0.4pt + c-line),",
+        "    stroke: (right: 3pt + c-gold, left: 0.45pt + c-quote-border, top: 0.45pt + c-quote-border, bottom: 0.45pt + c-quote-border),",
         "    radius: (left: 4.5pt),",
-        "    inset: (x: 12pt, y: 7.5pt),",
-        f'  )[#align(center)[#text(size: 9.6pt, fill: c-navy-800)[«{_escape_typst(QUOTE_TEXT)}»]]]',
-        "  #v(6pt)",
-        '  #align(center)[#text(size: 8.6pt, fill: c-muted)[Gamas · دستیار مطالعهٔ هوشمند]]',
+        "    inset: (x: 12pt, y: 6.5pt),",
+        f'  )[#align(center)[#text(size: 9.2pt, fill: c-navy-800)[«{_escape_typst(QUOTE_TEXT)}»]]]',
+        "  #v(5pt)",
+        '  #align(center)[#text(size: 8pt, fill: c-muted)[Gamas · دستیار مطالعهٔ هوشمند · ویرایش علمی خودکار]]',
         "]",
         "#counter(page).update(1)",
     ])
@@ -989,8 +1162,8 @@ def _table_markup(table: NoteTable) -> str:
         cap = _typst_inline(table.caption, highlight_emphasis=False)
         out.append(
             "  #block(width: 100%, sticky: true, fill: c-cream-100, "
-            "stroke: (bottom: 1pt + c-cyan-500, top: 0.45pt + c-line, left: 0.45pt + c-line, right: 0.45pt + c-line), "
-            f'radius: (top: 4pt), inset: (x: 9pt, y: 5pt))[#text(weight: "bold", size: 9.2pt, fill: c-navy-900)[{cap}]]'
+            "stroke: (bottom: 1.2pt + c-gold, top: 0.45pt + c-line, left: 0.45pt + c-line, right: 0.45pt + c-line), "
+            f'radius: (top: 4.5pt), inset: (x: 9pt, y: 5pt))[#text(weight: "bold", size: 9.2pt, fill: c-navy-900)[{cap}]]'
         )
         out.append("  #v(-1pt)")
 
@@ -1044,25 +1217,39 @@ def _bullets_markup(section: NoteSection) -> list[str]:
     """Render the chapter's bullet list block."""
     if not section.bullets:
         return []
-    parts: list[str] = ["#block(width: 100%, above: 3pt, below: 6pt)["]
+    parts: list[str] = ["#block(width: 100%, above: 9pt, below: 7pt)["]
     for bullet in section.bullets:
         b_text = _typst_inline(bullet)
         parts.append(
-            "  #grid(columns: (auto, 1fr), gutter: 6pt, align: (right + top, right + top), "
-            f'text(weight: "bold", fill: c-teal-600)[•], [{b_text}])'
+            "  #grid(columns: (auto, 1fr), gutter: 6.5pt, align: (right + top, right + top), "
+            f'gamas-diamond(c-teal-600, size: 4pt), [{b_text}])'
         )
-        parts.append("  #v(2.5pt)")
+        parts.append("  #v(4pt)")
     parts.append("]")
     return parts
+
+
+_LEADING_STEP_NUM_RE = re.compile(
+    r"^\s*(?:مرحلهٔ?\s*)?[0-9۰-۹٠-٩]+\s*[.):\-–—]\s*"
+)
+
+
+def _strip_leading_step_number(step: str) -> str:
+    """Strip a redundant leading step number since ``#gamas-steps`` renders its own badge."""
+    cleaned = _LEADING_STEP_NUM_RE.sub("", step, count=1).strip()
+    return cleaned if cleaned else step
 
 
 def _steps_markup(section: NoteSection) -> list[str]:
     """Render the chapter's procedure steps."""
     if not section.steps:
         return []
-    step_items = ", ".join(f"[{_typst_inline(step)}]" for step in section.steps)
+    step_items = ", ".join(
+        f"[{_typst_inline(_strip_leading_step_number(step))}]" for step in section.steps
+    )
+    steps_icon = _ui_icon_path("steps")
     return [
-        '#gamas-subheading("مراحل و روند انجام")',
+        f'#gamas-subheading("مراحل و روند انجام", icon: "{steps_icon}")',
         f"#gamas-steps(({step_items},))",
     ]
 
@@ -1071,7 +1258,8 @@ def _formulas_markup(section: NoteSection) -> list[str]:
     """Render the chapter's formulas, preserving LTR/RTL detection."""
     if not section.formulas:
         return []
-    parts: list[str] = ['#gamas-subheading("فرمول‌ها و روابط علمی")']
+    formula_icon = _ui_icon_path("formula")
+    parts: list[str] = [f'#gamas-subheading("فرمول‌ها و روابط علمی", icon: "{formula_icon}")']
     for formula in section.formulas:
         is_ltr = _is_ltr_formula(formula)
         f_text = _typst_inline(formula, highlight_emphasis=False, style_latin=not is_ltr)
@@ -1084,9 +1272,11 @@ def _examples_markup(section: NoteSection) -> list[str]:
     """Render the chapter's worked examples."""
     if not section.examples:
         return []
-    parts: list[str] = ['#gamas-subheading("مثال‌های کاربردی")']
+    ex_icon = _ui_icon_path("example")
+    parts: list[str] = [f'#gamas-subheading("مثال‌های کاربردی", icon: "{ex_icon}")']
     for ex_idx, example in enumerate(section.examples, start=1):
-        parts.append(f"#gamas-example({ex_idx}, [{_typst_inline(example)}])")
+        breakable = "true" if len(example) > 750 else "false"
+        parts.append(f"#gamas-example({ex_idx}, [{_typst_inline(example)}], breakable: {breakable})")
     return parts
 
 
@@ -1095,7 +1285,10 @@ def _callouts_markup(section: NoteSection) -> list[str]:
     parts: list[str] = []
     for callout in section.callouts:
         kind_esc = _escape_typst_string(callout.kind)
-        parts.append(f'#gamas-callout("{kind_esc}", [{_typst_inline(callout.text)}])')
+        breakable = "true" if len(callout.text) > 750 else "false"
+        parts.append(
+            f'#gamas-callout("{kind_esc}", [{_typst_inline(callout.text)}], breakable: {breakable})'
+        )
     return parts
 
 
@@ -1143,6 +1336,7 @@ def _section_markup(section: NoteSection, index: int) -> str:
     parts.extend(_section_key_points_markup(section))
 
     return "\n".join(parts)
+
 
 def _glossary_markup(notes: StructuredNotes) -> str:
     """Render the bilingual Persian/English scientific glossary table."""
@@ -1198,24 +1392,76 @@ def _bulleted_items(items: Sequence[str]) -> str:
     return ", ".join(f"[{_typst_inline(item)}]" for item in items)
 
 
+def _visual_guide_markup() -> str:
+    """Render a compact 3-step study roadmap + 4-icon legend block."""
+    prof_icon = _ui_icon_path("prof")
+    warn_icon = _ui_icon_path("warning")
+    note_icon = _ui_icon_path("note")
+    ex_icon = _ui_icon_path("example")
+    return f'''#block(width: 100%, breakable: false, above: 2pt, below: 9pt)[
+  #grid(
+    columns: (1fr, 1fr, 1fr),
+    gutter: 6pt,
+    block(width: 100%, fill: c-cream-100, stroke: (top: 2pt + c-teal-600, left: 0.4pt + c-line, right: 0.4pt + c-line, bottom: 0.4pt + c-line), radius: 4.5pt, inset: (x: 8pt, y: 6pt))[
+      #text(size: 8.6pt, weight: "bold", fill: c-navy-900)[۱ · نیم‌نگاه و اهداف] \\
+      #text(size: 7.8pt, fill: c-muted)[نقشهٔ سریع و خلاصهٔ اجرایی درس]
+    ],
+    block(width: 100%, fill: c-cream-100, stroke: (top: 2pt + c-navy-900, left: 0.4pt + c-line, right: 0.4pt + c-line, bottom: 0.4pt + c-line), radius: 4.5pt, inset: (x: 8pt, y: 6pt))[
+      #text(size: 8.6pt, weight: "bold", fill: c-navy-900)[۲ · فصل‌های اصلی] \\
+      #text(size: 7.8pt, fill: c-muted)[درس‌نامه، تعاریف، مثال‌ها و جداول]
+    ],
+    block(width: 100%, fill: c-cream-100, stroke: (top: 2pt + c-gold, left: 0.4pt + c-line, right: 0.4pt + c-line, bottom: 0.4pt + c-line), radius: 4.5pt, inset: (x: 8pt, y: 6pt))[
+      #text(size: 8.6pt, weight: "bold", fill: c-navy-900)[۳ · مرور و آزمون] \\
+      #text(size: 7.8pt, fill: c-muted)[نکات کلیدی، پرسش‌ها و واژه‌نامه]
+    ],
+  )
+  #v(5pt)
+  #grid(
+    columns: (1fr, 1fr, 1fr, 1fr),
+    gutter: 5pt,
+    block(width: 100%, fill: rgb("{THEME.palette.tip_fill}"), stroke: 0.45pt + rgb("{THEME.palette.tip_border}"), radius: 4pt, inset: (x: 6pt, y: 4.5pt))[
+      #grid(columns: (auto, 1fr), gutter: 4pt, align: (right + horizon, right + horizon), gamas-icon("{prof_icon}", size: 11pt), text(size: 7.8pt, weight: "bold", fill: c-warning)[تأکید استاد])
+    ],
+    block(width: 100%, fill: rgb("{THEME.palette.warn_fill}"), stroke: 0.45pt + rgb("{THEME.palette.warn_border}"), radius: 4pt, inset: (x: 6pt, y: 4.5pt))[
+      #grid(columns: (auto, 1fr), gutter: 4pt, align: (right + horizon, right + horizon), gamas-icon("{warn_icon}", size: 11pt), text(size: 7.8pt, weight: "bold", fill: c-danger)[هشدار مهم])
+    ],
+    block(width: 100%, fill: rgb("{THEME.palette.note_fill}"), stroke: 0.45pt + rgb("{THEME.palette.note_border}"), radius: 4pt, inset: (x: 6pt, y: 4.5pt))[
+      #grid(columns: (auto, 1fr), gutter: 4pt, align: (right + horizon, right + horizon), gamas-icon("{note_icon}", size: 11pt), text(size: 7.8pt, weight: "bold", fill: c-teal-700)[نکتهٔ علمی])
+    ],
+    block(width: 100%, fill: rgb("{THEME.palette.example_fill}"), stroke: 0.45pt + rgb("{THEME.palette.example_border}"), radius: 4pt, inset: (x: 6pt, y: 4.5pt))[
+      #grid(columns: (auto, 1fr), gutter: 4pt, align: (right + horizon, right + horizon), gamas-icon("{ex_icon}", size: 11pt), text(size: 7.8pt, weight: "bold", fill: c-success)[مثال کاربردی])
+    ],
+  )
+]'''
+
+
 def _opening_markup(notes: StructuredNotes) -> list[str]:
-    """Render the table of contents, objectives and summary spread."""
+    """Render the study guide legend, TOC, objectives, and summary spread."""
     parts: list[str] = []
+    toc_icon = _ui_icon_path("toc")
+    obj_icon = _ui_icon_path("objectives")
+    sum_icon = _ui_icon_path("summary")
+
     if len(notes.sections) >= 2 or notes.glossary or notes.practice_questions:
-        parts.append(f'#gamas-display-heading("{_escape_typst_string(design.LABELS["toc"])}")')
+        parts.append(_visual_guide_markup())
+        parts.append(
+            f'#gamas-display-heading("{_escape_typst_string(design.LABELS["toc"])}", icon: "{toc_icon}")'
+        )
         parts.append("#outline(title: none, depth: 1)")
         parts.append("#v(8pt)")
     if notes.learning_objectives:
         parts.append(
-            f'#gamas-display-heading("{_escape_typst_string(design.LABELS["objectives"])}")'
+            f'#gamas-display-heading("{_escape_typst_string(design.LABELS["objectives"])}", icon: "{obj_icon}")'
         )
         parts.append(
             '#gamas-high-yield("آنچه در این جزوه می‌آموزید", '
             f"({_bulleted_items(notes.learning_objectives)},), "
-            "fill-col: c-obj-fill, border-col: c-obj-border, title-col: c-teal-700)"
+            f'fill-col: c-obj-fill, border-col: c-obj-border, title-col: c-teal-700, icon: "{obj_icon}")'
         )
     if notes.summary:
-        parts.append(f'#gamas-display-heading("{_escape_typst_string(design.LABELS["summary"])}")')
+        parts.append(
+            f'#gamas-display-heading("{_escape_typst_string(design.LABELS["summary"])}", icon: "{sum_icon}")'
+        )
         parts.append(f"#gamas-card(c-sum-fill, c-sum-border, [{_typst_inline(notes.summary)}])")
     return parts
 
@@ -1242,7 +1488,8 @@ def _tip_markup(tip: Any) -> str:
         emphasis_color="c-cyan-300" if is_dark else "c-navy-900",
         latin_color="c-cyan-300" if is_dark else "c-teal-700",
     )
-    return f'#gamas-tip("{kind_esc}", [{tip_body}])'
+    breakable = "true" if len(tip.text) > 750 else "false"
+    return f'#gamas-tip("{kind_esc}", [{tip_body}], breakable: {breakable})'
 
 
 def _tips_section_markup(notes: StructuredNotes) -> list[str]:
@@ -1283,12 +1530,13 @@ def _common_mistakes_section_markup(notes: StructuredNotes) -> list[str]:
     """Render the closing common-mistakes chapter."""
     if not notes.common_mistakes:
         return []
+    pit_icon = _ui_icon_path("pitfall")
     return _simple_chapter_markup(
         design.LABELS["common_mistakes"],
         notes.common_mistakes,
         high_yield=True,
         title="خطاها، هشدارها و دام‌های رایج",
-        extra="fill-col: c-pit-fill, border-col: c-pit-border, title-col: c-danger",
+        extra=f'fill-col: c-pit-fill, border-col: c-pit-border, title-col: c-danger, icon: "{pit_icon}"',
     )
 
 
@@ -1308,7 +1556,7 @@ def render_typst_source(notes: StructuredNotes) -> str:
     """Build the complete Typst source document for ``notes``."""
     parts: list[str] = [_preamble(notes.display_title), _cover_markup(notes)]
 
-    # --- Opening Overview Spread: TOC + At a Glance + Objectives + Summary ---
+    # --- Opening Overview Spread: Guide + TOC + Objectives + Summary ---
     parts.extend(_opening_markup(notes))
 
     # --- Main Chapters ---
@@ -1349,7 +1597,7 @@ def build_notes_pdf_typst(
     compile_fn: Any = typst.compile
     pdf_bytes = compile_fn(
         source.encode("utf-8"),
-        root=str(PROJECT_DIR),
+        root=str(_ASSETS_DIR),
         font_paths=[str(_FONT_DIR)],
         ignore_system_fonts=True,
         timestamp=0,

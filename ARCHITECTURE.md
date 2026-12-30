@@ -105,8 +105,9 @@ The worker does not run retention maintenance on its own. Schedule
 - **Document extraction and rendering** — `doc_extract.py`, `document/`,
   `docx_export.py`, `notes_pdf.py`, `notes_typst.py`, `review_sheet_html.py`,
   `learning_html.py` and related modules. PDF/DOCX **output** is used by the
-  worker. PDF/DOCX/PPTX **input** extraction is library code: the web app has no
-  document upload route.
+  worker. PDF/DOCX/PPTX **input** extraction is served through the `/api/v1/media/uploads`
+  document/deck ingestion flow (scanned PDFs without selectable text are refused
+  honestly without OCR).
 - **Providers and billing** — the `llm/` package, `llm_profiles.py`,
   `llm_quota.py`, `payment_gateway.py`, `billing.py` and repositories implement
   provider routing, plan/payment flows and append-only credit/reward

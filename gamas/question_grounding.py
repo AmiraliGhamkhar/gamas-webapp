@@ -246,6 +246,8 @@ RESPONSE_REASONS = frozenset({"no_questions_array"})
 REASON_LABELS_FA: dict[str, str] = {
     "evidence_not_in_source": "نبود شاهد در متن",
     "answer_not_in_source": "ناسازگاری پاسخ با متن",
+    "answer_not_grounded": "ناسازگاری پاسخ با متن",
+    "polarity_contradiction": "تناقض معنایی با متن",
     "not_persian": "زبان غیرفارسی",
     "stem_invalid": "صورت سؤال نامعتبر",
     "explanation_invalid": "توضیح نامعتبر",

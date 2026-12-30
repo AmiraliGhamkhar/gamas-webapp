@@ -65,6 +65,16 @@ export function useExploreFeed(): ExploreFeedState {
   const cursorRef = useRef("");
   const hasMoreRef = useRef(true);
   const inFlight = useRef(false);
+  const generationRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      generationRef.current += 1;
+    };
+  }, []);
 
   const fetchPage = useCallback(
     async (token: string, gen: number) => {
@@ -76,46 +86,47 @@ export function useExploreFeed(): ExploreFeedState {
       setError(null);
       try {
         const page = await api.getExploreFeed(token, PAGE_SIZE);
-        if (gen !== generation) return;
+        if (!mountedRef.current || gen !== generationRef.current) return;
         setItems((prev) => mergeUnique(isFirst ? [] : prev, page.items));
         cursorRef.current = page.next_cursor;
         hasMoreRef.current = Boolean(page.has_more && page.next_cursor);
         setHasMore(hasMoreRef.current);
       } catch {
-        if (gen !== generation) return;
+        if (!mountedRef.current || gen !== generationRef.current) return;
         // Keep what is on screen; the tail shows a compact retry. The message
         // is deliberately generic - the underlying failure is a network
         // detail the reader can do nothing with.
         setError("بارگیری سؤال‌های بعدی انجام نشد.");
       } finally {
-        if (gen === generation) {
+        if (mountedRef.current && gen === generationRef.current) {
           setLoading(false);
           setLoadingMore(false);
+          inFlight.current = false;
         }
-        inFlight.current = false;
       }
     },
-    [generation],
+    [],
   );
 
   // First page (and every restart) loads immediately.
   useEffect(() => {
+    generationRef.current = generation;
     cursorRef.current = "";
     hasMoreRef.current = true;
     setItems([]);
     setHasMore(true);
     void fetchPage("", generation);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generation]);
+  }, [fetchPage, generation]);
 
   const loadMore = useCallback(() => {
     if (inFlight.current || !hasMoreRef.current) return;
-    void fetchPage(cursorRef.current, generation);
-  }, [fetchPage, generation]);
+    void fetchPage(cursorRef.current, generationRef.current);
+  }, [fetchPage]);
 
   const restart = useCallback(() => {
+    generationRef.current += 1;
     inFlight.current = false;
-    setGeneration((gen) => gen + 1);
+    setGeneration(generationRef.current);
   }, []);
 
   return {

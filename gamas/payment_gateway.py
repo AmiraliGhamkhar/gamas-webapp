@@ -694,16 +694,24 @@ class ZibalPaymentGateway:
                     detail="Zibal paid amount does not match order amount_rial",
                 )
             returned_order = str(resp.get("orderId") or "").strip()
-            if returned_order and returned_order != str(order_id):
+            if not returned_order or returned_order != str(order_id):
                 return GatewayVerification(
                     outcome=VERIFIED_FAILED,
                     provider=self.slug,
                     authority=clean_track,
                     provider_code="order_mismatch",
-                    detail="Zibal orderId does not match local payment_id",
+                    detail="Zibal orderId missing or does not match local payment_id",
                 )
             raw_ref = resp.get("refNumber")
-            ref_id = str(raw_ref).strip() if raw_ref is not None and str(raw_ref).strip() else clean_track
+            ref_id = str(raw_ref).strip() if raw_ref is not None else ""
+            if not ref_id:
+                return GatewayVerification(
+                    outcome=VERIFIED_TRANSIENT_ERROR,
+                    provider=self.slug,
+                    authority=clean_track,
+                    provider_code="missing_ref_number",
+                    detail="Zibal verification omitted refNumber",
+                )
             return GatewayVerification(
                 outcome=VERIFIED_ALREADY if already else VERIFIED_PAID,
                 provider=self.slug,
@@ -980,6 +988,11 @@ def payment_gateway_from_env() -> PaymentGateway | None:
                 "configure zarinpal or zibal with live merchant credentials"
             )
         return SandboxMockPaymentGateway()
+
+    if prod and payment_callback_base_url() is None:
+        raise PaymentGatewayConfigError(
+            "GAMAS_PAYMENT_CALLBACK_BASE_URL is required when GAMAS_ENV=production"
+        )
 
     if provider == "zarinpal":
         merchant_id = _env_str("ZARINPAL_MERCHANT_ID")

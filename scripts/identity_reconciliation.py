@@ -134,7 +134,7 @@ def build_report(conn: sqlite3.Connection) -> dict[str, Any]:
     actor_links: dict[str, Any] = {}
     actor_mismatch_count = 0
     for table, old_col, canonical_col, ignore_zero in (
-        ("audit", "admin_id", "canonical_actor_id", False),
+        ("audit", "admin_id", "canonical_actor_id", True),
         ("audit", "subject_user", "canonical_subject_id", False),
         ("payments", "reviewed_by", "canonical_reviewer_id", False),
         ("blog_articles", "author_user_id", "canonical_author_id", False),

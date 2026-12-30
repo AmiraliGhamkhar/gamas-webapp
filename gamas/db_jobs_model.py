@@ -474,10 +474,6 @@ class JobRecord:
     def is_terminal(self) -> bool:
         return self.status in TERMINAL_DURABLE_STATUSES
 
-    @property
-    def is_active(self) -> bool:
-        return self.status in ACTIVE_DURABLE_STATUSES
-
     def parsed_result_reference(self) -> Any:
         """Decode ``result_reference`` as JSON when applicable, else return raw string."""
         raw = self.result_reference

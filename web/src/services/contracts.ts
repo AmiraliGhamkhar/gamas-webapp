@@ -815,10 +815,6 @@ export interface BlogPage {
   offset: number;
 }
 
-export interface BlogArticleResponse {
-  article: Article;
-}
-
 /** Published-only category/tag counts for the public journal filters. */
 export interface BlogTaxonomy {
   categories: { name: string; count: number }[];
@@ -1037,4 +1033,107 @@ export interface GenerateQuestionsRequest {
   explanations: boolean;
   section_ids: number[];
   idempotency_key?: string;
+}
+
+
+export type BookletVariant = "full" | "summary";
+
+export interface StudioCallout {
+  kind: string;
+  text: string;
+}
+
+export interface StudioDefinition {
+  term: string;
+  definition: string;
+  term_en?: string;
+}
+
+export interface StudioTable {
+  caption?: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface StudioSection {
+  heading: string;
+  paragraphs?: string[];
+  bullets?: string[];
+  definitions?: StudioDefinition[];
+  examples?: string[];
+  steps?: string[];
+  formulas?: string[];
+  key_points?: string[];
+  callouts?: StudioCallout[];
+  table?: StudioTable | null;
+  tables?: StudioTable[];
+}
+
+export interface StudioBooklet {
+  title: string;
+  subtitle?: string;
+  summary?: string;
+  learning_objectives?: string[];
+  sections: StudioSection[];
+  key_points?: string[];
+  practical_tips?: { text: string; basis?: string; kind?: string }[];
+  common_mistakes?: string[];
+  glossary?: { term: string; definition: string; term_en?: string }[];
+  practice_questions?: { question: string; answer?: string; kind?: string }[];
+  review_questions?: string[];
+  final_review?: string[];
+}
+
+export interface StudioHighlight {
+  id: string;
+  kind: "professor" | "warning" | "reminder" | "note" | "key" | "definition" | "formula" | "exam" | "practical" | "mistake";
+  label: string;
+  title: string;
+  body: string;
+  section_heading: string;
+  term_en?: string;
+}
+
+export interface TranscriptSegment {
+  id: string;
+  index: number;
+  timestamp: string;
+  seconds: number;
+  speaker: string;
+  text: string;
+}
+
+export interface StudioTranscript {
+  text: string;
+  segments: TranscriptSegment[];
+  editable: boolean;
+  updated_at: string | null;
+}
+
+export interface SessionAskCitation {
+  segment_id: string;
+  timestamp: string;
+  seconds: number;
+  speaker: string;
+  quote: string;
+  section_heading: string;
+}
+
+export interface SessionAskResponse {
+  answer: string;
+  citations: SessionAskCitation[];
+  grounded: boolean;
+}
+
+export interface BookletStudioResponse {
+  pack: { pack_id: number; title: string; status: string };
+  booklet: StudioBooklet | null;
+  summary_booklet: StudioBooklet | null;
+  highlights: StudioHighlight[];
+  transcript: StudioTranscript;
+  sections: EditorSection[];
+  questions: EditorQuestion[];
+  assets: StudyAsset[];
+  limits: EditorLimits;
+  quick_prompts: string[];
 }

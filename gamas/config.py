@@ -455,7 +455,7 @@ class Settings(DomainViews, DomainFields):
     openai_compatible_tpm_limit: int = 0
     openai_compatible_rpd_limit: int = 0
     openai_compatible_max_in_flight: int = 2
-    llm_token_estimation_chars_per_token: float = 1.5
+    llm_token_estimation_chars_per_token: float = 2.4
     dedup_window_seconds: float = DEFAULT_DEDUP_WINDOW_SECONDS
     #: Maximum concurrently active free Office build/note/delivery operations.
     office_job_concurrency: int = DEFAULT_OFFICE_JOB_CONCURRENCY
@@ -525,8 +525,8 @@ class Settings(DomainViews, DomainFields):
     note_unknown_model_context_tokens: int = 32_768
     note_unknown_model_max_output_tokens: int = 4_096
     note_capacity_safety_tokens: int = 512
-    note_compile_max_output_tokens: int = 0
-    note_repair_max_output_tokens: int = 0
+    note_compile_max_output_tokens: int = 4096
+    note_repair_max_output_tokens: int = 4096
     #: Allow bounded, source-grounded repairs for coverage findings in direct mode.
     #: The quality gate and repair-attempt limit still control whether calls run.
     note_completeness_fill: bool = True
@@ -619,19 +619,6 @@ class Settings(DomainViews, DomainFields):
     def note_configured(self) -> bool:
         """Whether at least one provider in the active order is usable."""
         return bool(note_routes(self))
-
-    @property
-    def asr_configured(self) -> bool:
-        """Whether at least one transcription provider is selected/enabled."""
-        return bool(self.asr_providers)
-
-    @property
-    def asr_external_configured(self) -> bool:
-        """Whether an external transfer is both enabled and consented to."""
-        return (
-            self.asr_allow_external_transfer
-            and any(p in ("deepgram", "speechmatics") for p in self.asr_providers)
-        )
 
     def tariff_values(self) -> dict[str, int]:
         """The resolved tariff mapping consumed by ``billing.plan_catalog``."""

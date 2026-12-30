@@ -101,14 +101,17 @@ class QuestionGenerationProcessor:
             getattr(settings, "question_max_output_tokens", 0) or QUESTION_MAX_OUTPUT_TOKENS
         )
 
-    async def _call_model(self, system: str, user: str) -> dict[str, Any]:
+    async def _call_model(
+        self, system: str, user: str, *, explanations: bool = False,
+    ) -> dict[str, Any]:
+        schema = response_schema(explanations=explanations)
         if self._complete_json is not None:
-            return await self._complete_json(system=system, user=user, schema=response_schema())
+            return await self._complete_json(system=system, user=user, schema=schema)
         from .llm import complete_json
 
         return await complete_json(
             self._http_session, self._settings, system=system, user=user,
-            schema=response_schema(), max_output_tokens=self._max_output_tokens,
+            schema=schema, max_output_tokens=self._max_output_tokens,
             task="QUESTION_GENERATION",
         )
 
@@ -147,9 +150,9 @@ class QuestionGenerationProcessor:
             system, user = build_prompt(
                 sources, wanted, difficulty=request.difficulty,
                 explanations=request.explanations,
-                avoid_stems=[q.stem for q in accepted],
+                avoid_stems=[*sorted(stems), *(q.stem for q in accepted)],
             )
-            payload = await self._call_model(system, user)
+            payload = await self._call_model(system, user, explanations=request.explanations)
             outcome = validate_items(
                 payload, sections=by_id, wanted=wanted, difficulty=request.difficulty,
                 explanations=request.explanations, existing_stems=stems,
@@ -270,6 +273,10 @@ class BookletExportProcessor:
             notes = export_notes(notes_json, sections, questions)
         except ValueError as exc:
             raise _permanent("note_structure", "ساختار جزوهٔ ویرایش‌شده معتبر نیست.") from exc
+        variant = str(ctx.payload.get("variant") or "full")
+        if variant == "summary":
+            from .notes_summary import build_summary_notes
+            notes = build_summary_notes(notes)
         await ctx.report_progress(50, stage="rendering")
         meta = DocumentMeta(reference=f"GMS-{int(pack['submission_id'])}", source_name=str(pack["title"]))
         engine = getattr(self._settings, "note_pdf_engine", "typst")
@@ -277,6 +284,8 @@ class BookletExportProcessor:
         for fmt in formats:
             ctx.ensure_active()
             _kind, mime, filename, content = await render_booklet_file(notes, fmt, meta=meta, pdf_engine=engine)
+            if variant == "summary" and not filename.startswith("خلاصه_"):
+                filename = f"خلاصه_{filename}"
             files.append(ExportFile(format=fmt, filename=filename, content_type=mime, content=content))
         ctx.ensure_active()
         keep = int(getattr(self._settings, "booklet_export_keep", 5))

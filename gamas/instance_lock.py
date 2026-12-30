@@ -93,32 +93,3 @@ class InstanceLock:
 
     def __exit__(self, *exc_info: object) -> None:
         self.release()
-
-
-def is_locked(path: Path) -> bool:
-    """True when a live process currently holds the lock (never blocks)."""
-    probe = InstanceLock(path)
-    try:
-        probe.acquire()
-    except AlreadyRunningError:
-        return True
-    except OSError:
-        return False
-    probe.release()
-    return False
-
-
-def read_lock_pid(path: Path) -> int | None:
-    """Return the informational PID recorded in ``path``, or ``None``."""
-    try:
-        raw = Path(path).read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
-        return None
-    if not raw:
-        return None
-    first_token = raw.splitlines()[0].strip()
-    try:
-        pid = int(first_token)
-    except ValueError:
-        return None
-    return pid if pid > 0 else None

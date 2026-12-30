@@ -151,36 +151,55 @@ function writeDraftBase(key: string, base: number): void {
 }
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
+const MAX_POLL_FAILURES = 5;
 
 /** Poll one durable job until it ends; `onDone` runs once with the final job. */
 export function useJobWatch(onDone: (job: BookletJob) => void, intervalMs = 2000) {
   const [job, setJob] = useState<BookletJob | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const failuresRef = useRef(0);
   const doneRef = useRef(onDone);
   useEffect(() => {
     doneRef.current = onDone;
   });
 
+  const watch = useCallback((next: BookletJob | null) => {
+    failuresRef.current = 0;
+    setPollError(null);
+    setJob(next);
+  }, []);
+
   useEffect(() => {
     if (!job || TERMINAL.has(job.status)) return;
     const controller = new AbortController();
+    const delay = intervalMs * Math.pow(2, Math.min(failuresRef.current, 4));
     const timer = setTimeout(() => {
       api.getJob(job.job_id, controller.signal)
         .then(({ job: next }) => {
+          failuresRef.current = 0;
+          setPollError(null);
           setJob(next);
           if (TERMINAL.has(next.status)) doneRef.current(next);
         })
-        .catch(() => {
-          if (!controller.signal.aborted) setJob({ ...job });
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          const fatal = err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404);
+          failuresRef.current += 1;
+          if (fatal || failuresRef.current >= MAX_POLL_FAILURES) {
+            setPollError(err instanceof ApiError ? err.code : "network_error");
+            return;
+          }
+          setJob({ ...job });
         });
-    }, intervalMs);
+    }, delay);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
   }, [job, intervalMs]);
 
-  const running = job !== null && !TERMINAL.has(job.status);
-  return { job, running, watch: setJob };
+  const running = job !== null && !TERMINAL.has(job.status) && pollError === null;
+  return { job, running, error: pollError, watch };
 }
 
 export function newIdempotencyKey(prefix: string): string {

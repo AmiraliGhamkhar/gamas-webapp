@@ -98,7 +98,7 @@ _TOPIC_KEYWORDS: dict[str, tuple[str, ...]] = {
     "data": (
         "انفورماتیک", "داده", "پایگاه داده", "الگوریتم", "برنامه‌نویسی", "شبکهٔ عصبی",
         "informatics", "database", "sql", "algorithm", "python", "neural network",
-        "machine learning", "data flow",
+        "machine learning", "data flow", "uml", "software", "use case", "نرم\u200cافزار", "مدل\u200cسازی", "سیستم اطلاعات", "نمودار کلاس",
     ),
 }
 

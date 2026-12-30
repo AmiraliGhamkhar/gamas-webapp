@@ -83,7 +83,6 @@ def _first_duplicate_key(text: str) -> str:
     key. For a note payload that means a whole duplicated ``sections`` array can
     disappear without a trace, so the answer is checked for it explicitly.
     """
-    seen: set[str] = set()
     try:
         pairs = json.loads(
             text,
@@ -97,6 +96,7 @@ def _first_duplicate_key(text: str) -> str:
         node = stack.pop()
         if isinstance(node, list):
             if node and isinstance(node[0], tuple) and len(node[0]) == 2:
+                seen: set[str] = set()
                 for key, value in node:
                     if key in seen:
                         return str(key)

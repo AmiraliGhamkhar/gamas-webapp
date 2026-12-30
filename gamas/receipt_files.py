@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import secrets
 import stat
 import tempfile
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 MAX_RECEIPT_IMAGE_PIXELS = 12_000_000
 
@@ -83,9 +86,14 @@ def _normalize_receipt_image(path: Path, *, max_bytes: int) -> bool:
         temp_path = None
         os.chmod(path, 0o600)
         return True
-    except (ImportError, OSError, ValueError, SyntaxError):
+    except ImportError:
+        logger.error("receipt image normalization failed: Pillow unavailable")
         return False
-    except Exception:
+    except (OSError, ValueError, SyntaxError) as exc:
+        logger.warning("receipt image normalization rejected: %s", type(exc).__name__)
+        return False
+    except Exception as exc:
+        logger.warning("receipt image normalization unexpected error: %s", type(exc).__name__)
         return False
     finally:
         if temp_path is not None:
@@ -97,6 +105,8 @@ def _normalize_receipt_image(path: Path, *, max_bytes: int) -> bool:
 
 def _receipt_name(payment_id: int) -> str:
     """``receipt-<payment>-<random>.jpg``: the shape the retention sweep owns."""
+    if isinstance(payment_id, bool) or int(payment_id) <= 0:
+        raise ValueError("payment_id must be a positive integer")
     return f"receipt-{int(payment_id)}-{secrets.token_hex(8)}.jpg"
 
 

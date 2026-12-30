@@ -69,17 +69,29 @@ class UsersRepository:
         if not -(1 << 63) <= user_id < (1 << 63):
             raise ValueError("User ID is outside SQLite's int64 range")
         now = iso(self._core._now())
-        await self._core._write(
-            "INSERT OR IGNORE INTO users(telegram_id, joined_at, last_seen_at) "
-            "VALUES (?, ?, ?)",
-            (user_id, now, now),
-        )
-        await self.update_identity(
-            user_id,
-            first_name=first_name,
-            username=username,
-            last_name=last_name,
-        )
+        sets = ["last_seen_at = ?"]
+        params: list[Any] = [now]
+        if first_name is not None:
+            sets.append("first_name = ?")
+            params.append(" ".join(str(first_name).split())[:64])
+        if last_name is not None:
+            sets.append("last_name = ?")
+            params.append(" ".join(str(last_name).split())[:64])
+        if username is not None:
+            cleaned = " ".join(str(username).split()).lstrip("@")[:64]
+            sets.append("username = ?")
+            params.append(cleaned or None)
+        params.append(int(user_id))
+        async with self._core._transaction():
+            await self._core.db.execute(
+                "INSERT OR IGNORE INTO users(telegram_id, joined_at, last_seen_at) "
+                "VALUES (?, ?, ?)",
+                (user_id, now, now),
+            )
+            await self._core.db.execute(
+                f"UPDATE users SET {', '.join(sets)} WHERE telegram_id = ?",
+                tuple(params),
+            )
         row = await _rows(
             self._core.read_db,
             "SELECT telegram_id, joined_at, banned, first_name, username "

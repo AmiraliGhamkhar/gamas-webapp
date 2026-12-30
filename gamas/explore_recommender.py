@@ -38,6 +38,7 @@ impressions for those cards have not been recorded yet.
 from __future__ import annotations
 
 import base64
+import heapq
 import binascii
 import json
 import math
@@ -229,6 +230,16 @@ def _quality(row: dict[str, Any], verified: bool) -> float:
     return difficulty_factor * tier
 
 
+def _parse_options_json(raw: Any) -> list[Any]:
+    if not isinstance(raw, str):
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
 def _to_item(
     row: dict[str, Any],
     *,
@@ -244,7 +255,7 @@ def _to_item(
         "topic": str(row["topic"]),
         "difficulty": str(row["difficulty"]),
         "question_text": str(row["question_text"]),
-        "options": json.loads(row["options_json"]),
+        "options": _parse_options_json(row.get("options_json")),
         "source": source,
         "verified": source is not None,
         # Explainability: the four components and their weighted total, so the
@@ -257,6 +268,72 @@ def _to_item(
             "score": round(score, 4),
         },
     }
+
+
+_ScoredEntry = tuple[float, int, dict[str, Any], dict[str, float]]
+
+
+def _topic_impression_counts(impressions: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = defaultdict(int)
+    for imp in impressions:
+        if int(imp.get("signal") or 0) in (1, 2, 3):
+            counts[str(imp["topic"])] += 1
+    return counts
+
+
+def _select_diverse_page(
+    scored: list[_ScoredEntry],
+    *,
+    page_size: int,
+    cap: int,
+    initial_topics: list[str],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    pool_size = max(page_size * (cap + 3), 64)
+    ranked = (
+        heapq.nsmallest(pool_size, scored, key=lambda x: (-x[0], x[1]))
+        if len(scored) > pool_size
+        else sorted(scored, key=lambda x: (-x[0], x[1]))
+    )
+    items: list[dict[str, Any]] = []
+    deferred: list[_ScoredEntry] = []
+    recent_topics = list(initial_topics)[-cap:]
+
+    def _emit(entry: _ScoredEntry) -> None:
+        score, _, row, parts = entry
+        items.append(
+            _to_item(
+                row,
+                affinity=parts["affinity"],
+                quality=parts["quality"],
+                freshness=parts["freshness"],
+                discovery=parts["discovery"],
+                score=score,
+            )
+        )
+        recent_topics.append(str(row["topic"]))
+        del recent_topics[:-cap]
+
+    def _scan(candidates: list[_ScoredEntry], skip_ids: set[int]) -> None:
+        for entry in candidates:
+            if len(items) >= page_size:
+                break
+            if entry[1] in skip_ids:
+                continue
+            topic = str(entry[2]["topic"])
+            if len(recent_topics) >= cap and all(t == topic for t in recent_topics[-cap:]):
+                deferred.append(entry)
+                continue
+            _emit(entry)
+
+    _scan(ranked, set())
+    if len(items) < page_size and len(ranked) < len(scored):
+        seen_ids = {item["question_id"] for item in items} | {e[1] for e in deferred}
+        _scan(sorted(scored, key=lambda x: (-x[0], x[1])), seen_ids)
+    for entry in deferred:
+        if len(items) >= page_size:
+            break
+        _emit(entry)
+    return items, recent_topics[-cap:]
 
 
 async def recommend_explore_page(
@@ -280,29 +357,25 @@ async def recommend_explore_page(
 
     impressions = await db.explore.list_recent_impressions(int(user_id))
     affinities = compute_topic_affinities(impressions, now=current, config=config)
-
-    # Seen questions are excluded in SQL - never in a post-filter over a capped
-    # window - so a question the user has already met can not consume a slot,
-    # and newly published questions stay reachable no matter how large the
-    # approved bank grows. The cap is only a runaway guard.
+    topic_counts = _topic_impression_counts(impressions)
     cand_rows = await db.explore.approved_candidates(
         int(user_id), max_candidates=int(config.max_candidates)
     )
 
     neutral_affinity = (config.prior_mean - 1.0) / 2.0
-    scored: list[tuple[float, int, dict[str, Any], dict[str, float]]] = []
+    scored: list[_ScoredEntry] = []
     for r in cand_rows:
         row = dict(r)
         qid = int(row["question_id"])
         if qid in served:
-            # Already on screen in this session; the cursor forbids a repeat.
             continue
         topic = str(row["topic"])
         source = row_source_payload(row)
         affinity = affinities.get(topic, neutral_affinity)
         quality = _quality(row, source is not None)
         freshness = _freshness(row.get("created_at"), current, config)
-        discovery = 1.0 if topic not in affinities else 0.2
+        seen_count = topic_counts.get(topic, 0)
+        discovery = 1.0 if seen_count == 0 else (0.2 + 0.8 * math.exp(-0.35 * seen_count))
         score = (
             config.w_affinity * affinity
             + config.w_quality * quality
@@ -323,52 +396,16 @@ async def recommend_explore_page(
             )
         )
 
-    # Deterministic: score descending, then question_id ascending as tiebreak.
-    scored.sort(key=lambda x: (-x[0], x[1]))
-
-    items: list[dict[str, Any]] = []
-    deferred: list[tuple[float, int, dict[str, Any], dict[str, float]]] = []
-    recent_topics = list(state.topics)[-config.max_consecutive_same_topic :]
     cap = max(1, config.max_consecutive_same_topic)
-
-    def _emit(entry: tuple[float, int, dict[str, Any], dict[str, float]]) -> None:
-        score, _, row, parts = entry
-        items.append(
-            _to_item(
-                row,
-                affinity=parts["affinity"],
-                quality=parts["quality"],
-                freshness=parts["freshness"],
-                discovery=parts["discovery"],
-                score=score,
-            )
-        )
-        recent_topics.append(str(row["topic"]))
-        del recent_topics[:-cap]
-
-    for entry in scored:
-        if len(items) >= page_size:
-            break
-        topic = str(entry[2]["topic"])
-        if len(recent_topics) >= cap and all(t == topic for t in recent_topics[-cap:]):
-            deferred.append(entry)
-            continue
-        _emit(entry)
-
-    # If the diversity rule starved the page, fill from the deferred tail: a
-    # short page would stall the feed, and two repeats of a topic is acceptable
-    # once the alternative is no content at all.
-    for entry in deferred:
-        if len(items) >= page_size:
-            break
-        _emit(entry)
-
+    items, tail_topics = _select_diverse_page(
+        scored, page_size=page_size, cap=cap, initial_topics=state.topics
+    )
     has_more = len(scored) > len(items)
     next_state = FeedCursor(
         served=(state.served + [item["question_id"] for item in items])[
             -config.max_session_ids :
         ],
-        topics=recent_topics[-cap:],
+        topics=tail_topics,
     )
     next_cursor = next_state.encode() if items else ""
     return FeedPage(items=items, next_cursor=next_cursor, has_more=has_more)

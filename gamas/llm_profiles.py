@@ -28,11 +28,11 @@ active models:
 
 3. **OpenRouter** (``nvidia/nemotron-3.5-super-vl:free``):
    - OpenAI-compatible ``POST /api/v1/chat/completions`` with Bearer auth.
-   - 1,000,000 input / 131,072 (128K) max output tokens.
-   - Supports ``system`` role, ``stream_options.include_usage``,
-     ``provider.sort="throughput"``, and OpenRouter's unified ``reasoning``
-     object (``{"enabled": False}`` when disabled; ``{"effort": ..., "exclude": True}``
-     when an effort level is configured).
+   - 1,048,576 input / 131,072 (128K) max output tokens.
+   - Supports ``system`` role, prompt caching, ``provider.sort="throughput"``,
+     and OpenRouter's unified ``reasoning`` object (``{"enabled": False}`` when
+     disabled; ``{"effort": ..., "exclude": True}`` when an effort level is
+     configured). Deprecated ``stream_options.include_usage`` is omitted.
    - Uses ``response_format: {"type": "json_object"}`` on ``:free`` endpoints to
      avoid HTTP 404 endpoint filtering while still enforcing valid JSON.
 
@@ -310,6 +310,66 @@ MODEL_PROFILES: dict[str, ModelCapabilityProfile] = {
         supports_prompt_caching=True,
         supports_streaming=True,
     ),
+    normalize_model_id("gemini-3.5-flash"): ModelCapabilityProfile(
+        model_id="gemini-3.5-flash",
+        provider_slug="gemini",
+        context_window=1_048_576,
+        max_output_tokens=65_536,
+        capability_source="config:deprecated alias (auto-routed to gemini-3.6-flash), docs/PROVIDERS.md (Gemini)",
+        supports_system_prompt=True,
+        send_sampling_params=False,
+        gemini_response_format_style="response_format",
+        gemini_thinking_style="thinking_level",
+        reasoning_param_style="none",
+        structured_output_mode="none",
+        supports_prompt_caching=True,
+        supports_streaming=True,
+    ),
+    normalize_model_id("gemini-3.6-flash"): ModelCapabilityProfile(
+        model_id="gemini-3.6-flash",
+        provider_slug="gemini",
+        context_window=1_048_576,
+        max_output_tokens=65_536,
+        capability_source="config:checked-in reference, docs/PROVIDERS.md (Gemini)",
+        supports_system_prompt=True,
+        send_sampling_params=False,
+        gemini_response_format_style="response_format",
+        gemini_thinking_style="thinking_level",
+        reasoning_param_style="none",
+        structured_output_mode="none",
+        supports_prompt_caching=True,
+        supports_streaming=True,
+    ),
+    normalize_model_id("gemini-3.8-flash"): ModelCapabilityProfile(
+        model_id="gemini-3.8-flash",
+        provider_slug="gemini",
+        context_window=1_048_576,
+        max_output_tokens=65_536,
+        capability_source="config:checked-in reference, docs/PROVIDERS.md (Gemini)",
+        supports_system_prompt=True,
+        send_sampling_params=False,
+        gemini_response_format_style="response_format",
+        gemini_thinking_style="thinking_level",
+        reasoning_param_style="none",
+        structured_output_mode="none",
+        supports_prompt_caching=True,
+        supports_streaming=True,
+    ),
+    normalize_model_id("gemini-3-flash-preview"): ModelCapabilityProfile(
+        model_id="gemini-3-flash-preview",
+        provider_slug="gemini",
+        context_window=1_048_576,
+        max_output_tokens=65_536,
+        capability_source="config:checked-in reference, docs/PROVIDERS.md (Gemini)",
+        supports_system_prompt=True,
+        send_sampling_params=False,
+        gemini_response_format_style="response_format",
+        gemini_thinking_style="thinking_level",
+        reasoning_param_style="none",
+        structured_output_mode="none",
+        supports_prompt_caching=True,
+        supports_streaming=True,
+    ),
     normalize_model_id(DEFAULT_AVALAI_MODEL): ModelCapabilityProfile(
         model_id=DEFAULT_AVALAI_MODEL,
         provider_slug="avalai",
@@ -328,7 +388,7 @@ MODEL_PROFILES: dict[str, ModelCapabilityProfile] = {
     normalize_model_id(DEFAULT_OPENROUTER_MODEL): ModelCapabilityProfile(
         model_id=DEFAULT_OPENROUTER_MODEL,
         provider_slug="openrouter",
-        context_window=1_000_000,
+        context_window=1_048_576,
         max_output_tokens=131_072,
         capability_source="config:checked-in reference, docs/PROVIDERS.md (OpenRouter)",
         supports_system_prompt=True,
@@ -337,7 +397,7 @@ MODEL_PROFILES: dict[str, ModelCapabilityProfile] = {
         gemini_thinking_style="none",
         reasoning_param_style="openrouter_reasoning",
         structured_output_mode="json_object",
-        supports_prompt_caching=False,
+        supports_prompt_caching=True,
         supports_streaming=True,
     ),
 }
@@ -387,7 +447,7 @@ def _default_model_profile_for_provider(
             gemini_thinking_style="none",
             reasoning_param_style="openrouter_reasoning",
             structured_output_mode=structured_mode,
-            supports_prompt_caching=False,
+            supports_prompt_caching=True,
             supports_streaming=True,
         )
     if slug == "openai_compatible":
@@ -583,12 +643,12 @@ PROVIDER_PROFILES: dict[str, ProviderCapabilityProfile] = {
         documented_json_schema=True,
         strict_json_schema=False,
         supports_streaming_with_json_schema=True,
-        documented_stream_options=True,
+        documented_stream_options=False,
         supports_throughput_routing=True,
         default_send_sampling_params=True,
         default_reasoning_param_style="openrouter_reasoning",
-        context_window_tokens=1_000_000,
-        max_input_tokens=1_000_000,
+        context_window_tokens=1_048_576,
+        max_input_tokens=1_048_576,
         max_output_tokens_cap=131_072,
         last_resort_route=True,
     ),

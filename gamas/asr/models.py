@@ -125,14 +125,6 @@ class Transcript:
             ensure_ascii=False,
         )
 
-    def overlap_estimate(self) -> int:
-        """Conservative overlap count derived from multi-speaker short turns.
-
-        We never invent overlap; this only records the count already present in
-        the normalized data so reviewers can be warned about possibly noisy audio.
-        """
-        return max(0, int(self.overlap_count))
-
 
 @dataclass(slots=True)
 class ProviderResult:

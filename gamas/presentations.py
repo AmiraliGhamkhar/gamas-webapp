@@ -208,19 +208,6 @@ class PresentationNarration:
         return "\n\n".join(blocks)
 
 
-def classify_presentation(filename: str | None, mime_type: str | None) -> str | None:
-    """Return 'native', 'legacy', 'unsupported' or None for a presentation file."""
-    suffix = Path(filename).suffix.lower() if filename else ""
-    if suffix in NATIVE_EXTENSIONS:
-        return "native"
-    if suffix in LEGACY_EXTENSIONS:
-        return "legacy"
-    if suffix in UNSUPPORTED_EXTENSIONS:
-        return "unsupported"
-    normalized = (mime_type or "").split(";")[0].strip().lower()
-    return PRESENTATION_MIME_TYPES.get(normalized)
-
-
 def media_kind(part_name: str) -> str | None:
     suffix = posixpath.splitext(part_name)[1].lower()
     if suffix in AUDIO_MEDIA_EXTENSIONS:
@@ -402,7 +389,9 @@ def _validate_archive(archive: zipfile.ZipFile, settings: Settings) -> None:
     infos = archive.infolist()
     if len(infos) > MAX_ZIP_ENTRIES:
         raise PresentationError("تعداد بخش‌های داخل فایل ارائه بیش از حد مجاز است.")
-    total = 0
+    from .upload_kinds import MAX_COMPRESSION_RATIO, RATIO_EXEMPT_BYTES
+
+    total = compressed = 0
     for info in infos:
         name = info.filename.replace("\\", "/")
         parts = PurePosixPath(name).parts
@@ -420,9 +409,16 @@ def _validate_archive(archive: zipfile.ZipFile, settings: Settings) -> None:
             raise PresentationError("اندازهٔ یکی از بخش‌های فایل ارائه معتبر نیست.")
         if info.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
             raise PresentationError("روش فشرده‌سازی یکی از بخش‌های ارائه پشتیبانی نمی‌شود.")
+        if info.file_size > RATIO_EXEMPT_BYTES and (
+            info.compress_size == 0 or info.file_size > info.compress_size * MAX_COMPRESSION_RATIO
+        ):
+            raise PresentationError("نسبت فشرده‌سازی فایل ارائه غیرعادی است و پردازش نشد.")
         total += info.file_size
+        compressed += info.compress_size
         if total > settings.presentation_max_unpacked_bytes:
             raise PresentationError("حجم بازشدهٔ فایل ارائه از حد مجاز بیشتر است.")
+    if total > RATIO_EXEMPT_BYTES and total > max(1, compressed) * MAX_COMPRESSION_RATIO:
+        raise PresentationError("نسبت فشرده‌سازی فایل ارائه غیرعادی است و پردازش نشد.")
 
 
 #: PowerPoint stores a soft line break inside one run as U+000B and python-pptx

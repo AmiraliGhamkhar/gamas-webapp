@@ -682,8 +682,8 @@ class CompileBudgetTests(unittest.TestCase):
         self.assertLess(effective_compile_max_chars(settings), settings.note_compile_max_chars)
 
     def test_output_budget_shrinks_the_compile_budget(self):
-        lean = make_settings(note_max_output_tokens=4096)
-        hungry = make_settings(note_max_output_tokens=100_000)
+        lean = make_settings(note_context_tokens=40_000, note_max_output_tokens=32_000, note_compile_max_output_tokens=4096)
+        hungry = make_settings(note_context_tokens=40_000, note_max_output_tokens=32_000, note_compile_max_output_tokens=24_000)
         self.assertLess(
             effective_compile_max_chars(hungry), effective_compile_max_chars(lean)
         )

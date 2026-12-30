@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 from pathlib import Path
-from typing import Iterable
 
 from .errors import MediaStorageError
 
@@ -85,9 +85,6 @@ class MediaStorage:
 
     def chunk_part_path(self, user_id: int, upload_id: str, index: int) -> Path:
         return self.upload_dir(user_id, upload_id) / f"{int(index)}.part"
-
-    def meta_path(self, user_id: int, upload_id: str) -> Path:
-        return self.upload_dir(user_id, upload_id) / ".meta.json"
 
     def committed_path(self, user_id: int, upload_id: str, filename: str) -> Path:
         safe = self._safe_filename(filename) or "media"
@@ -232,6 +229,7 @@ class MediaStorage:
             )
         os.chmod(tmp, 0o600)
         os.replace(tmp, target)
+        shutil.rmtree(self.upload_dir(user_id, upload_id), ignore_errors=True)
         return target
 
     def remove_upload(self, user_id: int, upload_id: str) -> None:
@@ -256,33 +254,6 @@ class MediaStorage:
                         entry.unlink()
                     except OSError:
                         pass
-
-    def delete_committed_original(self, path: Path) -> None:
-        """Delete a committed *original* media file (video original only).
-
-        The caller MUST have already verified that the retained audio copy
-        exists and is intact. This guard is the second line of defence.
-        """
-        resolved = _require_inside(self._root, path)
-        if not resolved.is_file():
-            return
-        try:
-            os.chmod(resolved, 0o600)
-            resolved.unlink()
-        except OSError as exc:
-            raise MediaStorageError(
-                f"cannot delete original: {exc}",
-                safe_message="حذف نسخهٔ اصلی فایل امکان‌پذیر نیست.",
-            ) from exc
-
-    def write_audio_asset(
-        self, user_id: int, asset_id: int, data: bytes, *, ext: str = "wav"
-    ) -> Path:
-        """Persist the retained audio copy with restrictive permissions."""
-        target = self.audio_path(user_id, asset_id, ext)
-        _safe_mkdir(target.parent)
-        _safe_write_file(target, data, mode=0o600)
-        return target
 
     def place_audio_asset_from_file(
         self, user_id: int, asset_id: int, src_path: Path, *, ext: str = "wav"
@@ -317,36 +288,9 @@ class MediaStorage:
             raise
         return target, digest.hexdigest(), total
 
-    def read_audio_asset(self, path: Path) -> bytes:
-        resolved = _require_inside(self._root, path)
-        if not resolved.is_file():
-            raise MediaStorageError(
-                "audio asset missing", safe_message="فایل صوتی یافت نشد."
-            )
-        return resolved.read_bytes()
-
-    def delete_audio_asset(self, path: Path) -> None:
-        resolved = _require_inside(self._root, path)
-        if resolved.is_file():
-            try:
-                resolved.unlink()
-            except OSError as exc:  # pragma: no cover - defensive
-                raise MediaStorageError(
-                    f"cannot delete audio: {exc}",
-                    safe_message="حذف فایل صوتی امکان‌پذیر نیست.",
-                ) from exc
-
     def free_bytes(self) -> int:
         try:
             st = os.statvfs(self._root)
             return st.f_bavail * st.f_frsize
         except OSError:
             return 0
-
-    def iter_user_files(self, user_id: int) -> Iterable[Path]:
-        for base in (_UPLOADS, _COMMITTED, _AUDIO):
-            directory = _require_inside(self._root, Path(base) / str(user_id))
-            if directory.is_dir():
-                for entry in directory.iterdir():
-                    if entry.is_file():
-                        yield entry

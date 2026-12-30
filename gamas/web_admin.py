@@ -738,13 +738,14 @@ def handle(
 def _file_response(
     start_response: Any, status: str, payload: AdminFile, *, method: str
 ) -> list[bytes]:
+    safe_name = payload.filename.replace("\r", "").replace("\n", "").replace('"', "_")
     start_response(
         status,
         [
             ("Content-Type", payload.content_type),
             ("Content-Length", str(len(payload.body))),
             ("Cache-Control", "private, no-store"),
-            ("Content-Disposition", f'inline; filename="{payload.filename}"'),
+            ("Content-Disposition", f'inline; filename="{safe_name}"'),
             ("Content-Security-Policy", "default-src 'none'; img-src 'self'; sandbox"),
             ("X-Content-Type-Options", "nosniff"),
             ("Referrer-Policy", "no-referrer"),

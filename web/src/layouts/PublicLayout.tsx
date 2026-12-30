@@ -15,6 +15,10 @@ export function PublicLayout() {
     document.documentElement.lang = english ? "en" : "fa";
     document.documentElement.dir = english ? "ltr" : "rtl";
     window.scrollTo(0, 0);
+    return () => {
+      document.documentElement.lang = "fa";
+      document.documentElement.dir = "rtl";
+    };
   }, [pathname, english]);
 
   useEffect(() => {
@@ -87,7 +91,7 @@ export function PublicLayout() {
             <Link to="/blog">{english ? "Journal" : "مجله"}</Link>
             <Link to="/faq">{english ? "Questions" : "پرسش‌ها"}</Link>
           </nav>
-          <span className="footer-caption" dir="ltr">
+          <span className="footer-caption" dir={english ? "ltr" : "rtl"}>
             {english ? "GAMAS · STUDY WORKSPACE" : "گاماس · فضای کار مطالعه"}
           </span>
         </div>

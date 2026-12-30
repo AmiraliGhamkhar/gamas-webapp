@@ -8,6 +8,8 @@ when provider usage cannot be reconciled by the public completion API.
 from __future__ import annotations
 from .errors import GamasError
 
+import os
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -44,36 +46,51 @@ def estimate_tokens(text: str, *, chars_per_token: float = 1.5) -> int:
     return max(1, int(len(text or "") / ratio + 0.999))
 
 
+_INITIALIZED_DBS: set[tuple[str, int]] = set()
+_INIT_LOCK = threading.Lock()
+_PROBE_TTL_SECONDS = 120.0
+_RESERVATION_TTL_SECONDS = 1800.0
+
+
 def _connect(db_path: str) -> SyncConnection:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = open_sync_connection(path, timeout=15.0)
-    try:
-        conn.execute("PRAGMA journal_mode=WAL")
-    except OperationalError as exc:
-        # Concurrent first opens can race while SQLite changes the journal
-        # mode. The winner enables WAL; this connection still uses busy_timeout
-        # and BEGIN IMMEDIATE for its transactional reservation.
-        if "locked" not in str(exc).lower():
-            conn.close()
-            raise
     conn.execute("PRAGMA busy_timeout=15000")
-    conn.execute("""CREATE TABLE IF NOT EXISTS llm_quota_reservations (
-        token TEXT PRIMARY KEY, provider TEXT NOT NULL, started REAL NOT NULL,
-        reserved_tokens INTEGER NOT NULL, state TEXT NOT NULL, expires REAL NOT NULL
-    )""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS llm_quota_requests (
-        token TEXT PRIMARY KEY, provider TEXT NOT NULL, started REAL NOT NULL,
-        tokens INTEGER NOT NULL, succeeded INTEGER NOT NULL DEFAULT 0
-    )""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS llm_quota_health (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL,
-        happened REAL NOT NULL, succeeded INTEGER NOT NULL
-    )""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS llm_quota_circuit (
-        provider TEXT PRIMARY KEY, open_until REAL NOT NULL DEFAULT 0,
-        probe_token TEXT NOT NULL DEFAULT ''
-    )""")
+    try:
+        st = os.stat(path)
+        db_key = (str(path.resolve()), st.st_ino)
+    except OSError:
+        db_key = None
+    if db_key is not None and db_key in _INITIALIZED_DBS:
+        return conn
+    with _INIT_LOCK:
+        if db_key is not None and db_key in _INITIALIZED_DBS:
+            return conn
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+        except OperationalError as exc:
+            if "locked" not in str(exc).lower():
+                conn.close()
+                raise
+        conn.execute("""CREATE TABLE IF NOT EXISTS llm_quota_reservations (
+            token TEXT PRIMARY KEY, provider TEXT NOT NULL, started REAL NOT NULL,
+            reserved_tokens INTEGER NOT NULL, state TEXT NOT NULL, expires REAL NOT NULL
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS llm_quota_requests (
+            token TEXT PRIMARY KEY, provider TEXT NOT NULL, started REAL NOT NULL,
+            tokens INTEGER NOT NULL, succeeded INTEGER NOT NULL DEFAULT 0
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS llm_quota_health (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL,
+            happened REAL NOT NULL, succeeded INTEGER NOT NULL
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS llm_quota_circuit (
+            provider TEXT PRIMARY KEY, open_until REAL NOT NULL DEFAULT 0,
+            probe_token TEXT NOT NULL DEFAULT ''
+        )""")
+        if db_key is not None:
+            _INITIALIZED_DBS.add(db_key)
     return conn
 
 
@@ -143,9 +160,10 @@ def reserve(
                 raise QuotaUnavailable(f"{provider} TPM budget exhausted")
             if budget.max_in_flight and inflight >= budget.max_in_flight:
                 raise QuotaUnavailable(f"{provider} in-flight budget exhausted")
+            ttl = _PROBE_TTL_SECONDS if is_probe else _RESERVATION_TTL_SECONDS
             conn.execute(
                 "INSERT INTO llm_quota_reservations VALUES(?,?,?,?,?,?)",
-                (token, provider, now, tokens, "reserved", now + 1800),
+                (token, provider, now, tokens, "reserved", now + ttl),
             )
             if is_probe:
                 conn.execute(

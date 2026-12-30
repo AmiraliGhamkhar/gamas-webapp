@@ -58,18 +58,6 @@ function put(db: IDBDatabase | null, draft: TranscriptDraft): Promise<void> {
   return Promise.resolve();
 }
 
-function get(db: IDBDatabase | null, id: string): Promise<TranscriptDraft | null> {
-  if (db) {
-    return new Promise((resolve) => {
-      const tx = db.transaction(STORE, "readonly");
-      const req = tx.objectStore(STORE).get(id);
-      req.onsuccess = () => resolve((req.result as TranscriptDraft | undefined) ?? null);
-      req.onerror = () => resolve(null);
-    });
-  }
-  return Promise.resolve(memory.get(id) ?? null);
-}
-
 function all(db: IDBDatabase | null): Promise<TranscriptDraft[]> {
   if (db) {
     return new Promise((resolve) => {
@@ -105,11 +93,6 @@ export async function draftStoragePersistent(): Promise<boolean> {
 export async function saveDraft(draft: TranscriptDraft): Promise<void> {
   const db = await openDb();
   await put(db, { ...draft, updatedAt: Date.now() });
-}
-
-export async function loadDraft(id: string): Promise<TranscriptDraft | null> {
-  const db = await openDb();
-  return get(db, id);
 }
 
 export async function listDrafts(): Promise<TranscriptDraft[]> {

@@ -216,14 +216,14 @@ class BillingRepository:
             FROM ledger l
             WHERE l.user_id = ? AND l.kind = 'credit'
               AND l.expires_at IS NOT NULL
-              AND julianday(l.expires_at) > julianday('now')
+              AND julianday(l.expires_at) > julianday(?)
               AND l.seconds > COALESCE(
                   (SELECT SUM(d.seconds) FROM debit_allocations d
                    WHERE d.credit_id = l.id),
                   0
               )
             """,
-            (int(user_id),),
+            (int(user_id), iso(self._core._now())),
         )
         if not rows:
             return None

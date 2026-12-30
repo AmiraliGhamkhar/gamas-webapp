@@ -70,6 +70,7 @@ export async function registerServiceWorker(
 /** Ask the waiting worker to take over and reload once it controls the page. */
 export function requestServiceWorkerUpdate(): void {
   const registration = lastRegistration;
+  if (!registration?.waiting) return;
   if (
     typeof navigator !== "undefined" &&
     "serviceWorker" in navigator &&
@@ -88,5 +89,5 @@ export function requestServiceWorkerUpdate(): void {
       { once: true },
     );
   }
-  registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
+  registration.waiting.postMessage({ type: "SKIP_WAITING" });
 }

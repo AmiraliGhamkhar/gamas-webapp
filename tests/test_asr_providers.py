@@ -321,7 +321,11 @@ class DeepgramAdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call["url"], "https://api.deepgram.com/v1/listen")
         self.assertEqual(call["params"]["language"], "fa")
         self.assertEqual(call["params"]["model"], "nova-3")
-        self.assertEqual(call["params"]["diarize"], "true")
+        self.assertEqual(call["params"]["diarize_model"], "latest")
+        self.assertEqual(call["params"]["mip_opt_out"], "true")
+        self.assertEqual(call["params"]["smart_format"], "true")
+        self.assertNotIn("diarize", call["params"])
+        self.assertNotIn("punctuate", call["params"])
         self.assertEqual(call["headers"]["Authorization"], f"Token {DG_KEY}")
         self.assertEqual(call["headers"]["Content-Type"], "audio/wav")
         self.assertEqual(call["timeout"].total, 30.0)
@@ -363,6 +367,14 @@ class DeepgramAdapterTests(unittest.IsolatedAsyncioTestCase):
                 await self.transcribe(session)
         self.assertEqual(caught.exception.error_code, "provider_file_too_large")
         self.assertEqual(session.calls, [])
+
+    def test_whisper_omits_diarize_model(self):
+        params = DeepgramAdapter.build_params("whisper-large", "fa")
+        self.assertEqual(params["model"], "whisper-large")
+        self.assertEqual(params["language"], "fa")
+        self.assertEqual(params["mip_opt_out"], "true")
+        self.assertNotIn("diarize_model", params)
+        self.assertNotIn("diarize", params)
 
     def test_build_adapter_requires_key(self):
         with self.assertRaises(ProviderNotConfiguredError):
@@ -429,8 +441,13 @@ class SpeechmaticsAdapterTests(unittest.IsolatedAsyncioTestCase):
         config = json.loads(fields["config"])
         self.assertEqual(config["type"], "transcription")
         self.assertEqual(config["transcription_config"]["language"], "fa")
-        self.assertEqual(config["transcription_config"]["operating_point"], "enhanced")
+        self.assertEqual(config["transcription_config"]["model"], "enhanced")
+        self.assertNotIn("operating_point", config["transcription_config"])
         self.assertEqual(config["transcription_config"]["diarization"], "speaker")
+        self.assertEqual(
+            config["transcription_config"]["speaker_diarization_config"],
+            {"prefer_current_speaker": True},
+        )
         self.assertNotIn("language_code", config["transcription_config"])
         self.assertEqual(poll["url"], f"{base}/jobs/sm-job-1")
         self.assertEqual(fetch["url"], f"{base}/jobs/sm-job-1/transcript")
@@ -560,6 +577,20 @@ class SpeechmaticsAdapterTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(AmbiguousOutcomeError):
                 await self.transcribe(session)
 
+    def test_model_override_and_melia_multilingual_config(self):
+        adapter = SpeechmaticsAdapter(self.settings)
+        std_cfg = adapter._config("fa", "standard")["transcription_config"]
+        self.assertEqual(std_cfg["model"], "standard")
+        self.assertEqual(std_cfg["language"], "fa")
+        self.assertEqual(std_cfg["speaker_diarization_config"], {"prefer_current_speaker": True})
+
+        melia_cfg = adapter._config("fa", "melia-1")["transcription_config"]
+        self.assertEqual(melia_cfg["model"], "melia-1")
+        self.assertEqual(melia_cfg["language"], "multi")
+        self.assertEqual(melia_cfg["language_hints"], ["fa", "en"])
+        self.assertEqual(melia_cfg["diarization"], "speaker")
+        self.assertNotIn("speaker_diarization_config", melia_cfg)
+
     async def test_missing_key_refused_before_any_request(self):
         session = FakeSession([])
         with self.assertRaises(ProviderNotConfiguredError):
@@ -583,3 +614,55 @@ class BoundedResponseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.error_code, "provider_response_too_large")
         ok = SimpleNamespace(content=Content(b'{"a": 1}'), content_length=8)
         self.assertEqual(await read_json_bounded(ok, limit=50), {"a": 1})
+
+
+class SilenceTrimTests(unittest.TestCase):
+    @staticmethod
+    def _write_wav(path, segments, rate=16000):
+        import struct
+        import wave
+
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(rate)
+            for amp, seconds in segments:
+                count = int(rate * seconds)
+                frame = struct.pack("<h", amp) * count
+                wf.writeframes(frame)
+
+    def test_collapses_long_silence_and_preserves_speech(self):
+        import tempfile
+        from pathlib import Path
+        from gamas.asr.prep import trim_long_silences
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "lecture.wav"
+            # 1s speech + 4s dead silence + 1s speech = 6.0s -> ~2.3s
+            self._write_wav(wav, [(4000, 1.0), (0, 4.0), (4000, 1.0)])
+            trimmed, new_dur = trim_long_silences(wav)
+            self.assertTrue(trimmed)
+            self.assertIsNotNone(new_dur)
+            self.assertLess(new_dur, 3.0)
+            self.assertGreater(new_dur, 2.0)
+
+    def test_leaves_all_silence_and_short_pauses_untouched(self):
+        import tempfile
+        from pathlib import Path
+        from gamas.asr.prep import trim_long_silences
+
+        with tempfile.TemporaryDirectory() as tmp:
+            quiet = Path(tmp) / "quiet.wav"
+            self._write_wav(quiet, [(0, 5.0)])
+            self.assertEqual(trim_long_silences(quiet), (False, None))
+
+            normal = Path(tmp) / "normal.wav"
+            self._write_wav(normal, [(4000, 1.5), (0, 0.8), (4000, 1.5)])
+            self.assertEqual(trim_long_silences(normal), (False, None))
+
+    def test_speechmatics_progressive_poll_schedule_increases(self):
+        from gamas.asr import adapters
+
+        schedule = adapters._SPEECHMATICS_POLL_SCHEDULE
+        self.assertEqual(schedule, (3.0, 5.0, 8.0, 12.0, 15.0))
+        self.assertEqual(list(schedule), sorted(schedule))

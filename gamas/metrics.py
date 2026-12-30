@@ -322,23 +322,11 @@ class MetricsCollector:
             if self._queued_jobs > self._peak_queued_jobs:
                 self._peak_queued_jobs = self._queued_jobs
 
-    def record_deduplicated(self) -> None:
-        with self._lock:
-            self._deduplicated_updates += 1
-
     def record_db_error(self) -> None:
         """Count one failed/strained SQLite operation (admin health panel)."""
         with self._lock:
             self._db_errors += 1
             self._last_db_error_at = time.time()
-
-    def record_curation_delivery_error(self) -> None:
-        with self._lock:
-            self._curation_delivery_errors += 1
-
-    def record_curation_source_missing(self) -> None:
-        with self._lock:
-            self._curation_source_missing += 1
 
     def record_learning_capacity_denial(self) -> None:
         with self._lock:
@@ -347,10 +335,6 @@ class MetricsCollector:
     def record_balance_repair(self) -> None:
         with self._lock:
             self._balance_repairs += 1
-
-    def record_broadcast_failure(self) -> None:
-        with self._lock:
-            self._broadcast_failures += 1
 
     def record_retention_deleted(self, kind: str, count: int) -> None:
         with self._lock:
@@ -365,10 +349,6 @@ class MetricsCollector:
         with self._lock:
             self._learning_validation_failures += 1
 
-    def record_support_reply_failure(self) -> None:
-        with self._lock:
-            self._support_reply_failures += 1
-
     def record_support_ticket_denial(self) -> None:
         with self._lock:
             self._support_ticket_denials += 1
@@ -377,10 +357,6 @@ class MetricsCollector:
         with self._lock:
             self._document_unpack_rejections += 1
 
-    def record_receipt_hash_error(self) -> None:
-        with self._lock:
-            self._receipt_hash_errors += 1
-
     def record_job_started(self, *, queue_wait_seconds: float, queued_now: int) -> None:
         with self._lock:
             self._queued_jobs = max(0, queued_now)
@@ -388,22 +364,6 @@ class MetricsCollector:
             if self._active_jobs > self._peak_active_jobs:
                 self._peak_active_jobs = self._active_jobs
             self._queue_wait.observe(queue_wait_seconds)
-
-    def record_stage_transition(
-        self,
-        previous_stage: str | None,
-        new_stage: str | None,
-        elapsed_in_previous: float | None = None,
-    ) -> None:
-        with self._lock:
-            if previous_stage and previous_stage in self._stage_active:
-                self._stage_active[previous_stage] = max(
-                    0, self._stage_active[previous_stage] - 1
-                )
-                if elapsed_in_previous is not None:
-                    self._stage_latency[previous_stage].observe(elapsed_in_previous)
-            if new_stage and new_stage in self._stage_active:
-                self._stage_active[new_stage] += 1
 
     def record_job_finished(
         self,
@@ -421,14 +381,6 @@ class MetricsCollector:
     def record_job_rejected(self) -> None:
         with self._lock:
             self._outcomes["rejected"] += 1
-
-    def record_queued_cancelled(
-        self, *, queue_wait_seconds: float = 0.0, queued_now: int = 0
-    ) -> None:
-        with self._lock:
-            self._queued_jobs = max(0, queued_now)
-            self._outcomes["cancelled"] += 1
-            self._queue_wait.observe(max(0.0, queue_wait_seconds))
 
     def record_provider_acquire(self, layer: str, slug: str) -> None:
         with self._lock:

@@ -133,13 +133,14 @@ added via `register_model_profile`, `register_provider_profile`, and
   `stream_options` fields are omitted per AvalAI's DeepSeek V4.1 Flash
   documentation.
 - **OpenRouter (`nvidia/nemotron-3.5-super-vl:free`)**: OpenAI-compatible
-  `POST /api/v1/chat/completions` with output clamped to `131072`,
-  `stream_options.include_usage`, optional `provider.sort="throughput"`,
+  `POST /api/v1/chat/completions` with `1048576` context and output clamped to
+  `131072`, prompt caching support, optional `provider.sort="throughput"`,
   `response_format: {"type": "json_object"}` on `:free` endpoints (preventing
   HTTP 404 endpoint filtering while still enforcing valid JSON), and
   OpenRouter's unified `reasoning` object when `NOTE_REASONING_EFFORT` is set
   (`{"enabled": false}` for `none`, or `{"effort": "<level>", "exclude": true}`
-  for `minimal`/`low`/`medium`/`high`/`xhigh`/`max`). Response parsing inspects
+  for `minimal`/`low`/`medium`/`high`/`xhigh`/`max`). Deprecated
+  `stream_options.include_usage` is omitted. Response parsing inspects
   `reasoning`, `reasoning_content`, `reasoning_details`, and
   `completion_tokens_details.reasoning_tokens` to detect output-budget
   exhaustion.
@@ -160,7 +161,7 @@ caps from application budgets:
 | --- | --- | --- | --- |
 | Gemini | `gemini-3.5-flash-lite` | 1048576 / 1048576 | 65536 |
 | AvalAI | `deepseek-v4.1-flash` | 1000000 / 1000000 | 393216 |
-| OpenRouter | `nvidia/nemotron-3.5-super-vl:free` | 1000000 / 1000000 | 131072 |
+| OpenRouter | `nvidia/nemotron-3.5-super-vl:free` | 1048576 / 1048576 | 131072 |
 
 These are repository metadata, **not** current provider/account guarantees.
 The capacity registry matches the exact provider/model pair; unknown overrides
@@ -374,8 +375,8 @@ disconnect after the upload started) are never resubmitted automatically.
 
 | Provider | Request | Persian | Limits |
 | --- | --- | --- | --- |
-| Deepgram | `POST {DEEPGRAM_BASE_URL}/v1/listen?model=…&language=fa&diarize=true&punctuate=true&smart_format=true`, `Authorization: Token …`, binary WAV body | `nova-3` (default) or `whisper*`; **Nova-2 has no Persian** and is refused for `fa` | 2 GB per file; processing over 10 minutes answers 504 (not retried) |
-| Speechmatics | `POST {SPEECHMATICS_BASE_URL}/jobs` multipart `config` (`{"type":"transcription","transcription_config":{"language":"fa","operating_point":"enhanced","diarization":"speaker"}}`) + `data_file`; poll `GET /jobs/{id}` (`job.status`); `GET /jobs/{id}/transcript?format=json-v2`; then `DELETE /jobs/{id}` (with `force=true` after a failed/timed-out poll or fetch) | `language: fa` with the `enhanced` operating point | file in the POST body must be < 1 GB; default host `eu1.asr.api.speechmatics.com` |
+| Deepgram | `POST {DEEPGRAM_BASE_URL}/v1/listen?model=…&language=fa&smart_format=true&mip_opt_out=true&diarize_model=latest` (`diarize_model` omitted for `whisper*`), `Authorization: Token …`, binary audio body | `nova-3` (default) or `whisper*`; **Nova-2 has no Persian** and is refused for `fa` | 2 GB per file; processing over 10 minutes answers 504 (not retried) |
+| Speechmatics | `POST {SPEECHMATICS_BASE_URL}/jobs` multipart `config` (`{"type":"transcription","transcription_config":{"model":"enhanced","language":"fa","diarization":"speaker","speaker_diarization_config":{"prefer_current_speaker":true}}}`; for `melia-1`/`oak-1`: `"language":"multi"` + `"language_hints"`) + `data_file`; poll `GET /jobs/{id}` (`job.status`); `GET /jobs/{id}/transcript?format=json-v2`; then `DELETE /jobs/{id}` (with `force=true` after a failed/timed-out poll or fetch) | `language: fa` with `model: enhanced` / `standard`, or `model: melia-1` (`language: multi`, `language_hints: ["fa", "en"]`) | file in the POST body must be < 1 GB; default host `eu1.asr.api.speechmatics.com` |
 
 References: [Deepgram models & languages](https://developers.deepgram.com/docs/models-languages-overview),
 [Deepgram pre-recorded limits](https://developers.deepgram.com/docs/pre-recorded-audio),

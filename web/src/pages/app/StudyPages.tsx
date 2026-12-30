@@ -4,6 +4,8 @@ import { BookletEditor } from "../../features/editor/BookletEditor";
 import { ExploreTab } from "../../features/explore/ExploreTab";
 import { LibraryTab } from "../../features/library/LibraryTab";
 import { ReviewTab } from "../../features/review/ReviewTab";
+import { BookletStudio } from "../../features/studio/BookletStudio";
+import type { BookletVariant } from "../../services/api";
 
 /** Study Packs: creation (ingestion jobs), outputs and downloads. */
 export function LibraryPage() {
@@ -11,9 +13,19 @@ export function LibraryPage() {
   return (
     <LibraryTab
       onOpenReview={(packId) => navigate(`/app/review?pack=${packId}`)}
-      onOpenEditor={(packId) => navigate(`/app/booklets/${packId}/edit`)}
+      onOpenEditor={(packId) => navigate(`/app/booklets/${packId}`)}
     />
   );
+}
+
+/** Unified single-page Booklet Studio (Complete/Summary, Highlights, Transcript, Ask AI, Questions). */
+export function BookletStudioPage() {
+  const { packId } = useParams();
+  const [params] = useSearchParams();
+  const id = packId && /^\d{1,15}$/.test(packId) ? Number(packId) : null;
+  if (id === null) return <p className="text-sm text-muted">جزوه یافت نشد.</p>;
+  const initialVariant: BookletVariant = params.get("mode") === "summary" ? "summary" : "full";
+  return <BookletStudio packId={id} initialVariant={initialVariant} />;
 }
 
 /** Booklet section editor and question generator/editor for one owned pack. */
@@ -46,8 +58,6 @@ export function ReviewPage() {
 
 /** The continuous cursor-paginated Explore feed. */
 export function ExplorePage() {
-  // Awards land in the server-side ledger; the page itself has no balance to
-  // refresh, so the callback is an explicit no-op rather than a hidden fetch.
   const [, setRewardTick] = useState(0);
   return <ExploreTab onReward={() => setRewardTick((tick) => tick + 1)} />;
 }

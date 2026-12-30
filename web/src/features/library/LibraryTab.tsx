@@ -329,7 +329,7 @@ function PackDetail({
 
           {onOpenEditor && pack?.status === "ready" && (
             <Button block icon="doc" onClick={() => onOpenEditor(packId)}>
-              ویرایش جزوه و ساخت سؤال
+              باز کردن استودیوی جزوه (کامل، خلاصه، متن، بپرس و سؤال‌ها)
             </Button>
           )}
 

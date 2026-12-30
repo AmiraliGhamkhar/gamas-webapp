@@ -139,20 +139,44 @@ class _VerificationRun:
         return _accepted_verdicts(payload, ids)
 
     async def _reason_semantics(self, check: _Check) -> None:
-        """Resolve uncached semantic findings node by node, within the budget."""
-        pending: dict[int | None, dict[tuple, _Finding]] = defaultdict(dict)
+        """Resolve uncached semantic findings in cross-section batches within the budget."""
+        pending: dict[tuple, _Finding] = {}
         for finding in check.findings:
             if finding.issue.code == "semantic_unverified" and _semantic_key(finding) not in self.semantic_cache:
-                pending[finding.index].setdefault(_semantic_key(finding), finding)
+                pending.setdefault(_semantic_key(finding), finding)
+        if not pending:
+            return
         ordered = sorted(
             pending.values(),
-            key=lambda node: min(_SEVERITY[f.issue.severity] for f in node.values()),
+            key=lambda f: (_SEVERITY[f.issue.severity], f.index if f.index is not None else -1),
         )
-        for node in ordered:
-            if self.verification_calls >= _MAX_SEMANTIC_CALLS:
-                break
-            subset = list(node.values())[:_MAX_CLAIMS_PER_CHECK]
-            ids = {f"q{i}": finding for i, finding in enumerate(subset, 1)}
+        eligible: list[_Finding] = []
+        for finding in ordered:
+            if len(finding.assertion) + len(finding.evidence) > _MAX_EVIDENCE_CHARS:
+                self.semantic_cache[_semantic_key(finding)] = "unclear"
+                continue
+            eligible.append(finding)
+        cursor = 0
+        while cursor < len(eligible) and self.verification_calls < _MAX_SEMANTIC_CALLS:
+            batch_items: list[_Finding] = []
+            while cursor < len(eligible) and len(batch_items) < _MAX_CLAIMS_PER_CHECK:
+                candidate = eligible[cursor]
+                tentative = batch_items + [candidate]
+                probe = json.dumps(
+                    {"claims": [{"id": f"q{i}", "assertion": f.assertion, "evidence": f.evidence}
+                                for i, f in enumerate(tentative, 1)]},
+                    ensure_ascii=False,
+                )
+                if len(probe) > self.semantic_budget:
+                    if not batch_items:
+                        self.semantic_cache[_semantic_key(candidate)] = "unclear"
+                        cursor += 1
+                    break
+                batch_items.append(candidate)
+                cursor += 1
+            if not batch_items:
+                continue
+            ids = {f"q{i}": finding for i, finding in enumerate(batch_items, 1)}
             accepted = await self._semantic_batch(ids)
             for key, finding in ids.items():
                 self.semantic_cache[_semantic_key(finding)] = (

@@ -203,7 +203,15 @@ def _receipt_file(content_type: str, body: bytes, max_bytes: int) -> tuple[bytes
 
 def _owner_order_state(deps: AppDependencies, user_id: int, payment_id: int) -> str | None:
     """``None`` when not the owner's order; otherwise an error code or ``""``."""
-    row = deps.run_db(lambda db: db.user_payment(user_id, payment_id))
+    async def _check(db: Any) -> tuple[dict[str, Any] | None, bool]:
+        ident = await db.user_identity(user_id) or {}
+        if ident.get("banned"):
+            return None, True
+        return await db.user_payment(user_id, payment_id), False
+
+    row, banned = deps.run_db(_check)
+    if banned:
+        return "account_banned"
     if row is None:
         return None
     if str(row.get("payment_channel") or "manual") != "manual":
@@ -222,6 +230,8 @@ def upload_receipt(ctx: RequestContext, deps: AppDependencies, start_response: C
     state = _owner_order_state(deps, user_id, payment_id)
     if state is None:
         return _bad(start_response, "404 Not Found", "not found")
+    if state == "account_banned":
+        return _bad(start_response, "403 Forbidden", state)
     if state:
         return _bad(start_response, "409 Conflict", state)
     if not deps.payment_limiter.allow(f"pay_receipt:{user_id}"):

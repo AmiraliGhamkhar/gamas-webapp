@@ -83,8 +83,8 @@ class NoteSettings(DomainFieldsMixin):
     note_unknown_model_context_tokens: int = 32_768
     note_unknown_model_max_output_tokens: int = 4_096
     note_capacity_safety_tokens: int = 512
-    note_compile_max_output_tokens: int = 0
-    note_repair_max_output_tokens: int = 0
+    note_compile_max_output_tokens: int = 4096
+    note_repair_max_output_tokens: int = 4096
     note_completeness_fill: bool = True
     note_repair_budget: int = DEFAULT_NOTE_REPAIR_BUDGET
     note_enable_deterministic_fallback: bool = True
@@ -200,8 +200,8 @@ class NoteSettings(DomainFieldsMixin):
         note_unknown_model_context_tokens = primitives.env_int("NOTE_UNKNOWN_MODEL_CONTEXT_TOKENS", 32_768, minimum=2048)
         note_unknown_model_max_output_tokens = primitives.env_int("NOTE_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS", 4_096, minimum=256)
         note_capacity_safety_tokens = primitives.env_int("NOTE_CAPACITY_SAFETY_TOKENS", 512, minimum=0)
-        note_compile_max_output_tokens = primitives.env_int("NOTE_COMPILE_MAX_OUTPUT_TOKENS", 0, minimum=0)
-        note_repair_max_output_tokens = primitives.env_int("NOTE_REPAIR_MAX_OUTPUT_TOKENS", 0, minimum=0)
+        note_compile_max_output_tokens = primitives.env_int("NOTE_COMPILE_MAX_OUTPUT_TOKENS", 4096, minimum=0)
+        note_repair_max_output_tokens = primitives.env_int("NOTE_REPAIR_MAX_OUTPUT_TOKENS", 4096, minimum=0)
         note_completeness_fill = primitives.env_bool("NOTE_COMPLETENESS_FILL", True)
         note_repair_budget = (
             primitives.env_int(

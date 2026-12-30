@@ -67,8 +67,10 @@ _UNIT_TOKENS: frozenset[str] = frozenset(
     alias.casefold() for aliases in UNIT_ALIASES.values() for alias in aliases
 )
 
+_UNIT_SPACE_COLLAPSE = re.compile(r"[\s\u200c]+")
+
 _UNIT_SPELLINGS: dict[str, str] = {
-    alias.casefold(): canonical
+    _UNIT_SPACE_COLLAPSE.sub(" ", alias.strip().casefold()): canonical
     for canonical, aliases in UNIT_ALIASES.items()
     for alias in aliases
 }
@@ -83,7 +85,8 @@ def _unit_pattern(tokens: Iterable[str] = _UNIT_TOKENS) -> str:
 
 _UNIT_ALTERNATION = _unit_pattern()
 
-_NUMBER = r"\d+(?:[.,]\d+)?(?:\s*/\s*\d+(?:[.,]\d+)?)?"
+_SINGLE_NUM = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)"
+_NUMBER = rf"{_SINGLE_NUM}(?:\s*/\s*{_SINGLE_NUM})?"
 
 _NUMBER_UNIT = re.compile(
     rf"(?<![A-Za-z0-9])(?P<num>{_NUMBER})\s*(?:(?P<unit>{_UNIT_ALTERNATION}))?(?![A-Za-z0-9])",
@@ -223,7 +226,6 @@ _NORMALIZED_NUMBER_WORD_VALUES = {
 
 _HORIZONTAL_SPACES = re.compile(r"[ \t]+")
 
-_UNIT_SPACE_COLLAPSE = re.compile(r"[\s\u200c]+")
 
 _CONTENT_WORD_TOKEN = re.compile(r"[0-9a-z][0-9a-z_+#.\-]*|[\u0600-\u06FF]{3,}")
 
@@ -293,13 +295,18 @@ def _fold(text: str) -> str:
     return _HORIZONTAL_SPACES.sub(" ", folded)
 
 def _canonical_value(raw: str) -> str:
-    """Canonical numeric text: ``۱۲٫۵``/``12,5`` -> ``12.5``; ``1,000`` -> ``1000``."""
+    """Canonical numeric text: ``۱۲٫۵``/``12,5`` -> ``12.5``; ``1,234.5`` -> ``1234.5``."""
     value = raw.replace(" ", "")
-    if "," in value and "." not in value:
+    if "," in value and "." in value:
+        # ``1,234.5``: commas are thousands separators, dot is decimal.
+        value = value.replace(",", "")
+    elif "," in value:
         head, _, tail = value.rpartition(",")
-        # ``1,000`` is a thousands separator; ``6,5`` is a decimal comma.
-        value = head + ("" if len(tail) == 3 and head else ".") + tail
-    value = value.replace(",", ".")
+        # ``1,000`` / ``1,000,000`` are thousands separators; ``6,5`` is a decimal comma.
+        if len(tail) == 3 and head:
+            value = value.replace(",", "")
+        else:
+            value = head + "." + tail
     if value.endswith("0") and "." in value:
         value = value.rstrip("0").rstrip(".")
     return value

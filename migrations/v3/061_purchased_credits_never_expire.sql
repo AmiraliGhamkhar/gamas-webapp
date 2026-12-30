@@ -23,6 +23,8 @@
 -- The lifetime free grant never had an expiry and is not touched. Balance
 -- caches are marked dirty by the existing ledger UPDATE trigger (024).
 
+BEGIN IMMEDIATE;
+
 UPDATE plans SET validity_days = NULL WHERE is_custom = 0;
 
 CREATE TEMP TABLE IF NOT EXISTS _m061_lifted (
@@ -76,3 +78,5 @@ WHERE purchased_validity_days IS NOT NULL
   );
 
 DROP TABLE _m061_lifted;
+
+COMMIT;

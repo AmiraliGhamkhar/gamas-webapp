@@ -149,6 +149,7 @@ class SharedWindowStore:
         self._busy_timeout = busy_timeout
         self._max_pages = int(max_pages)
         self._ready = False
+        self._init_lock = threading.Lock()
 
     def _connect(self) -> SyncConnection:
         # A connection per call: nothing to share across threads or forks, and
@@ -163,7 +164,9 @@ class SharedWindowStore:
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute(f"PRAGMA max_page_count={self._max_pages}")
             if not self._ready:
-                self._initialise(conn)
+                with self._init_lock:
+                    if not self._ready:
+                        self._initialise(conn)
         except BaseException:
             conn.close()
             raise

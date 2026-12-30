@@ -7,7 +7,7 @@ API and standalone worker. It has no transport-adapter imports.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 import copy
 from dataclasses import dataclass
 from datetime import datetime
@@ -989,23 +989,6 @@ class JobSubmissionService:
             create_study_pack=job.job_type in UPLOAD_JOB_TYPES,
             study_pack_source_type=_retry_pack_source_type(job),
             idempotency_key=f"retry:{job.job_id}",
-        )
-
-    async def get_job(
-        self, job_id: str, *, user_id: int | None = None
-    ) -> JobRecord | None:
-        return await self._db.jobs.get(job_id, user_id=user_id)
-
-    async def list_user_jobs(
-        self,
-        user_id: int,
-        *,
-        statuses: Collection[str] | None = None,
-        limit: int = 25,
-        offset: int = 0,
-    ) -> list[JobRecord]:
-        return await self._db.jobs.list_for_user(
-            user_id, statuses=statuses, limit=limit, offset=offset
         )
 
     async def cancel_job(

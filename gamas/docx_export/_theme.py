@@ -5,6 +5,8 @@ Part of :mod:`gamas.docx_export`; import public names from there.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import logging
 import re
 from dataclasses import dataclass
@@ -380,11 +382,15 @@ class DocxDesign:
         for candidate in candidates:
             if not candidate:
                 continue
-            path = PROJECT_DIR / candidate
+            if Path(candidate).is_absolute():
+                continue
+            root = PROJECT_DIR.resolve()
+            path = (root / candidate).resolve()
             try:
+                path.relative_to(root)
                 if path.is_file():
                     return path
-            except OSError:  # pragma: no cover - defensive
+            except (OSError, ValueError):  # pragma: no cover - defensive
                 return None
         return None
 

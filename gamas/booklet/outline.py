@@ -77,6 +77,8 @@ def _resolve_llm() -> None:
 
 logger = logging.getLogger("gamas.booklet_outline")
 
+MAX_OUTLINE_REQUESTS = 32
+
 _STRING_ARRAY = {"type": "array", "items": {"type": "string"}}
 _TOPIC_SCHEMA = {
     "type": "object",
@@ -240,6 +242,7 @@ class _OutlineSession:
     schema: dict[str, Any] | None
     budget: Any
     lineage_events: list[dict[str, Any]] | None
+    requests_made: int = 0
 
     @property
     def ratio(self) -> float:
@@ -277,8 +280,11 @@ def _outline_source_refs(source: Any, ids: tuple[str, ...]) -> tuple[str, ...]:
 
 async def _outline_request(ledger: _OutlineSession, user: str, ids: tuple[str, ...]) -> dict[str, Any]:
     """Issue one validated BOOKLET_PLAN request and trace both outcomes."""
+    if ledger.requests_made >= MAX_OUTLINE_REQUESTS:
+        raise LLMOutputBudgetError("outline request budget exhausted")
     if not ledger.fits(user):
         raise LLMContextOverflowError("outline input exceeds estimated provider budget")
+    ledger.requests_made += 1
     request_id = ledger.request_number()
     references = _outline_source_refs(ledger.source, ids)
     ledger.record("model_request", "outline_request", "started",

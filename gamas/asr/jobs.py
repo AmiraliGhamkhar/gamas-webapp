@@ -556,7 +556,15 @@ class MediaTranscriptionProcessor(TextBookletProcessor):
                     attempt_id, status="failed", error_code=exc.error_code,
                     safe_error=exc.safe_message, finished=True,
                 )
-                if name in EXTERNAL_PROVIDERS:
+                if name in EXTERNAL_PROVIDERS and (
+                    exc.transient
+                    or exc.error_code not in {
+                        "provider_file_too_large",
+                        "provider_language_unsupported",
+                        "media_input",
+                        "invalid_audio",
+                    }
+                ):
                     await health.note_failure(name, error_code=exc.error_code)
                 # Keep a retryable cause: it decides whether the job may retry.
                 if last_error is None or not last_error.transient:

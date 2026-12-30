@@ -103,57 +103,57 @@ def _full_notes() -> StructuredNotes:
 # (case name, notes, expected sha256, expected length)
 RENDER_CASES: list[tuple[str, StructuredNotes, str, int]] = [
     ("minimal_empty", StructuredNotes(title="جزوهٔ نمونه"),
-     "7151eaae914390597f7436802c66bbfa0d8908990c5c55f6fc0563baa0743b5d", 16574),
+     "da618bb89ce548c59dd535a8d627a4c5539006271615a15b80bf27cc32ba8180", 21100),
     ("empty_title", StructuredNotes(title=""),
-     "c84a94d2c6c6e7482748d3fdb323a85b39752ccf9a56c15c679acf83ca91302b", 16571),
+     "15da6212716d9751bf053f4ea8510d715f8756f8c5ee35a782ae9b27166c7d0a", 21097),
     ("single_section", StructuredNotes(title="عنوان", sections=(_sec(),)),
-     "57529a69465cf02b14db30af6d990b63b82f336a7cbc9ffe36b948e3c2ddd339", 16887),
+     "13a12e5393c5756df89f6df2061bfc24b335da06f869bd9cd3cbc88458ee597f", 21507),
     ("full", _full_notes(),
-     "93e7b4ad917f8183da1c70f81fc1b4029ee789c4c03f7c9514d96ccb6225671f", 22436),
+     "a766def6d06c01469cf623dbe0aa3a0288f25b81b19303fc96bcd35eddeb5f32", 31609),
     ("no_optional", StructuredNotes(title="بدون اختیاری", sections=(_sec(),)),
-     "e5a5e4604300bb6c7676179dcedf7c4d2e7abcc8bb56a68a0b745d2c81379abc", 16908),
+     "519587654997bb198a96cd37d8e6916d92b31e41371ff162393a7290bb1ebf93", 21528),
     ("toc_via_glossary", StructuredNotes(title="ت", sections=(_sec(),), glossary=(GlossaryEntry("الف", "ب"),)),
-     "df3bd322db4746accdbedf93b9bfc66e1cb6547bcf54e53cf6d034431a366dc9", 17755),
+     "08916558cb77c37e819bf040054aeb402785634979a82e47b06e1e3030115d52", 25099),
     ("toc_via_practice", StructuredNotes(title="ت", sections=(_sec(),), practice_questions=(PracticeQuestion("س؟", "پ."),)),
-     "9ea847683ed198284272d9dddbbdf7c44c8e60d0b9c7c5a53dab432b622f0322", 17261),
+     "2730f37c8429f9df25b3dd506b3e2feabfb3964cecc5c9b325b5b7b42f8e1a59", 24605),
     ("toc_via_two_sections", StructuredNotes(title="ت", sections=(_sec(), _sec(heading="دوم"))),
-     "be18597dc0c8e42c5443f4af1b9bcf76f6c8fdfeedff7673ee147506c202039f", 17026),
+     "f73b3b65622a101b20a5ab3e4cb6c5c23504b6bdd124d7f884940bc2d7c6723f", 25244),
     ("latin_emphasis_specials", StructuredNotes(title="ت", sections=(_sec(paragraphs=("**بولد** و (Metformin) و (O(n log n)) و # $ * _ < > @ ~ ` [ ] و https://x.y//z",)),)),
-     "8038129292ee63660971106358e04e7f57832d31c2b0de7288e07df137473dd4", 17018),
+     "0979e74560b94211cb31a7ef44b058e25eb8d160bc6766c8bb83bd9d3b25d12b", 21638),
     ("ltr_formula", StructuredNotes(title="ت", sections=(_sec(formulas=("E = mc^2",)),)),
-     "979790c321b056019de9be818b4b8cbe7ff944bb83e8941cc6911015ca8c2e3a", 16959),
+     "f0af41e654f06e2e0d7622e2c20f3701175f8816fed7e31b23cc43d7c773d65b", 21618),
     ("persian_formula", StructuredNotes(title="ت", sections=(_sec(formulas=("فرمول فارسی است",)),)),
-     "d504b5ff4a753400d502a115e7c4d8e8ec3cf9f2caa24069aab01fe512e96607", 16967),
+     "4ab1123057f865c3b62fa62637ead9cf85f9be0513c3bb55eb521cf10132c7d4", 21626),
     ("table_ragged", StructuredNotes(title="ت", sections=(_sec(table=NoteTable(caption="کپشن", headers=["الف", "ب"], rows=[["۱", "۲", "۳"], ["۴"]])),)),
-     "a1427ae0d54217c9a254e784b2aaa73dd70d23384fdc4144df8110c461f89cc0", 18018),
+     "ad7b5d798522d940093b01939fc291722ce5b601b668ea4afd310facff820523", 22748),
     ("table_single_col", StructuredNotes(title="ت", sections=(_sec(table=NoteTable(headers=["تنها"], rows=[["الف"]])),)),
-     "ad819020aa94a9f462469b5acf74f18c26907bfd4246e9d5d077a0983ec64c02", 17538),
+     "6a3ca25f4bd419afcb194a1a9869e9106331257c4c0f632db999703f10218980", 22268),
     ("table_no_headers", StructuredNotes(title="ت", sections=(_sec(table=NoteTable(headers=[], rows=[])),)),
-     "bc32b05d2b384007ef0eb73da48552766b1470e4a4d66aee7156e99ea1d6ef44", 17472),
+     "4184333322274cb13b7b14252ea48294ab149eca6f4671a345961fbb70499ef3", 22202),
     ("definitions", StructuredNotes(title="ت", sections=(_sec(definitions=(NoteDefinition("اصطلاح", "تعریف.", "Term"), NoteDefinition("اصطلاح۲", "تعریف۲."))),)),
-     "7e88aa044ace2a2609a19a0b14c2e573f4fe231f690df9dc740a2a3c117ac180", 17162),
+     "e10474ca57c188462154248c0ab0a7a03cd0b936031180a5f0d112d3ab9556e5", 21892),
     ("callouts", StructuredNotes(title="ت", sections=(_sec(callouts=(NoteCallout("هشدار", "متن"), NoteCallout("غریب", "متن۲"))),)),
-     "ab2f92f1e4e962dca15238be253ba7e2c8d8c6de6b89b21cd8d9a244cbd4a60e", 16937),
+     "2d0b1e85691ca73d7d253900575cf43051ea125c10c1b4cb8e27e11b380749e7", 21593),
     ("steps_examples", StructuredNotes(title="ت", sections=(_sec(steps=("گام ۱",), examples=("مثال ۱",), key_points=("کلید ۱",)),)),
-     "eec88413b2bfb4191588d81f61d5ae53485ac048bfb8fc85ed381bd7e28112f7", 17063),
+     "9ebca9ad80880f00c5c776008ae758a1d5519f15b1345b6c72074a0790fc5a45", 21777),
     ("glossary", StructuredNotes(title="ت", glossary=(GlossaryEntry("الف", "تعریف الف", "Alpha"), GlossaryEntry("ب", "تعریف ب"))),
-     "c8fcd79ffa3e7bcff63e440deaac5319d33f047117ceff4c8dbaf56912750aa3", 17695),
+     "3276fee0499548a07f647f60f67a9bacd0e5ccc11eb23ee9651a588db8987f51", 24929),
     ("practice", StructuredNotes(title="ت", practice_questions=(PracticeQuestion("س۱؟", "پ۱.", "تستی"), PracticeQuestion("س۲؟"))),
-     "b4871d8f86cd6db68f6b96fd1e82b8796e44277693106d1bacf9ffb1dbc90472", 17018),
+     "9673b64bda5277ff8e9efecf22edeae1ffa3766a8382a4ea989a1103f7fe184d", 24252),
     ("tips", StructuredNotes(title="ت", practical_tips=(PracticalTip("متن آزمونی", "مبنا", "آزمونی"), PracticalTip("متن عادی", "مبنا", "کاربردی"))),
-     "78408548f2742e5fec783e93c62ff52e772f13f65004dc5f37961d18b913b170", 16677),
+     "38a8cc98da7d784633b441db87570da00e608942e2ef5281ecb87d13cbd010e8", 21239),
     ("long_title", StructuredNotes(title="ط" * 100),
-     "0cafa2509f4ad50907784974bc173622ceeb40981db68ebf8957a3b0f5487aa3", 16795),
+     "f0899420ec973718c30a86cba4b508315d77333c7a0e1a1a96eee7537624778a", 21321),
     ("title_specials", StructuredNotes(title='عنوان "نقل" \\ خط\nجدید **بولد**'),
-     "190022cbf741701b62d6f6672efac6c8cafe84afd5866eb33a9700b1bad88fbc", 16668),
+     "9146f4d7b46558d741e10046c052a942d996ab205166b20c0ff39a288a909fde", 21192),
     ("locators", StructuredNotes(title="ت", sections=(_sec(source_locators=("صفحهٔ ۱", "صفحهٔ ۲")),)),
-     "2e44f37cdfee5867c83a527997cd43206ea6c4ce521cab46974b6f292a064e6d", 16895),
+     "fbe138bc0d190dcc809f71e0211f4584294d61953cc4a68f8918f63c3113cec0", 21515),
     ("summary_only", StructuredNotes(title="ت", summary="فقط خلاصه.", learning_objectives=("هدف",), key_points=("کلید",), review_questions=("مرور",), common_mistakes=("خطا",), final_review=("پایانی",)),
-     "4d13d05ceb1f25422d9d520f7347790de00f70a5c4037b4aa7937acc385a5f2d", 17570),
+     "cad3aed7752ade6f9d4bc79b6b8280ec644bd24dd4328b30426b25e9f04aad00", 22352),
     ("empty_paragraphs", StructuredNotes(title="ت", sections=(NoteSection(heading="خالی", paragraphs=("", "   ")),)),
-     "a89a348a8fb3bbea96a972a53ab384a07acd6887aba62b2d9864b53557b4fda5", 16853),
+     "f6949660ee30f37e97c7d259e4ce6809a6c2ea3a8583cf3cb324517befff9936", 21473),
     ("zwnj_digits", StructuredNotes(title="می‌خواهم ۱۲۳", sections=(_sec(paragraphs=("می‌خواهم بدانم ۴۵۶",)),)),
-     "d64fa016206d41615812074a2303ad706823e0232e8186dfb0f8c92d923fc21b", 16916),
+     "b9df88f06934712b9af0af09d07d32c2442dfd0a10d76469489a2b69170e6226", 21536),
 ]
 
 
@@ -168,14 +168,14 @@ def test_render_typst_source_is_byte_identical(name: str, notes: StructuredNotes
 
 # (title, expected sha256, expected length)
 PREAMBLE_CASES: list[tuple[str, str, int]] = [
-    ("", "cf07e9df099a798ab05b725d98bccc237f5c5740b288c1cda9aac70baea8f678", 14928),
-    ("جزوهٔ کلاس", "1ac271ad450ba434f35039da38733f1ad2056ff73920da85536a1f933f99d2d8", 14938),
-    ("عنوان ساده", "52fbf368900253a76e314cbd1e3fa5b1f0d97afbafab321a192c992bf6909c25", 14938),
-    ('با "نقل" و \\', "8bcdc7987662227045be4d5a561c3e5d5dd5ac1be0fba275637fc2bb25add195", 14948),
-    ("ط" * 100, "8dc084e4bb85d843356628212161f42e9ef67cdc6c671cf2bd1e2ff08d9688e2", 15072),
-    ("عنوان\nچندخطی **بولد**", "59de5a14a5e181ded121e27a3e16c12c520038ee3863fb7d9f161be92547e2cc", 14952),
-    ("A" * 54, "ceda3e4a7b96a365fe7c298db2c1ebbf6f45e9aa395005f1867c5a0765f732d6", 15026),
-    ("A" * 55, "f96de13eff0d2ce232d120872e91051c1588e18016b891e349964a5b5f0ffe74", 15027),
+    ("", "0cf79bd07092d9f26a671e49b1cca232bbe77c82b2681df7ffc717a97e3f4316", 19209),
+    ("جزوهٔ کلاس", "1b64dacbbdc4fc55ffca8bd731af1572690711e4817ef668812474d700b54ef3", 19219),
+    ("عنوان ساده", "15f07f70e1e9052bfc094041b0639b63f721a838af9fdc0a83b1d2a2d1ad7373", 19219),
+    ('با "نقل" و \\', "743102a1827f0abd63c5972b482c5192f3a50640ab38ad26732af85734181d70", 19227),
+    ("ط" * 100, "6734b3893362413352145938f7240ef2bdc57362a028d319249157f40f6e2a81", 19353),
+    ("عنوان\nچندخطی **بولد**", "c3b6662a4edfce6ceb4a37ad093a7a560d7473f1eb51a9b452f42ea8337ec198", 19233),
+    ("A" * 54, "2b71203a663e7033c81310ad03ee76706a54fb62fb5b1733d17404176c1eba63", 19307),
+    ("A" * 55, "21ac924846c77c0f0192d4e26109d038332df55dc186a981520968d908a71c40", 19308),
 ]
 
 
@@ -218,3 +218,13 @@ def test_render_toc_only_when_triggered() -> None:
         StructuredNotes(title="ت", sections=(_sec(),), glossary=(GlossaryEntry("الف", "ب"),))
     )
     assert "#outline(title: none" in with_glossary
+
+
+def test_steps_markup_strips_duplicate_leading_numbers() -> None:
+    from gamas.notes_typst import _strip_leading_step_number
+
+    assert _strip_leading_step_number("۱. تعریف موجودیت‌ها") == "تعریف موجودیت‌ها"
+    assert _strip_leading_step_number("2) ترسیم روابط") == "ترسیم روابط"
+    assert _strip_leading_step_number("مرحله ۳: اعتبارسنجی مدل") == "اعتبارسنجی مدل"
+    assert _strip_leading_step_number("بدون شماره") == "بدون شماره"
+    assert _strip_leading_step_number("۱.") == "۱."

@@ -317,22 +317,6 @@ class AsrRepository:
             ),
         )
 
-    async def get_consent(self, submission_id: int) -> dict[str, Any] | None:
-        rows = await _rows(
-            self._core.read_db,
-            "SELECT consent_external_transfer, consent_providers, consent_at "
-            "FROM submissions WHERE submission_id=?",
-            (submission_id,),
-        )
-        if not rows:
-            return None
-        flag, providers_json, when = rows[0]
-        return {
-            "external_transfer": bool(flag),
-            "providers": json.loads(providers_json) if providers_json else [],
-            "consent_at": when,
-        }
-
     # -- audio assets ------------------------------------------------------
     async def create_audio_asset(
         self,
@@ -396,23 +380,6 @@ class AsrRepository:
             "asset_id", "user_id", "submission_id", "storage_path", "byte_size",
             "sha256", "media_type", "duration_seconds", "retention_policy",
             "created_at", "expires_at", "deleted_at", "deleted_by", "delete_reason",
-        )
-        return dict(zip(keys, rows[0], strict=True))
-
-    async def audio_asset_for_submission(self, submission_id: int) -> dict[str, Any] | None:
-        rows = await _rows(
-            self._core.read_db,
-            "SELECT asset_id, user_id, submission_id, storage_path, byte_size, "
-            "sha256, media_type, duration_seconds, retention_policy, deleted_at "
-            "FROM audio_assets WHERE submission_id=? AND deleted_at IS NULL "
-            "ORDER BY asset_id DESC LIMIT 1",
-            (submission_id,),
-        )
-        if not rows:
-            return None
-        keys = (
-            "asset_id", "user_id", "submission_id", "storage_path", "byte_size",
-            "sha256", "media_type", "duration_seconds", "retention_policy", "deleted_at",
         )
         return dict(zip(keys, rows[0], strict=True))
 
@@ -485,7 +452,7 @@ class AsrRepository:
             "INSERT INTO asr_provider_health(provider, healthy, consecutive_failures, "
             "last_error_at, last_error_code, updated_at) VALUES (?,0,1,?,?,?) "
             "ON CONFLICT(provider) DO UPDATE SET "
-            "consecutive_failures=consecutive_failures+1, "
+            "healthy=0, consecutive_failures=consecutive_failures+1, "
             "last_error_at=excluded.last_error_at, "
             "last_error_code=excluded.last_error_code, updated_at=excluded.updated_at",
             (provider, now, error_code, now),

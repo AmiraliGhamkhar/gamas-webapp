@@ -112,12 +112,6 @@ def csrf_check(ctx: Any, session: Any) -> str | None:
     return csrf_error(ctx.environ, session)
 
 
-def unknown_api_path(path: str) -> bool:
-    from . import paths
-
-    return not paths.known_api_path(path)
-
-
 def unknown_api_response(start_response: Callable, ctx_method: str) -> list[bytes]:
     return json_response(
         start_response, "404 Not Found", {"error": "not found"}, method=ctx_method

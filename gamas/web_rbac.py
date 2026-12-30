@@ -169,34 +169,34 @@ async def set_user_role(
     ``config_managed_role``.
     """
     new_role = normalize_role(new_role)
-    current = await stored_role(db, int(target_id))
-    rule = role_change_error(
-        actor_id=int(actor_id),
-        actor_role=actor_role,
-        target_id=int(target_id),
-        target_current=current,
-        target_new=new_role,
-    )
-    if rule is not None:
-        raise RbacError(rule, 403 if rule != "invalid_role" else 400)
-
-    effective_now = await effective_role(db, int(target_id), admin_ids=admin_ids)
-    if (
-        has_role(effective_now, ROLE_SUPER)
-        and role_rank(new_role) < ROLE_RANK[ROLE_SUPER]
-        and int(target_id) in {int(x) for x in admin_ids}
-    ):
-        # ADMIN_IDS owns this account's rank; a DB write cannot demote it.
-        raise RbacError("config_managed_role", 403)
-    if (
-        has_role(effective_now, ROLE_SUPER)
-        and role_rank(new_role) < ROLE_RANK[ROLE_SUPER]
-        and await remaining_super_admins(db, excluding=int(target_id), admin_ids=admin_ids) < 1
-    ):
-        raise RbacError("last_super_admin", 403)
-
     now = iso(db._now())
     async with transaction(db) as tx:
+        current = await stored_role(db, int(target_id))
+        rule = role_change_error(
+            actor_id=int(actor_id),
+            actor_role=actor_role,
+            target_id=int(target_id),
+            target_current=current,
+            target_new=new_role,
+        )
+        if rule is not None:
+            raise RbacError(rule, 403 if rule != "invalid_role" else 400)
+
+        effective_now = await effective_role(db, int(target_id), admin_ids=admin_ids)
+        if (
+            has_role(effective_now, ROLE_SUPER)
+            and role_rank(new_role) < ROLE_RANK[ROLE_SUPER]
+            and int(target_id) in {int(x) for x in admin_ids}
+        ):
+            # ADMIN_IDS owns this account's rank; a DB write cannot demote it.
+            raise RbacError("config_managed_role", 403)
+        if (
+            has_role(effective_now, ROLE_SUPER)
+            and role_rank(new_role) < ROLE_RANK[ROLE_SUPER]
+            and await remaining_super_admins(db, excluding=int(target_id), admin_ids=admin_ids) < 1
+        ):
+            raise RbacError("last_super_admin", 403)
+
         await repo.internal_user_set_role(tx, user_id=int(target_id), role=new_role, now=now)
         await repo.audit_role_change(
             tx,

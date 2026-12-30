@@ -499,8 +499,11 @@ def _export(ctx: RequestContext, deps: AppDependencies, start_response: Callable
         (pack_id,) = _ids(ctx, "pack_id")
         body = _body(ctx)
         formats = body.get("output_formats", ["pdf", "docx"])
+        raw_payload: dict[str, Any] = {"pack_id": pack_id, "output_formats": formats}
+        if "variant" in body and body["variant"] is not None:
+            raw_payload["variant"] = body["variant"]
         try:
-            payload = validate_booklet_export_payload({"pack_id": pack_id, "output_formats": formats})
+            payload = validate_booklet_export_payload(raw_payload)
         except ValueError as exc:
             raise _Reply(400, "invalid_output_formats") from exc
         key = _idempotency(body)
@@ -570,6 +573,179 @@ def _limited(handler: Callable[..., list[bytes]]) -> Callable[..., list[bytes]]:
     return guarded
 
 
+
+
+# ----------------------------------------------------------------- studio
+
+
+def _load_assembled_notes(notes_json: str | None, sections: list[dict[str, Any]], questions: list[dict[str, Any]]) -> Any:
+    if not notes_json:
+        return None
+    from gamas.booklet_editor import export_notes
+    try:
+        return export_notes(notes_json, sections, questions)
+    except ValueError:
+        return None
+
+
+def _studio(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:
+    from gamas.notes_summary import build_summary_notes, extract_highlights, parse_transcript_segments
+    from gamas.session_ask import QUICK_PROMPTS
+    from ..helpers import sanitize_asset
+
+    def work() -> tuple[str, Any]:
+        (pack_id,) = _ids(ctx, "pack_id")
+        user_id = int(ctx.session.user_id)
+
+        async def load(db: Any) -> dict[str, Any]:
+            pack = await db.editor.owned_pack(user_id, pack_id)
+            if pack is None:
+                raise _Reply(404, "not_found")
+            sections = await db.editor.ensure_sections(user_id, pack_id) or []
+            questions = await db.editor.list_questions(user_id, pack_id)
+            notes_json = await db.editor.booklet_notes_json(user_id, pack_id)
+            transcript_row = await db.editor.booklet_transcript(user_id, pack_id) or {
+                "text": "", "updated_at": None, "editable": False,
+            }
+            assets = await db.study_packs.study_pack_assets(user_id, pack_id)
+            notes = _load_assembled_notes(notes_json, sections, questions)
+            summary_notes = build_summary_notes(notes) if notes is not None else None
+            text = str(transcript_row.get("text") or "")
+            return {
+                "pack": {"pack_id": pack_id, "title": pack["title"], "status": pack["status"]},
+                "booklet": notes.to_dict() if notes is not None else None,
+                "summary_booklet": summary_notes.to_dict() if summary_notes is not None else None,
+                "highlights": extract_highlights(notes) if notes is not None else [],
+                "transcript": {
+                    "text": text,
+                    "segments": parse_transcript_segments(text),
+                    "editable": bool(transcript_row.get("editable")),
+                    "updated_at": transcript_row.get("updated_at"),
+                },
+                "sections": [_public_section(row) for row in sections],
+                "questions": questions,
+                "assets": [sanitize_asset(a) for a in assets],
+                "limits": _limits(),
+                "quick_prompts": list(QUICK_PROMPTS),
+            }
+
+        return "200 OK", _run(deps, load)
+
+    return _respond(start_response, ctx, work)
+
+
+def _update_transcript(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:
+    from gamas.notes_summary import parse_transcript_segments
+
+    def work() -> tuple[str, Any]:
+        (pack_id,) = _ids(ctx, "pack_id")
+        body = _body(ctx)
+        raw_text = body.get("text")
+        if not isinstance(raw_text, str) or "\x00" in raw_text:
+            raise _Reply(400, "invalid_transcript")
+        if len(raw_text) > 500_000:
+            raise _Reply(413, "payload_too_large")
+        clean = raw_text.replace("\r\n", "\n").strip()
+        user_id = int(ctx.session.user_id)
+
+        async def save(db: Any) -> dict[str, Any]:
+            updated = await db.editor.update_transcript(user_id, pack_id, clean)
+            if updated is None:
+                raise _Reply(404, "not_found")
+            return {
+                "text": updated["text"],
+                "segments": parse_transcript_segments(updated["text"]),
+                "editable": True,
+                "updated_at": updated["updated_at"],
+            }
+
+        return "200 OK", _run(deps, save)
+
+    return _respond(start_response, ctx, work)
+
+
+def _ask_session(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:
+    from gamas.session_ask import answer_session_question
+
+    def work() -> tuple[str, Any]:
+        (pack_id,) = _ids(ctx, "pack_id")
+        body = _body(ctx)
+        question = body.get("question")
+        if not isinstance(question, str) or not question.strip():
+            raise _Reply(400, "question_required")
+        if len(question) > 1000:
+            raise _Reply(400, "question_too_long")
+        user_id = int(ctx.session.user_id)
+
+        async def run_ask(db: Any) -> dict[str, Any]:
+            pack = await db.editor.owned_pack(user_id, pack_id)
+            if pack is None:
+                raise _Reply(404, "not_found")
+            sections = await db.editor.ensure_sections(user_id, pack_id) or []
+            questions = await db.editor.list_questions(user_id, pack_id)
+            notes_json = await db.editor.booklet_notes_json(user_id, pack_id)
+            transcript_row = await db.editor.booklet_transcript(user_id, pack_id) or {"text": ""}
+            notes = _load_assembled_notes(notes_json, sections, questions)
+            return answer_session_question(
+                question.strip(),
+                notes=notes,
+                transcript=str(transcript_row.get("text") or ""),
+            )
+
+        return "200 OK", _run(deps, run_ask)
+
+    return _respond(start_response, ctx, work)
+
+
+def _studio_download(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:
+    from gamas.booklet_output import render_booklet_file
+    from gamas.docx_export import DocumentMeta
+    from gamas.notes_summary import build_summary_notes
+    from .library import _serve_asset
+
+    try:
+        (pack_id,) = _ids(ctx, "pack_id")
+    except _Reply:
+        return _serve_asset(start_response, None)
+
+    fmt = str(ctx.query.get("format") or "pdf").strip().lower()
+    variant = str(ctx.query.get("variant") or "full").strip().lower()
+    if fmt not in ("pdf", "docx", "txt") or variant not in ("full", "summary"):
+        return json_response(start_response, "400 Bad Request", {"error": "invalid_download_params"})
+
+    user_id = int(ctx.session.user_id)
+
+    async def build(db: Any) -> tuple[bytes, str, str] | None:
+        pack = await db.editor.owned_pack(user_id, pack_id)
+        if pack is None:
+            return None
+        title = str(pack["title"] or f"booklet-{pack_id}")
+        if fmt == "txt":
+            tr = await db.editor.booklet_transcript(user_id, pack_id)
+            text = str((tr or {}).get("text") or "")
+            if not text:
+                return None
+            return text.encode("utf-8"), "text/plain; charset=utf-8", f"متن_کلاس_{title}.txt"
+        sections = await db.editor.ensure_sections(user_id, pack_id) or []
+        questions = await db.editor.list_questions(user_id, pack_id)
+        notes_json = await db.editor.booklet_notes_json(user_id, pack_id)
+        notes = _load_assembled_notes(notes_json, sections, questions)
+        if notes is None:
+            return None
+        if variant == "summary":
+            notes = build_summary_notes(notes)
+        ref = f"GMS-{int(pack['submission_id'])}" if pack.get("submission_id") else f"GMS-{pack_id}"
+        meta = DocumentMeta(reference=ref, source_name=title)
+        engine = getattr(deps.settings, "note_pdf_engine", "typst")
+        _kind, mime, filename, content = await render_booklet_file(notes, fmt, meta=meta, pdf_engine=engine)
+        if variant == "summary" and not filename.startswith("خلاصه_"):
+            filename = f"خلاصه_{filename}"
+        return content, mime, filename
+
+    resolved = _run(deps, build)
+    return _serve_asset(start_response, resolved)
+
+
 def register(router: Router, deps: AppDependencies) -> None:
     base = "/api/v1/booklets/{pack_id}"
     pack = {"pack_id": _ID}
@@ -599,3 +775,7 @@ def register(router: Router, deps: AppDependencies) -> None:
     router.add("GET", f"{base}/exports", _exports, name="editor.exports", constraints=pack)
     router.add("GET", f"{base}/exports/{{export_id}}/download", _export_download,
                name="editor.export-download", constraints={"pack_id": _ID, "export_id": _ID})
+    router.add("GET", f"{base}/studio", _studio, name="editor.studio", constraints=pack)
+    router.add("PUT", f"{base}/transcript", _limited(_update_transcript), name="editor.transcript", constraints=pack)
+    router.add("POST", f"{base}/ask", _limited(_ask_session), name="editor.ask", constraints=pack)
+    router.add("GET", f"{base}/download", _studio_download, name="editor.studio-download", constraints=pack)

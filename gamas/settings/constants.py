@@ -134,7 +134,7 @@ DEFAULT_NOTE_CHUNK_CHARS = 64000
 #: into a single booklet-generation request so typical sources (~<=50k chars)
 #: complete in 1–3 parallel requests instead of fragmenting per page/slide.
 #: Set ``NOTE_PACK_TARGET_CHARS=0`` to disable cross-topic packing.
-DEFAULT_NOTE_PACK_TARGET_CHARS = 20000
+DEFAULT_NOTE_PACK_TARGET_CHARS = 12000
 #: Output-token budget sent as ``max_tokens`` / ``maxOutputTokens`` on every
 #: note request. Matches Gemini 3.5 Flash-Lite's native 65,536 completion cap
 #: and stays within OpenRouter (131,072) and AvalAI (393,216) caps so packed

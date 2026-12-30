@@ -149,11 +149,17 @@ async def _structure_piece(
                         source_range=(unit.source_range.start_offset, unit.source_range.end_offset),
                         source_block_ids=unit.source_range.block_ids,
                     )
+                source_chars = len(source.body(unit))
+                chunk_output_cap = min(
+                    settings.note_max_output_tokens,
+                    max(4096, int(source_chars * 1.25)),
+                )
                 record_call("BOOKLET_GENERATION", system=system_prompt, user=message,
                             chars_per_token=settings.llm_token_estimation_chars_per_token)
                 payload = await _facade.complete_json(
                     session, settings, system=system_prompt, user=message,
                     schema=_response_schema(settings), task="BOOKLET_GENERATION", adaptive_capacity=True,
+                    max_output_tokens=chunk_output_cap,
                     validate_payload=validate_booklet_payload,
                 )
             notes = validated_notes if validated_notes is not None else _load_json_payload(payload, mode=mode)
@@ -472,7 +478,7 @@ async def _structure_booklet(
             )
             single = build_chunk_message(
                 text, index=1, total=1, topics=covered_titles,
-                header=(source_header or SINGLE_CHUNK_HEADER) + "\\n" + metadata,
+                header=(source_header or SINGLE_CHUNK_HEADER) + "\n" + metadata,
             )
             # The final number of chunks is not known until every range is fit.
             # Validate both framing forms; the multi-part form reserves the
@@ -619,11 +625,20 @@ async def _structure_booklet(
         input_ranges = single.input_ranges
         return await finish_and_synthesize(single)
 
+    # Warm-first dispatch: complete the first chunk before launching remaining
+    # chunks in parallel so provider prompt-prefix caches warm up once instead
+    # of cold-missing across every concurrent request in the first batch.
     # Bound scheduled tasks without imposing a cap on the number of source
     # units. Each batch is gathered in source order and failed units do not
     # cancel their siblings; completed leaves remain available in the checkpoint.
     outcomes: list[StructuredNotes | BaseException] = []
-    for start in range(0, len(units), _facade.MAX_NOTE_CHUNKS):
+    try:
+        outcomes.append(await write(1, units[0]))
+    except asyncio.CancelledError:
+        raise
+    except BaseException as exc:  # noqa: BLE001 - handled identically to gather(return_exceptions=True)
+        outcomes.append(exc)
+    for start in range(1, len(units), _facade.MAX_NOTE_CHUNKS):
         batch = await asyncio.gather(*(
             write(index, unit) for index, unit in enumerate(units[start:start + _facade.MAX_NOTE_CHUNKS], start + 1)
         ), return_exceptions=True)

@@ -36,14 +36,6 @@ class AsrError(Exception):
             self.transient = transient
         self.details: dict[str, Any] = dict(details or {})
 
-    def to_safe(self) -> dict[str, Any]:
-        """A JSON-serializable, non-sensitive view for logs and the database."""
-        return {
-            "error_code": self.error_code,
-            "safe_message": self.safe_message,
-            "transient": self.transient,
-        }
-
 
 class ProviderNotConfiguredError(AsrError):
     """No provider is enabled/configured for the request."""

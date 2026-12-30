@@ -21,7 +21,9 @@ import logging
 import multiprocessing
 import os
 import pickle
+import threading
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from functools import partial
 from typing import Any, Callable, TypeVar
 
@@ -34,6 +36,7 @@ T = TypeVar("T")
 DEFAULT_POOL_SIZE = 2
 
 _pool: ProcessPoolExecutor | None = None
+_pool_lock = threading.Lock()
 
 
 def pool_enabled() -> bool:
@@ -62,20 +65,22 @@ def _get_pool() -> ProcessPoolExecutor:
     environment.
     """
     global _pool
-    if _pool is None:
-        _pool = ProcessPoolExecutor(
-            max_workers=_pool_size(),
-            mp_context=multiprocessing.get_context("spawn"),
-        )
-    return _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = ProcessPoolExecutor(
+                max_workers=_pool_size(),
+                mp_context=multiprocessing.get_context("spawn"),
+            )
+        return _pool
 
 
 def shutdown_pool() -> None:
     """Release worker processes (called from tests and clean exits)."""
     global _pool
-    if _pool is not None:
-        _pool.shutdown(wait=False, cancel_futures=True)
-        _pool = None
+    with _pool_lock:
+        if _pool is not None:
+            _pool.shutdown(wait=False, cancel_futures=True)
+            _pool = None
 
 
 async def run_cpu_bound(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
@@ -102,6 +107,10 @@ async def run_cpu_bound(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T
         # Submit explicitly so only a failure before a Future is returned can
         # use the fallback. Once accepted, function/worker exceptions propagate.
         submitted = pool.submit(payload)
+    except BrokenProcessPool:
+        logger.warning("cpu_pool: broken process pool; resetting and falling back to thread path")
+        shutdown_pool()
+        return await asyncio.to_thread(fn, *args, **kwargs)
     except Exception:
         logger.warning("cpu_pool: submission failed; using thread path", exc_info=True)
         return await asyncio.to_thread(fn, *args, **kwargs)

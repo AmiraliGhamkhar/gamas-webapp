@@ -332,29 +332,6 @@ def validate_catalog() -> list[str]:
     return errors
 
 
-def source_payload(source: AcademicSource | None) -> dict[str, str] | None:
-    """The API shape of a source, or ``None`` when there is none.
-
-    ``verified`` is true only for a complete, safe, known-tier source; the
-    feed uses it to decide between "منبع علمی" and "در انتظار راستی‌آزمایی".
-    """
-    if source is None:
-        return None
-    if validate_source(source):
-        return None
-    return {
-        "source_type": source.source_type,
-        "source_title": source.title,
-        "source_author": source.author,
-        "source_institution": source.institution,
-        "source_url": source.url,
-        "source_year": source.year,
-        "source_page_or_section": source.section,
-        "evidence_level": source.evidence_level,
-        "verified": "true",
-    }
-
-
 def row_source_payload(row: dict) -> dict[str, str] | None:
     """The API shape of a source stored on an ``explore_questions`` row.
 
