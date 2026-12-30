@@ -324,7 +324,7 @@ class NoteChainPolicyTests(unittest.TestCase):
         self.assertEqual(settings.note_context_tokens, 262144)
         self.assertEqual(settings.note_chunk_chars, DEFAULT_NOTE_CHUNK_CHARS)
         self.assertEqual(settings.note_chunk_chars, 64000)
-        self.assertEqual(settings.note_pack_target_chars, 20000)
+        self.assertEqual(settings.note_pack_target_chars, 12000)
         self.assertEqual(settings.note_max_output_tokens, 65536)
         # Automatic compile budget and provider-default reasoning out of the box.
         self.assertEqual(settings.note_compile_max_chars, 0)
@@ -578,7 +578,7 @@ class ShippedDefaultTests(unittest.TestCase):
 
     def test_note_performance_defaults(self):
         self.assertEqual(self.settings.note_ttfb_timeout, 60.0)
-        self.assertEqual(self.settings.note_pack_target_chars, 20000)
+        self.assertEqual(self.settings.note_pack_target_chars, 12000)
         self.assertEqual(self.settings.note_concurrency, 3)
         self.assertTrue(self.settings.note_structured_output)
         # Gamas 2.0 sends one completion message with independent downloads;

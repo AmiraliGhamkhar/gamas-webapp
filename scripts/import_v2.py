@@ -80,7 +80,7 @@ def _without_applied_columns(target: sqlite3.Connection, raw_sql: str) -> str:
             table, column = match.group(1), match.group(2)
             if table not in known:
                 known[table] = {
-                    row[1] for row in target.execute(f"PRAGMA table_info("{table}")")
+                    row[1] for row in target.execute(f'PRAGMA table_info("{table}")')
                 }
             if column in known[table]:
                 continue

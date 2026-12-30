@@ -616,7 +616,11 @@ _FROZEN_SIGNATURES: dict[str, str] = {
 #: ``web_rbac``, ``web_admin``, ``jobs_report`` and ``explore_seed`` issued
 #: inline moved there verbatim (two triple-quoted explore statements only lost
 #: leading indentation). Every pre-existing digest is unchanged.
-SQL_DIGESTS: dict[str, str] = {'_add_credit_locked': '2f058d5040c4b5ccbaac3358a1f85cecf90050b3d2e8207f80585c73d8dce584',
+#: The booklet studio added ``booklet_transcript`` and ``update_transcript``
+#: (db_editor); no existing digest changed.
+SQL_DIGESTS: dict[str, str] = {'booklet_transcript': '6cdbc87bc301e10623aa4726fb12ee966c8da6274d374de9dfb8c7e1e96181e7',
+ 'update_transcript': '10e49cdf91f89defe1a9be65c9b5f6413e9704e6fcb422b7a4b6a609532316a8',
+ '_add_credit_locked': '2f058d5040c4b5ccbaac3358a1f85cecf90050b3d2e8207f80585c73d8dce584',
  '_apply_migrations': '169b48f1ed78452f10500d3a8b2f2d5be3f86101c4d3a1728c66f90e0b15a042',
  '_backfill_allocations': '936b3defcc967e2d0e81927d53e822ad7230bc575d83daf30284ed204654b1df',
  '_backfill_failed_transcript_status_locked': '65b849c01cabdb0491620b081fa44a569c6a7cdd7300e6de0fdbae79ddcd8fc6',
