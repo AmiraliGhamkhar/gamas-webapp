@@ -3,7 +3,7 @@
 All media lives under a single ``root`` that is configured to sit *outside* the
 web root. Every path is resolved and traversal-checked against ``root``; files
 are written with restrictive permissions (``0o600``/``0o700``). Chunks are never
-buffered into a single in-memory blob during upload — they are appended to
+buffered into a single in-memory blob during upload; they are appended to
 per-chunk part files and streamed/concutt together on commit.
 
 Retention rules (see task req. 6):

@@ -2,17 +2,17 @@
 
 Architecture:
 
-* :mod:`gamas.db_core` — WAL connection, read-only secondary handle,
+* :mod:`gamas.db_core`: WAL connection, read-only secondary handle,
   ``BEGIN IMMEDIATE`` write lock, numbered additive migrations, and permissions.
-* :mod:`gamas.db_users` — ``UsersRepository``: accounts, identity, bans, free tries.
-* :mod:`gamas.db_library` — ``LibraryRepository``: submissions, transcripts, library.
-* :mod:`gamas.db_documents` — ``DocumentsRepository``: owner-scoped document cache.
-* :mod:`gamas.db_learning` — ``LearningRepository``: quizzes.
-* :mod:`gamas.db_billing` — ``BillingRepository``: append-only ledger, FIFO lots, holds.
-* :mod:`gamas.db_payments` — ``PaymentsRepository``: tariff catalog and receipts.
-* :mod:`gamas.db_support` — ``SupportRepository``: tickets and state transitions.
-* :mod:`gamas.db_reporting` — ``ReportingRepository``: admin reporting and audit.
-* :mod:`gamas.db_referrals` — ``ReferralsRepository``: attribution and rewards.
+* :mod:`gamas.db_users`: ``UsersRepository``: accounts, identity, bans, free tries.
+* :mod:`gamas.db_library`: ``LibraryRepository``: submissions, transcripts, library.
+* :mod:`gamas.db_documents`: ``DocumentsRepository``: owner-scoped document cache.
+* :mod:`gamas.db_learning`: ``LearningRepository``: quizzes.
+* :mod:`gamas.db_billing`: ``BillingRepository``: append-only ledger, FIFO lots, holds.
+* :mod:`gamas.db_payments`: ``PaymentsRepository``: tariff catalog and receipts.
+* :mod:`gamas.db_support`: ``SupportRepository``: tickets and state transitions.
+* :mod:`gamas.db_reporting`: ``ReportingRepository``: admin reporting and audit.
+* :mod:`gamas.db_referrals`: ``ReferralsRepository``: attribution and rewards.
 
 Composition strategy
 --------------------

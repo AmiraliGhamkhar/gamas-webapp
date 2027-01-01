@@ -2,14 +2,14 @@
 
 Why this module exists:
 
-* **Interface Segregation (ISP)** — callers that only read user bans, settle a
+* **Interface Segregation (ISP)**: callers that only read user bans, settle a
   billing hold, or manage support tickets declare narrow protocol contracts
   rather than depending on the full 80+-method :class:`gamas.db.Database`
   surface or a web/request orchestrator.
-* **Dependency Inversion (DIP)** — high-level workflows depend on abstract
+* **Dependency Inversion (DIP)**: high-level workflows depend on abstract
   provider dialects, clocks, and persistence slices rather than
   concrete HTTP payloads or SQLite internals.
-* **Liskov Substitution (LSP)** — every LLM wire dialect
+* **Liskov Substitution (LSP)**: every LLM wire dialect
   honors one uniform behavioral contract (non-empty normalized output,
   deterministic error hierarchy, and side-effect-free inspection helpers).
 """

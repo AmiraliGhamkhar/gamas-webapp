@@ -12,7 +12,7 @@ The Persian Language Table (IANA/IRNIC, fa-IR 1.0) documents exactly this
 mapping: an Arabic keyboard's ``ك``/``ي`` are *transformed* into U+06A9/U+06CC
 because they are the same letters in Persian. Leaving them mixed in one
 document is visible to a Persian reader and defeats text search, so they are
-folded here — deterministically, before anything is rendered.
+folded here; deterministically, before anything is rendered.
 
 What this module deliberately does **not** touch, because damaging it would
 break the very content the bot exists to preserve:
@@ -28,7 +28,7 @@ break the very content the bot exists to preserve:
 * Arabic diacritics (harakat) are *not* stripped: they can be meaningful, and
   STT does not reliably produce them, so removing them is not our business.
 
-The function is idempotent — normalising twice equals normalising once — which
+The function is idempotent (normalising twice equals normalising once) which
 is what makes it safe to call on both the transcript and the rendered notes.
 """
 
@@ -110,7 +110,7 @@ def normalize_digits(text: str) -> str:
 def normalize_persian(text: str, *, digits: bool = False) -> str:
     """Return ``text`` with Persian letter equivalences applied.
 
-    Idempotent and deterministic. ``digits=True`` additionally normalises
+    Idempotent and deterministic. ``digits=True`` also normalises
     Arabic-Indic digits to ASCII, which the QA comparison layer wants but the
     renderer does not need.
 
@@ -160,9 +160,9 @@ def normalize_display(text: str) -> str:
 def normalize_for_compare(text: str) -> str:
     """Aggressive, lossy normal form used only for equality/search comparison.
 
-    Additionally folds digits, removes ZWNJ and collapses case, so that
+    Also folds digits, removes ZWNJ and collapses case, so that
     ``۵۰۰ میلی گرم`` and ``500 mg`` can be compared for *equality* without
-    either losing information. Never use this to produce user-visible text —
+    either losing information. Never use this to produce user-visible text:
     it would strip the ZWNJ that carries Persian morphology.
     """
     if not text:

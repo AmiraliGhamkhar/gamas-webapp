@@ -8,7 +8,7 @@ copy of it. The source relationship is explicit:
   migration 039 adds and the generation path fills from the session's source
   ``library_items`` row,
 * anything the pack link cannot be established for is returned as a **legacy**
-  record grouped by its real library item — never attached to an unrelated pack.
+  record grouped by its real library item, never attached to an unrelated pack.
 
 Ownership is enforced twice on every read: the session must belong to the user
 *and* the pack it points at must belong to the same user, which is why a pack

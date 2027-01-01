@@ -1,24 +1,24 @@
 """The Free Office section: the user's own text becomes a real Office file.
 
 This module owns the *document* side of the section. It reads a piece of
-text — typed in the chat, pasted, or uploaded as ``.txt``/``.csv`` — and
+text (typed in the chat, pasted, or uploaded as ``.txt``/``.csv``) and
 produces four deliverables with the same brand and the same right-to-left
 rules as the lecture booklet:
 
-* **Word** — handed to :mod:`gamas.docx_export`, which already owns the
+* **Word**: handed to :mod:`gamas.docx_export`, which already owns the
   polished RTL booklet (cover page, topic list, page frame, running header,
   footer page field). The Office section reuses that engine instead of
   writing a second one.
-* **Excel** — a real ``.xlsx`` with a right-to-left sheet, a navy header row
+* **Excel**: a real ``.xlsx`` with a right-to-left sheet, a navy header row
   that repeats on every page, frozen headings and zebra rows.
-* **PowerPoint** — a real ``.pptx`` in 16:9, with a title slide, an agenda,
+* **PowerPoint**: a real ``.pptx`` in 16:9, with a title slide, an agenda,
   and one visually *categorized* slide group per section: the renderer reads
   each section's lines, classifies them (grid, statistics, list, prose) and
-  styles the slide accordingly — category ribbon, badge, colour-coded rule,
+  styles the slide accordingly; category ribbon, badge, colour-coded rule,
   real tables for grids and card rows for statistics. Decks have **no slide
   cap** by default; an over-full section is split into readable «(ادامه)»
   continuation slides instead of being refused or truncated.
-* **PDF** — handed to :mod:`gamas.pdf_export`: cover, optional topic
+* **PDF**: handed to :mod:`gamas.pdf_export`: cover, optional topic
   list, the same palette, all right-to-left, shaped with Vazirmatn.
 
 Two rules run through the whole module:
@@ -176,7 +176,7 @@ def detect_title(blocks: list[TextBlock], text: str) -> str:
     """A title for a document that did not bring one.
 
     The first heading wins. Otherwise the first non-empty line is used, but
-    only when it is short enough to be a title — a document whose first line
+    only when it is short enough to be a title; a document whose first line
     is a paragraph gets the neutral default instead of a heading-sized wall of
     text.
     """
@@ -235,8 +235,8 @@ def build_office_document(
     Control characters are normalized once here, at the section's single
     ingestion point, the same way the Word engine has always normalized them
     (:func:`gamas.docx_export.portable_text`). A ``.txt``/``.csv``/``.tsv``
-    upload is read verbatim, and every builder below — Word, Excel, PowerPoint
-    and PDF — must receive text it can actually store, so one unstoreable byte
+    upload is read verbatim, and every builder below: Word, Excel, PowerPoint
+    and PDF; must receive text it can actually store, so one unstoreable byte
     can no longer fail the Excel export of an otherwise readable file while the
     other three formats succeed.
     """
@@ -255,7 +255,7 @@ def build_office_document(
 def fallback_slides(
     document: OfficeDocument, *, max_slides: int | None = None
 ) -> list[OfficeSlide]:
-    """Slides built from the user's own headings — no model involved.
+    """Slides built from the user's own headings; no model involved.
 
     Each heading starts a slide and the lines under it become its bullets. A
     text without headings is cut into fixed-size slides, so a deck always
@@ -522,7 +522,7 @@ PAPER_HEX = THEME.ooxml(THEME.palette.paper)
 class SlideCategory:
     """The visual identity of one content slide, derived from its own lines.
 
-    The category decides only *how the slide looks* — ribbon and rule colour,
+    The category decides only *how the slide looks*; ribbon and rule colour,
     badge label, body layout. The words on the slide stay the user's own,
     exactly as written; every colour token comes from the Gamas design system
     (:mod:`gamas.document.theme`), not from a hard-coded hex value.

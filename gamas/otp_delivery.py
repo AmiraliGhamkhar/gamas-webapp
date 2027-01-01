@@ -4,17 +4,17 @@ This module owns *delivery* of OTP codes; :mod:`gamas.web_auth` owns their
 lifecycle (issuance, expiry, single use, rate limits). The boundary is the
 :class:`OtpSender` protocol: ``send()`` hands a code to a channel and reports
 whether it was accepted for delivery. Nothing here stores, logs or returns a
-code — it only ever travels to the account's own delivery address.
+code; it only ever travels to the account's own delivery address.
 
 Three implementations, strictly separated by configuration:
 
-* :class:`SmtpOtpSender` — a real production provider: any SMTP relay
+* :class:`SmtpOtpSender`: a real production provider: any SMTP relay
   (cPanel mail, Postmark, SES SMTP, ...) configured through environment
   variables, with a request timeout, controlled retry of transient failures
   and no retry of permanent rejections.
-* :class:`HttpJsonOtpSender` — a real production provider: any JSON HTTP
+* :class:`HttpJsonOtpSender`: a real production provider: any JSON HTTP
   delivery API (Resend, Brevo, Mailgun, ...) mapped through a body template.
-* :class:`DevOutboxSender` — development/test only: writes the delivered
+* :class:`DevOutboxSender`: development/test only: writes the delivered
   message into a private directory. :func:`otp_sender_from_env` refuses it
   whenever ``GAMAS_ENV`` declares production.
 
@@ -69,7 +69,7 @@ class DeliveryStatus:
     """The outcome of the most recent :meth:`OtpSender.send` call.
 
     ``detail`` is a sanitized provider reference (an SMTP reply line or HTTP
-    status, with codes and credentials scrubbed) — never a secret.
+    status, with codes and credentials scrubbed), never a secret.
     """
 
     outcome: str

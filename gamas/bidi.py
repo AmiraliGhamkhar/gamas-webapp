@@ -9,7 +9,7 @@ Hand-written Word files therefore model a mixed sentence such as
     شبکهٔ عصبی Artificial Neural Network یکی از روش‌های یادگیری ماشین است.
 
 as alternating RTL and LTR runs. This module splits a logical string into
-exactly that run sequence. Reversed visual order is never stored in the file —
+exactly that run sequence. Reversed visual order is never stored in the file:
 that would double-apply BiDi in the renderer and corrupt the text.
 
 Segmenation rules (deliberately simple and predictable):

@@ -5,7 +5,7 @@ meaningful together:
 
 * a **reward debit** (``reward_points_ledger``) that spends the user's points,
 * a **credit grant** (``ledger``, ``kind='credit'``) that the processing
-  pipelines actually consume — the same rows that payments and admin grants
+  pipelines actually consume; the same rows that payments and admin grants
   write, allocated FIFO by the existing billing code, never a parallel wallet.
 
 The redemption row is created first so the debit and the grant both reference a

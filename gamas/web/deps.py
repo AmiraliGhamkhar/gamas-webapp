@@ -1,4 +1,4 @@
-"""AppContext — the per-app dependency container (Phase 7 Part C).
+"""AppContext: the per-app dependency container (Phase 7 Part C).
 
 Built once per ``make_wsgi_app`` call in the composition root and owned by
 the WSGI app it returns. It owns the per-app objects: the OTP and payment

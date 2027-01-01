@@ -5,11 +5,11 @@ main database. It adds no new connection and no new locking: it is a typed
 wrapper over the core's two handles and its serialized writer, so behaviour is
 identical to the raw calls it replaces.
 
-* :func:`read_rows` — the query-only WAL connection (reporting/admin reads;
+* :func:`read_rows`: the query-only WAL connection (reporting/admin reads;
   never blocks behind writers; retries transient lock contention).
-* :func:`primary_rows` — the writer connection, for reads that must observe
+* :func:`primary_rows`: the writer connection, for reads that must observe
   this process's own just-committed writes.
-* :func:`transaction` — the **single** write path. It enters the core's
+* :func:`transaction`: the **single** write path. It enters the core's
   ``_transaction()`` (``asyncio.Lock`` + ``BEGIN IMMEDIATE`` with bounded lock
   retry, balance-cache flush, commit, rollback on any exception) and yields a
   :class:`WriteSession` whose statements all run inside that transaction.

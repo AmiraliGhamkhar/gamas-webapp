@@ -6,7 +6,7 @@ existed, which the worker keeps running unchanged) and ``document_ingestion``
 (a document or a deck). The kind of the stored upload, not the job type,
 decides how the text is obtained.
 
-The job takes every kind the upload area accepts — a recording, a video (its
+The job takes every kind the upload area accepts; a recording, a video (its
 audio track is extracted by the PyAV media worker), a document (text layer,
 extracted in a bounded child process) or a PowerPoint deck (slide text and
 notes plus per-slide narration transcribed by ASR). Only obtaining the text

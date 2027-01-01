@@ -366,7 +366,7 @@ def import_v2(source_path: Path, target_path: Path) -> int:
                 )
         # v2 "unlimited" special users keep the v3 flag (set on the user row
         # above, so the admin panel lists them and billing skips them) and
-        # also get a century of credit — belt and braces, still auditable if
+        # also get a century of credit; belt and braces, still auditable if
         # an admin later turns the flag off.
         for user_id in unlimited:
             target.execute(

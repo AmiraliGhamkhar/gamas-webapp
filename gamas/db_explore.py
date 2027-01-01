@@ -2,8 +2,8 @@
 
 The recommendation engine itself (:mod:`gamas.explore_recommender`) reads rows;
 this module owns the *writes* the HTTP routes used to inline, so every
-``explore_impressions`` write — including the one that accompanies an answer
-and feeds the rewards ledger — runs in exactly one place and inside the
+``explore_impressions`` write, including the one that accompanies an answer
+and feeds the rewards ledger; runs in exactly one place and inside the
 transaction the caller started.
 """
 
@@ -42,8 +42,8 @@ class ExploreRepository:
     ) -> list[dict[str, Any]]:
         """Approved questions the user has never seen, in id order.
 
-        Seen questions are excluded in SQL — never in a post-filter over a capped
-        window — so a question the user already met cannot consume a slot.
+        Seen questions are excluded in SQL, never in a post-filter over a capped
+        window, so a question the user already met cannot consume a slot.
         """
         rows = await self._core.db.execute_fetchall(
             """

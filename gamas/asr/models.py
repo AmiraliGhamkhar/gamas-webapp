@@ -1,7 +1,7 @@
 """Provider-neutral transcript structures.
 
 Every adapter normalizes its provider response into :class:`Transcript`, which
-preserves timestamps and speaker data exactly as received — it never invents
+preserves timestamps and speaker data exactly as received; it never invents
 words, speakers, or timings. The booklet pipeline consumes ``to_text()``; the
 review surface can show ``words``/``speaker_turns``; ``to_speaker_turns_json``
 feeds ``db_library.save_transcription`` without alteration.
@@ -148,7 +148,7 @@ def transcript_from_words(
     """Assemble a :class:`Transcript` from a flat word list.
 
     Speaker turns are inferred only when every word carries a speaker label, and
-    they are derived from the provided data — never invented.
+    they are derived from the provided data, never invented.
     """
     text = " ".join(w.text for w in words).strip()
     speaker_turns: list[SpeakerTurn] = []

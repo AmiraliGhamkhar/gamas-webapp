@@ -1,17 +1,17 @@
 """The Free Office section's PDF renderer.
 
 A fourth deliverable next to Word, Excel and PowerPoint: the same user text,
-read by the same one parser, rendered as a real, right-to-left PDF — and,
+read by the same one parser, rendered as a real, right-to-left PDF, and,
 like the other three formats, never touched by a model, so the "your words
 are never rewritten" promise holds by construction.
 
 Layout rules, mirroring the Word booklet (see :mod:`gamas.docx_export`):
 
-* **One line per paragraph** — the line breaks a user typed survive;
-* **the booklet palette** — the same hex family (deep navy, steel blue, the
+* **One line per paragraph**: the line breaks a user typed survive;
+* **the booklet palette**: the same hex family (deep navy, steel blue, the
   cool zebra tint, the soft grid lines);
-* **a cover page** — brand, title, mode label, Jalali date, the quotation;
-* **a topic list** for long documents — clickable links, no page numbers
+* **a cover page**: brand, title, mode label, Jalali date, the quotation;
+* **a topic list** for long documents; clickable links, no page numbers
   (a page number is never guessed: the same policy as the Word document);
 * **a page frame, a running header and a footer page number** on every page
   after the cover, numbered exactly like the Word section's page field
@@ -25,7 +25,7 @@ shaped: shaping a whole paragraph first and wrapping afterwards would wrap
 on the reversed (visual) order and break phrases mid-line.
 
 The canvas is ``invariant`` (fixed ID, fixed timestamps), so identical text
-always yields identical bytes — the same reproducibility policy as the Word
+always yields identical bytes; the same reproducibility policy as the Word
 exporter's normalised zip member timestamps.
 """
 

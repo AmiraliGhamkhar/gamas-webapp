@@ -160,7 +160,7 @@ def validate_tip(
     """A tip is valid only when its ``basis`` is verifiably in the source.
 
     The check accepts a verbatim substring (after normalisation) or a sentence
-    with 85% of the basis's content words — ASR mangles a word here and there,
+    with 85% of the basis's content words: ASR mangles a word here and there,
     and a legitimate quote must survive that.
     """
     text = str(getattr(tip, "text", "") or "").strip()

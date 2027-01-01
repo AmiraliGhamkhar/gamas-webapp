@@ -633,7 +633,7 @@ class LibraryRepository:
         Two rules keep Review intact without changing what retention means:
 
         * an item that owns quiz sessions, or that is a Study Pack's source row,
-          is **content** rather than a delivered artifact — deleting it cascades
+          is **content** rather than a delivered artifact; deleting it cascades
           into ``quiz_sessions``/``quiz_questions`` and would silently erase the
           user's review material, so it is never pruned;
         * a delivered file that a pack references through a ``library_blob``

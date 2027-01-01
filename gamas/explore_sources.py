@@ -1,6 +1,6 @@
 """The academic source catalog for the curated Explore bank.
 
-Every production Explore question must trace to a real, verifiable source —
+Every production Explore question must trace to a real, verifiable source:
 a major textbook, an institutional fact sheet, or a reputable reference with
 clear authorship. This module is that catalog: a small, hand-maintained list
 of genuine publications and institutional resources, each with the metadata
@@ -9,18 +9,18 @@ the feed renders in its "منبع علمی" panel.
 Rules enforced here (and by ``gamas.explore_seed.validate_seed_bank``):
 
 * no Wikipedia as the primary evidence source, no blogs, no SEO sites, no
-  social media, and no AI-generated citations — every URL below is a real,
+  social media, and no AI-generated citations; every URL below is a real,
   stable landing page of the named work or institution;
 * ``evidence_level`` is one of ``textbook`` (Tier 1: peer-reviewed works,
   systematic reviews, major textbooks, university course materials),
   ``institutional`` (Tier 2: WHO, CDC, CIA, NASA, UNESCO, Encyclopaedia
   Iranica, NCBI), or ``educational`` (Tier 3: reputable educational
-  references with clear authorship — MDN, Britannica);
+  references with clear authorship: MDN, Britannica);
 * ``source_url`` is always ``https`` with no embedded credentials, so the
   Gamas Web can open it safely (see ``is_safe_source_url``).
 
 Adding a question later means adding one entry to ``gamas.explore_bank``
-with a ``source_key`` that resolves here — no React change, no migration.
+with a ``source_key`` that resolves here; no React change, no migration.
 """
 
 from __future__ import annotations

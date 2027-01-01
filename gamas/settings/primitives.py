@@ -34,8 +34,8 @@ class EnvMode:
     parse followed by the web-only *fatal* validation (``from_web_env`` turns
     every non-advisory diagnostic into a ``ValueError``).
 
-    No setting is parsed differently between the two today — both entry points
-    share ``from_env`` — so this is deliberately a single explicit flag rather
+    No setting is parsed differently between the two today; both entry points
+    share ``from_env``, so this is deliberately a single explicit flag rather
     than a second parse path. It exists so that a future web-only or
     worker-only default has one documented home.
     """
@@ -87,7 +87,7 @@ class Primitives:
         """Read one tariff value *without* clamping it.
 
         ``env_int`` clamps to its minimum, which turned ``PLAN_3_PRICE_TOMAN=0``
-        into a 1-Toman price instead of a visible configuration error — the exact
+        into a 1-Toman price instead of a visible configuration error; the exact
         kind of silently-quoted number this project refuses elsewhere. The raw
         integer is kept here so ``billing._resolved`` can fall back to the
         canonical default *and* ``check()`` can report the mistake at startup.

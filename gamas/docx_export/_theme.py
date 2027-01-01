@@ -34,7 +34,7 @@ _BOOKMARK_COUNTER_ATTRIBUTE = "_gamas_bookmark_ids"
 #: ---------------------------------------------------------------------------
 #: Booklet palette. One navy identity (deep navy for the primary accent, steel
 #: blue for secondary accents) plus a tint family per block type. Every shaded
-#: block also owns a *border tone* — a visibly deeper step of the same tint —
+#: block also owns a *border tone*; a visibly deeper step of the same tint -
 #: because a box framed with its own fill colour has no frame at all: the
 #: border disappears and the block reads as a flat stain on the page.
 #: ---------------------------------------------------------------------------
@@ -69,7 +69,7 @@ SUMMARY_SHADE = THEME.ooxml(design.SUMMARY.fill)
 SUMMARY_BORDER = THEME.ooxml(design.SUMMARY.border)
 KEYPOINT_SHADE = THEME.ooxml(design.KEY_POINTS.fill)
 KEYPOINT_BORDER = THEME.ooxml(design.KEY_POINTS.border)
-#: Definitions and formulas are flat tinted panels, not framed boxes — only
+#: Definitions and formulas are flat tinted panels, not framed boxes; only
 #: the blocks that read as a box (summary, key points, callouts, the cover
 #: quote) own a border tone.
 DEFINITION_SHADE = THEME.ooxml(design.DEFINITION.fill)
@@ -215,7 +215,7 @@ def portable_text(text: str) -> str:
 
     Two deterministic steps, in this order:
 
-    1. Word-processing soft line breaks (VT/FF) become ordinary spaces — they
+    1. Word-processing soft line breaks (VT/FF) become ordinary spaces; they
        are legal in an uploaded ``.txt``/``.csv`` and they separate words, so
        dropping them would join ``c\\x0cd`` into ``cd``;
     2. characters XML 1.0 cannot store are dropped, because python-docx raises
@@ -245,7 +245,7 @@ def xml_safe(text: str) -> str:
        (IANA fa-IR table), so one document is not a mix of two alphabets.
 
     Normalization is idempotent and never touches ZWNJ, Latin text, formulas,
-    URLs or digit values — see :mod:`gamas.textnorm`.
+    URLs or digit values, see :mod:`gamas.textnorm`.
     """
     # NBSP is intentional typography in compact Latin table terms; normalize
     # each run between NBSPs independently, then put the original nonbreaking
@@ -376,7 +376,7 @@ class DocxDesign:
 
         A configured path wins; otherwise the repository's conventional
         ``assets/gamas_logo.*`` is used when it exists. Missing images never
-        fail generation — the caller falls back to a typographic mark.
+        fail generation; the caller falls back to a typographic mark.
         """
         candidates = [self.logo_path] if self.logo_path else list(LOGO_CANDIDATES)
         for candidate in candidates:

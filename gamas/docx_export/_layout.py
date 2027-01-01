@@ -559,7 +559,7 @@ def _inject_font_fallbacks(docx_bytes: bytes, fonts: DocumentFonts) -> bytes:
 
     Readers without e.g. Vazirmatn installed substitute the configured
     fallback (usually Tahoma, which ships everywhere) instead of picking an
-    arbitrary system font. This is metadata only — it never changes layout
+    arbitrary system font. This is metadata only; it never changes layout
     when the primary font is present and no fonts are embedded in the file.
     """
     def transform(root) -> None:

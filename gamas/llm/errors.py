@@ -59,7 +59,7 @@ class LLMRequestError(LLMResponseError):
 class LLMContextOverflowError(LLMRequestError):
     """The request was larger than the model's context window.
 
-    Recoverable — but not by asking the same provider again with the same
+    Recoverable, but not by asking the same provider again with the same
     content: the caller splits the input at a safe boundary (or lets the next
     provider in the chain answer).
     """
@@ -71,7 +71,7 @@ class LLMOutputBudgetError(LLMRequestError):
     Reasoning models spend thinking tokens out of the same ``max_tokens``
     budget, so a small budget can return an empty or half-finished answer.
     Re-sending the same request with the same budget produces the
-    same truncation, so this is treated as permanent for the provider — the
+    same truncation, so this is treated as permanent for the provider; the
     fix is a larger ``NOTE_MAX_OUTPUT_TOKENS``, or the next provider in the
     chain, never another identical attempt.
     """
@@ -182,7 +182,7 @@ def _failure_detail(exc: BaseException, *, limit: int = 200) -> str:
 
     The messages built by :func:`_error_from_payload` already carry HTTP status,
     structured error codes and the provider request id, with secrets redacted.
-    Only that text is kept — never the request, the prompt or the completion.
+    Only that text is kept, never the request, the prompt or the completion.
 
     Length limits alone do not prove a provider error body is free of user
     content: a gateway can echo the sentence it rejected. The detail is therefore

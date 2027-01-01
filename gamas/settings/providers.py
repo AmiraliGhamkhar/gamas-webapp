@@ -491,7 +491,7 @@ def _is_local_host(host: str) -> bool:
 
 
 def note_routes(settings: NoteSettings) -> tuple[NoteRoute, ...]:
-    """The ordered, eligible note providers — the note pipeline's whole policy."""
+    """The ordered, eligible note providers: the note pipeline's whole policy."""
     routes: list[NoteRoute] = []
     for slug in note_route_order(settings):
         route = _note_route(settings, slug)

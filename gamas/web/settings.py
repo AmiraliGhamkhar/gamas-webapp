@@ -3,8 +3,8 @@
 Only production calls ``make_wsgi_app()`` without explicit settings; parsing
 ``.env`` on every request would cost ~0.4 ms for a result that only changes
 when the file on disk changes. The single process-wide cache lives in
-:mod:`gamas.webapp_api` — its module-level ``_env_settings_cache`` /
-``_env_file_stamp`` are the surface the test suite resets and patches — so
+:mod:`gamas.webapp_api`: its module-level ``_env_settings_cache`` /
+``_env_file_stamp`` are the surface the test suite resets and patches, so
 this module's historic duplicate copy was removed and :func:`get_settings`
 now delegates to that one cache. The cache is keyed on the mtime/size of
 the ``.env`` files, so a changed deployment file is re-parsed exactly once.

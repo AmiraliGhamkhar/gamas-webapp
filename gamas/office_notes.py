@@ -721,9 +721,9 @@ async def generate_compact_notes(
 ) -> tuple[CompactNotes, bool]:
     """Build compact notes with a dedicated prompt/schema or extractive fallback.
 
-    ``on_chunk(done, total)`` reports each finished source chunk — in the
+    ``on_chunk(done, total)`` reports each finished source chunk; in the
     model path as answers arrive, in the extractive path as sections are
-    selected — and ``on_stage("validating")`` marks the final whole-document
+    selected, and ``on_stage("validating")`` marks the final whole-document
     evidence audit, so the caller's progress bar mirrors the full booklet's.
     """
     if not chunks:

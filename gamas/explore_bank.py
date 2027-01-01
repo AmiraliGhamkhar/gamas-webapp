@@ -16,7 +16,7 @@ Authoring rules (enforced by :func:`gamas.explore_seed.validate_seed_bank`):
   Explore card reveals it after an answer;
 * one fixed topic vocabulary (:data:`TOPICS`), because the recommender keys its
   topic affinity on exactly this string;
-* a stable ``key`` per question. The key — not the text — is what the seeder
+* a stable ``key`` per question. The key (not the text) is what the seeder
   stores in ``explore_questions.seed_key``, so re-running the seed after a typo
   fix updates nothing and inserts nothing twice.
 

@@ -22,15 +22,15 @@ Metadata stage (default, read-only, no generation quota)::
     and the free-tier daily request counter), and Google AI Studio Gemini's
     ``/v1beta/models/{model}`` resource (input/output token limits, thinking
     support, and ``generateContent`` capability). A metadata PASS proves
-    authentication/entitlement only — it does NOT prove text generation works.
+    authentication/entitlement only; it does NOT prove text generation works.
 
 Generation stage (opt-in, CONSUMES PROVIDER QUOTA)::
 
     python -m scripts.probe_note_providers --generate lecture.txt
 
-    Sends one real map-style note request per eligible route — the bot's own
+    Sends one real map-style note request per eligible route; the bot's own
     system prompt plus the first chunk-sized excerpt of the given transcript,
-    built and parsed with the application's request/JSON code — and reports
+    built and parsed with the application's request/JSON code, and reports
     per-route success, elapsed time and section count. Only this stage can
     verify that a model actually generates valid Persian study notes. Use a
     non-sensitive test transcript; expect one generation request per route

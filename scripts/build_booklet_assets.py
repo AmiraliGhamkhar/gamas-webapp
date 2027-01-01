@@ -12,7 +12,7 @@ re-running the script verifies it.
 
 Design rules enforced here:
 
-* no text of any kind — all typography is rendered by the document renderers,
+* no text of any kind; all typography is rendered by the document renderers,
   because rasterized Persian text is exactly what distorts;
 * the Gamas motif: cream paper, deep navy frame, teal/cyan organic curves, an
   ECG waveform, an open book, and one topic-specific scientific object;

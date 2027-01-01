@@ -12,7 +12,7 @@ the guarantees the previous external tools provided:
 * the parent's event loop never blocks on decoding or conversion.
 
 Media decoding/encoding uses PyAV, the official Python bindings around the
-FFmpeg *libraries* that ship inside the ``av`` wheel — no system binaries are
+FFmpeg *libraries* that ship inside the ``av`` wheel; no system binaries are
 invoked.  Legacy ``.ppt``/``.pps``/``.pot`` conversion uses the pure-Python
 ``ppt2pptx`` package.
 

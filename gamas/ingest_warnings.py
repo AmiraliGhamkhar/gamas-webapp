@@ -5,11 +5,11 @@ layer contributes nothing to the booklet; rather than skipping it silently, the
 worker counts it and the completed job's ``result_reference`` carries a
 bounded, client-safe report:
 
-* ``skipped_image_pages`` — ``{"unit", "count", "pages", "message"}``: the exact
+* ``skipped_image_pages``: ``{"unit", "count", "pages", "message"}``: the exact
   number of image-only pages (``unit="page"``) or slides (``unit="slide"``),
   at most :data:`MAX_REPORTED_PAGES` of their 1-based numbers, and a short
   Persian sentence such as «۳ صفحه فقط تصویر بود و متنی از آن خوانده نشد».
-* ``source_warnings`` — a bounded list of ``{"code", "message"}`` entries, one
+* ``source_warnings``: a bounded list of ``{"code", "message"}`` entries, one
   per distinct problem (the image-only pages above, embedded media a legacy
   deck converter dropped, ...).
 

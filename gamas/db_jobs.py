@@ -30,11 +30,11 @@ Concurrency & reliability guarantees:
 Layout (behaviour-preserving split; this module re-exports every historical
 name and defines :class:`JobRepository` from its slices):
 
-* ``db_jobs_model`` — statuses, job types, limits, errors, normalizers, records;
-* ``db_jobs_base`` — core handle, clock, locked helpers, read queries/maintenance;
-* ``db_jobs_admission`` — idempotent, capacity-checked enqueue;
-* ``db_jobs_leases`` — atomic claims, heartbeats/progress, lease-fenced transitions;
-* ``db_jobs_recovery`` — cancellation and expired-lease recovery.
+* ``db_jobs_model``: statuses, job types, limits, errors, normalizers, records;
+* ``db_jobs_base``: core handle, clock, locked helpers, read queries/maintenance;
+* ``db_jobs_admission``: idempotent, capacity-checked enqueue;
+* ``db_jobs_leases``: atomic claims, heartbeats/progress, lease-fenced transitions;
+* ``db_jobs_recovery``: cancellation and expired-lease recovery.
 """
 
 # ruff: noqa: F401  (this module is a re-exporting facade)

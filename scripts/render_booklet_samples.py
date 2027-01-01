@@ -5,10 +5,10 @@
 Writes DOCX, PDF, page PNGs and a ``qa.json`` report under
 ``.render/booklet-samples/<case>/``. The three cases are the acceptance set:
 
-* **A — short Persian lecture**: a compact note that must not be padded.
-* **B — long medical/scientific lecture**: chapters, a wide table, formulas,
+* **A; short Persian lecture**: a compact note that must not be padded.
+* **B; long medical/scientific lecture**: chapters, a wide table, formulas,
   classifications, warnings, all card types.
-* **C — mixed Persian/English/numbers**: technical terms, units, LTR formulas
+* **C; mixed Persian/English/numbers**: technical terms, units, LTR formulas
   and a long unbreakable token.
 
 The script is QA tooling, not part of the runtime request/worker path.

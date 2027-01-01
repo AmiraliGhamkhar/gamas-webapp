@@ -16,7 +16,7 @@ from ..llm_profiles import (
 #: (Gemini ``responseSchema``/``thinkingConfig`` removal, ``response_format``
 #: downgrades, ``max_completion_tokens`` renames, …). Each adjustment costs one
 #: extra real request, so the count is bounded even if a gateway keeps
-#: rejecting a field — or rejects two spellings alternately.
+#: rejecting a field, or rejects two spellings alternately.
 MAX_COMPATIBILITY_ADJUSTMENTS = 4
 
 

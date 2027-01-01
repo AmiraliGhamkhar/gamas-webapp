@@ -9,8 +9,8 @@ is released for the whole compile.
 
 The pool is strictly opt-in (``GAMAS_BUILD_POOL=1``) because child processes
 cannot see test monkey-patches; the default path is the exact same
-thread-based call used before. Every pool failure — unpicklable arguments,
-worker crash, executor shutdown — degrades to the thread path, never to a job
+thread-based call used before. Every pool failure; unpicklable arguments,
+worker crash, executor shutdown; degrades to the thread path, never to a job
 failure.
 """
 
@@ -87,7 +87,7 @@ async def run_cpu_bound(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T
     """Run ``fn(*args, **kwargs)`` off the event loop; process pool when enabled.
 
     * Default (``GAMAS_BUILD_POOL`` unset or anything but ``1``): the exact
-      previous behaviour — ``asyncio.to_thread``.
+      previous behaviour: ``asyncio.to_thread``.
     * Enabled: submit to the spawn pool; on *any* submission or execution
       problem fall back to the thread path so the caller sees the same result
       or the same ``fn`` error it always would.

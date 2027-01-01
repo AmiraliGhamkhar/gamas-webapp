@@ -8,15 +8,15 @@ this package and the repository SQL, not every caller.
 
 Modules:
 
-* :mod:`gamas.persistence.errors` — backend-neutral exception aliases, the row
+* :mod:`gamas.persistence.errors`: backend-neutral exception aliases, the row
   type, and transient-lock classification.
-* :mod:`gamas.persistence.dialect` — the small :class:`Dialect` interface
+* :mod:`gamas.persistence.dialect`: the small :class:`Dialect` interface
   (placeholders, upsert, ``RETURNING``, ``now()``, JSON) and its only
   implementation, :data:`SQLITE`.
-* :mod:`gamas.persistence.sync` — blocking connections and ``BEGIN IMMEDIATE``
+* :mod:`gamas.persistence.sync`: blocking connections and ``BEGIN IMMEDIATE``
   transactions for the side stores that live in their own files (LLM quota
   ledger, shared rate-limit windows). Callers must keep these off the event loop.
-* :mod:`gamas.persistence.session` — the async read/write API over the shared
+* :mod:`gamas.persistence.session`: the async read/write API over the shared
   :class:`gamas.db_core.DatabaseCore` connections: :func:`read_rows`,
   :func:`primary_rows` and the single :func:`transaction` context manager.
 

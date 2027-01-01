@@ -3,18 +3,18 @@
 This is the print deliverable of the same validated ``StructuredNotes`` model
 that :mod:`gamas.docx_export` renders to Word. Both renderers read the same
 design system (:mod:`gamas.document`): the same palette, type scale, page
-grid, component vocabulary and artwork. That shared source of truth — not a
-parallel look — is what makes the PDF and the DOCX read as one publication.
+grid, component vocabulary and artwork. That shared source of truth, not a
+parallel look; is what makes the PDF and the DOCX read as one publication.
 
 Layout:
 
-* **Cover** — cream paper, navy frame, the Gamas monogram, a navy title panel,
+* **Cover**: cream paper, navy frame, the Gamas monogram, a navy title panel,
   the topic-aware hero artwork, the quotation panel.
-* **Body** — chapter eyebrows and navy chapter banners, teal subheads, cream
+* **Body**: chapter eyebrows and navy chapter banners, teal subheads, cream
   and tinted cards for definitions/examples/formulas, navy high-yield cards for
   exam-oriented lecturer notes, RTL tables with a repeating navy header, and a
   running header/footer with real page numbers.
-* **Close** — glossary, editorial note and the automatic-generation disclaimer.
+* **Close**: glossary, editorial note and the automatic-generation disclaimer.
 
 Persian is shaped with ``arabic_reshaper`` and reordered with ``python-bidi``;
 wrapping happens on the *logical* text (see :mod:`gamas.document.rtl`), so a
@@ -888,7 +888,7 @@ def _cover_background(canv) -> None:
     canv.setFillColor(CREAM)
     canv.rect(0, 0, _PAGE_W, _PAGE_H, stroke=0, fill=1)
     # One restrained teal sweep in the upper third, behind the title panel and
-    # artwork — never behind the quotation or the closing line.
+    # artwork, never behind the quotation or the closing line.
     canv.setStrokeColor(_c(PAL.teal_400))
     canv.setLineWidth(1.0)
     path = canv.beginPath()

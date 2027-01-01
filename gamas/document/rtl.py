@@ -51,7 +51,7 @@ def visual_ltr(text: str) -> str:
     Formulas and technical lines are LTR, but may contain a Persian term. This
     shapes the Persian (contextual forms) and resolves the BiDi order with an
     LTR base, so the formula reads left-to-right and the Persian inside it stays
-    joined — instead of a reversed formula or disconnected letters.
+    joined, instead of a reversed formula or disconnected letters.
     """
     if not text:
         return text
@@ -87,7 +87,7 @@ def wrap_logical(text: str, measure: Measure, max_width: float) -> list[str]:
             continue
         # Only an over-long left-to-right token (a URL, an identifier, a
         # chemical name) is broken: overflowing the frame is worse than a break
-        # there. Persian and Arabic words are never split — the break detaches
+        # there. Persian and Arabic words are never split; the break detaches
         # the final letter onto the next line, which reads as a typo (e.g.
         # "سیتاگلیپتی" then "ن").
         if not line.isascii():

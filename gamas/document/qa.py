@@ -3,12 +3,12 @@
 A renderer that returns bytes has proved nothing. These checks inspect the
 *deliverable*:
 
-* **PDF** — page count, A4 geometry, non-empty content streams, embedded
+* **PDF**: page count, A4 geometry, non-empty content streams, embedded
   Vazirmatn, blank pages (ink coverage), text outside the content frame, and
   significant text-block overlaps. Raster/layout checks need ``pymupdf``, an
   optional dev tool; without it the structural checks still run and the report
   says which ones were skipped.
-* **DOCX** — an intact OOXML package, embedded artwork, RTL/heading structure,
+* **DOCX**: an intact OOXML package, embedded artwork, RTL/heading structure,
   the live page-number field, and that the design tokens actually reached the
   file.
 

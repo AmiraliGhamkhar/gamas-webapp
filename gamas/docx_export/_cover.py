@@ -190,7 +190,7 @@ def _add_cover_page(
     """The Gamas cover: cream paper, navy title panel, topic artwork, quote.
 
     Every word here is real, editable Word text rendered in the document's own
-    fonts — the artwork carries no text at all, so Persian can never be
+    fonts; the artwork carries no text at all, so Persian can never be
     distorted by an image. The composition follows the booklet's internal
     pages: same navy, same cyan accent, same cream panels.
     """
@@ -357,8 +357,7 @@ def _add_static_toc_skeleton(document, *, fonts: DocumentFonts):
     """Insert a one-column, mobile-friendly topic list before body content.
 
     Entries are populated after the body has been assembled, when their unique
-    bookmarks are known. The container owns its page break, so the whole page —
-    heading, table and break — can be lifted back out if no heading qualifies.
+    bookmarks are known. The container owns its page break, so the whole page (heading, table and break) can be lifted back out if no heading qualifies.
     """
     paragraph = _add_rtl_paragraph(
         document,
@@ -459,7 +458,7 @@ def _heading_level_resolver(document):
     """Return ``resolver(paragraph) -> heading level | None`` for the TOC scan.
 
     Reading ``paragraph.style`` resolves the id through python-docx's style
-    table *per paragraph* — an O(#styles) walk repeated for every body
+    table *per paragraph*; an O(#styles) walk repeated for every body
     paragraph of the document (profiled at ~0.5 s on a full booklet).  The
     style set is fixed before the TOC is filled, so one pass over the styles
     plus the paragraph's raw ``w:pStyle`` id answers the same question in
@@ -530,7 +529,7 @@ def _fill_static_toc(
     Returns an empty list when no heading qualifies. That is a *layout*
     outcome, not a pagination failure: an empty topic list is dropped by
     :func:`_finish_static_toc`, and the document is still delivered. Raising
-    here used to discard the whole booklet — and with it the transcript — for
+    here used to discard the whole booklet (and with it the transcript) for
     a document that simply had nothing to put on a TOC page.
     """
     maximum_level = _toc_maximum_level(levels)
