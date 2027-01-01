@@ -82,6 +82,11 @@ export function useAsync<T>(
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
 
+  // Every call site passes primitive deps (ids, filters), so the serialized
+  // key is exactly equivalent to spreading them — and it lets the effect
+  // avoid a spread element, which the hook lint rules cannot verify.
+  const depsKey = JSON.stringify(deps);
+
   const reload = useCallback(() => {
     if (cacheKey) _cache.delete(cacheKey);
     setNonce((n) => n + 1);
@@ -142,8 +147,7 @@ export function useAsync<T>(
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, nonce, cacheKey, ttlMs]);
+  }, [depsKey, nonce, cacheKey, ttlMs]);
 
   return { data, error, status, loading, reload };
 }

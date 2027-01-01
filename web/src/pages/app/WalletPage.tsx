@@ -51,8 +51,23 @@ export function WalletPage() {
   const plan = useAsync(api.getPlan, []);
   const plans = useAsync(api.getPlans, [], { cacheKey: "wallet:plans", ttlMs: 30_000 });
   const pays = useAsync(api.getPayments, []);
+  // The reload callbacks are stable; the gateway-callback effect depends on
+  // them directly instead of the fresh wrapper objects useAsync returns.
+  const reloadMe = me.reload;
+  const reloadPlan = plan.reload;
+  const reloadPays = pays.reload;
 
-  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  // Deep link from the pricing page: /app/wallet?plan=<code> preselects that
+  // pack. The value is read once at mount (an unknown code simply falls
+  // through to the catalog default); the parameter is scrubbed afterwards so
+  // refresh/back stay neutral.
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(() => searchParams.get("plan"));
+  useEffect(() => {
+    if (!searchParams.has("plan")) return;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("plan");
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
   const [chosenMethod, setChosenMethod] = useState<CheckoutMethod | null>(null);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
   const [creatingOrder, setCreatingOrder] = useState(false);
@@ -154,9 +169,9 @@ export function WalletPage() {
           });
           toast.error("پرداخت تأیید نشد", "تراکنش در درگاه بانکی ناموفق بود و اعتباری صادر نشد.");
         }
-        me.reload();
-        plan.reload();
-        pays.reload();
+        reloadMe();
+        reloadPlan();
+        reloadPays();
       })
       .catch(() => {
         if (cancelled) return;
@@ -166,8 +181,7 @@ export function WalletPage() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, toast, reloadMe, reloadPlan, reloadPays]);
 
   const options = plans.data?.plans ?? [];
   const chosenPlan: PlanOption | null = useMemo(() => {

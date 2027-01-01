@@ -20,7 +20,13 @@ export interface RegisterServiceWorkerOptions {
 }
 
 let lastRegistration: ServiceWorkerRegistration | null = null;
+let pendingRegistration: Promise<ServiceWorkerRegistration | null> | null = null;
 let reloadArmed = false;
+let updateFoundListener: (() => void) | null = null;
+let updateFoundRegistration: ServiceWorkerRegistration | null = null;
+let controllerChangeListener: (() => void) | null = null;
+/** Installing workers we already attached a statechange watcher to. */
+const watchedInstalling = new WeakSet<ServiceWorker>();
 
 function reportUpdateReady(options: RegisterServiceWorkerOptions): void {
   options.onUpdateReady?.();
@@ -33,38 +39,76 @@ export async function registerServiceWorker(
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
     return null;
   }
+  // Idempotent: one registration per page. Repeat calls (strict mode
+  // double-effects, HMR, route re-entry) join the in-flight or finished
+  // attempt instead of stacking duplicate update watchers.
+  if (pendingRegistration) return pendingRegistration;
   const swUrl = options.swUrl ?? "/sw.js";
   const scope = options.scope ?? "/";
-  try {
-    const registration = await navigator.serviceWorker.register(swUrl, { scope });
-    lastRegistration = registration;
+  pendingRegistration = (async () => {
+    try {
+      const registration = await navigator.serviceWorker.register(swUrl, { scope });
+      lastRegistration = registration;
 
-    const watchInstalling = (installing: ServiceWorker | null): void => {
-      if (!installing) return;
-      installing.addEventListener("statechange", () => {
-        if (
-          installing.state === "installed" &&
-          navigator.serviceWorker.controller
-        ) {
-          reportUpdateReady(options);
-        }
-      });
-    };
+      const watchInstalling = (installing: ServiceWorker | null): void => {
+        if (!installing || watchedInstalling.has(installing)) return;
+        watchedInstalling.add(installing);
+        installing.addEventListener("statechange", () => {
+          if (
+            installing.state === "installed" &&
+            navigator.serviceWorker.controller
+          ) {
+            reportUpdateReady(options);
+          }
+        });
+      };
 
-    registration.addEventListener("updatefound", () => {
+      updateFoundListener = () => watchInstalling(registration.installing);
+      updateFoundRegistration = registration;
+      registration.addEventListener("updatefound", updateFoundListener);
       watchInstalling(registration.installing);
-    });
-    watchInstalling(registration.installing);
 
-    // A worker may already be waiting from a previous page load.
-    if (registration.waiting && navigator.serviceWorker.controller) {
-      reportUpdateReady(options);
+      // A worker may already be waiting from a previous page load.
+      if (registration.waiting && navigator.serviceWorker.controller) {
+        reportUpdateReady(options);
+      }
+      return registration;
+    } catch (error) {
+      // Registration must never break the app (private mode, blocked
+      // storage…); the cost is only "no offline support", so warn and move on.
+      console.warn("[gamas] service worker registration failed; continuing without offline support.", error);
+      return null;
     }
-    return registration;
-  } catch {
-    // Registration must never break the app (private mode, blocked storage…).
-    return null;
+  })();
+  return pendingRegistration;
+}
+
+/**
+ * Drop all module state and remove the listeners this module installed.
+ * Used by tests and hot reloads so a fresh call starts from a clean slate.
+ */
+export function teardownServiceWorkerRegistration(): void {
+  if (
+    updateFoundRegistration &&
+    updateFoundListener &&
+    typeof updateFoundRegistration.removeEventListener === "function"
+  ) {
+    updateFoundRegistration.removeEventListener("updatefound", updateFoundListener);
   }
+  updateFoundRegistration = null;
+  updateFoundListener = null;
+  if (
+    controllerChangeListener &&
+    typeof navigator !== "undefined" &&
+    "serviceWorker" in navigator &&
+    typeof navigator.serviceWorker.removeEventListener === "function"
+  ) {
+    navigator.serviceWorker.removeEventListener("controllerchange", controllerChangeListener);
+  }
+  controllerChangeListener = null;
+  lastRegistration = null;
+  pendingRegistration = null;
+  reloadArmed = false;
 }
 
 /** Ask the waiting worker to take over and reload once it controls the page. */
@@ -77,15 +121,17 @@ export function requestServiceWorkerUpdate(): void {
     !reloadArmed
   ) {
     reloadArmed = true;
+    controllerChangeListener = () => {
+      try {
+        window.location.reload();
+      } catch (error) {
+        /* jsdom / odd embeddings: the next navigation picks the new build up */
+        console.warn("[gamas] reload after service worker takeover failed.", error);
+      }
+    };
     navigator.serviceWorker.addEventListener(
       "controllerchange",
-      () => {
-        try {
-          window.location.reload();
-        } catch {
-          /* jsdom / odd embeddings: the next navigation picks the new build up */
-        }
-      },
+      controllerChangeListener,
       { once: true },
     );
   }

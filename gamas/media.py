@@ -186,14 +186,14 @@ async def _terminate_process(
         communication.cancel()
     try:
         await asyncio.wait_for(process.wait(), timeout=2.0)
-    except Exception:
-        pass
+    except (asyncio.TimeoutError, ProcessLookupError) as exc:
+        logger.debug("killed process did not report an exit state: %s", exc)
     transport = getattr(process, "_transport", None)
     if transport is not None:
         try:
             transport.close()
-        except Exception:
-            pass
+        except (OSError, RuntimeError) as exc:
+            logger.debug("subprocess transport teardown failed: %s", exc)
 
 
 async def run_command(

@@ -9,9 +9,12 @@ function defaultNavigate(url: string): void {
     const parsed = new URL(url, window.location.origin);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
       window.location.assign(url);
+    } else {
+      console.warn(`[gamas] refused non-HTTP payment gateway URL: ${parsed.protocol}`);
     }
-  } catch {
-    // Refuse malformed URLs silently.
+  } catch (error) {
+    // Refuse malformed URLs, but leave a trace for diagnosis.
+    console.warn("[gamas] refused malformed payment gateway URL.", error);
   }
 }
 

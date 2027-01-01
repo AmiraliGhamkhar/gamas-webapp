@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, PublicationStatus, ReviewQuestion } from "../../services/api";
 import { formatRelative, toFa } from "../../lib/format";
 import { describeError, useAsync } from "../../lib/useAsync";
@@ -349,15 +349,20 @@ export function ReviewTab({
     [list],
   );
 
-  // A pack opened from the Library lands directly on its review group.
+  // A pack opened from the Library lands directly on its review group. The
+  // consumption callback is read through a ref so the one-time handoff does
+  // not re-run when the parent recreates it.
+  const onConsumedInitialRef = useRef(onConsumedInitial);
+  useEffect(() => {
+    onConsumedInitialRef.current = onConsumedInitial;
+  });
   useEffect(() => {
     if (initialPackId === null || !groups.data) return;
     const key = `pack:${initialPackId}`;
     const group = groups.data.groups.find((item) => item.group_key === key);
     setActiveKey(key);
     setActiveTitle(group?.title ?? "مرور بسته");
-    onConsumedInitial();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    onConsumedInitialRef.current();
   }, [initialPackId, groups.data]);
 
   if (activeKey) {

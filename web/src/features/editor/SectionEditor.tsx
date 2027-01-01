@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../../lib/markdown";
 import { api, type EditorSection, type EditorTable } from "../../services/api";
 import { Button } from "../../ui/primitives";
@@ -71,11 +71,16 @@ export function SectionEditor({
     if (valid) autosave.schedule(value);
   };
 
+  // Run once on mount: a restored draft is saved right away. The scheduler is
+  // read through a ref because the autosave callbacks are recreated on every
+  // render and the mount-only run must not depend on them.
+  const scheduleRef = useRef(autosave.schedule);
   useEffect(() => {
-    if (restored) autosave.schedule(restored.value);
-    // Run once on mount: a restored draft is saved right away.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    scheduleRef.current = autosave.schedule;
+  });
+  useEffect(() => {
+    if (restored) scheduleRef.current(restored.value);
+  }, [restored]);
 
   const reloadServerCopy = () => {
     autosave.discard();

@@ -80,14 +80,22 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<TranscriptDraft[]>([]);
 
+  // Session bootstrap runs once per mount. The injected worker factory is
+  // read through a ref (captured at mount) so the effect does not depend on
+  // it; `manifest` is memoized empty, so its models never change.
+  const factoryRef = useRef(workerFactory);
+  useEffect(() => {
+    factoryRef.current = workerFactory;
+  });
   useEffect(() => {
     let cancelled = false;
-    const acquired = workerFactory ? createSession(workerFactory) : tinyAsrRuntime.acquire();
+    const factory = factoryRef.current;
+    const acquired = factory ? createSession(factory) : tinyAsrRuntime.acquire();
     void (async () => {
       try {
         const created = await acquired;
         if (cancelled) {
-          if (workerFactory) created.dispose();
+          if (factory) created.dispose();
           return;
         }
         sessionRef.current = created;
@@ -109,12 +117,11 @@ export function useTinyAsr(workerFactory?: WorkerFactory): UseTinyAsr {
       decodeAbort.current?.abort();
       // Navigation cancels active work but retains an idle loaded model briefly.
       if (transcribing.current) sessionRef.current?.cancel();
-      if (workerFactory) sessionRef.current?.dispose();
+      if (factory) sessionRef.current?.dispose();
       else tinyAsrRuntime.release();
       sessionRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [manifest.models]);
 
   const install = useCallback(
     async (modelId: string) => {

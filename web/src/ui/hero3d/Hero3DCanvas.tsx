@@ -34,6 +34,13 @@ export default function Hero3DCanvas({
   const hostRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<Hero3DController | null>(null);
   const [fallback, setFallback] = useState<boolean>(() => !supportsWebGL());
+  // The scene is built once; later mode updates flow through controller
+  // methods (see the setMode effect below), so the constructor reads the
+  // latest mode through a ref instead of becoming a dependency.
+  const modeRef = useRef(mode);
+  useEffect(() => {
+    modeRef.current = mode;
+  });
 
   useEffect(() => {
     if (fallback || !hostRef.current) return;
@@ -43,7 +50,7 @@ export default function Hero3DCanvas({
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const ctrl = createGamasHeroScene(hostRef.current, {
-      initialMode: mode,
+      initialMode: modeRef.current,
       reducedMotion,
       onContextLost: () => setFallback(true),
     });
@@ -59,7 +66,6 @@ export default function Hero3DCanvas({
       controllerRef.current = null;
     };
     // Mount once; subsequent mode/pointer updates flow through controller methods.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fallback]);
 
   useEffect(() => {

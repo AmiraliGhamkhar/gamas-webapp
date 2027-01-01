@@ -21,8 +21,10 @@ function applyThemeToDocument(theme: GamasTheme) {
   root.classList.toggle("light", theme === "light");
   try {
     localStorage.setItem(STORAGE_KEY, theme);
-  } catch {
-    // Ignore storage failures in private browsing contexts.
+  } catch (error) {
+    // Storage failures (private browsing, quota) keep the in-memory theme;
+    // the choice just will not survive a reload.
+    console.warn("[gamas] could not persist the theme choice.", error);
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
@@ -104,8 +106,10 @@ export const AnimatedThemeToggler = ({
           pseudoElement: "::view-transition-new(root)",
         },
       );
-    } catch {
-      // View transition animation interrupted or unsupported in headless env.
+    } catch (error) {
+      // View transition animation interrupted or unsupported; the theme has
+      // already been applied, only the circle animation is missing.
+      console.warn("[gamas] view transition animation unavailable.", error);
     }
   }, [theme, duration]);
 

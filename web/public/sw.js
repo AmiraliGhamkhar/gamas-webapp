@@ -33,7 +33,16 @@ const CURRENT_CACHES = [SHELL_CACHE, ASSET_CACHE, BLOG_CACHE];
 
 const OFFLINE_URL = "/offline.html";
 const SHELL_FALLBACK_URLS = ["/", "/index.html"];
-const PRECACHE_URLS = ["/", "/index.html", OFFLINE_URL, "/manifest.webmanifest"];
+// `/theme-init.js` is loaded by index.html before first paint, so it must be
+// part of the offline shell too; otherwise an offline launch paints with the
+// wrong theme (or blocks on a script that never arrives).
+const PRECACHE_URLS = [
+  "/",
+  "/index.html",
+  OFFLINE_URL,
+  "/manifest.webmanifest",
+  "/theme-init.js",
+];
 
 const STATIC_EXTENSIONS = /\.(?:png|jpe?g|webp|ico|svg|gif|woff2?|ttf|otf|webmanifest)$/i;
 const MODEL_FILE = /\.(?:tzf|tpar|onnx|wasm)(?:\.gz)?$/i;
@@ -254,7 +263,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (STATIC_EXTENSIONS.test(pathname) || PRECACHE_URLS.includes(pathname)) {
+  if (PRECACHE_URLS.includes(pathname)) {
+    // Shell files live in SHELL_CACHE (see install); serve them cache-first so
+    // an offline launch still gets the theme bootstrap and the manifest. Match
+    // by the install-time URL string so the precached entries are always hit.
+    event.respondWith(cacheFirst(pathname, SHELL_CACHE));
+    return;
+  }
+
+  if (STATIC_EXTENSIONS.test(pathname)) {
     event.respondWith(staleWhileRevalidate(request, ASSET_CACHE));
   }
 });

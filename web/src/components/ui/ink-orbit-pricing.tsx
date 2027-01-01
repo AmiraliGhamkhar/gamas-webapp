@@ -205,7 +205,8 @@ function buildPackCards(
         : "شارژ فوری در کیف پول و آمادهٔ استفاده برای فایل‌های درسی.",
       features,
       ctaLabel: "انتخاب و خرید",
-      ctaTo: `/checkout?plan=${encodeURIComponent(plan.code)}`,
+      // Real checkout is the authenticated wallet; it preselects ?plan=.
+      ctaTo: `/app/wallet?plan=${encodeURIComponent(plan.code)}`,
       featured: isFeatured,
     };
   });
