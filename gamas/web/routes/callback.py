@@ -2,7 +2,7 @@
 
 Authenticated via the per-order ``token`` + gateway ``Authority``/``trackId``
 and verified server-to-server; never returns sensitive account/order fields
-directly to unauthenticated callers — redirects to /app/wallet.
+directly to unauthenticated callers; redirects to /app/wallet.
 """
 
 from __future__ import annotations

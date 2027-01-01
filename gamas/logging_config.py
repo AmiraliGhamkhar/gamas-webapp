@@ -2,14 +2,14 @@
 
 Design responsibilities (SRP):
 
-* **Level & format resolution** — :func:`resolve_log_level` and
+* **Level & format resolution**: :func:`resolve_log_level` and
   :data:`VALID_LOG_FORMATS` map operator strings to validated ``logging``
   constants without exposing ``getattr(logging, ...)`` pitfalls.
-* **Context & privacy** — :class:`JobContextFilter` (backed by a chained
+* **Context & privacy**: :class:`JobContextFilter` (backed by a chained
   ``LogRecord`` factory) stamps ``job_id`` onto every record, while
   :func:`redact_log_secrets` scrubs configured tokens and API keys from
   rendered log lines and tracebacks (R11).
-* **Transport resilience** — :class:`FlushingStreamHandler` flushes every line
+* **Transport resilience**: :class:`FlushingStreamHandler` flushes every line
   immediately and survives non-UTF-8 Windows consoles (``cp1252``) and closed
   pipes; :class:`SecureRotatingFileHandler` enforces ``0600`` owner-only file
   permissions across log creation and rotation (R10).

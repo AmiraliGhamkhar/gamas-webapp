@@ -1,4 +1,4 @@
-"""Public blog reads — the only unauthenticated content routes.
+"""Public blog reads: the only unauthenticated content routes.
 
 Drafts and scheduled articles are filtered in the repository itself on both
 paths, and a short public Cache-Control lets the PWA service worker retain

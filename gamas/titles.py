@@ -2,21 +2,21 @@
 
 The library is a *list of names*, not a list of files: a model-written lesson
 title can be a full sentence («جزوهٔ جامع فیزیولوژی قلب و عروق برای آزمون پایان
- ترم»), and an imported source label may carry a reference code («📖 جزوهٔ Word —
+ ترم»), and an imported source label may carry a reference code («📖 جزوهٔ Word:
 GMS-000123»). Both are too long for a button (``button_label`` caps at 64 UTF-16
 units) and unreadable in a list, so every artifact that reaches the library is
 named with this module instead.
 
 Rules that make the result predictable:
 
-* **2 to 4 words** — the product contract for a library title. A shorter name
+* **2 to 4 words**: the product contract for a library title. A shorter name
   is widened with the kind word («جزوه قلب»), a longer one is cut on a word
   boundary, and a dangling connector («… قلب و») is dropped rather than kept.
-* **The user's words survive** — nothing is translated or re-worded; only
+* **The user's words survive**: nothing is translated or re-worded; only
   decoration (emoji, quotes, Markdown, brackets), internal reference codes
   (``GMS-000123``, ``OFF-1A2B``) and surrounding whitespace are removed.
   ZWNJ is preserved (P1): it carries Persian morphology inside a word.
-* **Deterministic** (R14) — the same input always yields the same title, so a
+* **Deterministic** (R14); the same input always yields the same title, so a
   booklet's cover, filename, caption and library row cannot disagree.
 
 The same title is used for the booklet itself, which is why the function is
@@ -164,7 +164,7 @@ def short_title(
 
 
 def word_count(title: str) -> int:
-    """The number of named words in a title (separators such as «—» are not words)."""
+    """The number of named words in a title (separators such as «-» are not words)."""
     return sum(
         1 for token in str(title or "").split() if any(ch.isalpha() for ch in token)
     )

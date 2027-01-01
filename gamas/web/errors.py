@@ -30,7 +30,7 @@ from gamas.asr.errors import AsrError
 from gamas.web_auth import AuthError
 from gamas.web_rbac import RbacError
 
-#: ``(status line, JSON payload)`` — the two halves of every error response.
+#: ``(status line, JSON payload)``: the two halves of every error response.
 Decision = tuple[str, dict[str, Any]]
 Resolver = Callable[[BaseException], Decision]
 Rule = tuple[tuple[type[BaseException], ...], Resolver]

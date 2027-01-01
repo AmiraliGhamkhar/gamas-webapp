@@ -4,8 +4,8 @@ Gamas is an installable PWA. This guide is the canonical reference for what
 "installable" means here, what works offline, and how caches and updates are
 managed. The short version: **the shell and static build output are cached in
 versioned caches, the public journal API is cached with a small network-first
-policy, and everything else — auth, account data, wallet, payments, rewards,
-admin, and the TinyASR model store — is never cached by the service worker.**
+policy, and everything else; auth, account data, wallet, payments, rewards,
+admin, and the TinyASR model store; is never cached by the service worker.**
 
 ## Files
 
@@ -59,7 +59,7 @@ is what makes browsers detect deploys.
 | Anything cross-origin | Network only | Never |
 | Mutations (non-GET) | Network only, never replayed | Never |
 
-Static cache writes require status 200 and no `no-store` directive. Blog API writes additionally require an explicit `public` directive, reject `private`, reject `Set-Cookie`, and reject `Vary: Cookie`; responses that may depend on an authenticated session are never persisted. Old `gamas-*` caches are deleted on `activate`, so storage does not grow across deploys.
+Static cache writes require status 200 and no `no-store` directive. Blog API writes also require an explicit `public` directive, reject `private`, reject `Set-Cookie`, and reject `Vary: Cookie`; responses that may depend on an authenticated session are never persisted. Old `gamas-*` caches are deleted on `activate`, so storage does not grow across deploys.
 
 ### Why TinyASR is excluded
 
@@ -92,7 +92,7 @@ server-side safeguard, not the cache.
   show the existing error states with retry.
 - **Offline indicator:** `PwaControls` listens to `online`/`offline` and shows
   a persistent banner while disconnected; nothing about the session is cached,
-  so reconnection never shows stale account data — the next request revalidates.
+  so reconnection never shows stale account data; the next request revalidates.
 - **Jobs:** job status polling resumes naturally on reconnection; the web
   client never replays a mutation on its own.
 
@@ -104,7 +104,7 @@ Implemented in `src/pwa/useInstallPrompt.ts` + `PwaControls.tsx`:
 | --- | --- |
 | Android Chrome | `beforeinstallprompt` is captured; an in-app "نصب گاماس" card fires the native prompt. |
 | Desktop Chrome / Edge | Same flow; install icon behavior is unchanged. |
-| iOS Safari (and Chrome/Firefox/Edge on iOS) | **Never fires `beforeinstallprompt`.** The card shows manual instructions: Share → "Add to Home Screen". iOS ≥ 16.4 is recommended; earlier versions lack full PWA support and may evict site data after ~7 days of disuse (the TinyASR model store in OPFS/IndexedDB is subject to the same eviction — reopen the app periodically). |
+| iOS Safari (and Chrome/Firefox/Edge on iOS) | **Never fires `beforeinstallprompt`.** The card shows manual instructions: Share → "Add to Home Screen". iOS ≥ 16.4 is recommended; earlier versions lack full PWA support and may evict site data after ~7 days of disuse (the TinyASR model store in OPFS/IndexedDB is subject to the same eviction; reopen the app periodically). |
 | Firefox desktop | No install flow exists; no prompt is shown. |
 | Already installed / `display-mode: standalone` | Nothing is shown; `appinstalled` withdraws the card. |
 
@@ -114,19 +114,19 @@ browser does not offer.
 
 ## Deployment checklist
 
-1. `cd web && npm ci && npm run build` — the build must end with
+1. `cd web && npm ci && npm run build`; the build must end with
    `[build-sw] service worker stamped with version …`.
 2. Deploy `web/dist/` as the root SPA (see [Deployment](DEPLOYMENT.md)).
    The Python layer publishes `sw.js` and `manifest.webmanifest` with
    `Cache-Control: no-store` and the correct content types; hashed assets
    under `/assets/` are immutable.
-3. Serve over **HTTPS** — service workers require a secure context (localhost is exempt).
+3. Serve over **HTTPS**: service workers require a secure context (localhost is exempt).
 4. Verify: DevTools → Application → Manifest (installable, no errors),
    Application → Service Worker (activated), then Lighthouse → PWA.
 5. For TinyASR, either copy `web/public/tinyasr/` into `dist/tinyasr/`
    (served by the SPA layer since the suffix allowlist includes `.wasm`/`.tzf`/`.gz`)
    or point `VITE_TINYASR_MODEL_BASE_URL` / `VITE_TINYASR_WASM_BASE_URL` at an
-   HTTPS origin — the origin should send `Accept-Ranges: bytes` so interrupted
+   HTTPS origin; the origin should send `Accept-Ranges: bytes` so interrupted
    model downloads can resume. Keep models off the SW cache either way.
 6. **Cross-origin isolation** (COOP/COEP) for the multi-threaded WASM build is
    an operator concern at the proxy; without it the app uses single-threaded
@@ -139,7 +139,7 @@ browser does not offer.
 - **Stale shell after a deploy:** expected only until the new worker activates;
   the toast must be tapped (or all tabs closed) for the switch. `activate`
   removes the old `gamas-*` caches, so a reload always converges.
-- **`web_not_built` (503):** `dist/` is missing or not deployed — run the
+- **`web_not_built` (503):** `dist/` is missing or not deployed; run the
   build and redeploy; the stamper guarantees manifest/sw consistency or fails loudly.
 - **Icons look wrong on Android:** the maskable icons keep the artwork inside
   the 80% safe zone; regenerate them together from the monogram if the brand changes.
@@ -148,13 +148,13 @@ browser does not offer.
 
 `web/src/test/pwa_*.test.ts(x)`:
 
-- `pwa_manifest.test.ts` — manifest fields, icon dimensions (parsed from PNG bytes), HTML linkage.
-- `pwa_service_worker.test.ts` — evaluates the real `public/sw.js` in a vm: precache, `activate` cache eviction, SKIP_WAITING, cross-origin/TinyASR/`Range`/non-GET bypass, private-API passthrough, blog network-first + fallback, private/no-store/Set-Cookie/`Vary: Cookie` cache refusal, offline navigation fallback, hashed-asset reuse.
-- `pwa_build_sw.test.ts` — dist validator and version stamp determinism.
-- `pwa_register.test.ts` — prod-only registration, waiting-worker detection, update hand-off.
-- `pwa_controls.test.tsx` — offline banner, native + iOS install offer, update toast.
+- `pwa_manifest.test.ts`; manifest fields, icon dimensions (parsed from PNG bytes), HTML linkage.
+- `pwa_service_worker.test.ts`; evaluates the real `public/sw.js` in a vm: precache, `activate` cache eviction, SKIP_WAITING, cross-origin/TinyASR/`Range`/non-GET bypass, private-API passthrough, blog network-first + fallback, private/no-store/Set-Cookie/`Vary: Cookie` cache refusal, offline navigation fallback, hashed-asset reuse.
+- `pwa_build_sw.test.ts`; dist validator and version stamp determinism.
+- `pwa_register.test.ts`; prod-only registration, waiting-worker detection, update hand-off.
+- `pwa_controls.test.tsx`; offline banner, native + iOS install offer, update toast.
 
-`tests/test_pwa_static.py` — the WSGI deployment publishes the manifest
+`tests/test_pwa_static.py`; the WSGI deployment publishes the manifest
 (`application/manifest+json`, `no-store`), `sw.js` (`no-store`), icons, the
 offline fallback, and the TinyASR static set, and never degrades the API/static
 split ([Testing](TESTING.md)).

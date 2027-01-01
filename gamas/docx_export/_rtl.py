@@ -326,8 +326,8 @@ def _style_run(
 
     A run the caller just created has no ``w:rPr`` yet, so the fixed-order
     fast path in :func:`_style_fresh_run` writes it directly (same bytes, far
-    fewer tree scans).  If a run already carries run properties — nothing in
-    the build does this today, but a future caller might — the generic
+    fewer tree scans).  If a run already carries run properties; nothing in
+    the build does this today, but a future caller might; the generic
     setter-based path below keeps its semantics unchanged.
     """
     if run._r.find(qn("w:rPr")) is None:

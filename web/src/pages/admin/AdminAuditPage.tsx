@@ -36,7 +36,7 @@ export function AdminAuditPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="گزارش ممیزی"
-        subtitle="اقدامات حساس؛ فقط‌خواندنی و قابل انتساب به نشست انجام‌دهنده"
+        subtitle="ثبت فقط‌خواندنی تغییرات حساس به تفکیک هر مدیر"
       />
 
       {audit.loading && !data && <TableRowsSkeleton rows={6} />}

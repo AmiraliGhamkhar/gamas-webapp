@@ -100,7 +100,7 @@ def _make_table_layout_fixed(table, total_cm: float) -> None:
 #: Children that must follow ``w:shd`` inside ``w:tcPr`` (CT_TcPr order).
 #: python-docx inserts ``w:vAlign``/``w:tcW`` through its own ordered setters,
 #: but a raw append of ``w:shd`` after a vertically-centred cell would put the
-#: shading past ``w:vAlign`` — an out-of-sequence ``w:tcPr`` Word reports as
+#: shading past ``w:vAlign``: an out-of-sequence ``w:tcPr`` Word reports as
 #: needing repair.
 TCPR_AFTER_SHD = (
     "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign",

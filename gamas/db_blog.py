@@ -1,7 +1,7 @@
 """Blog repository: public published reads plus the administrative write model.
 
-Public reads only ever expose rows that satisfy :data:`_PUBLIC` — a
-``published`` status with a non-future timestamp — on both the list and the
+Public reads only ever expose rows that satisfy :data:`_PUBLIC`; a
+``published`` status with a non-future timestamp; on both the list and the
 detail path, so a draft, an archived article or a scheduled timestamp can
 never leak. The administrative half implements the full lifecycle (create,
 edit, publish, unpublish, archive, delete) with unique predictable slugs,

@@ -174,7 +174,7 @@ def diagnose(
 
     Q1/Q3/Q4 answer only the *range* half of completeness (was every range
     processed and does every section cite the range it was assigned).
-    ``measure_completeness`` additionally fills
+    ``measure_completeness`` also fills
     :attr:`VerificationAnswer.completeness` with the independent semantic and
     detail verdicts; set it to ``False`` only when the caller already measured
     them and does not want to pay for the second pass.

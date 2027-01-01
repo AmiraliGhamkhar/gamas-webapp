@@ -2,18 +2,18 @@
 
 Three roles exist, ordered ``user < admin < super_admin``:
 
-* **user** — an ordinary account. No administrative endpoint is reachable.
-* **admin** — every day-to-day management surface: users (ban/unban), jobs,
+* **user**: an ordinary account. No administrative endpoint is reachable.
+* **admin**: every day-to-day management surface: users (ban/unban), jobs,
   payments review, credit events, blog authoring, explore moderation,
   reports, operational status and the audit trail.
-* **super_admin** — everything an admin can do plus role management, credit
+* **super_admin**: everything an admin can do plus role management, credit
   grants and article deletion.
 
 Two sources feed :func:`effective_role` and the higher rank always wins:
 
 1. the ``role`` column on ``internal_users`` (migration 051), written only by
    :func:`set_user_role` after the escalation rules below pass;
-2. membership of the request's ownership key in ``Settings.admin_ids`` — the
+2. membership of the request's ownership key in ``Settings.admin_ids``; the
    pre-existing ``ADMIN_IDS`` configuration, preserved so today's
    administrators keep every permission they already have. Configuration is
    treated as ``super_admin`` because those ids could already grant credits,

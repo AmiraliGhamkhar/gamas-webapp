@@ -22,8 +22,7 @@ Three stages, each reported before the next one spends quota:
     One real notebook request through the application's own request builder, message
     template and JSON parser. It prints the served model, elapsed time, token
     usage (including the cached-input count, which is how the static-prompt
-    cache is verified) and the section count. ``--full`` runs the whole pipeline
-    — chunking, the editorial compile and the coverage fill — and reports the
+    cache is verified) and the section count. ``--full`` runs the whole pipeline (chunking, the editorial compile and the coverage fill) and reports the
     final booklet, so the compile prompt and the gates are exercised too.
 
 No database state is written and the API key is never printed. Exit code is 1
@@ -243,7 +242,7 @@ async def _generate(route, settings, text: str) -> bool:
         f"output_tokens={output_tokens} cached_input_tokens={cached if cached is not None else '-'}"
     )
     if cached:
-        # A cached count here means the static prefix hit the provider's cache —
+        # A cached count here means the static prefix hit the provider's cache -
         # the whole reason the prompt is one byte-identical string.
         print("       static prompt prefix was served from cache on this request")
     return True
@@ -266,7 +265,7 @@ async def _full_pipeline(route, settings, text: str) -> bool:
             return False
     elapsed = time.monotonic() - started
     # Rendering the DOCX proves the answer survives the exporter too; nothing is
-    # written to disk — this is a diagnostic, not a viewer.
+    # written to disk; this is a diagnostic, not a viewer.
     try:
         from gamas.docx_export import DocumentMeta, build_notes_docx
 

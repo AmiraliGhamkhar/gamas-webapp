@@ -259,7 +259,7 @@ def headings_overlap(first: str, second: str, *, threshold: float = 0.5) -> bool
 #:
 #: The prompt text itself lives in :mod:`gamas._prompt_block`: one static
 #: agent prompt, one static editorial prompt, and the two user-message
-#: builders. It is deliberately not assembled here any more — the assembled
+#: builders. It is deliberately not assembled here any more; the assembled
 #: form differed per chunk (context block, source locators) and per source
 #: kind, which made every request of a job an uncached prompt on a provider
 #: that caches by prefix. See that module for the contract itself.
@@ -527,7 +527,7 @@ def context_block_for(
 ) -> str:
     """The orientation block for part ``index``: the topic map and neighbours.
 
-    The topic of *this* part is not repeated here — the chunk template appends
+    The topic of *this* part is not repeated here; the chunk template appends
     it after the text (``build_chunk_message``), so it appears exactly once in
     the request. The neighbour windows are short sentences so a boundary
     sentence can be continued rather than restarted; they are never long enough

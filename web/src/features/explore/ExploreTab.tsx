@@ -9,11 +9,11 @@ import { ExploreCard } from "./ExploreCard";
 import { PREFETCH_MARGIN, useExploreFeed } from "./useExploreFeed";
 
 /**
- * اکسپلور — the continuous academic feed.
+ * اکسپلور: the continuous academic feed.
  *
  * Interaction model: one question per viewport, moved by the phone's own
  * vertical scroll with CSS snap points. There is no carousel library, no
- * horizontal swiper, and no "next" button driving the feed — scrolling *is*
+ * horizontal swiper, and no "next" button driving the feed; scrolling *is*
  * the navigation, which is what makes it feel like a feed rather than a quiz.
  *
  * Everything else is chosen for standard mobile and desktop browsers:

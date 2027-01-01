@@ -38,7 +38,7 @@ export function OpenOrdersSection({
     <section className="space-y-2.5">
       <SectionTitle
         title="سفارش در جریان"
-        hint="پیش از ثبت سفارش تازه، وضعیت سفارش باز خود را تکمیل یا لغو کنید."
+        hint="قبل از سفارش جدید، تکلیف سفارش باز فعلی را مشخص یا لغو کنید."
       />
       {manualOrders.map((cardOrder) => (
         <CardOrderPanel

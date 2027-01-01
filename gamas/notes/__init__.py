@@ -3,10 +3,10 @@
 This replaces v2's ``structuring`` + ``editorial`` + ``qa`` stack (≈6,100
 lines) with one module and a fixed call budget:
 
-* **one map call per transcript chunk** — run concurrently (bounded by
+* **one map call per transcript chunk**: run concurrently (bounded by
   ``NOTE_CONCURRENCY``), each with a deterministic position/context block so
   nothing is lost at chunk edges;
-* **one optional reduce pass** — the editorial compile that merges the chunk
+* **one optional reduce pass**: the editorial compile that merges the chunk
   notes into a coherent booklet. A booklet too large for one request is
   compiled in groups of whole sections (bounded levels); if the pass fails, the
   deterministic merge is delivered instead;
@@ -28,12 +28,12 @@ Layout (behaviour-preserving split of the former single module; this package
 re-exports every historical name, so ``from gamas.notes import X`` and
 ``patch("gamas.notes.X")`` keep working):
 
-* ``_base`` — limits, repair codes, heading topic keys, response schema, lecture context;
-* ``_coverage`` — completeness report, coverage-gap fill, compact payload, compile acceptance;
-* ``_repair`` — repair issues/documents, unsupported-content scrubbing, repair ordering;
-* ``_sections`` — structure repair, budgets, section checkpoints, ``SectionWriter``;
-* ``_pipeline`` — per-piece map, compile decisions, ``structure_document``;
-* ``_presentation`` — slide/narration documents, ``structure_transcript`` / ``structure_presentation``.
+* ``_base``: limits, repair codes, heading topic keys, response schema, lecture context;
+* ``_coverage``: completeness report, coverage-gap fill, compact payload, compile acceptance;
+* ``_repair``: repair issues/documents, unsupported-content scrubbing, repair ordering;
+* ``_sections``: structure repair, budgets, section checkpoints, ``SectionWriter``;
+* ``_pipeline``: per-piece map, compile decisions, ``structure_document``;
+* ``_presentation``: slide/narration documents, ``structure_transcript`` / ``structure_presentation``.
 
 Names that tests patch on this module (``complete_json``, ``gate_notes``,
 ``_structure_piece``, the compile limits, ...) are looked up through this

@@ -2,8 +2,8 @@
 
 Split into two narrow modules:
 
-* :mod:`gamas.http.provider_errors` — bounded provider error-body reads and
+* :mod:`gamas.http.provider_errors`: bounded provider error-body reads and
   sanitization, shared by the note-generation transport.
-* :mod:`gamas.http.wsgi` — WSGI-level response/request helpers used by the
+* :mod:`gamas.http.wsgi`: WSGI-level response/request helpers used by the
   web surface.
 """

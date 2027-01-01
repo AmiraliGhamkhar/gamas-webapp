@@ -1,7 +1,7 @@
 """Durable-job routes: admission, listing, retry, cancel, detail.
 
 Admission is atomic and server-priced: the browser may not supply prices or
-ownership — those are always resolved server-side.
+ownership; those are always resolved server-side.
 """
 
 from __future__ import annotations
@@ -240,7 +240,7 @@ def _detail(ctx: RequestContext, deps: AppDependencies, start_response: Callable
 
 
 def _cancel_body(ctx: RequestContext, deps: AppDependencies, start_response: Callable) -> list[bytes]:
-    """``/api/v1/jobs/cancel`` — job_id comes from the body."""
+    """``/api/v1/jobs/cancel``: job_id comes from the body."""
     return _cancel(ctx, deps, start_response)
 
 

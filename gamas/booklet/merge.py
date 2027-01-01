@@ -109,7 +109,7 @@ def _merge_table_group(
     Two chunks that describe the same comparison produce two tables with the
     same headers; their rows belong together. Two genuinely different tables
     in one section are kept as separate tables instead of being flattened into
-    bullets — a table is the shape the lecturer's comparison actually has.
+    bullets; a table is the shape the lecturer's comparison actually has.
     """
     combined: list[NoteTable] = []
     for table in tables:

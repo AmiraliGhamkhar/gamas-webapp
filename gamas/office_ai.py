@@ -9,7 +9,7 @@ Neither is a rewriting job. The section's promise is that the document says
 what the user said, so every line and every cell a model proposes is checked
 against the user's own text before it is used. A model that paraphrases loses
 the lines it paraphrased, and a document that quietly stops being the user's
-text is worse than no document at all — so a model that fails the check is
+text is worse than no document at all, so a model that fails the check is
 ignored, and the deterministic fallback in :mod:`gamas.office` runs
 instead.
 
@@ -32,7 +32,7 @@ from .textnorm import normalize_for_compare
 logger = logging.getLogger(__name__)
 
 #: The system prompt of the slide planner. The rules are stated as hard
-#: constraints because the validator below enforces them anyway — the prompt
+#: constraints because the validator below enforces them anyway; the prompt
 #: is there to get a *useful* answer, the validator is there to keep it
 #: honest.
 DECK_SYSTEM_PROMPT = (
@@ -95,8 +95,8 @@ TABLE_SCHEMA: dict[str, Any] = {
 }
 
 #: Bounds on what a model may answer with. ``MAX_SECTIONS`` is no longer a
-#: default cap — decks are unlimited unless the caller passes ``max_sections``
-#: — it only documents the historical default for existing imports.
+#: default cap; decks are unlimited unless the caller passes ``max_sections``
+#: - it only documents the historical default for existing imports.
 MAX_SECTIONS = 40
 MAX_LINES_PER_SECTION = 30
 MAX_SECTION_TITLE_CHARS = 120
@@ -333,7 +333,7 @@ async def plan_deck(
     """Ask the model for the slide order of ``text``.
 
     Returns ``None`` when there is no model, when the request failed, or when
-    the answer did not survive validation — in every case the caller falls
+    the answer did not survive validation; in every case the caller falls
     back to the user's own headings. ``max_sections=None`` (the default)
     means the deck is not capped: it grows with the source text.
     """

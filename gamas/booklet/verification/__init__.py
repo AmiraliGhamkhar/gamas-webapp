@@ -20,13 +20,13 @@ Layout (behaviour-preserving split of the former single module; this package
 re-exports every historical name, so ``from gamas.booklet.verification import X``
 and ``patch("gamas.booklet.verification.X")`` keep working):
 
-* ``_model`` — repairable codes and budgets, patterns, pre-gate, issue/report/finding records;
-* ``_evidence`` — source index, signal/literal matching, scope facts, claim scans;
-* ``_audit`` — section and booklet audits, ``verify_booklet``;
-* ``_contract`` — ``VerificationAnswer`` and ``diagnose``;
-* ``_repair`` — repair prompts, verdict merging, node repair and localization;
-* ``_run`` — ``_VerificationRun``;
-* ``_workflow`` — ``with_report`` and ``verify_and_repair``.
+* ``_model``: repairable codes and budgets, patterns, pre-gate, issue/report/finding records;
+* ``_evidence``: source index, signal/literal matching, scope facts, claim scans;
+* ``_audit``: section and booklet audits, ``verify_booklet``;
+* ``_contract``: ``VerificationAnswer`` and ``diagnose``;
+* ``_repair``: repair prompts, verdict merging, node repair and localization;
+* ``_run``: ``_VerificationRun``;
+* ``_workflow``: ``with_report`` and ``verify_and_repair``.
 
 ``_scope_facts`` and ``verify_and_repair`` are looked up through this module at
 call time, so patching them here stays effective. The logger stays

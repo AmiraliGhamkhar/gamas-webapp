@@ -1,4 +1,4 @@
-"""The raw text engine — everything that happens to a transcript.
+"""The raw text engine: everything that happens to a transcript.
 
 This module owns **the text that is passed to the LLM** (the stated first
 priority of the v3 overhaul) and the raw-text file the user receives. Both are
@@ -23,8 +23,8 @@ Pipeline
    rejected and the pre-transform text is used. The raw text can be
    *reformatted*, never *lost*.
 4. *Chunking.* :func:`split_transcript` cuts the document into model-sized
-   chunks at paragraph and sentence boundaries — never mid-sentence, never
-   mid-number — preferring topic boundaries when a chunk is nearly full.
+   chunks at paragraph and sentence boundaries, never mid-sentence, never
+   mid-number; preferring topic boundaries when a chunk is nearly full.
 
 No function here talks to the network.
 """
@@ -53,7 +53,7 @@ PARAGRAPH_GAP_SECONDS = 1.6
 SENTENCE_GAP_SECONDS = 0.7
 
 #: Soft paragraph cap. A paragraph may exceed it until its next sentence
-#: boundary — text is never cut mid-sentence to satisfy a size rule.
+#: boundary; text is never cut mid-sentence to satisfy a size rule.
 PARAGRAPH_SOFT_CAP_CHARS = 600
 
 #: Default transcript chunk budget handed to the note model.
@@ -101,7 +101,7 @@ class Word:
 
         Providers renumber speakers between calls, so this id is only
         meaningful inside one transcript. Unknown attribution stays
-        ``speaker_unknown`` — never a fabricated identity.
+        ``speaker_unknown``, never a fabricated identity.
         """
         label = (self.speaker or "").strip()
         if _speaker_key(label) in _UNKNOWN_SPEAKER_LABELS:
@@ -154,7 +154,7 @@ class SpeakerTurn:
     is the resolved label (``0``) or ``None`` for unknown attribution.
     ``display_name`` is the user-facing name (custom name when the user renamed
     the speaker, otherwise the Persian default ``گویندهٔ ۱``); ``None`` means
-    explicitly unknown — never a fabricated identity. ``confidence`` is the
+    explicitly unknown, never a fabricated identity. ``confidence`` is the
     mean word confidence of the turn when the engine reports it. ``overlaps``
     is true when any word in the turn overlaps another voice in time
     (simultaneous speech), so the transcript can flag it instead of silently
@@ -220,7 +220,7 @@ class SpeakerTurn:
 
 @dataclass(frozen=True, slots=True)
 class TranscriptDocument:
-    """The cleaned, paragraphed transcript — the LLM input and the .txt body."""
+    """The cleaned, paragraphed transcript: the LLM input and the .txt body."""
 
     paragraphs: tuple[Paragraph, ...]
     confidence: float | None = None
@@ -449,7 +449,7 @@ def speaker_name_from_label(
 
     ``custom`` maps stable labels to user-chosen names (``استاد``,
     ``دانشجو`` …); a custom name always wins over the Persian default.
-    Unknown attribution returns ``None`` — explicitly unknown, never a
+    Unknown attribution returns ``None``: explicitly unknown, never a
     fabricated identity.
     """
     if label is None:
@@ -718,8 +718,8 @@ _ZWNJ = "\u200c"
 def fingerprint(text: str) -> tuple[int, int, int, int, int, int]:
     """A content fingerprint: what must survive every typographic transform.
 
-    Counts *content* units — digit groups, digit characters, Latin tokens,
-    ZWNJ carriers, Persian-script and Latin letters — and deliberately excludes
+    Counts *content* units; digit groups, digit characters, Latin tokens,
+    ZWNJ carriers, Persian-script and Latin letters, and deliberately excludes
     punctuation and spaces, so spacing fixes pass while any word, number or
     term loss is caught.
     """
@@ -739,14 +739,14 @@ def guarded(text: str, transform, *, name: str) -> str:
 
     An exception, an empty result or any content-count change rejects the
     transform: the original text is returned and the rejection is logged. This
-    is the hard invariant that makes cleanup safe — the raw text can be
+    is the hard invariant that makes cleanup safe; the raw text can be
     reformatted, never lost.
     """
     if not text:
         return text
     try:
         result = transform(text)
-    except Exception:  # noqa: BLE001 — a typography fix must never crash delivery
+    except Exception:  # noqa: BLE001; a typography fix must never crash delivery
         logger.warning("raw-text transform %r raised; keeping original", name, exc_info=True)
         return text
     if not result or not result.strip():
@@ -773,14 +773,14 @@ _SPACE_BEFORE_PERSIAN_PUNCT = re.compile(r"[ \t]+([،؛؟])")
 #: …and be followed by exactly one space.
 _PERSIAN_PUNCT_NO_SPACE_AFTER = re.compile(r"([،؛؟])(?=[^\s،؛؟])")
 
-#: A space before a sentence dot (Persian habit) — but never inside numbers.
+#: A space before a sentence dot (Persian habit), but never inside numbers.
 _SPACE_BEFORE_DOT = re.compile(r"[ \t]+\.((?=[^\d])|(?=$))")
 #: A dot glued to the next Persian word needs one space after it.
 _DOT_GLUED_TO_PERSIAN = re.compile(r"\.(?=[\u0600-\u06FF])")
 
 
 def clean_typography(text: str) -> str:
-    """Persian typographic cleanup. Typography only — never content.
+    """Persian typographic cleanup. Typography only: never content.
 
     * Persian letter folding and whitespace collapse (:mod:`gamas.textnorm`).
     * ``،`` ``؛`` ``؟`` attach to the previous word, one space after.
@@ -807,7 +807,7 @@ def clean_typography(text: str) -> str:
 
 #: Paragraph openings that reliably mark a new topic in lecture speech.
 _TOPIC_START = re.compile(
-    r"^\s*(?:#{1,6}\s+\S"                                   # `### اسلاید ۳ — …`
+    r"^\s*(?:#{1,6}\s+\S"                                   # `### اسلاید ۳: …`
     r"|(?:اسلاید|slide)\s*[\d۰-۹]"                          # «اسلاید ۱۲»
     r"|(?:بخش|فصل|موضوع|مبحث|بحث|قسمت)\s*(?:بعد|جدید|دوم|سوم|چهارم|پنجم)"
     r"|(?:حالا|اکنون|خب|بسیار خوب)?\s*(?:می‌رسیم|میرسیم|می‌رویم|میرویم|برویم)\s+"
@@ -824,7 +824,7 @@ def starts_a_topic(paragraph: str) -> bool:
 
 
 #: Sentence terminators. A dot between digits is a decimal separator, never a
-#: boundary — splitting there would corrupt numeric values.
+#: boundary; splitting there would corrupt numeric values.
 _SENTENCE_TERMINATOR = re.compile(r"(?:[!?؟…]+|؛|(?<!\d)\.(?!\d))[»)\]”\"']*")
 #: Closing punctuation that can trail a terminator without ending a sentence
 #: is handled by the character class above; a word "ends a sentence" when its
@@ -1010,7 +1010,7 @@ def render(document: TranscriptDocument, profile: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Chunking — the text handed to the note model, in model-sized pieces
+# Chunking; the text handed to the note model, in model-sized pieces
 # ---------------------------------------------------------------------------
 
 
@@ -1075,7 +1075,7 @@ def split_transcript(text: str, max_chars: int = TRANSCRIPT_CHUNK_CHARS) -> list
     at sentence boundaries, and only as a last resort at a word boundary.
 
     When a chunk is already mostly full and the next paragraph opens a new
-    topic, the chunk ends there — the cut moves to the nearest meaningful
+    topic, the chunk ends there; the cut moves to the nearest meaningful
     boundary. No text is ever dropped or reordered: the concatenation of the
     returned chunks equals the input (token-for-token).
     """

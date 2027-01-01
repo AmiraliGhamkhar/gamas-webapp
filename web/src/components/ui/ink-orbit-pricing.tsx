@@ -201,7 +201,7 @@ function buildPackCards(
       metricLabel: formatCredits(plan.credits),
       metricFormat: "credits",
       subtitle: isFeatured
-        ? "مناسب برای طول ترم، ساخت جزوه‌های متعدد و مرور مداوم."
+        ? "برای کل ترم، چند درس هم‌زمان و مرورهای پشت‌سرهم."
         : "شارژ فوری در کیف پول و آمادهٔ استفاده برای فایل‌های درسی.",
       features,
       ctaLabel: "انتخاب و خرید",
@@ -221,7 +221,7 @@ function buildTariffCards(tariffs: CreditTariffs): InkOrbitCardItem[] {
       metricValue: tariffs.booklet_credits,
       metricLabel: formatCredits(tariffs.booklet_credits),
       metricFormat: "credits",
-      subtitle: "ساخت هر کتابچهٔ ساختاریافته از روی جزوه یا منبع درسی شما.",
+      subtitle: "ساخت هر جزوهٔ مرتب از روی فایل، اسلاید یا صدای کلاس.",
       features: [
         "خلاصه‌سازی و دسته‌بندی فصل به فصل",
         "حفظ ارجاع دقیق به متن و صفحهٔ منبع",
@@ -239,7 +239,7 @@ function buildTariffCards(tariffs: CreditTariffs): InkOrbitCardItem[] {
       metricValue: tariffs.question_credits,
       metricLabel: formatCredits(tariffs.question_credits),
       metricFormat: "credits",
-      subtitle: "هزینهٔ هر سؤال تولیدشده برای آزمون و تمرین هوشمند.",
+      subtitle: "هزینهٔ ساخت هر سؤال تمرینی و آزمونی.",
       features: [
         "پاسخ تشریحی همراه با استناد به منبع",
         "گروه‌بندی خودکار برای مرور هدفمند",

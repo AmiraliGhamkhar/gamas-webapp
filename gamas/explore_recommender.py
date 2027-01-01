@@ -2,7 +2,7 @@
 
 The design goal is a *scrollable* feed: many pages, no repeats, no starvation,
 and enough transparency that an operator can answer "why is this question here?".
-Nothing here is a black box — every score is a weighted sum of four named
+Nothing here is a black box; every score is a weighted sum of four named
 components, and every item reports them back to the client.
 
 Ranking model
@@ -10,16 +10,16 @@ Ranking model
 ``score = w_affinity·affinity + w_quality·quality + w_freshness·freshness
          + w_diversity·discovery``
 
-* **affinity** — the user's smoothed, time-decayed interest in the topic, learned
+* **affinity**: the user's smoothed, time-decayed interest in the topic, learned
   from impression signals (1=skipped fast, 2=read, 3=answered). New users get the
   neutral prior, so personalisation never has to start from zero.
-* **quality** — difficulty fit times academic source tier. A question backed by a
+* **quality**: difficulty fit times academic source tier. A question backed by a
   textbook or an institutional source outranks an equivalent unsourced one; an
   unverified question can still appear (so the archive is not lost) but never
   outranks a verified one and is labelled unverified in the API payload.
-* **freshness** — a slow decay on ``created_at`` so newly curated content gets a
+* **freshness**: a slow decay on ``created_at`` so newly curated content gets a
   window of visibility instead of being buried under the archive forever.
-* **discovery** — an explicit bonus for topics the user has never engaged with.
+* **discovery**: an explicit bonus for topics the user has never engaged with.
   Personalisation must not collapse the feed into one subject.
 
 Diversity is enforced structurally on top of the score: at most
@@ -31,7 +31,7 @@ Cursor-based, never offset-based. The cursor is an opaque, URL-safe token that
 carries three things: the ids already served in this feed session, the topic of
 the last cards (so the diversity rule keeps working across page boundaries), and
 a small profile stamp. Because served ids travel with the cursor, a prefetched
-page can never repeat a question that is already on screen — even though
+page can never repeat a question that is already on screen, even though
 impressions for those cards have not been recorded yet.
 """
 

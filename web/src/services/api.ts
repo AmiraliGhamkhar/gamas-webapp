@@ -3,7 +3,7 @@
  *
  * Requests are same-origin and cookie-authenticated (`services/apiClient`);
  * every request and response type mirrors `API_CONTRACT.md`. The server is the
- * only authority on who the user is, what they own and what anything costs —
+ * only authority on who the user is, what they own and what anything costs:
  * nothing in this file derives a balance, a price, a reward or a ranking.
  */
 import { ApiError, apiClient } from "./apiClient";
@@ -383,7 +383,7 @@ export const api = {
     }),
   /**
    * One meaningful engagement event for a card: how long it was on screen and
-   * whether its source panel was opened. Fire-and-forget from the caller — the
+   * whether its source panel was opened. Fire-and-forget from the caller; the
    * feed never waits on analytics.
    */
   sendExploreEngagement: (

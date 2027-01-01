@@ -428,7 +428,7 @@ class DatabaseCore:
                             # ``in_transaction`` is a synchronous read that can lag
                             # behind statements still queued on the aiosqlite
                             # worker: a queued DML opens an implicit transaction
-                            # after the check above. Roll it back and retry — raw
+                            # after the check above. Roll it back and retry; raw
                             # writers may still sneak one statement into the queue
                             # between the calls, so retry with a bound.
                             await self.db.rollback()

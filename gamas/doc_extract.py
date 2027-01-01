@@ -2,8 +2,8 @@
 
 The learning loop can be grounded in a *booklet* the bot generated itself, but
 users also arrive with their own material. This module turns an uploaded
-document into the same shape the generators already understand — a plain text
-stream plus the locator of every part of it — so a generated card can always
+document into the same shape the generators already understand; a plain text
+stream plus the locator of every part of it, so a generated card can always
 say which page, slide or section it came from.
 
 Design rules:
@@ -74,8 +74,8 @@ SOURCE_TYPE_LABELS_FA = {
     "pdf": "PDF",
     "docx": "Word",
     "pptx": "PowerPoint",
-    # No new document is ever stored as an image any more — only the PDF text
-    # layer is read — but a library built while OCR was opt-in can still hold
+    # No new document is ever stored as an image any more; only the PDF text
+    # layer is read, but a library built while OCR was opt-in can still hold
     # such rows, and migration 017 keeps accepting the value. The label stays
     # so those existing cards keep naming their type.
     "image": "تصویر",

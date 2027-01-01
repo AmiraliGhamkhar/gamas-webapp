@@ -118,7 +118,7 @@ export function BookletReader({
           <span className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium text-cyan-100">
             {variant === "summary"
               ? "حالت خلاصهٔ علمی · تمام مطالب علمی حفظ شده"
-              : "حالت کامل جزوه · شرح جامع درسنامه"}
+              : "نسخهٔ کامل جزوه · همهٔ جزئیات درس"}
           </span>
           <span className="font-mono text-xs tracking-widest text-amber-300" dir="ltr">
             GAMAS

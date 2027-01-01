@@ -2,7 +2,7 @@
 
 Prepares the uploaded media into a 16 kHz mono WAV that the local model and the
 cloud providers all accept. For video, the audio track is extracted (the video
-original is *not* deleted here — retention policy owns that). Uses the project's
+original is *not* deleted here; retention policy owns that). Uses the project's
 PyAV media worker, so the host needs no ``ffmpeg`` binary, and the worker process
 group is killed on timeout.
 """

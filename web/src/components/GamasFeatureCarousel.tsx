@@ -83,13 +83,13 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
     ? [
         {
           category: "Booklet Studio",
-          title: "Lossless study booklets from every lecture.",
+          title: "Full study booklets without dropping details.",
           src: carouselBookletWebp,
           content: (
             <FeatureModalBody
-              summary="Turn PDFs, slides, notes, or recordings into structured booklets that keep 100% of formulas, tables, and instructor emphasis."
+              summary="Feed in PDFs, slides, notes, or recordings. Formulas, tables, and the points your professor actually emphasized stay in."
               points={[
-                "Switch cleanly between Full Booklet and Scientific Summary.",
+                "Flip between the full booklet and a tight exam summary.",
                 "Edit sections, tables, and headings directly in the studio.",
                 "Every paragraph stays anchored to its original page.",
               ]}
@@ -121,11 +121,11 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
         },
         {
           category: "Active Recall",
-          title: "Targeted review questions linked to source pages.",
+          title: "Practice questions tied straight to the source page.",
           src: carouselReviewWebp,
           content: (
             <FeatureModalBody
-              summary="Practice with grounded multiple-choice and review questions generated directly from your course material."
+              summary="Drill yourself with multiple-choice questions pulled from your own lectures, not generic test banks."
               points={[
                 "See clear explanations alongside the exact source slide.",
                 "Regenerate, reorder, or write custom exam questions.",
@@ -144,7 +144,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
           src: carouselAskWebp,
           content: (
             <FeatureModalBody
-              summary="Get answers strictly grounded in your uploaded class content with clickable transcript timestamps."
+              summary="Ask a question and get an answer pulled only from your class files, with timestamps that jump right to that moment."
               points={[
                 "No hallucinated textbook filler outside your syllabus.",
                 "One-click jump from any answer to the matching transcript line.",
@@ -163,7 +163,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
           src: carouselExportWebp,
           content: (
             <FeatureModalBody
-              summary="Export crisp Persian RTL or English booklets ready for printing, sharing, or last-night exam prep."
+              summary="Download Persian RTL or English booklets ready to print, share, or study from the night before an exam."
               points={[
                 "Typst-rendered PDFs with clean Persian typography.",
                 "Editable DOCX files for personal annotations.",
@@ -180,13 +180,13 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
     : [
         {
           category: "استودیوی جزوه",
-          title: "جزوهٔ علمی کامل و خلاصهٔ شب امتحان بدون حذف مطلب.",
+          title: "جزوهٔ کامل و خلاصهٔ شب امتحان، بدون جا انداختن نکته‌ها.",
           src: carouselBookletWebp,
           content: (
             <FeatureModalBody
-              summary="فایل PDF، پاورپوینت، یادداشت یا صدای کلاس را به جزوهٔ ساختاریافته‌ای تبدیل کن که ۱۰۰٪ تعاریف، فرمول‌ها، جداول و تأکیدهای استاد را حفظ می‌کند."
+              summary="PDF، پاورپوینت، یادداشت یا صدای کلاس را بده و جزوه‌ای تحویل بگیر که فرمول‌ها، جدول‌ها و تأکیدهای استاد را کامل نگه می‌دارد."
               points={[
-                "جابه‌جایی آنی بین نسخهٔ کامل علمی و خلاصهٔ شب امتحان.",
+                "با یک کلیک بین جزوهٔ کامل و خلاصهٔ شب امتحان جابه‌جا شو.",
                 "ویرایش مستقیم بخش‌ها، تیترها و جداول در استودیوی یک‌صفحه‌ای.",
                 "حفظ ارجاع دقیق هر بخش به صفحه یا اسلاید منبع اصلی.",
               ]}
@@ -203,7 +203,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
           src: carouselTinyAsrWebp,
           content: (
             <FeatureModalBody
-              summary="موتور TinyASR مستقیماً داخل مرورگر اجرا می‌شود؛ فایل صوتی کلاس هیچ‌وقت از سیستم تو خارج نمی‌شود."
+              summary="TinyASR همین داخل مرورگر اجرا می‌شود؛ صدای کلاس اصلاً از دستگاهت بیرون نمی‌رود."
               points={[
                 "اجرای آفلاین پس از کش شدن مدل گفتار در مرورگر.",
                 "متن زمان‌بندی‌شده و قابل ویرایش برای اصلاح سریع اصطلاحات.",
@@ -222,7 +222,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
           src: carouselReviewWebp,
           content: (
             <FeatureModalBody
-              summary="به‌جای روخوانی منفعل، با سؤال‌های دقیق برگرفته از همان جزوه تمرین کن و برای هر خطا مستقیم به منبع برگرد."
+              summary="به‌جای روخوانی خشک، با سؤال‌هایی تمرین کن که از همان جزوه درآمده‌اند. هر جا غلط زدی، مستقیم برمی‌گردی سر همان صفحه."
               points={[
                 "پاسخنامهٔ تشریحی همراه با شماره صفحه و ارجاع منبع.",
                 "امکان تولید مجدد، مرتب‌سازی یا افزودن سؤال‌های دلخواه.",
@@ -241,7 +241,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
           src: carouselAskWebp,
           content: (
             <FeatureModalBody
-              summary="دستیار «بپرس» فقط بر پایهٔ محتوای همین جلسه پاسخ می‌دهد و با کلیک روی ارجاع، دقیقاً به همان بخش متن کلاس می‌پرد."
+              summary="«بپرس» فقط از روی محتوای همین جلسه جواب می‌دهد. روی ارجاع کلیک کنی، مستقیم می‌روی سر همان دقیقه از کلاس."
               points={[
                 "پاسخ‌های مستند بدون اضافه‌گویی خارج از سرفصل استاد.",
                 "پرش سریع از پاسخ به سگمنت دقیق رونویسی کلاس.",
@@ -260,7 +260,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
           src: carouselExportWebp,
           content: (
             <FeatureModalBody
-              summary="هر دو نسخهٔ کامل و خلاصهٔ علمی را با یک کلیک در قالب PDF استاندارد، Word قابل ویرایش یا متن خام دانلود کن."
+              summary="جزوهٔ کامل یا خلاصه را با یک کلیک به شکل PDF آمادهٔ چاپ، Word قابل ویرایش یا متن ساده دانلود کن."
               points={[
                 "صفحه‌آرایی تمیز راست‌به‌چپ با اعداد فارسی و جدول‌های خوانا.",
                 "خروجی DOCX قابل ویرایش برای افزودن حاشیه‌نویسی شخصی.",
@@ -364,7 +364,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
   const mobileMeta: MobileSlideMeta[] = english
     ? [
         {
-          subtitle: "Lossless study booklets from every lecture.",
+          subtitle: "Full study booklets without dropping details.",
           ctaLabel: "Start building free",
           ctaTo: "/register",
         },
@@ -374,7 +374,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
           ctaTo: "/transcribe",
         },
         {
-          subtitle: "Targeted review questions linked to source pages.",
+          subtitle: "Practice questions tied straight to the source page.",
           ctaLabel: "Explore features",
           ctaTo: "/features",
         },
@@ -391,7 +391,7 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
       ]
     : [
         {
-          subtitle: "جزوهٔ علمی کامل و خلاصهٔ شب امتحان بدون حذف مطلب.",
+          subtitle: "جزوهٔ کامل و خلاصهٔ شب امتحان، بدون جا انداختن نکته‌ها.",
           ctaLabel: "ساخت اولین جزوه",
           ctaTo: "/register",
         },
@@ -438,8 +438,8 @@ export function GamasFeatureCarousel({ english = false }: { english?: boolean })
             className="mt-2 font-sans text-2xl font-extrabold text-text md:text-5xl"
           >
             {english
-              ? "Everything your study session needs."
-              : "هر ابزاری که جلسهٔ مطالعه نیاز دارد."}
+              ? "Five tools built for real exam prep."
+              : "ابزارهایی که واقعاً سر درس خواندن به کار می‌آیند."}
           </h2>
         </div>
         <Link

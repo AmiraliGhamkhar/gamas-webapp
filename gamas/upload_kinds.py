@@ -2,10 +2,10 @@
 
 The upload area accepts four kinds of study material:
 
-* ``audio``        — a recording (mp3, m4a, wav, ogg, opus, flac, aac).
-* ``video``        — a recorded lecture (mp4, mkv, mov, webm, avi, m4v).
-* ``document``     — PDF (text layer), DOCX, TXT, MD, ODT, RTF, HTML, EPUB.
-* ``presentation`` — PowerPoint pptx (legacy ppt is converted by ppt2pptx).
+* ``audio``: a recording (mp3, m4a, wav, ogg, opus, flac, aac).
+* ``video``: a recorded lecture (mp4, mkv, mov, webm, avi, m4v).
+* ``document``: PDF (text layer), DOCX, TXT, MD, ODT, RTF, HTML, EPUB.
+* ``presentation``: PowerPoint pptx (legacy ppt is converted by ppt2pptx).
 
 The extension only picks the *claimed* kind. Media is validated by decoding it
 (PyAV probe in the media worker); documents and decks are validated here by

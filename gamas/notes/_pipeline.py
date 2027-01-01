@@ -285,7 +285,7 @@ def compile_skip_reason(
     decides whether to send the request, and the progressive-booklet callback
     decides whether a *draft* is worth delivering. When the compile is skipped
     the pass returns the merge unchanged, so a draft would be byte-identical to
-    the booklet the user is about to receive — a second file that says nothing
+    the booklet the user is about to receive; a second file that says nothing
     new.
     """
     if not settings.note_compile:

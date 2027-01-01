@@ -2,7 +2,7 @@
 
 The bot already records every job in ``submissions`` (kind, status, timings,
 terminal ``finished_at``). This module turns those rows into a small daily
-operations report — counts, success rate, and duration percentiles — so
+operations report (counts, success rate, and duration percentiles) so
 capacity decisions (``MAX_ACTIVE_JOBS``, host sizing) are made from data
 instead of guesswork. It never writes to the database and never raises for
 malformed rows: a broken metric must not break the dashboard.

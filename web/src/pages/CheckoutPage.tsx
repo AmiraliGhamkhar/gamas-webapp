@@ -359,7 +359,7 @@ export function CheckoutPage() {
                     value={gateway}
                     onChange={(e) => setGateway(e.target.value)}
                   >
-                    <option value="shaparak">شاپرک — درگاه امن زرین‌پال</option>
+                    <option value="shaparak">شاپرک (درگاه زرین‌پال)</option>
                     <option value="mellat">درگاه مستقیم به‌‌پرداخت ملت</option>
                   </select>
                 </div>
@@ -452,7 +452,7 @@ export function CheckoutPage() {
                 checked={saveInfo}
                 onChange={(e) => setSaveInfo(e.target.checked)}
               />
-              <span>اطلاعات من برای خریدهای سریع‌تر بعدی با امنیت ذخیره شود</span>
+              <span>اطلاعاتم برای خریدهای بعدی ذخیره بماند</span>
             </label>
 
             <div className="co-submit-wrap">
@@ -470,8 +470,8 @@ export function CheckoutPage() {
             </div>
 
             <p className="co-legal">
-              با تأیید پرداخت، شرایط استفاده از خدمات گاماس را می‌پذیرید. اعتبار
-              خریداری‌شده بلافاصله پس از تأیید تراکنش به کیف پول اضافه می‌شود.
+              با ادامهٔ پرداخت، شرایط استفاده از گاماس را می‌پذیرید. بلافاصله
+              بعد از تأیید تراکنش، اعتبار به کیف پولتان اضافه می‌شود.
             </p>
           </form>
         </div>

@@ -68,7 +68,7 @@ CALLOUTS: dict[str, BlockStyle] = {
 
 #: Practical tips are the lecturer's own advice (``PracticalTip``), which is
 #: why they may be labelled as exam-oriented: the label is source-attributed.
-#: «آزمونی» is the high-yield navy/cyan card — used sparingly, never for prose.
+#: «آزمونی» is the high-yield navy/cyan card; used sparingly, never for prose.
 TIPS: dict[str, BlockStyle] = {
     "آزمونی": BlockStyle(_P.navy_900, _P.teal_500, "نکتهٔ آزمونی", _P.cyan_500, _P.on_dark),
     "کاربردی": BlockStyle(_P.note_fill, _P.note_border, "کاربرد", _P.teal_700, _P.ink),

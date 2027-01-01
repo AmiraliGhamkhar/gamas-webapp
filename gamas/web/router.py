@@ -4,7 +4,7 @@ The router maps exact paths (with literal ``/`` separated segments and simple
 ``{param}`` segments) or literal prefixes to a single handler. Route
 registration order is significant: the first match wins, which mirrors the
 historic if/elif chain exactly. The router knows nothing about auth or the
-database — it owns only the path→handler mapping.
+database; it owns only the path→handler mapping.
 """
 
 from __future__ import annotations

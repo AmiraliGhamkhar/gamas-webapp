@@ -47,7 +47,7 @@ export function ReferralsPage() {
               {toFa(refs.data.invited_count)}
             </p>
             <p className="mt-2 text-[13px] leading-5 text-muted">
-              کد دعوت شما ثابت است و به شناسهٔ حساب گره نمی‌خورد.
+              کد دعوتتان ثابت است و عوض نمی‌شود.
             </p>
           </Banner>
 
@@ -63,7 +63,7 @@ export function ReferralsPage() {
                     {code}
                   </span>
                 }
-                meta="برای ثبت امتیاز دعوت، دوستان شما باید این کد را استفاده کنند."
+                meta="دوستانتان هنگام ثبت‌نام این کد را بزنند تا امتیاز دعوت برایتان ثبت شود."
                 trailing={
                   <Button
                     variant="ghost"

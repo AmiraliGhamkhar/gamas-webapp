@@ -267,7 +267,7 @@ def _set_zip_read_budget(handle: object, budget: int) -> None:
 
     ``_left`` is a per-instance CPython implementation detail (set in
     ``ZipExtFile.__init__``, undeclared by typeshed), so the write goes through
-    an ``Any`` cast — the same plain attribute write the original statement
+    an ``Any`` cast; the same plain attribute write the original statement
     performed.
     """
     cast("Any", handle)._left = budget
@@ -880,7 +880,7 @@ def _extract_slide_text_from_xml(
     This is the fallback for a deck python-pptx cannot open (or an environment
     where it is not importable): the words on the slides still reach the note
     model instead of the narration being the only input. Only text stored as
-    ``a:t`` is read — text that exists only as a picture stays a picture.
+    ``a:t`` is read; text that exists only as a picture stays a picture.
     """
     if archive is not None:
         try:
@@ -1005,7 +1005,7 @@ def _zip_directory_advertisement(path: Path) -> tuple[int, int] | None:
     ``zipfile._EndRecData`` and the ``_ECD_*`` index constants are CPython
     implementation details (typeshed does not declare them and the stdlib has
     no public early-count API), so they are fetched with ``getattr`` here, in
-    one place. ``None`` means "no EOCD record" — what ``_EndRecData`` itself
+    one place. ``None`` means "no EOCD record"; what ``_EndRecData`` itself
     returns for non-zip data; the caller lets the real ``ZipFile`` open below
     report malformed input.
     """

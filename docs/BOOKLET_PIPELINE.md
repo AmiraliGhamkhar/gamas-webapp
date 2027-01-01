@@ -106,7 +106,7 @@ is not shortened.
 records block ids, so every later stage can point at an exact interval of the
 canonical text.
 
-### 2.4 Global Outline — the source of the canonical plan
+### 2.4 Global Outline: the source of the canonical plan
 
 `gamas/booklet/outline.py` generates a Global Outline directly from exact
 normalized source units before section generation when `NOTE_GLOBAL_OUTLINE`
@@ -161,8 +161,8 @@ from those remaining tokens and may be lowered by the optional `NOTE_CHUNK_CHARS
 operator ceiling. `NOTE_PACK_TARGET_CHARS` affects only consecutive-unit packing
 and is always clamped to the same safe ceiling.
 
-The fitter checks the complete rendered user message—including topic metadata,
-headers, and chunk framing—against the remaining input tokens. The generation
+The fitter checks the complete rendered user message; including topic metadata,
+headers, and chunk framing; against the remaining input tokens. The generation
 boundary repeats this check immediately before dispatch. If a request does not
 fit, the source range is split; canonical source text is never truncated. Budget
 logs include provider/capability source and token accounting, but no prompt or
@@ -185,7 +185,7 @@ numbers (`important_numbers`) and the pedagogical dimensions the plan derived
 from the source (`required_dimensions`) that the section must not drop, plus
 `expected_content` (the topic description). These are scoped to the unit's own
 source body, so a packed or split leaf is only asked to preserve the signals that
-actually appear in the source range it owns — never a sibling topic's terms.
+actually appear in the source range it owns; never a sibling topic's terms.
 Source-grounded facts (`important_facts`) are deliberately omitted from the
 metadata because they are full source sentences already carried in the source
 body; repeating them would inflate the request budget without adding information.
@@ -272,9 +272,9 @@ Rn = [x, N]
 
 The union of all ranges must equal `[0, N]`. Therefore:
 
-* **no gaps** — no source interval may be skipped;
-* **no accidental truncation** — the tail may not be dropped;
-* **no unprocessed tail** — `covered_length == N`;
+* **no gaps**: no source interval may be skipped;
+* **no accidental truncation**: the tail may not be dropped;
+* **no unprocessed tail**: `covered_length == N`;
 * **no duplicated range** unless explicitly intentional (duplicates are counted
   and reported, but do not break coverage).
 
@@ -423,18 +423,18 @@ classify_limit("office_max_chars")        # "DELIVERY"
 
 | Class | Meaning | May it truncate the canonical source? |
 | --- | --- | --- |
-| **SOURCE LIMIT** | a limit on the canonical source itself | **never** — the source is processed in full |
-| **MODEL REQUEST LIMIT** | what one model *request* may carry | no — chunk instead |
-| **MODEL OUTPUT LIMIT** | what one model *response* may produce | no — request more tokens or split the work |
-| **INTERNAL PACKING LIMIT** | internal merge/split bookkeeping | no — the deterministic merge is delivered instead |
-| **DELIVERY LIMIT** | artifacts handed to the user or storage | no — the source is already processed; delivery is a separate concern |
-| **UI LIMIT** | a presentation surface (for example, a browser viewport) | no — the full artifact stays downloadable |
+| **SOURCE LIMIT** | a limit on the canonical source itself | **never**: the source is processed in full |
+| **MODEL REQUEST LIMIT** | what one model *request* may carry | no; chunk instead |
+| **MODEL OUTPUT LIMIT** | what one model *response* may produce | no; request more tokens or split the work |
+| **INTERNAL PACKING LIMIT** | internal merge/split bookkeeping | no; the deterministic merge is delivered instead |
+| **DELIVERY LIMIT** | artifacts handed to the user or storage | no; the source is already processed; delivery is a separate concern |
+| **UI LIMIT** | a presentation surface (for example, a browser viewport) | no; the full artifact stays downloadable |
 
 ### 4.1 The catalogue
 
 | Limit | Class | Where |
 | --- | --- | --- |
-| `canonical_source` | SOURCE | `notes.is_usable_transcript` — **no character cap** |
+| `canonical_source` | SOURCE | `notes.is_usable_transcript`; **no character cap** |
 | `note_context_tokens` | REQUEST | `config.DEFAULT_NOTE_CONTEXT_TOKENS` |
 | `note_chunk_chars` | REQUEST | `config.DEFAULT_NOTE_CHUNK_CHARS` |
 | `effective_chunk_chars` | REQUEST | compatibility view of the derived `ChunkBudget` ceiling |
@@ -443,7 +443,7 @@ classify_limit("office_max_chars")        # "DELIVERY"
 | `note_max_output_tokens` | OUTPUT | `config.DEFAULT_NOTE_MAX_OUTPUT_TOKENS` |
 | `note_compile_max_output_tokens` | OUTPUT | `config` |
 | `note_repair_max_output_tokens` | OUTPUT | `config` |
-| `MAX_TEXT_CHARS` | OUTPUT | `notes.MAX_TEXT_CHARS` — per-field cap in model output |
+| `MAX_TEXT_CHARS` | OUTPUT | `notes.MAX_TEXT_CHARS`; per-field cap in model output |
 | `COMPILE_HARD_MAX_CHARS` | PACKING | `notes.COMPILE_HARD_MAX_CHARS` |
 | `COMPILE_MIN_NOTES_CHARS` | PACKING | `notes.COMPILE_MIN_NOTES_CHARS` |
 | `EDIT_MESSAGE_RESERVE_CHARS` | PACKING | `notes.EDIT_MESSAGE_RESERVE_CHARS` |
@@ -542,7 +542,7 @@ The evidence stack behind it is split by responsibility in
 `gamas/notes_evidence.py` remains a compatibility facade: every previous
 name (including the private helpers) is still importable.
 
-`VerificationAnswer.completeness` additionally carries the three dimensions of
+`VerificationAnswer.completeness` also carries the three dimensions of
 §3.2 (`BookletCompleteness`), and `PipelineTrace.completeness` records them for
 every run. `diagnose(..., measure_completeness=False)` skips that extra pass.
 
@@ -575,7 +575,7 @@ successful model-generated section, and does not itself populate
 `failed_sections`.
 
 When `note_enable_deterministic_fallback` is false, a provider failure raises
-instead of substituting a fallback — an incomplete booklet is never presented
+instead of substituting a fallback; an incomplete booklet is never presented
 as complete.
 
 ---
@@ -673,8 +673,8 @@ selector uses the package paths (`gamas.booklet.outline.complete_json`,
 
 The logger names (`gamas.booklet_outline`,
 `gamas.booklet_synthesis`, `gamas.booklet_telemetry`,
-`gamas.booklet_verification`) are preserved explicitly — they live on the
-canonical modules, not on legacy shims — so existing log filters, dashboards
+`gamas.booklet_verification`) are preserved explicitly; they live on the
+canonical modules, not on legacy shims; so existing log filters, dashboards
 and `assertLogs`/`caplog` selectors keep their current names.
 
 These contracts are locked by `tests/test_booklet_compat_api.py`, which also
@@ -714,12 +714,11 @@ python -m pytest tests/test_booklet_coverage_invariant.py \
 
 ## 12. Related documents
 
-* [ARCHITECTURE.md](../ARCHITECTURE.md) — the whole service.
-* [BOOKLET_DESIGN.md](BOOKLET_DESIGN.md) — the visual system.
-* [CONFIGURATION.md](CONFIGURATION.md) — every setting, including the limit classes.
-* [PROVIDERS.md](PROVIDERS.md) — the model routes and their budgets.
-* [FEATURES.md](FEATURES.md) — what the user sees.
-* `archive/` — historical audits and superseded reports. **Not** the current source of truth.
+* [ARCHITECTURE.md](../ARCHITECTURE.md); the whole service.
+* [BOOKLET_DESIGN.md](BOOKLET_DESIGN.md); the visual system.
+* [CONFIGURATION.md](CONFIGURATION.md); every setting, including the limit classes.
+* [PROVIDERS.md](PROVIDERS.md); the model routes and their budgets.
+* [FEATURES.md](FEATURES.md); what the user sees.
 
 ## Web transcript boundary
 
@@ -763,7 +762,7 @@ Library linkage is `jobs.submission_id → study_packs.submission_id → study_a
 with `source_kind=artifact` and `source_ref=<submission>:booklet|docx`. Original
 source title/filename, generated file title/type, owner, timestamps and status stay
 in the existing stores. Downloads re-check both asset ownership and BLOB ownership.
-Result references now additionally contain `pack_id` and `asset_ids`.
+Result references now also contain `pack_id` and `asset_ids`.
 
 Upserts and stable asset references make replay idempotent. A required render or
 persistence failure propagates: no settlement or successful job completion occurs.

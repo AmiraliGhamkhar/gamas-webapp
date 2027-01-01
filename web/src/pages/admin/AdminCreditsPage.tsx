@@ -57,7 +57,7 @@ export function AdminCreditsPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="تراکنش‌های اعتباری"
-        subtitle="دفتر کل فقط افزودنی است؛ هر افزایش با شناسهٔ مدیر ثبت می‌شود"
+        subtitle="هر تغییر اعتبار به‌صورت دائمی و با شناسهٔ مدیر ثبت می‌شود"
       />
 
       {isSuper && (

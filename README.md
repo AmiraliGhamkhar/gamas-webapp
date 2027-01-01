@@ -1,6 +1,6 @@
 # Gamas Web Application
 
-Gamas is a Persian-first study workspace. Users can paste study text or transcribe recordings in the browser, generate source-grounded booklets, review questions, explore learning material, manage credits and payments, and use the account and support features available in the web application. TinyASR speech recognition can run in the browser without uploading anything; alternatively, users can upload audio, video, PowerPoint decks (with or without narration) or text-layer documents (PDF, DOCX, TXT, MD, HTML, RTF, ODT, EPUB) and turn them into a booklet. Text the user submits for a booklet is stored on the server and sent to the configured LLM provider; see [Media, privacy and retention](ARCHITECTURE.md#media-privacy-and-retention).
+Gamas is a Persian-first study workspace. Paste class notes or transcribe recordings right in your browser, then turn them into source-cited booklets and practice questions. TinyASR runs locally in the browser so audio never has to leave your machine. If you prefer, you can also upload audio, video, PowerPoint decks (narrated or not), or text-layer documents (PDF, DOCX, TXT, MD, HTML, RTF, ODT, EPUB). Submitted booklet text is stored on the server and sent to the configured LLM provider; details live in [Media, privacy and retention](ARCHITECTURE.md#media-privacy-and-retention).
 
 ## Architecture
 
@@ -10,7 +10,7 @@ Gamas is a Persian-first study workspace. Users can paste study text or transcri
 - `gamas.job_service` validates and admits text booklet jobs; `gamas.job_worker` independently claims and processes the durable queue. Jobs retain leases, heartbeats, retry/recovery behavior, cancellation, owner isolation, artifact storage and credit reservation/settlement.
 - `gamas.booklet` contains the reusable planning, Global Outline, provider routing/fallback, synthesis, verification and repair pipeline. PDF/DOCX renderers are separate services.
 
-There is no Telegram client, bot startup process, session, intake/delivery worker or Telegram authentication path. Historical account IDs and Telegram-origin records remain in the database schema so existing ownership and history are not rewritten.
+There is no Telegram bot, client, session, or Telegram login path anywhere in this runtime. Legacy Telegram IDs stay in the database schema only so existing account ownership and billing history remain intact.
 
 ## Providers and inputs
 
@@ -49,4 +49,4 @@ See [Testing](docs/TESTING.md) and [`.github/workflows/tests.yml`](.github/workf
 
 ## License
 
-Proprietary — all rights reserved. See [LICENSE](LICENSE) (`LicenseRef-Proprietary` in `pyproject.toml`).
+Proprietary; all rights reserved. See [LICENSE](LICENSE) (`LicenseRef-Proprietary` in `pyproject.toml`).

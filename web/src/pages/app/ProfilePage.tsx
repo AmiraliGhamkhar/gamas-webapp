@@ -107,7 +107,7 @@ export function ProfilePage() {
       <ScreenHeader title="پروفایل" subtitle="حساب، امنیت و نشست‌های شما" />
 
       {/* The identity itself comes from the session, so the page still renders
-          when this secondary account read fails — but the failure is visible
+          when this secondary account read fails, but the failure is visible
           and retryable instead of silently hiding the banned flag. */}
       {me.loading && !me.data && <AvatarRowSkeleton />}
       {me.error && !me.data && (

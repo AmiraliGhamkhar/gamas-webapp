@@ -3,17 +3,17 @@
 The bot has two very different sources of document text: the transcript
 engine (Markdown-ish, machine written) and the Free Office section (whatever
 a user typed, pasted or uploaded). Both end up in the same Word engine, so
-both are read by *this* parser — it decides what a line is, and nothing else
+both are read by *this* parser; it decides what a line is, and nothing else
 does.
 
 The rules are deliberately small and deterministic:
 
-* ``# text`` … ``###### text`` — a heading. The raw Markdown level is kept, so
+* ``# text`` … ``###### text``: a heading. The raw Markdown level is kept, so
   each consumer can apply its own convention (the lecture pipeline starts at
   ``##``; the Office section starts at ``#``).
-* ``- text`` / ``* text`` / ``+ text`` / ``• text`` — a bullet.
-* a run of two or more *grid rows* — a table whose first row is the header.
-* anything else — a paragraph, **one line per paragraph**, so the line breaks
+* ``- text`` / ``* text`` / ``+ text`` / ``• text``; a bullet.
+* a run of two or more *grid rows*; a table whose first row is the header.
+* anything else; a paragraph, **one line per paragraph**, so the line breaks
   a user typed survive into the document instead of being reflowed.
 
 A grid row is a line that contains a tab, a Markdown pipe-table row, or a
@@ -159,7 +159,7 @@ def _normalize_rows(rows: list[tuple[str, ...]]) -> tuple[tuple[str, ...], ...]:
     """Pad every row to the width of the widest one.
 
     A short row is padded with empty cells and a long row is trimmed, so a
-    table is always rectangular — and no cell is ever lost in the middle of
+    table is always rectangular, and no cell is ever lost in the middle of
     it, which is what a spreadsheet needs to stay readable.
     """
     width = max((len(row) for row in rows), default=0)

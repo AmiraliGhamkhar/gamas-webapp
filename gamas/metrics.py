@@ -3,7 +3,7 @@
 Shared hosting leaves no room for a metrics daemon or unbounded time series.
 Counters are plain integers and latency samples live in fixed-capacity ring
 buffers (512 floats per series, a few kilobytes total).  Only stage names,
-provider slugs, status codes and durations are accepted — never prompts,
+provider slugs, status codes and durations are accepted, never prompts,
 transcripts, filenames, user identifiers or API keys.
 """
 
@@ -520,7 +520,7 @@ class MetricsCollector:
     def export_totals(self) -> dict[str, int]:
         """Cumulative counters (restored base plus this run) for persistence.
 
-        The store is absolute — rows are overwritten, never incremented — so a
+        The store is absolute (rows are overwritten, never incremented) so a
         crash between flushes can lose at most the current run's delta, never
         double-count it.
         """

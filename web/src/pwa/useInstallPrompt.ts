@@ -38,7 +38,7 @@ export function isStandaloneDisplay(): boolean {
 /**
  * iOS Safari never fires `beforeinstallprompt`; installation is manual via
  * the Share sheet. iOS Chrome/Firefox/Edge wrap the same WebKit engine, so
- * they do not fire it either — only the share-sheet flow exists there.
+ * they do not fire it either; only the share-sheet flow exists there.
  */
 export function isIosLike(): boolean {
   if (typeof navigator === "undefined") return false;

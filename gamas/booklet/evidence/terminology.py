@@ -103,7 +103,7 @@ def _equivalent_additions(
 
     ``term_en`` fields, glossary terms, short parenthetical expansions, table
     cells and code examples are the places a note is allowed to name a
-    standard English equivalent or write spoken code in real syntax — the
+    standard English equivalent or write spoken code in real syntax; the
     lecturer says "print in parentheses", the note writes ``print(...)``.
 
     Paragraph prose is *not* an equivalence position: an English sentence

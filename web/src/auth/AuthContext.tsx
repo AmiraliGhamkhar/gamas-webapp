@@ -44,7 +44,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  *
  * The session lives in an HttpOnly cookie managed by the backend; this context
  * only mirrors the identity for rendering. Nothing is written to
- * `localStorage` or `sessionStorage` — a reload restores the session from
+ * `localStorage` or `sessionStorage`: a reload restores the session from
  * `GET /api/v1/auth/session`, and an expired session degrades to the login
  * screen instead of a broken page.
  */

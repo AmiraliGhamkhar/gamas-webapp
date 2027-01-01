@@ -78,7 +78,7 @@ MAX_PRACTICAL_TIPS = 8
 def _supported_by_source(text: str, source_words: frozenset[str], *, minimum: float) -> bool:
     """Whether a model-written sentence is backed by the source's vocabulary.
 
-    Used for the two fields that invite outside knowledge —
+    Used for the two fields that invite outside knowledge:
     ``learning_objectives`` and ``review_questions``. A field whose content
     words are largely absent from the lecture is not "derived from the text";
     it is the model's own study advice, and the strict policy drops it.
@@ -187,8 +187,8 @@ def gate_notes(
 ) -> tuple[StructuredNotes, NoteQualityReport]:
     """Drop what the source cannot support, then audit what remains.
 
-    * a table with an untraceable numeric cell — or with more than a quarter of
-      its text cells untraceable — is removed (it is never "fixed");
+    * a table with an untraceable numeric cell, or with more than a quarter of
+      its text cells untraceable; is removed (it is never "fixed");
     * a practical tip without a verbatim basis is removed;
     * objectives and review questions without source vocabulary are removed;
     * the surviving document is audited for omissions and fabrications.

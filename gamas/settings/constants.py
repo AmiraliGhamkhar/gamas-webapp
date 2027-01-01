@@ -1,6 +1,6 @@
 """Shipped constants: defaults, model ids, provider policy and plan fields.
 
-Everything here is a literal or a value derived from ``gamas.billing`` — no
+Everything here is a literal or a value derived from ``gamas.billing``; no
 environment is read. ``gamas.config`` re-exports every name, so imports from
 the old path keep working.
 """
@@ -146,13 +146,13 @@ DEFAULT_NOTE_MAX_OUTPUT_TOKENS = 65536
 DEFAULT_NOTE_REPAIR_BUDGET = 4
 MAX_NOTE_REPAIR_BUDGET = 8
 #: Wall-clock deadline of one note request, in seconds. A hung provider must
-#: not inherit the media pipeline's multi-hour read timeout — but the deadline must
+#: not inherit the media pipeline's multi-hour read timeout, but the deadline must
 #: still be long enough for a packed request's output to be produced by a slow
 #: (free-tier, shared-pool) gateway.
 DEFAULT_NOTE_REQUEST_TIMEOUT_SECONDS = 1200.0
 #: Conservative output speed (tokens per second) a free or shared note
 #: gateway is assumed to sustain. Used only to warn that a configured output
-#: budget cannot be produced inside the request deadline — the warning is
+#: budget cannot be produced inside the request deadline; the warning is
 #: advisory, because a fast or paid gateway easily beats this estimate.
 MIN_NOTE_OUTPUT_TOKENS_PER_SECOND = 20.0
 #: Reasoning-effort levels accepted for OpenRouter's unified ``reasoning``
@@ -231,9 +231,9 @@ DEFAULT_OFFICE_JOB_CONCURRENCY = 2
 #: Shipped note-layer performance defaults. Each is a documented trade-off, so
 #: they live here rather than as literals in ``from_env``:
 #:
-#: * ``NOTE_CONCURRENCY`` — the map phase never starts more requests than there
+#: * ``NOTE_CONCURRENCY``: the map phase never starts more requests than there
 #:   are chunks (capped at 8); 3 keeps per-job request bursts modest on shared hosts.
-#: * ``NOTE_TTFB_TIMEOUT_SECONDS`` — a route that has not produced a first byte
+#: * ``NOTE_TTFB_TIMEOUT_SECONDS``: a route that has not produced a first byte
 #:   within 60 s is treated as an ambiguous outcome: dispatch stops rather than
 #:   starting a duplicate completion on another route.
 DEFAULT_NOTE_CONCURRENCY = 3

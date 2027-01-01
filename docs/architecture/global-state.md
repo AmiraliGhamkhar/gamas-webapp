@@ -6,7 +6,7 @@ error hierarchy and the exception→HTTP table; Part C moves mutable globals
 behind an explicit app context. Anything not listed here as *changed* must
 keep its current behaviour.
 
-**Status — Phase 7 delivered:** Part B1 added `gamas.errors.GamasError`
+**Status; Phase 7 delivered:** Part B1 added `gamas.errors.GamasError`
 (§2 intro), Part B2 centralized the §2.1 mappings into the single table in
 `gamas/web/errors.py`, Part C renamed the per-app container to `AppContext`
 keeping `AppDependencies` as an alias (§1.3) and collapsed the duplicate
@@ -38,9 +38,9 @@ module-level objects** (plus frozen constant mappings, which are excluded).
 
 | Object | Module | Readers | Writers | Safety | Reset |
 |---|---|---|---|---|---|
-| `_env_settings_cache` (`(stamp, Settings) \| None`) | `gamas/webapp_api.py:44` — the **single** cache since Part C (the duplicate in `gamas/web/settings.py:16` was removed; `get_settings(None)` now delegates here) | `AppContext.settings` / `get_settings()` when no explicit settings | `_cached_env_settings()` rewrites when `.env` mtime/size changes | unsynchronized read-modify-write; benign in single-threaded WSGI, racy under threaded servers (last writer wins with an equal-stamp value) | tests assign `webapp_api._env_settings_cache = None` |
-| gzip cache (`dict[(path, mtime, size), bytes]`, max 32, `cache.clear()` on overflow) | `gamas/web/spa.py:93` | SPA static serving | on miss | per-app (owned by `AppDependencies.gzip_cache`) — not shared between two `make_wsgi_app` calls | per-app instance |
-| `_WORD_RE_CACHE` (`dict[str, re.Pattern]`) | `gamas/document/assets.py:127` | booklet asset lookup | on miss | unbounded, unsynchronized; only written from job workers (one loop each) — practically safe, never cleared | none |
+| `_env_settings_cache` (`(stamp, Settings) \| None`) | `gamas/webapp_api.py:44`; the **single** cache since Part C (the duplicate in `gamas/web/settings.py:16` was removed; `get_settings(None)` now delegates here) | `AppContext.settings` / `get_settings()` when no explicit settings | `_cached_env_settings()` rewrites when `.env` mtime/size changes | unsynchronized read-modify-write; benign in single-threaded WSGI, racy under threaded servers (last writer wins with an equal-stamp value) | tests assign `webapp_api._env_settings_cache = None` |
+| gzip cache (`dict[(path, mtime, size), bytes]`, max 32, `cache.clear()` on overflow) | `gamas/web/spa.py:93` | SPA static serving | on miss | per-app (owned by `AppDependencies.gzip_cache`); not shared between two `make_wsgi_app` calls | per-app instance |
+| `_WORD_RE_CACHE` (`dict[str, re.Pattern]`) | `gamas/document/assets.py:127` | booklet asset lookup | on miss | unbounded, unsynchronized; only written from job workers (one loop each); practically safe, never cleared | none |
 | `manifest()` `@lru_cache(maxsize=1)` | `gamas/document/assets.py:138` | asset QA, booklet render | first call | `functools.lru_cache` is thread-safe | `manifest.cache_clear()` (unused by tests) |
 | `build_source_index()` `@lru_cache(maxsize=16)` | `gamas/booklet/evidence/source_evidence.py:49` | booklet evidence scoring | first call | thread-safe cache, values immutable | `cache_clear()` |
 | `question_tokens()` `@lru_cache(maxsize=2048)` | `gamas/explore_seed.py:112` | explore seeding/dedupe | first call | thread-safe, immutable values | `cache_clear()` |
@@ -50,20 +50,20 @@ module-level objects** (plus frozen constant mappings, which are excluded).
 
 Created in `make_wsgi_app` → `AppContext.__init__` (Part C renamed the
 class; `AppDependencies` remains a module-level alias of the same class),
-one set per app instance — **two app instances do not share these**
+one set per app instance; **two app instances do not share these**
 (characterization tests `test_two_apps_do_not_share_per_app_state` and
 `test_app_context_is_explicit_and_per_app` pin this):
 
 - `credential_limiter` / `otp_limiter` / `payment_limiter`
   (built on first use by `build_limiters`: `SharedSlidingWindowLimiter` over a
   SQLite file beside `DB_PATH`, with per-process deques as fallback;
-  thread-safe; no reset hook — test harness uses unique `REMOTE_ADDR` per
+  thread-safe; no reset hook; test harness uses unique `REMOTE_ADDR` per
   call instead). Apps with different `DB_PATH`s stay independent.
 - `gzip_cache` (see §1.2).
 - `_explicit_settings`, `_otp_delivery`, `_pay_gateway`, `web_dist`,
   `private_assets_dir`, `root_spa`, `_clock`, `settings_resolver`.
 
-### 1.4 Per-context (ContextVar) state — not shared across requests/jobs
+### 1.4 Per-context (ContextVar) state: not shared across requests/jobs
 
 | Object | Module | Purpose |
 |---|---|---|
@@ -81,9 +81,9 @@ part of the app context; left as-is in Phase 7.
 | `_LAZY` + module `__getattr__` | `gamas/booklet/__init__.py:78` | PEP 562 lazy re-exports; `_resolve_llm()` binds names into `globals()` **only if not already present** (monkeypatch seam tests rely on) |
 | `_LAZY_LLM` + `__getattr__` / `_resolve_llm()` | `gamas/booklet/outline.py:40` | same pattern for `gamas.llm` names |
 | `_UNPARSED_SSE` sentinel dict | `gamas/llm/streaming.py:64` | shared sentinel compared by identity (`chunk is _UNPARSED_SSE`); must stay a single object |
-| `_BOOKMARK_COUNTER_ATTRIBUTE` | `gamas/docx_export/_theme.py:30` | *not* a global counter anymore — counter is per-document attribute (fixed in an earlier phase; kept here for the record) |
+| `_BOOKMARK_COUNTER_ATTRIBUTE` | `gamas/docx_export/_theme.py:30` | *not* a global counter anymore; counter is per-document attribute (fixed in an earlier phase; kept here for the record) |
 
-### 1.6 Frozen constant mappings (not mutated — listed for completeness)
+### 1.6 Frozen constant mappings (not mutated: listed for completeness)
 
 Dozens of module-level `dict`/`set`/`list` literals are configuration
 tables read on every request (`_AUTH_STATUS`, `_STATUS_TEXT`, `ROLE_RANK`,
@@ -123,7 +123,7 @@ Pinned by `tests/test_phase7_errors_characterization.py`:
 
 Since Part B1 every class also inherits `gamas.errors.GamasError` (roots
 composed as multiple bases, e.g. `class AuthError(GamasError, ValueError)`;
-no class renamed or moved, all stdlib roots unchanged — pinned by
+no class renamed or moved, all stdlib roots unchanged; pinned by
 `test_domain_exceptions_derive_from_gamas_error`).
 
 ### 2.1 HTTP-mapped (web layer)
@@ -131,7 +131,7 @@ no class renamed or moved, all stdlib roots unchanged — pinned by
 Since Part B2 every status/body decision below is looked up in the single
 ordered table in `gamas/web/errors.py` (one variant per route surface;
 routes keep their `except` clauses and side effects). The mappings and
-bodies are unchanged — the route-contract snapshot and the response-body
+bodies are unchanged; the route-contract snapshot and the response-body
 tests pin them.
 
 | Exception | Module | Raised in | Caught in | HTTP mapping |
@@ -147,7 +147,7 @@ tests pin them.
 | `JobNotFoundError` | `db_jobs.py` | `db_jobs.py`, `job_service.py:1108` | `routes/jobs.py:190,234` | 404 `{"error":"job_not_found"}` |
 | `InvalidJobTransitionError` | `db_jobs.py` | `db_jobs_leases.py` / `db_jobs_recovery.py` transitions | (worker treats as terminal via `JobQueueError` catch) | retry/cancel: 409 |
 | `PaymentGatewayError` (`code`, `transient`) | `payment_gateway.py` | adapters (zarinpal/zibal/sandbox) | `routes/payments.py:139,264`, `routes/callback.py:63` | 502/503 `gateway_*`; transient → 503 |
-| `PaymentGatewayConfigError` | `payment_gateway.py` | env parsing at startup | — (fails `make_wsgi_app`) | startup failure, not HTTP |
+| `PaymentGatewayConfigError` | `payment_gateway.py` | env parsing at startup |; (fails `make_wsgi_app`) | startup failure, not HTTP |
 | `OtpConfigError` | `otp_delivery.py` | env parsing at startup | — | startup failure |
 | `QueueFullError` (base of capacity errors) | `db_jobs.py` | — | `job_service.py:867` | folded into capacity mapping above |
 
@@ -155,7 +155,7 @@ Route dispatch order that produces these responses (single pipeline, must be
 centralized without reordering): session resolve → CSRF → known-path gate →
 public router (health/blog/plans/callback) → auth router → private router
 (`_private_dispatch`: `resolve_private_session` → rbac → route handler) →
-SPA fallback. `web/app.py` itself answers 403 `csrf_failed`, 404
+SPA fallback. `gamas/web/app.py` itself answers 403 `csrf_failed`, 404
 `not_found`/`method_not_allowed`; middleware answers 401 `authentication_required`
 and 404 for unknown `/api/*` paths (via `paths.known_api_path`).
 
@@ -209,12 +209,12 @@ the lock).
 | `AlreadyRunningError` | `instance_lock.py:63` | `job_worker.py:1240` exits; `instance_lock.py:102` reports |
 | `GenerationShortfallError` | `learning.py` (B4 minimums) | billing refunds once; no HTTP of its own |
 | `LearningHtmlRenderError`, `ReviewSheetRenderError`, `ReviewSheetError`, `ReviewPlanError` | renderers/validators | artifact-validation catches turn them into `ValueError`/reports |
-| `SourceCoverageError` | `booklet/coverage.py:110` | never caught in-package — fails the booklet job (permanent) |
+| `SourceCoverageError` | `booklet/coverage.py:110` | never caught in-package; fails the booklet job (permanent) |
 | `MissingAsset` | `document/assets.py` | caught in-package (`assets.py:187,217`) → warning/empty manifest |
-| `_DryRunRollback` | `explore_seed.py:396` | caught at `explore_seed.py:402` — control-flow exception for dry runs |
+| `_DryRunRollback` | `explore_seed.py:396` | caught at `explore_seed.py:402`; control-flow exception for dry runs |
 | `MediaToolError` in `media.py` | tool invocations | `media.py:265,352,364,376` retry with alternate tool |
 | `OtpDeliveryError` | sender failures | `web_auth` → `AuthError(delivery_unavailable)` → 503 (indirect) |
-| `WorkerError` in `media_worker.py` | worker CLI | printed to stderr, exit code — process boundary |
+| `WorkerError` in `media_worker.py` | worker CLI | printed to stderr, exit code; process boundary |
 
 ---
 
@@ -224,9 +224,9 @@ the lock).
 Top specific handlers (not listed individually): `(TypeError, ValueError)` ×42,
 `ValueError` ×34, `OSError` ×33, `ImportError` ×13, `asyncio.CancelledError` ×10.
 
-### 3.1 `except Exception` — grouped by behaviour (file:line)
+### 3.1 `except Exception`; grouped by behaviour (file:line)
 
-**A. Re-raise wrapped as a domain error (narrowing candidates — only narrow
+**A. Re-raise wrapped as a domain error (narrowing candidates; only narrow
 when tests prove identical behaviour):**
 
 | Site | Does |
@@ -277,7 +277,7 @@ when tests prove identical behaviour):**
 | `web/context.py:23` | broken Cookie header → `SimpleCookie()` empty |
 | `web_auth.py` (via `646`) | see B |
 
-**D. `except BaseException` (8)** — all deliberate:
+**D. `except BaseException` (8)**; all deliberate:
 
 | Site | Does |
 |---|---|
@@ -287,7 +287,7 @@ when tests prove identical behaviour):**
 | `llm/routing.py:317` | record failure category, release reservation, re-raise |
 | `llm_quota.py:162,294` | `conn.rollback()` on any failure, re-raise |
 
-**E. Web-layer broad excepts (4 — the ones Part B cares about):**
+**E. Web-layer broad excepts (4; the ones Part B cares about):**
 
 | Site | Does | Phase 7 note |
 |---|---|---|
@@ -297,14 +297,14 @@ when tests prove identical behaviour):**
 | `web/routes/rewards.py:70` | 500 JSON with fixed detail | leave; response body pinned |
 
 No broad except is narrowed in Phase 7 unless a characterization test proves
-identical behaviour for the narrowed set (none currently do — documented
+identical behaviour for the narrowed set (none currently do; documented
 here as *left as-is* per the task rule).
 
 ---
 
 ## 4. What Part B / Part C will change (contract)
 
-**Delivered in Phase 7** — commits `a9f63b2` (B1), `d3ee5eb` (B2),
+**Delivered in Phase 7**: commits `a9f63b2` (B1), `d3ee5eb` (B2),
 `55eaf9e` (C); what landed matches the contract below:
 
 - **Part B**: add `GamasError` base under the existing classes without

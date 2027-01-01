@@ -388,11 +388,11 @@ def verified_source(
 
     Preference order, so nothing invented is ever stored:
 
-    1. the chunk's own spelling of a locator the model actually named — a
+    1. the chunk's own spelling of a locator the model actually named; a
        re-typed «بخش 1 (1/3)» is stored as the chunk label it means;
     2. a marker the model quoted that literally occurs in the text it read
        (a booklet's inner «[صفحهٔ ۲]»);
-    3. ``None`` — the caller then anchors the item to the chunk it was
+    3. ``None``: the caller then anchors the item to the chunk it was
        generated from (see :func:`anchor_items`).
 
     This is the single place where a model-supplied locator becomes a stored
@@ -422,7 +422,7 @@ def anchor_items(
     verifiable source: when the model's own locator cannot be checked, the
     item is anchored to the chunk label instead of being discarded. Losing a
     whole paid generation over a cosmetic locator disagreement was the failure
-    mode this replaces, and it is still never fabrication — the stored locator
+    mode this replaces, and it is still never fabrication; the stored locator
     is either verified against the chunk (1 and 2 above) or is the chunk's own
     label, never an unchecked model string.
 
@@ -514,7 +514,7 @@ def _one_based_correct(raw_questions: list[Any]) -> bool:
     A ``4`` cannot be a 0-based index, and a payload that also contains a ``0``
     is 0-based. Requiring both signals keeps a legitimate 0-based quiz whose
     key never points at the first option («correct: 2» ten times) from being
-    shifted by one — a silently wrong answer key is worse than a dropped item.
+    shifted by one; a silently wrong answer key is worse than a dropped item.
     """
     values: list[int] = []
     for entry in raw_questions:
@@ -684,7 +684,7 @@ def parse_quiz_payload(
 
     The generation boundary contract (``bot_learning``) requires a nonempty
     source locator and a valid ``medium``/``hard`` difficulty tag on every
-    question, so both requirements are the default here — the flags only exist
+    question, so both requirements are the default here; the flags only exist
     for explicitly permissive callers parsing pre-existing untagged content.
     Rejection diagnostics contain counts only, never question or source text.
     """

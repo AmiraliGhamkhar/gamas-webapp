@@ -1,12 +1,12 @@
 """The single LLM client for note generation: ordered providers, bounded retries.
 
 ``NOTE_PROVIDERS`` *is* the failover policy (``avalai,gemini,openrouter`` is
-the shipped project default — AvalAI first, then each further approved
+the shipped project default: AvalAI first, then each further approved
 provider only when it is listed *and* has its own credential; a deployment can
 narrow it, e.g. ``gemini,openrouter``). For every route the
 client builds that provider's own request
 (base URL, authentication, model, supported parameters), parses its own response
-shape, retries only transient failures — a bounded budget per provider — and
+shape, retries only transient failures (a bounded budget per provider) and
 then moves to the next eligible provider. Nothing is retried forever and a
 permanent 4xx is never re-sent unchanged.
 
@@ -15,20 +15,20 @@ Everything the note pipeline needs is :func:`complete` (plain text) and
 
 Two size failures are told apart because only one of them is fixed by asking
 again with less input: :class:`LLMContextOverflowError` (the *input* was too
-big — HTTP 413, or a 400 that says so) makes the caller split the transcript,
+big: HTTP 413, or a 400 that says so) makes the caller split the transcript,
 while :class:`LLMOutputBudgetError` (the *answer* was cut off by
 ``max_tokens``) makes the caller raise ``NOTE_MAX_OUTPUT_TOKENS`` instead.
 
 Package layout (Phase 3 split of the former ``gamas/llm.py``):
 
-* :mod:`.errors` — error hierarchy and provider error-envelope parsing
-* :mod:`.transport` — bounded HTTP body/stream reads and timeouts
-* :mod:`.dialects` — provider wire formats (request building, response parsing)
-* :mod:`.request_adjustment` — bounded rejected-parameter adjustments
-* :mod:`.routing` — route ordering, capacity reservation, failover, cooldowns
-* :mod:`.completion` / :mod:`.streaming` — one-route completion (plain/SSE)
+* :mod:`.errors`: error hierarchy and provider error-envelope parsing
+* :mod:`.transport`: bounded HTTP body/stream reads and timeouts
+* :mod:`.dialects`: provider wire formats (request building, response parsing)
+* :mod:`.request_adjustment`: bounded rejected-parameter adjustments
+* :mod:`.routing`: route ordering, capacity reservation, failover, cooldowns
+* :mod:`.completion` / :mod:`.streaming`: one-route completion (plain/SSE)
 * :mod:`.budget`, :mod:`.json_output`, :mod:`.redaction`, :mod:`.telemetry`,
-  :mod:`.state` — supporting pieces
+  :mod:`.state`: supporting pieces
 
 Every name the former module exposed is re-exported here, so
 ``from gamas.llm import X`` keeps working. Patch a name where it is *used*

@@ -111,7 +111,7 @@ def _scrub_line(line: str) -> tuple[str, int]:
 
     A line is content the model wrote. Even when it looks like a diagnostic
     cluster (``429``/``rate limit``/``quota`` in a networking lecture) the words
-    are masked in place and the rest of the sentence survives — dropping the
+    are masked in place and the rest of the sentence survives; dropping the
     whole line would remove teaching material from a finished booklet. Status
     codes and token counters are only masked when the line actually looks like a
     raw backend report; a full sentence about HTTP 429 is lesson content.

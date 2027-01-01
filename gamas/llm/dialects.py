@@ -568,7 +568,7 @@ def _build_request_for(
 def _build_request(
     settings: Settings, system: str, user: str, *, route: NoteRoute | None = None
 ) -> tuple[str, dict[str, str], dict]:
-    """Build the POST request for one route — by default the first eligible one."""
+    """Build the POST request for one route: by default the first eligible one."""
     if route is None:
         routes = note_routes(settings)
         if not routes:

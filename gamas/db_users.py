@@ -520,7 +520,7 @@ class UsersRepository:
         Derived, never stored. A stored counter would need a reset job, would
         double-count two visits in one evening, and would drift from the truth
         the moment a clock or a timezone changed. ``last_seen_at`` already
-        records visits, so the same numbers can be recomputed at any time — and
+        records visits, so the same numbers can be recomputed at any time, and
         the only cost is one small query on the home screen.
         """
         boundary = self._core._now() - timedelta(days=max(1, int(days)))

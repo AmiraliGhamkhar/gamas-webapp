@@ -20,7 +20,7 @@ function roleTone(role: UserRole) {
 
 /**
  * User management backed by `/api/v1/admin/users*`: search, ban/unban and
- * role changes. Role controls render only for super admins — the server
+ * role changes. Role controls render only for super admins; the server
  * enforces the same rule and answers 403 regardless of what is on screen.
  */
 export function AdminUsersPage() {
@@ -71,7 +71,7 @@ export function AdminUsersPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="کاربران"
-        subtitle="جست‌وجو، ممنوعیت و تغییر نقش — تغییر نقش فقط برای مدیر ارشد"
+        subtitle="جست‌وجو، مسدودسازی و تغییر نقش (تغییر نقش فقط با مدیر ارشد)"
       />
 
       <form

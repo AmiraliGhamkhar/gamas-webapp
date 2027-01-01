@@ -253,7 +253,7 @@ export function TinyAsrTranscribePage() {
     <div className="space-y-5">
       <ScreenHeader
         title="تشخیص گفتار محلی"
-        subtitle="فایل صوتی یا ویدیو را انتخاب کنید؛ رونوشت کاملاً در مرورگر شما ساخته می‌شود."
+        subtitle="فایل صوتی یا ویدیو را انتخاب کنید تا متن کلاس همین داخل مرورگر ساخته شود."
       />
 
       <Banner>

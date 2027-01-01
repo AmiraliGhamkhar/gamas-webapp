@@ -3,14 +3,14 @@
  *
  * Security model: this module never produces an HTML string and never
  * touches `dangerouslySetInnerHTML`. Every node below is a React element, so
- * all text — including `<script>`, event-handler attributes and `javascript:`
- * URLs found inside the source — is escaped by React's own text binding and
- * is inert by construction. Links and images are additionally constrained to
+ * all text, including `<script>`, event-handler attributes and `javascript:`
+ * URLs found inside the source; is escaped by React's own text binding and
+ * is inert by construction. Links and images are also constrained to
  * a safe URL scheme; anything else renders as literal text.
  *
  * Supported blocks: headings, paragraphs, ordered/unordered lists, fenced
  * code blocks, block quotes, tables, horizontal rules. Inline: code spans,
- * links, images, bold, italic, strikethrough. Raw HTML is *not* parsed — it
+ * links, images, bold, italic, strikethrough. Raw HTML is *not* parsed; it
  * displays as the text the author typed.
  */
 import { Fragment, type ReactNode } from "react";

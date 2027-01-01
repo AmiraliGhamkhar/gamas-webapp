@@ -6,9 +6,9 @@ into :class:`gamas.config.Settings`.
 Provider secrets are read here but never logged, serialized, or sent to the
 browser. The default policy keeps every external provider *disabled*; an
 operator must explicitly enable TinyASR (local), Deepgram and/or Speechmatics,
-and external transfer additionally requires per-user, per-request consent.
+and external transfer also requires per-user, per-request consent.
 
-Configuration only — eligibility, capacity, health and selection logic live in
+Configuration only; eligibility, capacity, health and selection logic live in
 :mod:`gamas.asr.routing`.
 """
 

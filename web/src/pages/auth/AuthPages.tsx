@@ -173,11 +173,11 @@ export function LoginPage() {
   return (
     <AuthShell
       title="ورود به گاماس"
-      lead="وارد فضای کار مطالعهٔ گاماس شوید و به جزوه‌ها، مرورها و کتابخانهٔ خود دسترسی داشته باشید."
+      lead="وارد حسابتان شوید تا به جزوه‌ها، کتابخانه و مرورهایتان برسید."
     >
       {showExpired && (
         <p className="gamas-auth-note" role="status">
-          نشست شما به پایان رسیده است؛ برای ادامه دوباره وارد شوید.
+          نشستتان منقضی شده. برای ادامه دوباره وارد شوید.
         </p>
       )}
       {error && (
@@ -264,7 +264,7 @@ export function RegisterPage() {
   return (
     <AuthShell
       title="ایجاد حساب گاماس"
-      lead="حساب رایگان خود را بسازید و فایل‌ها و صدای کلاس را به جزوهٔ منبع‌دار تبدیل کنید."
+      lead="حساب رایگان بسازید و اولین فایل یا صدای کلاس را به جزوه تبدیل کنید."
     >
       {error && (
         <p className="gamas-auth-error" role="alert">
@@ -400,7 +400,7 @@ export function RecoveryPage() {
       steps={["۱ · ایمیل", "۲ · کد تأیید", "۳ · گذرواژهٔ جدید"]}
       activeStep={step === "email" ? 0 : step === "code" ? 1 : 2}
       title="بازیابی حساب"
-      lead="ایمیل حساب خود را وارد کنید تا کد یک‌بارمصرف بازیابی برایتان ارسال شود."
+      lead="ایمیلی که با آن ثبت‌نام کرده‌اید بنویسید تا کد بازیابی بفرستیم."
     >
       {note && (
         <p className="gamas-auth-note" role="status">
@@ -492,7 +492,7 @@ export function RecoveryPage() {
       {step === "done" && (
         <div className="gamas-auth-form">
           <p className="gamas-auth-note" role="status">
-            گذرواژهٔ شما تغییر کرد و همهٔ نشست‌های قبلی بسته شدند.
+            گذرواژه عوض شد و نشست‌های قبلی همگی بسته شدند.
           </p>
           <Magnetic strength={0.22} disabled={busy} className="w-full"><button
             className="gamas-auth-submit"

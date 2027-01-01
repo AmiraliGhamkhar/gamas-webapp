@@ -3,7 +3,7 @@
  *
  * Owns the wasm module and the recognizer model, and runs either a whole file
  * (`tinyasr_file_*`) or a live microphone session (`tinyasr_session_*`). Audio
- * is posted here by structured clone — the bytes never touch the network.
+ * is posted here by structured clone; the bytes never touch the network.
  */
 
 import type {

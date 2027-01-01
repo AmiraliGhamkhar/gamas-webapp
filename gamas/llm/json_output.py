@@ -56,7 +56,7 @@ def _balanced_object_end(text: str, start: int) -> int | None:
 
 #: Top-level keys every model task actually asks for (notes/plan/quiz/cards/
 #: office/review/verify). A model answer can legitimately contain more than one
-#: balanced JSON object — a reasoning draft, a set-notation fragment, or the
+#: balanced JSON object; a reasoning draft, a set-notation fragment, or the
 #: documented contract example echoed before the real payload. Preferring the
 #: first balanced object would then hand a *placeholder* to the caller, so the
 #: payload-shaped object is chosen explicitly and ambiguity is an error.
@@ -177,7 +177,7 @@ def extract_json_object(text: str) -> str:
     before the real payload). Among several balanced objects, the one carrying
     a task-level key (see :data:`_PAYLOAD_KEYS`) wins; two *different* such
     objects make the answer ambiguous and are rejected instead of silently
-    picking one — a placeholder contract example next to the real answer must
+    picking one; a placeholder contract example next to the real answer must
     never be delivered as the answer.
     """
     regions = _candidate_regions(_strip_think_blocks(text))

@@ -19,7 +19,7 @@ export function AdminStatusPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="وضعیت عملیاتی"
-        subtitle="کاوش سلامت پایگاه‌داده، صف کارها و نسخهٔ اسکیما"
+        subtitle="وضعیت دیتابیس، صف کارها و نسخهٔ اسکیما"
         actions={
           <button
             type="button"

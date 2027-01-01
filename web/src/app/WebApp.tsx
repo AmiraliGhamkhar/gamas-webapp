@@ -13,7 +13,7 @@ import { ToastProvider } from "../ui/ToastProvider";
 // Route-level code splitting: every screen behind the landing route loads
 // on demand, so first paint never pays for admin or TinyASR code. TinyASR's
 // inference runtime is loaded lazily by its own hook, far below the route
-// boundary — see src/tinyasr/.
+// boundary: see src/tinyasr/.
 const FeaturesPage = lazy(() =>
   import("../pages/InformationPages").then((m) => ({ default: m.FeaturesPage })),
 );
@@ -207,7 +207,7 @@ export function WebApp() {
               <Route path="/dashboard/*" element={<Navigate to="/app" replace />} />
 
               {/* Administrative dashboard: the guard only renders the shell for
-                  admin sessions — every API call inside re-checks the role. */}
+                  admin sessions; every API call inside re-checks the role. */}
               <Route
                 path="/admin"
                 element={

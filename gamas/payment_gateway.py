@@ -3,17 +3,17 @@
 Implements verified REST API contracts using Python's standard library
 (:mod:`urllib.request`) with zero third-party SDK dependencies:
 
-* :class:`ZarinpalPaymentGateway` — ZarinPal REST API v4
+* :class:`ZarinpalPaymentGateway`: ZarinPal REST API v4
   (``/pg/v4/payment/request.json``, ``/pg/v4/payment/verify.json``,
   ``/pg/StartPay/{authority}``) and official ZarinPal sandbox
   (``https://sandbox.zarinpal.com``). Sends authoritative integer Rials with
   explicit ``currency: "IRR"`` on request and verifies against the database's
   stored ``amount_rial``.
-* :class:`ZibalPaymentGateway` — Zibal IPG REST API v1
+* :class:`ZibalPaymentGateway`: Zibal IPG REST API v1
   (``/v1/request``, ``/v1/verify``, ``/v1/inquiry``, ``/start/{trackId}``).
   Verifies both ``result == 100`` (or ``201`` reconciled via ``/v1/inquiry``)
   and exact ``amount == amount_rial`` plus ``orderId`` match.
-* :class:`SandboxMockPaymentGateway` — Clearly isolated local test/development
+* :class:`SandboxMockPaymentGateway`: Clearly isolated local test/development
   adapter (``GAMAS_PAYMENT_PROVIDER=sandbox_mock``), strictly refused whenever
   ``GAMAS_ENV=production``.
 

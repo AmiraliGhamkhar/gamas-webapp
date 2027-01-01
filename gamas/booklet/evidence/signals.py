@@ -236,7 +236,7 @@ class Signal:
     ``value`` is canonical: digits folded, decimal point normalised, Latin
     case folded. ``unit`` is canonical or empty. Two signals are the same fact
     when their values match and their units are compatible (one side may omit
-    the unit — ``48`` and ``48 ml`` refer to the same value).
+    the unit: ``48`` and ``48 ml`` refer to the same value).
     """
 
     kind: str  # "number" | "term" | "url"

@@ -66,7 +66,7 @@ OTP_TTL_SECONDS = 600
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
 #: Hard ceiling on codes issued per (purpose, account) within the window,
-#: independent of the resend cooldown — floods burn delivery budget without
+#: independent of the resend cooldown; floods burn delivery budget without
 #: ever producing more than this many usable codes.
 OTP_MAX_ISSUES_PER_HOUR = 10
 OTP_ISSUE_WINDOW_SECONDS = 3600
@@ -342,8 +342,8 @@ async def web_user_payload(
 ) -> dict[str, Any] | None:
     """The session identity of one web account, or ``None``.
 
-    ``role`` is resolved through :mod:`gamas.web_rbac` — the persisted
-    role combined with ``ADMIN_IDS`` — so every consumer (session restore,
+    ``role`` is resolved through :mod:`gamas.web_rbac`; the persisted
+    role combined with ``ADMIN_IDS``, so every consumer (session restore,
     payment flows, the admin dispatcher) sees the same authorization facts.
     """
     row = await repo.web_account_profile(db, int(user_id))
@@ -422,7 +422,7 @@ _hash_executor_lock = threading.Lock()
 
 
 def _scrypt_workers() -> int:
-    """Bounded scrypt worker count (default 2, ~32 MiB peak — fits 2 GB / 3 vCPU hosts)."""
+    """Bounded scrypt worker count (default 2, ~32 MiB peak: fits 2 GB / 3 vCPU hosts)."""
     raw = os.environ.get("GAMAS_SCRYPT_THREADS", "2").strip()
     try:
         value = int(raw)

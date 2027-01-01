@@ -2,7 +2,7 @@
 
 All amounts and statuses are server-side; the browser may only send a
 ``plan_code``, the checkout ``method`` (``gateway`` or ``card``) and an
-optional idempotency key — never a price. Card-to-card orders and their
+optional idempotency key, never a price. Card-to-card orders and their
 receipt uploads live in :mod:`.card_payments`.
 """
 

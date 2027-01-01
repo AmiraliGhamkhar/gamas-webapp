@@ -18,64 +18,64 @@ export default function FeaturesSectionDemo({ english = false }: { english?: boo
   const features = english
     ? [
         {
-          title: "Structured synthesis from raw sources",
+          title: "Messy files in, clean booklet out",
           description:
-            "Bring scattered PDFs, lecture slides, and handwritten notes into one clean, page-cited booklet.",
+            "Combine scattered PDFs, slide decks, and class notes into one booklet with page citations.",
           skeleton: <SkeletonOne english />,
           className:
             "col-span-1 lg:col-span-4 border-b lg:border-e border-line",
         },
         {
-          title: "Your study collage in one workspace",
+          title: "Everything on one desk",
           description:
-            "Local transcription, active recall cards, source lookup, and print-ready export side by side.",
+            "Local transcription, practice cards, source search, and print-ready export side by side.",
           skeleton: <SkeletonTwo english />,
           className: "border-b col-span-1 lg:col-span-2 border-line",
         },
         {
-          title: "Watch the Gamas workflow in action",
+          title: "See how a lecture becomes a booklet",
           description:
-            "See how a lecture recording and slide deck turn into an exam-ready guide in minutes.",
+            "Watch a class recording and slide deck turn into an exam-ready guide in a few minutes.",
           skeleton: <SkeletonThree english />,
           className:
             "col-span-1 lg:col-span-3 border-b lg:border-b-0 lg:border-e border-line",
         },
         {
-          title: "Interactive 3D local-first core",
+          title: "Runs locally on your device",
           description:
-            "Powered by an on-device engine that processes audio and indexes concepts privately in real time.",
+            "Audio transcription runs inside your browser, so class recordings stay on your machine without uploading.",
           skeleton: <SkeletonFour english />,
           className: "col-span-1 lg:col-span-3 border-b lg:border-none border-line",
         },
       ]
     : [
         {
-          title: "ساختاردهی هوشمند جزوه و منابع",
+          title: "مرتب‌سازی فایل‌های پراکنده در یک جزوه",
           description:
-            "فایل PDF، اسلایدها و یادداشت‌های پراکنده را در یک جزوهٔ یکپارچه با ارجاع دقیق به شماره صفحه جمع کن.",
+            "PDF، اسلاید و یادداشت‌های پراکنده را جمع کن و یک جزوهٔ تمیز با شماره صفحه تحویل بگیر.",
           skeleton: <SkeletonOne english={false} />,
           className:
             "col-span-1 lg:col-span-4 border-b lg:border-e border-line",
         },
         {
-          title: "کولاژ ابزارهای مطالعه در یک میز کار",
+          title: "همهٔ ابزارهای درس خواندن یک‌جا",
           description:
-            "رونویسی محلی، کارت‌های مرور، جست‌وجوی منبع‌دار و خروجی آمادهٔ چاپ؛ همه کنار هم در یک فضا.",
+            "تبدیل صدا به متن روی دستگاه، کارت‌های تمرین، جست‌وجوی منبع‌دار و خروجی چاپ؛ همه کنار هم.",
           skeleton: <SkeletonTwo english={false} />,
           className: "border-b col-span-1 lg:col-span-2 border-line",
         },
         {
-          title: "مرور تصویری جریان کار گاماس",
+          title: "ببین یک جلسه کلاس چطور جزوه می‌شود",
           description:
-            "در چند دقیقه ببین چطور صدای کلاس و اسلایدها به جزوهٔ ساختاریافته و پرسش‌های مرور تبدیل می‌شوند.",
+            "در چند دقیقه ببین صدای کلاس و اسلایدها چطور به جزوهٔ مرتب و سؤال تمرینی تبدیل می‌شوند.",
           skeleton: <SkeletonThree english={false} />,
           className:
             "col-span-1 lg:col-span-3 border-b lg:border-b-0 lg:border-e border-line",
         },
         {
-          title: "هستهٔ سه‌بعدی پردازش سریع و محلی",
+          title: "پردازش محلی روی دستگاه خودت",
           description:
-            "موتور پردازش و رونویسی گاماس بدون ارسال صوت به سرور، در لحظه و با حریم خصوصی کامل روی دستگاه اجرا می‌شود.",
+            "تبدیل صدا به متن داخل مرورگر انجام می‌شود؛ فایل صوتی به سرور نمی‌رود و روی سیستم خودت می‌ماند.",
           skeleton: <SkeletonFour english={false} />,
           className: "col-span-1 lg:col-span-3 border-b lg:border-none border-line",
         },
@@ -92,14 +92,14 @@ export default function FeaturesSectionDemo({ english = false }: { english?: boo
           className="mx-auto max-w-5xl text-center text-3xl font-bold tracking-tight text-ink lg:text-5xl lg:leading-tight"
         >
           {english
-            ? "From raw course files to exam-ready mastery"
-            : "یکپارچه از فایل خام تا مرور شب امتحان"}
+            ? "From messy class files to exam-ready notes"
+            : "از فایل‌های پراکنده تا مرور شب امتحان"}
         </h2>
 
         <p className="mx-auto my-4 max-w-2xl text-center text-sm font-normal text-ink-muted lg:text-base leading-relaxed">
           {english
-            ? "Every note, recording, and slide deck converges into a single structured workspace—built with tactile editorial clarity and a real-time 3D local engine."
-            : "هر جزوه، صدای کلاس و اسلاید در یک فضای کار دقیق به هم می‌رسند؛ از کولاژ یادداشت‌ها تا هستهٔ سه‌بعدی پردازش محلی روی دستگاه."}
+            ? "Your notes, slides, and recordings live in one place. Read them cleanly, test yourself on them, and transcribe audio right on your own machine."
+            : "یادداشت‌ها، اسلایدها و صدای کلاس یک جا جمع می‌شوند؛ جزوه می‌سازی، تمرین می‌کنی و صدا را همین روی دستگاه خودت به متن تبدیل می‌کنی."}
         </p>
       </div>
 

@@ -1,4 +1,4 @@
-"""Public plan catalog — ``GET /api/v1/plans``.
+"""Public plan catalog: ``GET /api/v1/plans``.
 
 The web pricing page shows real server prices without any credential.
 """

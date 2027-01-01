@@ -2,9 +2,9 @@
 
 ``Settings`` (in :mod:`gamas.config`) is the canonical, frozen, flat
 configuration object: one field per setting, exactly the attributes it has
-always had, so every call site — ``settings.note_concurrency``,
+always had, so every call site: ``settings.note_concurrency``,
 ``dataclasses.replace(settings, ...)``, ``hash(settings)``,
-``dataclasses.asdict(settings)`` — keeps working unchanged.
+``dataclasses.asdict(settings)``: keeps working unchanged.
 
 Each domain in this package is a small frozen dataclass with its own
 ``from_env`` parser (``gamas/settings/storage.py``, ``.../notes.py``, ...) and
@@ -71,7 +71,7 @@ class DomainViews:
 
     Every view is copied on access from the flat attributes, so it is always
     consistent with ``self`` (including after ``dataclasses.replace``) and costs
-    one small object allocation — no I/O, no environment read.
+    one small object allocation; no I/O, no environment read.
     """
 
     @property

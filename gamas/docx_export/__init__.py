@@ -33,7 +33,7 @@ Layout rules that matter and are implemented here:
   the secondary accents (``Heading 2``/``3``, the running-header rule), and
   each block type (summary, key points, definitions, callouts, formulas,
   zebra table rows) is a light tint *plus a deeper border tone of the same
-  hue* — a box framed with its own fill colour has no visible frame.
+  hue*; a box framed with its own fill colour has no visible frame.
 
 A plain ``build_plain_docx`` path keeps the same polished look when the note
 API was unavailable and only raw material could be delivered.
@@ -42,13 +42,13 @@ Layout (behaviour-preserving split of the former single module; this package
 re-exports every historical name, so ``from gamas.docx_export import X`` and
 ``patch.object(docx_export, "X")`` keep working):
 
-* ``_theme`` — palette, style names, XML-safe text, fonts/design config, metadata, Jalali dates;
-* ``_rtl`` — low-level paragraph/run direction, shading and border helpers;
-* ``_layout`` — section layout, header/footer, document styles, part rewriting;
-* ``_tables`` — table geometry/styling and content tables;
-* ``_cover`` — cover page, body title block, static linked TOC;
-* ``_blocks`` — body blocks and sections;
-* ``_build`` — ``build_notes_docx``, ``build_plain_docx`` and file names.
+* ``_theme``: palette, style names, XML-safe text, fonts/design config, metadata, Jalali dates;
+* ``_rtl``: low-level paragraph/run direction, shading and border helpers;
+* ``_layout``: section layout, header/footer, document styles, part rewriting;
+* ``_tables``: table geometry/styling and content tables;
+* ``_cover``: cover page, body title block, static linked TOC;
+* ``_blocks``: body blocks and sections;
+* ``_build``: ``build_notes_docx``, ``build_plain_docx`` and file names.
 
 ``_finish_static_toc`` is looked up through this module at call time, so
 patching it here stays effective.

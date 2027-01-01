@@ -10,7 +10,7 @@ Why a dedicated loop: an aiosqlite connection binds each pending operation to
 the event loop that submitted it, so *sharing one connection between several
 concurrent request loops deadlocks*. Running all coroutines that touch a given
 ``Database`` on one owner loop (via ``asyncio.run_coroutine_threadsafe``) is
-the safe shape; a per-connection ``asyncio.Lock`` additionally serialises each
+the safe shape; a per-connection ``asyncio.Lock`` also serialises each
 request's whole callback, which also makes raw ``db.db.execute`` writes in the
 WSGI handlers safe against interleaved multi-statement transactions.
 

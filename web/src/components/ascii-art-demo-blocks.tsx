@@ -74,8 +74,8 @@ export function AsciiArtBlocksDemo({ english = false }: { english?: boolean }) {
               <span className="gamas-ascii-hint-dot shrink-0" aria-hidden="true" />
               <span>
                 {english
-                  ? "Move cursor or click to ripple the ASCII field"
-                  : "ماوس را حرکت دهید یا کلیک کنید تا میدان اسکی موج بزند"}
+                  ? "Move your cursor or click to ripple the pattern"
+                  : "ماوس را تکان دهید یا کلیک کنید تا موج بیفتد"}
               </span>
             </div>
           </div>

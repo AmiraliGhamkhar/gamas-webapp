@@ -1,7 +1,7 @@
 """Static SPA serving: dotfile/traversal guard, byte ranges, gzip, cache rules.
 
 Extracted from the historical app so the composition root only orders this
-last — a request that never matched an API route lands here or returns 404.
+last; a request that never matched an API route lands here or returns 404.
 """
 
 from __future__ import annotations
@@ -328,7 +328,7 @@ def _resolve_route_meta(rel: str, deps: Any) -> tuple[str, str, str] | None:
         return None
     try:
         article = deps.run_db_read(lambda db: db.blog.published_by_slug(slug))
-    except Exception:  # noqa: BLE001 — SEO enrichment must never break SPA delivery
+    except Exception:  # noqa: BLE001: SEO enrichment must never break SPA delivery
         return None
     if not isinstance(article, dict):
         return None
@@ -434,7 +434,7 @@ def serve_spa(ctx: Any, start_response: Callable, deps: Any) -> list[bytes]:
 
     spa_fallback = False
     if not candidate.is_file():
-        # A missing *file* request must 404 — a <script> or <img> request must
+        # A missing *file* request must 404; a <script> or <img> request must
         # never receive the HTML shell. Only extension-less view paths fall back.
         if Path(rel).suffix:
             return json_response(start_response, "404 Not Found", {"error": "not found"}, method=method)

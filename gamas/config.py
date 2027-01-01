@@ -2,7 +2,7 @@
 
 This module is the composition root of the configuration surface:
 
-* :class:`Settings` is the canonical, frozen, flat configuration object — one
+* :class:`Settings` is the canonical, frozen, flat configuration object; one
   field per setting, exactly the attributes it has always had.
 * Each domain in :mod:`gamas.settings` owns its part of the parse
   (``gamas/settings/storage.py``, ``.../notes.py``, ...) and is available as a
@@ -159,7 +159,7 @@ from .settings.workers import WorkerSettings
 #: ``gamas.config`` exactly as it did before the Phase 4 split; the ones owned by
 #: ``gamas.settings`` are listed here so the re-export (and ruff's view of it) is
 #: explicit rather than incidental. Kept as an assignment (not ``__all__``) so
-#: ``import *`` behaviour — and the historical ``dir()`` output — is unchanged.
+#: ``import *`` behaviour (and the historical ``dir()`` output) is unchanged.
 REEXPORTED_FROM_SETTINGS = (
     APPROVED_LLM_PROVIDERS,
     AUDIO_FORMAT_POLICIES,

@@ -345,7 +345,7 @@ def prose_claim_evidence(
     only see numbers, dates, Latin terms and URLs, so an invented Persian-only
     statement used to pass it untouched. Every assertive sentence is compared
     with the source sentences and must share at least ``minimum_ratio`` of its
-    content words with one of them. The rule is lexical on purpose — it never
+    content words with one of them. The rule is lexical on purpose; it never
     claims semantic entailment, it only refuses a sentence that has *no*
     vocabulary in common with the lecture it is supposed to summarise.
 

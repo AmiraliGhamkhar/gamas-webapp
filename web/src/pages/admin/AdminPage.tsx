@@ -119,7 +119,7 @@ export function AdminPage() {
       </section>
 
       <p className="pt-1 text-center text-[13px] leading-5 text-faint">
-        مجوز مدیریت را سرور تعیین می‌کند؛ درخواست‌های بدون مجوز ۴۰۳ می‌شوند.
+        این بخش فقط برای حساب‌های دارای دسترسی مدیریت باز است.
       </p>
     </div>
   );

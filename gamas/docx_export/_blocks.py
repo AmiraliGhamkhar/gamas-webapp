@@ -180,7 +180,7 @@ def _add_boxed_lines(
     the bottom edge, and every line draws the sides, so the block reads as one
     panel instead of a stack of separately framed rows. Only the first line is
     kept with the next one, so a box never leaves its label behind at the foot
-    of a page. ``border`` is the frame tone — a visibly deeper step of the
+    of a page. ``border`` is the frame tone; a visibly deeper step of the
     fill; a box framed with its own fill has no visible frame at all.
     """
     if label:
@@ -210,7 +210,7 @@ def _add_boxed_lines(
 def _add_callout(document, callout, *, fonts: DocumentFonts) -> None:
     """A branded callout: coloured label, tinted panel, visible frame.
 
-    The label is a bold run in the component's accent colour — no emoji. Emoji
+    The label is a bold run in the component's accent colour; no emoji. Emoji
     are the visual language of chat, not of a printed academic booklet, and they
     do not survive every PDF font. The kind itself («نکته»/«هشدار»/«یادآوری»)
     is the icon.
@@ -401,7 +401,7 @@ _HEADING_SELF_NUMBER = re.compile(
 
 
 def _numbered_heading(index: int, heading: str) -> str:
-    """Prefix the booklet's section number — unless the heading has one.
+    """Prefix the booklet's section number; unless the heading has one.
 
     A model that already writes «۱. مقدمه» or «بخش ۲: نرمال‌سازی» must not be
     rendered as «۱. ۱. مقدمه»; the heading is used verbatim in that case.
@@ -531,7 +531,7 @@ def _add_at_a_glance(
 ) -> None:
     """A source-derived overview: the topic, its size and its real structure.
 
-    Only facts the booklet already contains are shown — the title and the
+    Only facts the booklet already contains are shown; the title and the
     section headings the model authored from the source. Nothing is invented to
     fill the panel, and no learning objective is claimed when none exists.
     """

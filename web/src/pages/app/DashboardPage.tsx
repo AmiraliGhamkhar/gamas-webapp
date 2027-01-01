@@ -116,7 +116,7 @@ export function DashboardPage() {
       {user.banned && (
         <div className="mb-4">
           <InlineNote>
-            دسترسی این حساب محدود شده است؛ برای پیگیری با پشتیبانی گاماس در تماس باشید.
+            حساب شما محدود شده است. برای پیگیری به پشتیبانی گاماس پیام بدهید.
           </InlineNote>
         </div>
       )}

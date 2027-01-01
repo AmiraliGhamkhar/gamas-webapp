@@ -14,10 +14,10 @@ lists packs in credits only.
 * **1 credit = 6 ledger seconds** (`SECONDS_PER_CREDIT`). No table or column
   was renamed and no balance was rewritten: existing balances convert at this
   fixed rate (1 hour = 600 credits).
-* `seconds_to_credits()` rounds **down** — used for balances and grants, so a
+* `seconds_to_credits()` rounds **down**: used for balances and grants, so a
   shown balance is never overstated. A legacy remainder under 6 seconds stays
   in the ledger and still counts toward affordability; it is just not shown.
-* `seconds_to_credits_ceil()` rounds **up** — used for prices and "required"
+* `seconds_to_credits_ceil()` rounds **up**: used for prices and "required"
   amounts, so a cost is never understated. Every tariff is a whole number of
   credits, so both directions agree on all current prices.
 * Ledger movements (`amount_credits`) floor additions and ceil deductions.
@@ -45,7 +45,7 @@ Plans are credit packs (`billing.PAID_PLAN_SPECS`):
 
 **Purchased credits never expire** (owner decision). A pack's
 `plans.validity_days` is `NULL` ("never expires"), so an order snapshots no
-validity and its approval — gateway verification or card-to-card review —
+validity and its approval; gateway verification or card-to-card review —
 writes a credit lot with `expires_at = NULL`. The approval paths also ignore a
 stale validity snapshot on a canonical pack order
 (`billing.purchase_validity_days`), so no pack purchase can grant an expiring
@@ -92,7 +92,7 @@ rule to what already exists:
 - every standard (non-custom) plan row gets `validity_days = NULL`;
 - every **still-live** purchase lot of a standard plan (a `credit` row linked to
   a payment, `expires_at` in the future, credit not fully debited) gets
-  `expires_at = NULL` — the one ledger column the append-only guard leaves
+  `expires_at = NULL`; the one ledger column the append-only guard leaves
   mutable; amounts, allocations and holds are untouched. Each lifted lot is
   audited first as `credit_expiry_removed` (system actor `0`, subject = the
   buyer) with `ledger:<id> payment:<id> plan:<code> previous_expires_at:<UTC>
@@ -195,7 +195,7 @@ MAX_PAYMENT_RECEIPT_BYTES=5242880
 
 One open order per user across both channels; cancelling is allowed before the
 receipt (`awaiting_payment`) and payment history stays. Payer metadata is a
-reviewer aid only — it never authorizes credit. Receipt files follow
+reviewer aid only; it never authorizes credit. Receipt files follow
 `RECEIPT_RETENTION_DAYS`; files of orders still under review are protected.
 Admin procedure: [Admin](ADMIN.md#administration).
 
@@ -203,7 +203,7 @@ Admin procedure: [Admin](ADMIN.md#administration).
 
 A refund creates a **new non-expiring lot only if every contributing lot was
 non-expiring**; otherwise it inherits the earliest expiry of the contributing
-lots, compared as UTC instants. Refunds require the original debit — an
+lots, compared as UTC instants. Refunds require the original debit; an
 untraceable refund is refused, and a failed refund stays recoverable rather than
 being reported as success.
 
@@ -229,7 +229,7 @@ identity → balance → idempotency → capacity → `submissions` → optional
 `BEGIN IMMEDIATE` transaction**. The price is always server-side
 (`job_service.booklet_price_seconds`: flat 100 credits = 600 s), and `jobs.reserved_seconds` /
 `jobs.billing_status` are stamped in the same commit. An insufficient balance,
-banned user or capacity rejection rolls the whole admission back — there is no
+banned user or capacity rejection rolls the whole admission back; there is no
 job without its credits and no reservation without its job.
 
 The Web API exposes this as `POST /api/v1/jobs` (identity from the validated

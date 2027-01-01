@@ -1,4 +1,4 @@
-"""Known API path gatekeeper — the 404-vs-401-vs-serve decision boundary.
+"""Known API path gatekeeper: the 404-vs-401-vs-serve decision boundary.
 
 Anything under ``/api/`` that is not in this set (or an equivalent pattern) is
 rejected with a plain 404 *before* session resolution. Keep in sync with the

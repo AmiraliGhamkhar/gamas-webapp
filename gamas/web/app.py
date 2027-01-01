@@ -1,8 +1,8 @@
 """The composition root: an ordered router pipeline over the domain routes.
 
-This module owns the *order of security-relevant checks* — health/blog/plans/
+This module owns the *order of security-relevant checks*; health/blog/plans/
 callback, known-path gate, auth dispatch, session gate, CSRF gate, admin
-dispatch, domain routes — and nothing else. Each step is a small function call
+dispatch, domain routes, and nothing else. Each step is a small function call
 so the ordering stays explicit, reviewable, and byte-identical to the historic
 if/elif chain.
 

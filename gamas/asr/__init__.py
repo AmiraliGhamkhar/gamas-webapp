@@ -14,7 +14,7 @@ The package owns:
 * :mod:`gamas.asr.jobs` - the durable ``media_transcription`` job handler.
 
 Provider secrets live only in :mod:`gamas.settings` and are never logged,
-serialized, or sent to the browser. External transfer additionally requires an
+serialized, or sent to the browser. External transfer also requires an
 explicit per-request user consent record.
 """
 

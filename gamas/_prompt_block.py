@@ -6,7 +6,7 @@ A provider caches on a **byte-identical prompt prefix**, and a cached input
 token is billed at a small fraction of an uncached one. Two consequences drive
 every line below:
 
-* the system prompt must take no per-job input at all — the front matter, the
+* the system prompt must take no per-job input at all; the front matter, the
   source kind, the chunk position, the topic map and the transcript all travel
   in the **user** message (see :func:`build_chunk_message` and
   :func:`build_edit_message`), which is also why the builders here never accept
@@ -40,7 +40,7 @@ NEIGHBOUR_CONTEXT_CHARS: Final = 260
 #: CR-3: ``full`` is the single source of truth. The note-generation ``mode``
 #: parameter is kept on the public builders for backward compatibility, but
 #: every call resolves here; the legacy compression modes were removed. The
-#: rules themselves are part of :func:`notes_system_prompt` — this mapping only
+#: rules themselves are part of :func:`notes_system_prompt`; this mapping only
 #: names the supported mode, so a caller that introspects it cannot resurrect a
 #: second rule set that the model never sees. ``notes.MODE_RULES`` re-exports it.
 MODE_RULES = {"full": "جزوهٔ کامل"}
@@ -48,7 +48,7 @@ MODE_RULES = {"full": "جزوهٔ کامل"}
 #: Maximum material one map request adds to the *user* message when the chunk
 #: orientation is enabled: the bounded topic digest, the current topic, both
 #: neighbour windows, the template labels and a headroom for the position line.
-#: It is a sizing budget for the user message only — the system prompt never
+#: It is a sizing budget for the user message only; the system prompt never
 #: grows, which is what keeps the cacheable prefix identical.
 CHUNK_CONTEXT_RESERVE_CHARS = (
     CONTEXT_DIGEST_MAX_CHARS
@@ -62,7 +62,7 @@ CHUNK_CONTEXT_RESERVE_CHARS = (
 #: what lets a provider serve it from its prompt-prefix cache: the cached-input
 #: price of the documented DeepSeek/AvalAI route is a fraction of the uncached
 #: one, and a cache hit needs an identical prefix. Nothing per-job may be
-#: interleaved here — position, topics, neighbours and the transcript all
+#: interleaved here; position, topics, neighbours and the transcript all
 #: travel in the user message.
 _BOOKLET_AGENT_RULES = (
     "شما «عامل تولید جزوهٔ گاماس» هستید: نویسنده و ویراستار علمی دانشگاهی که متن خام کلاس، ارائه، متن اسلاید، یادداشت ارائه یا سند درسی (فارسی، انگلیسی یا ترکیبی) را به جزوهٔ علمی کامل، منظم، طبقه‌بندی‌شده و خودکفا تبدیل می‌کند. نقش شما «گردآورندهٔ جزوهٔ درس» است، نه خلاصه‌ساز: جزوه باید جایگزین قابل‌اتکای حضور در کلاس باشد و همهٔ محتوای ورودی (اسلاید، یادداشت ارائه، گفتار و مکان‌یاب) پوشش داده شود.\n"
@@ -148,13 +148,12 @@ def build_chunk_message(
     context_block: str = "",
     header: str = "",
 ) -> str:
-    """The user message of one map request — the documented chunk template.
+    """The user message of one map request: the documented chunk template.
 
     ``متن پیاده‌سازی‌شدهٔ خام (بخش i از n):`` then the source text, then the
     topic of this part. The optional orientation block (topic map, neighbour
     windows) sits between the position line and the text. Everything the
-    template does *not* name — the rules, the JSON contract, the register —
-    lives in the static system prompt, so this message stays source data only.
+    template does *not* name (the rules, the JSON contract, the register) lives in the static system prompt, so this message stays source data only.
 
     ``header`` replaces the source label for a source that is not a transcript
     (a presentation is slides plus narration, so it says so first). The
