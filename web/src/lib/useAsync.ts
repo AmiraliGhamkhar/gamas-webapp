@@ -14,7 +14,7 @@ export interface AsyncState<T> {
  * One loader, four honest states (loading, ready, empty-by-data, error).
  *
  * A stale response can never overwrite a newer one, and a reload keeps the last
- * good data on screen while it refreshes — the tab does not blink to a skeleton.
+ * good data on screen while it refreshes; the tab does not blink to a skeleton.
  */
 export interface UseAsyncOptions {
   /** Optional cache key enabling stale-while-revalidate & in-flight deduplication. */

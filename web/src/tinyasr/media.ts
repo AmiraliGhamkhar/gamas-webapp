@@ -28,7 +28,7 @@ const VIDEO_EXTENSIONS = ["mp4", "m4v", "mkv", "mov", "webm", "avi", "ogv"];
 
 /**
  * One hour. The library's file API takes the whole PCM buffer, so a longer
- * file would need roughly 230 MB of float32 samples plus the decoded buffer —
+ * file would need roughly 230 MB of float32 samples plus the decoded buffer:
  * too much for a phone. This is a memory guard, not a speech limit.
  */
 export const MAX_MEDIA_SECONDS = 60 * 60;

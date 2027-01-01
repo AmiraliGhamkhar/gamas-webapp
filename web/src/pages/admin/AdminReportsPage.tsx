@@ -7,7 +7,7 @@ import { ErrorState, InlineNote, TableRowsSkeleton } from "../../ui/states";
 
 type Period = "7d" | "30d" | "all";
 
-/** `GET /api/v1/admin/reports` — server-generated operational reports. */
+/** `GET /api/v1/admin/reports`: server-generated operational reports. */
 export function AdminReportsPage() {
   const [period, setPeriod] = useState<Period>("7d");
   const reports = useAsync(() => api.admin.reports(period), [period]);

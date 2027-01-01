@@ -6,18 +6,18 @@ import { api, ExploreItem } from "../../services/api";
  *
  * It owns everything the view should not have to think about:
  *
- * * **cursor pagination** — the first page loads on mount, the next one is
+ * * **cursor pagination**; the first page loads on mount, the next one is
  *   fetched when the user is within `PREFETCH_MARGIN` cards of the end, so the
  *   questions are already in memory before the last card is reached;
- * * **no duplicates** — question ids are de-duplicated as pages arrive. The
+ * * **no duplicates**; question ids are de-duplicated as pages arrive. The
  *   server's cursor already forbids a repeat inside a session; this guards the
  *   client against a racing prefetch merging the same page twice;
- * * **a failing page never breaks the feed** — already-loaded cards stay, the
+ * * **a failing page never breaks the feed**; already-loaded cards stay, the
  *   error surfaces as a small retry state at the tail, and scrolling continues;
- * * **session end** — once the server says `has_more: false` the hook exposes
+ * * **session end**; once the server says `has_more: false` the hook exposes
  *   `exhausted`, so the tail can offer a fresh session instead of an endless
  *   spinner;
- * * **image-free, dependency-free** — it renders on a phone browser.
+ * * **image-free, dependency-free**; it renders on a phone browser.
  */
 
 /** Cards left below the viewport that trigger the next page. */

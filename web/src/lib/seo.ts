@@ -3,7 +3,7 @@
  *
  * A single-page app has one HTML shell, so article SEO (title, description,
  * Open Graph tags) is applied when a route mounts and restored when it
- * unmounts. Only `<meta>`/`<title>` are touched — never scripts or links.
+ * unmounts. Only `<meta>`/`<title>` are touched, never scripts or links.
  */
 import { useEffect } from "react";
 

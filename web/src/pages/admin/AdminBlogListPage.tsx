@@ -99,7 +99,7 @@ export function AdminBlogListPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="مجلهٔ گاماس"
-        subtitle="چرخهٔ کامل مقاله: ایجاد، ویرایش، انتشار، بایگانی و حذف"
+        subtitle="ساخت، ویرایش، انتشار و بایگانی مقاله‌های مجله"
         actions={
           <Button variant="primary" icon="spark" onClick={() => navigate("/admin/blog/new")}>
             مقالهٔ تازه

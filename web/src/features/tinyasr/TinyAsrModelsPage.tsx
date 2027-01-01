@@ -2,7 +2,7 @@
  * Local TinyASR model manager.
  *
  * One-time download, resumable progress, integrity verification, version
- * display and deletion — all against the browser's own storage. Nothing here
+ * display and deletion; all against the browser's own storage. Nothing here
  * contacts the backend.
  */
 
@@ -33,7 +33,7 @@ export function TinyAsrModelsPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="مدیریت مدل‌های محلی TinyASR"
-        subtitle="مدل محلی ذخیره می‌شود؛ تا زمانی که کش مرورگر پاک نشود، قابل استفادهٔ دوباره است."
+        subtitle="مدل یک‌بار روی مرورگر ذخیره می‌شود و تا وقتی کش را پاک نکنید، دوباره دانلود نمی‌شود."
       />
 
       <Banner>

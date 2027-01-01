@@ -15,7 +15,7 @@ import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/state
 
 /**
  * Rewards catalog and redemption. The balance, the catalog, the cost and the
- * credited credits all come from the server's committed ledger rows — the
+ * credited credits all come from the server's committed ledger rows; the
  * client only reports what the API says happened.
  */
 export function RewardsPage() {
@@ -115,7 +115,7 @@ export function RewardsPage() {
       <section className="space-y-2.5">
         <SectionTitle
           title="کاتالوگ جوایز"
-          hint="هر جایزه را سرور تعریف کرده است؛ هزینه و امتیاز از همان‌جا خوانده می‌شود."
+          hint="جایزه‌ها و امتیاز لازم هرکدام به‌صورت زنده از حسابتان خوانده می‌شود."
         />
         {catalog.loading && !catalog.data && <ListSkeleton rows={2} />}
         {catalog.error && !catalog.data && (
@@ -125,7 +125,7 @@ export function RewardsPage() {
           <EmptyState
             emblem="capsule"
             title="در حال حاضر جایزه‌ای فعال نیست"
-            description="هنوز جایزه‌ای برای تبدیل امتیاز تعریف نشده است."
+            description="فعلاً جایزه‌ای برای تبدیل امتیاز باز نیست."
           />
         )}
         {items.length > 0 && (

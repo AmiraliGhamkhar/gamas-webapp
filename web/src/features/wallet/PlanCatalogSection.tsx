@@ -66,7 +66,7 @@ export function PlanCatalogSection({
         <EmptyState
           emblem="capsule"
           title="فروش اشتراک در حال حاضر فعال نیست"
-          description="در حال حاضر بستهٔ فعالی برای خرید تعریف نشده است؛ بعداً دوباره بررسی کنید."
+          description="فعلاً بسته‌ای برای خرید فعال نیست. کمی بعد دوباره سر بزنید."
         />
       )}
       {options.length > 0 && (

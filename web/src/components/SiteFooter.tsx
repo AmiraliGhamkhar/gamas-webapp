@@ -109,8 +109,8 @@ export function SiteFooter({ english }: { english: boolean }) {
             </Link>
             <p className="gamas-footer-copyright">
               {english
-                ? "© copyright Gamas 2027. All rights reserved."
-                : "© ۱۴۰۵ گاماس. تمامی حقوق محفوظ است."}
+                ? "© 2027 Gamas. All rights reserved."
+                : "© ۱۴۰۵ گاماس. همهٔ حقوق محفوظ است."}
             </p>
           </div>
 

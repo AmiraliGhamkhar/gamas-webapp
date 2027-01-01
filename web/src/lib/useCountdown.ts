@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * A one-shot countdown for resend cooldowns.
  *
  * `restart()` starts the full interval; `remaining` ticks down to zero and
- * stops. The backend enforces its own resend cooldown regardless — this hook
+ * stops. The backend enforces its own resend cooldown regardless; this hook
  * only keeps the UI honest about when asking again is meaningful.
  */
 export function useCountdown(seconds: number): {

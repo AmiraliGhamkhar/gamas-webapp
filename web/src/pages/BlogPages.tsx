@@ -75,7 +75,7 @@ export function BlogIndex() {
   const [version, setVersion] = useState(0);
   useSeo({
     title: "مجلهٔ گاماس",
-    description: "یادداشت‌ها و مطالب گاماس برای مطالعه، یادگیری و پژوهش.",
+    description: "یادداشت‌های کاربردی دربارهٔ روش مطالعه، جزوه‌نویسی و یادگیری عمیق.",
     path: "/blog",
   });
 
@@ -117,7 +117,7 @@ export function BlogIndex() {
   return (
     <div className="site-container page-section">
       <h1 className="page-heading">مجله آموزشی گاماس</h1>
-      <p className="page-intro">یادداشت‌ها و مطالبی برای مطالعه، یادگیری و پژوهش.</p>
+      <p className="page-intro">یادداشت‌های کاربردی دربارهٔ روش مطالعه، جزوه‌نویسی و یادگیری عمیق.</p>
       <div className="section-rule" />
       {taxonomy && (taxonomy.categories.length > 0 || taxonomy.tags.length > 0) && (
         <div className="mb-8 space-y-3">

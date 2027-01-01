@@ -122,7 +122,7 @@ function RejectForm({
 
 /**
  * Payment operations driven by the web administration API. Review is
- * restricted to manual receipts in a reviewable state — the server refuses
+ * restricted to manual receipts in a reviewable state; the server refuses
  * anything else with 409, and every decision is audited with the acting
  * session's id.
  */
@@ -173,7 +173,7 @@ export function AdminPaymentsPage() {
     <div className="space-y-5">
       <ScreenHeader
         title="پرداخت‌ها"
-        subtitle="فقط رسید دستی قابل بررسی است؛ وضعیت درگاه از مسیر خودش ثبت می‌شود"
+        subtitle="اینجا فقط رسیدهای کارت‌به‌کارت بررسی می‌شوند؛ پرداخت‌های آنلاین خودکار ثبت می‌شوند"
         actions={
           <Segmented
             ariaLabel="فیلتر وضعیت پرداخت"

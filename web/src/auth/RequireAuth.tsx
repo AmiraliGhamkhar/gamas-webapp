@@ -46,7 +46,7 @@ export function RequireAuth({
       return <Navigate to={location.pathname.endsWith("models") ? "/transcribe/models" : "/transcribe"} replace />;
     }
     if (error) {
-      // Session restoration itself failed — offer a retry, not a redirect
+      // Session restoration itself failed; offer a retry, not a redirect
       // loop to a login page that would fail the same way.
       return (
         <div className="mx-auto w-full max-w-md space-y-4 px-6 py-16 text-center">

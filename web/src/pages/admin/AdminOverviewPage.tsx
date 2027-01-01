@@ -8,7 +8,7 @@ import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 type Period = "24h" | "7d" | "30d";
 
 /**
- * Real operational numbers from `GET /api/v1/admin/overview` — user counts,
+ * Real operational numbers from `GET /api/v1/admin/overview`; user counts,
  * processing outcomes, queue depth, payment backlog and blog inventory. Every
  * figure is computed by the server's reporting repository; nothing here is
  * simulated on the client.

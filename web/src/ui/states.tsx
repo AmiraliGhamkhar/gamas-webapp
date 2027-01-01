@@ -248,7 +248,7 @@ export function EmptyState({
   description,
   action,
 }: {
-  /** A booklet topic emblem — never a generic circle badge. */
+  /** A booklet topic emblem, never a generic circle badge. */
   emblem: EmblemName;
   title: string;
   description?: string;

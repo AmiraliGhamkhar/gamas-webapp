@@ -10,7 +10,7 @@ import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
 /**
  * The article editor: Markdown body with a Persian/RTL toolbar and a live
  * preview rendered through the same allowlist renderer the public site uses,
- * so what the editor shows is exactly what readers will get — never a raw
+ * so what the editor shows is exactly what readers will get, never a raw
  * HTML rendering path.
  */
 export function AdminBlogEditorPage() {

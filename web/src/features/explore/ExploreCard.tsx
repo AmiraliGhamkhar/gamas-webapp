@@ -16,14 +16,13 @@ import { SourcePanel } from "./SourcePanel";
  *
  * The card is a *unit of reading*, not a slide: it fills the snap viewport,
  * answers in place, and reveals its explanation and citation without ever
- * pushing the reader to a separate screen. Everything that makes it a card —
- * topic, difficulty, verdict, source — sits inside it, so scrolling alone is
+ * pushing the reader to a separate screen. Everything that makes it a card (* topic, difficulty, verdict, source) sits inside it, so scrolling alone is
  * enough to move on.
  *
  * Rendering and network rules:
  *  * `memo` + a stable `question_id` key: a new page arriving never re-renders
  *    the cards already on screen;
- *  * the answer POST is fire-and-forget from the scroll's point of view — the
+ *  * the answer POST is fire-and-forget from the scroll's point of view; the
  *    option locks instantly, then the verdict settles;
  *  * the dwell timer starts when the card is first answered-at or scrolled to,
  *    so an impression means "this card was really looked at".
@@ -45,7 +44,7 @@ export interface ExploreCardProps {
   onEngagement: (questionId: number, dwellMs: number, sourceOpened: boolean) => void;
   /** A correct answer was rewarded (parent refreshes the account). */
   onReward: () => void;
-  /** The card was answered — the feed may prefetch earlier. */
+  /** The card was answered; the feed may prefetch earlier. */
   onAnswered: (questionId: number) => void;
 }
 

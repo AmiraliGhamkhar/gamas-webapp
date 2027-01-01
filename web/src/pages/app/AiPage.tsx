@@ -91,14 +91,14 @@ export function AiPage({ initialTab }: { initialTab?: StudioTab } = {}) {
         <div className="gamas-studio-hero-copy">
           <div className="gamas-studio-title-row">
             <h1>AI</h1>
-            <span className="gamas-studio-badge">استودیوی یکپارچهٔ گاماس</span>
+            <span className="gamas-studio-badge">استودیوی گاماس</span>
           </div>
           <p>
-            ساخت جزوه از متن یا فایل و صوت، مرور سؤال‌های تمرینی و رونویسی گفتار محلی؛ همه در یک فضای کار یکپارچه.
+            از متن، فایل یا صدای کلاس جزوه بسازید، سؤال تمرین کنید و صدا را همین روی دستگاه به متن تبدیل کنید.
           </p>
         </div>
 
-        <div className="gamas-studio-tab-rail" role="tablist" aria-label="ابزارهای استودیوی هوشمند">
+        <div className="gamas-studio-tab-rail" role="tablist" aria-label="ابزارهای استودیو">
           {STUDIO_TABS.map((tab) => {
             const isSelected = activeTab === tab.id;
             return (
@@ -136,8 +136,8 @@ export function AiPage({ initialTab }: { initialTab?: StudioTab } = {}) {
               />
             </div>
             <p className="text-xs leading-6 text-muted">
-              در هر دو حالت <strong>۱۰۰٪ مطالب علمی</strong> (تعاریف، فرمول‌ها، جداول، تأکیدهای استاد و
-              هشدارها) حفظ می‌شوند و پس از ساخت می‌توانید با یک کلیک بین نسخهٔ کامل و خلاصهٔ علمی جابه‌جا شوید.
+              در هر دو حالت <strong>تمام مطالب درسی</strong> (تعاریف، فرمول‌ها، جدول‌ها و تأکیدهای استاد)
+              کامل می‌مانند و بعد از ساخت می‌توانید با یک کلیک بین نسخهٔ کامل و خلاصه جابه‌جا شوید.
             </p>
 
             <input
@@ -146,7 +146,7 @@ export function AiPage({ initialTab }: { initialTab?: StudioTab } = {}) {
               value={title}
               maxLength={200}
               onChange={(event) => setTitle(event.target.value)}
-              placeholder="مثلاً: فارماکوگنوزی جلسهٔ ۸ — آلکالوئیدها"
+              placeholder="مثلاً: فارماکوگنوزی جلسهٔ ۸ (آلکالوئیدها)"
               className={FIELD}
             />
 

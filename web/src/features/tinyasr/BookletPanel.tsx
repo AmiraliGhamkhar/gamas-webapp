@@ -129,7 +129,7 @@ export function BookletPanel({ transcript, title, wordCount, disabled }: {
     <Segmented<"pdf" | "docx"> ariaLabel="قالب کتابچه" value={format} onChange={setFormat}
       options={[{ value: "pdf", label: "PDF" }, { value: "docx", label: "DOCX" }]} />
     <p>واژه‌ها: {toFa(wordCount)} · اعتبار: {credits.data ? formatCredits(credits.data.credits) : "—"}</p>
-    <p className="text-sm">هزینه در سرور تعیین و هنگام ثبت رزرو می‌شود. آزمون جداگانه است.</p>
+    <p className="text-sm">هزینه هنگام ثبت درخواست محاسبه و رزرو می‌شود. ساخت آزمون جداگانه است.</p>
     {!online && <p role="status">شما آفلاین هستید؛ رونوشت محلی حفظ شده است. برای ساخت کتابچه به اینترنت نیاز است و هیچ محتوایی خودکار ارسال نمی‌شود.</p>}
     <Button variant="primary" disabled={!online || disabled || busy || !key || (!!job && !terminal(job))} onClick={() => void act("create")}>
       {busy ? "در حال ثبت…" : "تولید کتابچهٔ ابری"}

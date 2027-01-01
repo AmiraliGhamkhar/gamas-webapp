@@ -1,7 +1,7 @@
 /**
  * Typed request/response contracts for the GAMAS backend.
  *
- * Every shape here mirrors `API_CONTRACT.md` exactly — nothing is invented and
+ * Every shape here mirrors `API_CONTRACT.md` exactly; nothing is invented and
  * nothing is derived on the client. The backend is the only source of truth
  * for identity, credits, prices, job status and permissions.
  */
@@ -10,7 +10,7 @@
 /**
  * The three server-enforced roles. The backend resolves this per request
  * (`gamas.web_rbac`) and refuses every administrative route below the
- * route's required role — the UI only mirrors what the server already
+ * route's required role; the UI only mirrors what the server already
  * decided.
  */
 export type UserRole = "user" | "admin" | "super_admin";
@@ -406,7 +406,7 @@ export interface ExploreItem {
   difficulty: string;
   question_text: string;
   options: string[];
-  /** `null` when the question's source is not verified — never rendered as one. */
+  /** `null` when the question's source is not verified, never rendered as one. */
   source: ExploreSource | null;
   verified: boolean;
   explain?: ExploreExplain;

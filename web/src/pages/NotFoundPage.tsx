@@ -92,7 +92,7 @@ export function NotFoundPage() {
         {/* Central 4 [3D Sphere] 4 sculptural composition */}
         <div className="nf-center">
           <h1 id="nf-heading" className="sr-only">
-            صفحه پیدا نشد — خطای ۴۰۴
+            صفحه پیدا نشد (خطای ۴۰۴)
           </h1>
 
           <div className="nf-lockup" aria-hidden="true">
@@ -114,9 +114,9 @@ export function NotFoundPage() {
           </div>
 
           <p className="nf-copy">
-            به نظر می‌رسد صفحه‌ای که دنبال آن هستید اینجا نیست.
+            این صفحه اینجا نیست یا آدرسش عوض شده است.
             <br />
-            می‌توانید به صفحهٔ اصلی برگردید.
+            برگردید به صفحهٔ اصلی تا از آنجا ادامه بدهید.
           </p>
 
           <div className="nf-cta-wrap">

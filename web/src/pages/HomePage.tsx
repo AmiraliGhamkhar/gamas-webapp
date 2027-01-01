@@ -51,36 +51,36 @@ export function HomePage() {
   const heroTitleLines = english
     ? [
         <>
-          The smart <span className="gamas-hero-peach">AI</span>
+          Turn any <span className="gamas-hero-peach">lecture</span>
         </>,
-        "shortcut to any",
-        "cited booklet.",
+        "into a cited",
+        "study booklet.",
       ]
     : [
         <>
-          میانبرِ <span className="gamas-hero-peach">هوشمندِ</span> تو
+          هر فایلِ <span className="gamas-hero-peach">درسی</span> را
         </>,
-        "برای تبدیل هر درس",
-        "به هر جزوه‌ای.",
+        "یک‌راست تبدیل کن",
+        "به جزوه‌ای دقیق.",
       ];
 
   const heroTitleSrText = english
-    ? "The smart AI shortcut to any cited booklet."
-    : "میانبرِ هوشمندِ تو برای تبدیل هر درس به هر جزوه‌ای.";
+    ? "Turn any lecture into a cited study booklet."
+    : "هر فایل درسی را یک‌راست تبدیل کن به جزوه‌ای دقیق.";
 
   const heroLeadLines = english
     ? [
-        "Drop a PDF, lecture slides, notes or audio recording. Build a structured, page-cited study booklet and targeted recall questions in one focused workspace.",
+        "Drop in a PDF, slide deck, or class recording. Get a clean booklet with page citations and practice questions built from your own material.",
       ]
     : [
         <>
-          فایل <bdi dir="ltr">PDF</bdi>، اسلاید، متن یا صدای کلاس را وارد کن؛ جزوهٔ ساختاریافتهٔ منبع‌دار و پرسش‌های مرور را در یک فضای کار دقیق بساز.
+          فایل <bdi dir="ltr">PDF</bdi>، اسلاید، یادداشت یا صدای کلاس را اینجا بگذار. گاماس از روی همان فایل‌ها جزوهٔ مرتب با شماره صفحه و سؤال تمرینی می‌سازد.
         </>,
       ];
 
   const heroLeadSrText = english
-    ? "Drop a PDF, lecture slides, notes or audio recording. Build a structured, page-cited study booklet and targeted recall questions in one focused workspace."
-    : "فایل PDF، اسلاید، متن یا صدای کلاس را وارد کن؛ جزوهٔ ساختاریافتهٔ منبع‌دار و پرسش‌های مرور را در یک فضای کار دقیق بساز.";
+    ? "Drop in a PDF, slide deck, or class recording. Get a clean booklet with page citations and practice questions built from your own material."
+    : "فایل PDF، اسلاید، یادداشت یا صدای کلاس را اینجا بگذار. گاماس از روی همان فایل‌ها جزوهٔ مرتب با شماره صفحه و سؤال تمرینی می‌سازد.";
 
   return (
     <>
@@ -238,23 +238,23 @@ export function HomePage() {
                   aria-label={english ? "Workspace highlights" : "امکانات فضای کار"}
                 >
                   <h2 className="gamas-float-title">
-                    {english ? "AI Study Workspace" : "فضای کار مطالعهٔ گاماس"}
+                    {english ? "Gamas study desk" : "میز کار مطالعهٔ گاماس"}
                   </h2>
                   <ul className="gamas-float-list">
                     <li>
                       {english
-                        ? "Smart synthesis from PDF, slides & audio"
+                        ? "Booklets from PDFs, slides, and class audio"
                         : "ساخت جزوه از PDF، اسلاید و صدای کلاس"}
                     </li>
                     <li>
                       {english
-                        ? "Page-cited review & practice questions"
-                        : "پرسش‌های مرور متصل به صفحهٔ منبع"}
+                        ? "Practice questions tied to the exact page"
+                        : "سؤال‌های تمرینی با لینک به صفحهٔ منبع"}
                     </li>
                     <li>
                       {english
-                        ? "On-device TinyASR local transcription"
-                        : "رونویسی محلی بدون خروج صدا از دستگاه"}
+                        ? "Local TinyASR transcription that stays on your device"
+                        : "تبدیل صدا به متن روی دستگاه خودت، بدون آپلود"}
                     </li>
                   </ul>
                   <Magnetic strength={0.28} className="w-full">

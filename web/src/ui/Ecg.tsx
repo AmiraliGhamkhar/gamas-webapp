@@ -32,7 +32,7 @@ export function EcgRule({ className = "" }: { className?: string }) {
   );
 }
 
-/** The same trace with one segment sweeping across it — the loading state. */
+/** The same trace with one segment sweeping across it; the loading state. */
 export function EcgLoader({
   label = "در حال بارگذاری",
   className = "text-brand",
