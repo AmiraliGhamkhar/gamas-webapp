@@ -455,7 +455,7 @@ export function RecoveryPage() {
               }}
             >
               {resend.remaining > 0
-                ? `ارسال دوباره (${toFa(resend.remaining)} ثانیه)`
+                ? `ارسال دوبارهٔ کد (${toFa(resend.remaining)} ثانیه)`
                 : "ارسال دوبارهٔ کد"}
             </button>
             <button

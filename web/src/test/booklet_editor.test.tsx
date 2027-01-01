@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ToastProvider } from "../ui/ToastProvider";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BookletEditor } from "../features/editor/BookletEditor";
 import { api, ApiError, type BookletEditorResponse, type BookletJob } from "../services/api";
@@ -36,7 +37,7 @@ const job: BookletJob = {
 };
 
 function mount() {
-  return render(<MemoryRouter><BookletEditor packId={9} /></MemoryRouter>);
+  return render(<MemoryRouter><ToastProvider><BookletEditor packId={9} /></ToastProvider></MemoryRouter>);
 }
 
 beforeEach(() => {

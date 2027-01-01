@@ -179,7 +179,8 @@ describe("wallet card-to-card checkout", () => {
     visit("/app/wallet");
     await user.click(await screen.findByRole("button", { name: "کپی شمارهٔ کارت" }));
     expect(writeText).toHaveBeenCalledWith("5022291332906625");
-    expect(await screen.findByText("کپی شد")).toBeTruthy();
+    // The button label and the success toast both confirm the copy.
+    expect((await screen.findAllByText("کپی شد")).length).toBeGreaterThan(0);
   });
 
   it("previews, validates and uploads a receipt with progress and optional fields", async () => {

@@ -1,5 +1,6 @@
 "use client";
 import React, {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -211,6 +212,11 @@ export const Card = ({
   const isDimmed = hoveredIndex !== null && hoveredIndex !== index;
   const isFocused = hoveredIndex === index;
 
+  const handleClose = useCallback(() => {
+    setOpen(false);
+    onCardClose(index);
+  }, [onCardClose, index]);
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -229,7 +235,7 @@ export const Card = ({
       window.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = "auto";
     };
-  }, [open]);
+  }, [open, handleClose]);
 
   useOutsideClick(containerRef, () => {
     if (open) handleClose();
@@ -238,11 +244,6 @@ export const Card = ({
   const handleOpen = () => {
     setHoveredIndex(null);
     setOpen(true);
-  };
-
-  const handleClose = () => {
-    setOpen(false);
-    onCardClose(index);
   };
 
   return (
