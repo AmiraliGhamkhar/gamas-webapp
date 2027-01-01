@@ -801,7 +801,7 @@ SQL_DIGESTS: dict[str, str] = {'booklet_transcript': '6cdbc87bc301e10623aa4726fb
  'library_list_kind': 'ee1ce8c1650e6c5209f4ae212ef0f395ca8edc870f313247f22ca3fc8d1e3aa5',
  'library_mark_available': 'b473d53dad605392d4a4a1721da69a3a9fbb55cf9fe845b277e6d345de1ce4e1',
  'library_mark_unavailable': 'af0b07a6be763a386987f5deff0a5a70a5f33a6e71746b2d3f05ec3d73ba535d',
- 'library_prune': 'd3417ccafcf47b935dcab4c33f5684ecb04905938c1445a1d1fed5a9edd5f6da',
+ 'library_prune': '8cfe457cb3f24e7d31ac371238b644518415f44e9e53bf9b3bc42efce80a7189',
  'library_record_delivered_file': '45db25e280d4417f6e8062f81d2937a521403341bcf0eccc98fd9b64fda9a881',
  'library_set_content': '738f65f556d01d2330c78c951ccbed17031af2999d45b81989f0f2ac3b5e7710',
  'library_set_structured': 'cf7eb63b9194a53eec71247b059678f5509b7f00b6af515f45724d034a8aa3fa',

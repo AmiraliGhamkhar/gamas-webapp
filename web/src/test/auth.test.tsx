@@ -216,7 +216,7 @@ describe("web session authentication", () => {
     await user.click(screen.getByRole("button", { name: "تأیید کد" }));
     await user.type(await screen.findByLabelText("گذرواژهٔ جدید (حداقل ۸ نویسه)"), "brand-new-pass-2");
     await user.click(screen.getByRole("button", { name: "ثبت گذرواژهٔ جدید" }));
-    expect(await screen.findByText(/گذرواژهٔ شما تغییر کرد/)).toBeTruthy();
+    expect(await screen.findByText(/گذرواژه عوض شد/)).toBeTruthy();
   });
 
   it("reports a wrong recovery code without advancing", async () => {
@@ -296,7 +296,7 @@ describe("web session authentication", () => {
       }),
     );
     await user.click(screen.getAllByRole("link", { name: "کیف پول" })[0]);
-    expect(await screen.findByText(/نشست شما به پایان رسیده است/)).toBeTruthy();
+    expect(await screen.findByText(/نشستتان منقضی شده/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "ورود به گاماس" })).toBeTruthy();
   });
 
