@@ -106,14 +106,14 @@ provider-independent `OtpSender` interface in `gamas/otp_delivery.py`.
 `GAMAS_OTP_PROVIDER` selects the channel (`auto` by default: smtp, then http,
 then the outbox):
 
-- **`smtp` — production** (any SMTP relay: cPanel mail, Amazon SES SMTP,
+- **`smtp`; production** (any SMTP relay: cPanel mail, Amazon SES SMTP,
   Postmark, …). Required: `GAMAS_OTP_SMTP_HOST`, `GAMAS_OTP_SMTP_FROM`.
   Optional: `GAMAS_OTP_SMTP_PORT` (587), `GAMAS_OTP_SMTP_USER` +
   `GAMAS_OTP_SMTP_PASSWORD` (both or neither), `GAMAS_OTP_SMTP_STARTTLS` (1),
   `GAMAS_OTP_SMTP_SSL` (0; implicit TLS, mutually exclusive with STARTTLS),
   `GAMAS_OTP_SMTP_TIMEOUT_SECONDS` (10), `GAMAS_OTP_SMTP_MAX_ATTEMPTS` (2,
   transient failures only).
-- **`http` — production** (any JSON delivery API: Resend, Brevo, Mailgun, …).
+- **`http`; production** (any JSON delivery API: Resend, Brevo, Mailgun, …).
   Required: `GAMAS_OTP_HTTP_URL`, `GAMAS_OTP_HTTP_API_KEY`. Optional:
   `GAMAS_OTP_HTTP_AUTH_HEADER` (`Authorization`), `GAMAS_OTP_HTTP_AUTH_SCHEME`
   (`Bearer`; empty for raw header keys like `X-API-Key`), `GAMAS_OTP_HTTP_FROM`,
@@ -122,10 +122,10 @@ then the outbox):
   `{from}`, substituted with correct JSON escaping), `GAMAS_OTP_HTTP_TIMEOUT_SECONDS`
   (10), `GAMAS_OTP_HTTP_MAX_ATTEMPTS` (2). The endpoint must be HTTPS; plain
   HTTP is accepted for loopback hosts only, for integration tests.
-- **`outbox` — development/test only.** `GAMAS_OTP_OUTBOX_DIR` names a private
+- **`outbox`; development/test only.** `GAMAS_OTP_OUTBOX_DIR` names a private
   directory that receives each delivered code as a `0600` file; it must never
   be web-reachable. The outbox is **refused at startup when `GAMAS_ENV` is
-  `production`** (or `prod`) — development and production delivery cannot
+  `production`** (or `prod`); development and production delivery cannot
   cross.
 
 With no provider configured the dependent flows answer `503
@@ -151,7 +151,7 @@ GAMAS_OTP_SMTP_USER=…              # if the relay authenticates
 GAMAS_OTP_SMTP_PASSWORD=…
 ```
 
-**Staging verification checklist** — do not report production OTP delivery as
+**Staging verification checklist**: do not report production OTP delivery as
 working until all of these pass with the real provider credentials:
 
 1. `python -m unittest tests.test_otp_delivery` passes (provider contract and

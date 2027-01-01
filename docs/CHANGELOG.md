@@ -1,11 +1,13 @@
 # Changelog
 
 A short record of documentation and release-level changes. Detailed technical
-behavior belongs in its canonical guide; historical implementation notes are
-preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
+behavior belongs in its canonical guide.
 
 ## Unreleased
 
+- Obsidian & Tangerine UI redesign (#56). Switched the default web theme to the dark Obsidian & Tangerine palette (`#151515` canvas, `#FF6B35` accent) with CSP-safe pre-paint theme initialization (`web/public/theme-init.js`) and a runtime dark/light toggle (`animated-theme-toggler.tsx`). Added dedicated `CheckoutPage` (`/checkout`), `MaintenancePage` (`/maintenance`), and `NotFoundPage` (`*`) screens, global `ToastProvider`, `SiteFooter`, `GamasFeatureCarousel`, `ink-orbit-pricing`, and 2K WebP marketing and refreshed PWA icon assets.
+- Booklet studio redesign and provider alignment (#55). Redesigned `BookletStudio` and `BookletEditor` workflows, refreshed booklet cover and UI assets, aligned ASR/LLM provider routing, and applied token and request optimizations.
+- UI hierarchy and 3D hero upgrade (#54). Introduced a 12-column responsive grid, WebGL/3D hero scene (`gamasHeroScene.ts`), glass material tokens, and reduced-motion-aware transitions.
 - Provider hygiene. Speechmatics remote jobs are deleted (`DELETE
   /v2/jobs/{id}`) after the transcript is fetched and best-effort with
   `force=true` when polling/fetching fails or times out (a background task on
@@ -110,7 +112,7 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
   `/api/v1/plans` publishes `tariffs`. Admin manual grants take `credits`. The
   web app shows «۱۰۰ اعتبار»-style amounts everywhere (wallet, dashboard, pack
   cards, upload, booklet and question-generator hints, rewards, admin pages);
-  no hours/minutes or Toman for balances or costs — Toman only as the checkout
+  no hours/minutes or Toman for balances or costs; Toman only as the checkout
   amount in the wallet. The public pricing page (`/pricing`) shows packs in
   credits only, with no Toman line.
 - Booklet editor and question generator. A ready Study Pack opens an editor
@@ -180,7 +182,7 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
   (`web/scripts/build-sw.mjs`, run by `npm run build`) validates the dist —
   `index.html`, `offline.html`, an installable `manifest.webmanifest` (Persian
   RTL, `standalone`, 192/512 regular + maskable icons parsed from the PNG
-  bytes) and every referenced icon — then stamps a content hash into `sw.js`,
+  bytes) and every referenced icon; then stamps a content hash into `sw.js`,
   so every frontend deploy busts the versioned `gamas-*` runtime caches. The
   worker precaches the shell at install, serves navigations network-first with
   an offline fallback, caches hashed `/assets/` immutably, caches only public
@@ -198,7 +200,7 @@ preserved in [the archived changelog](archive/CHANGELOG_HISTORY.md).
 - Added the RBAC layer, the administrative dashboard and the blog CMS.
   `internal_users.role` (user / admin / super admin, backfilled so existing
   operators keep every permission) is resolved server-side for every
-  `/api/v1/admin/*` request — before routing, so refusals are uniform — and
+  `/api/v1/admin/*` request (before routing, so refusals are uniform) and
   super-admin-only capabilities (role changes, credit grants, payment review,
   article delete) are enforced in the handler regardless of what the UI shows.
   The dashboard (`/admin`) ships overview, users, jobs, payments, credit

@@ -4,9 +4,9 @@ Gamas runs as a standalone web application with an independently managed booklet
 
 ## Components
 
-1. **WSGI frontend/API** — Passenger or another WSGI host serves `passenger_wsgi.py`; it mounts `web_wsgi.application`. Build the frontend first (`cd web && npm ci && npm run build`). The WSGI process serves HTTP only and does not start the worker or call model providers for queued work.
-2. **Booklet worker** — run `python -m gamas.job_worker` as a separate systemd service or supervised process. It handles durable booklet jobs, including lease recovery, retries, cancellation, persisted artifacts and credit settlement. `--once` claims at most one available job; `--sync-plans` refreshes the configured plan catalog; `--maintenance` runs maintenance only.
-3. **SQLite and private storage** — keep `.env`, the database, job inputs, receipts and artifacts outside public document roots. Back up the database and private artifact directory together. Do not rewrite legacy user IDs or delete historical Telegram-origin rows as part of deployment.
+1. **WSGI frontend/API**: Passenger or another WSGI host serves `passenger_wsgi.py`; it mounts `web_wsgi.application`. Build the frontend first (`cd web && npm ci && npm run build`). The WSGI process serves HTTP only and does not start the worker or call model providers for queued work.
+2. **Booklet worker**: run `python -m gamas.job_worker` as a separate systemd service or supervised process. It handles durable booklet jobs, including lease recovery, retries, cancellation, persisted artifacts and credit settlement. `--once` claims at most one available job; `--sync-plans` refreshes the configured plan catalog; `--maintenance` runs maintenance only.
+3. **SQLite and private storage**: keep `.env`, the database, job inputs, receipts and artifacts outside public document roots. Back up the database and private artifact directory together. Do not rewrite legacy user IDs or delete historical Telegram-origin rows as part of deployment.
 
 The repository includes `deploy/gamas-job-worker.service` as a sample worker unit. Adjust its user, paths, environment file and write permissions for the host. The web server and worker must use the same database and private artifact roots.
 

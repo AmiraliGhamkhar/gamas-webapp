@@ -11,4 +11,3 @@ This is a storage bridge, not an active Telegram integration. The backend has no
 - Any future migration to a provider-neutral primary key must be additive, transactional, idempotent and reversible. Verify row counts, ledger/history integrity, referral relationships, job ownership and private artifact access before switching reads.
 - Keep per-request identity explicit and owner-scoped. Never introduce process-global mutable user identity.
 
-The original audit and rollout notes in `docs/archive/` are historical; this document describes the current ownership-preservation constraint.

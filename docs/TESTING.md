@@ -19,7 +19,7 @@ python -m gamas.media_worker check
 cd web && npm ci && npm test && npm run build
 ```
 
-The CI workflow additionally builds and installs a wheel into a clean virtual
+The CI workflow also builds and installs a wheel into a clean virtual
 environment, imports the WSGI/API/worker/booklet components without Telegram
 packages, performs a one-shot worker smoke run against a temporary database,
 checks fresh migration/table integrity, and runs the frontend TypeScript,

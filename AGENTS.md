@@ -39,7 +39,7 @@ disagrees.
 ## Security and identity
 
 - Secrets only from environment/`.env`; redact errors. Logs carry references,
-  IDs, counts and durations—not keys, prompts, transcript/document text or
+  IDs, counts and durations; not keys, prompts, transcript/document text or
   receipts.
 - Private paths stay outside web roots; use restrictive permissions; validate
   receipt paths and image signatures before storage.
@@ -64,7 +64,7 @@ disagrees.
   billing fields are never authoritative.
 - Keep booklet source grounding, completeness and repair gates. Preserve source
   order, numbers, units and ZWNJ; display normalization must stay idempotent.
-- Store logical Unicode order—never reversed BiDi. PDF and DOCX render from the
+- Store logical Unicode order; never reversed BiDi. PDF and DOCX render from the
   same validated domain model.
 - Excel values are literal strings, never executable formulas. Document
   ingestion is text-layer only unless a separate OCR feature is explicitly

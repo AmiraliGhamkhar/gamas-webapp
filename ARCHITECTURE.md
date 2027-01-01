@@ -13,10 +13,9 @@ persistence, and an independently supervised booklet worker.
 | `python -m gamas.job_worker` | Independently supervised process that claims and executes durable booklet jobs. Supports `--once`, `--sync-plans` and maintenance options. |
 | `python -m gamas.media_worker check` | Local media-runtime diagnostic used by preflight/CI. It is not a web or queue worker entry point. |
 
-There is no Telegram client, bot executable, Telegram session, watchdog, or
-Telegram authentication path in the supported runtime. Historical Telegram
-identity and transaction records remain storage metadata and are not evidence
-of an active integration.
+No Telegram client, bot binary, session, watchdog, or Telegram login path runs
+here. Old Telegram identity and transaction columns stay in SQLite purely as
+historical ownership metadata.
 
 ## Request and generation flow
 
@@ -35,12 +34,11 @@ Browser / installable PWA
      Owner-scoped Library download API
 ```
 
-The WSGI boundary authenticates requests and admits bounded work; it never
-executes long-running booklet generation synchronously. The separate worker
-claims durable jobs and handles leases/heartbeats, retry/recovery, cancellation,
-credit reservation/settlement, artifact validation and private storage. Both
-processes must use the same database and private data roots. A worker outage
-can delay generation but does not make the website perform that work inline.
+WSGI handles auth and queues bounded work. It never generates booklets inline.
+The separate worker process picks up queued jobs and manages leases, heartbeats,
+retries, cancellation, credit holds/settlement, artifact checks, and private file
+storage. Both processes share the same SQLite database and private data paths.
+If the worker goes down, jobs wait in the queue rather than stalling web requests.
 
 ## Media, privacy and retention
 
@@ -83,32 +81,32 @@ The worker does not run retention maintenance on its own. Schedule
 
 ## Components
 
-- **Web/API and identity** — `gamas/webapp_api.py`, `web_auth.py`,
+- **Web/API and identity**: `gamas/webapp_api.py`, `web_auth.py`,
   `web_rbac.py`, `web_admin.py` and `study_storage.py`. Private requests use
   opaque HttpOnly web-session cookies; mutations use CSRF protection. Ownership
   is resolved server-side and administrative roles are checked on every
   protected route.
-- **Durable jobs** — `job_service.py`, `db_jobs.py` and `job_worker.py` separate
+- **Durable jobs**: `job_service.py`, `db_jobs.py` and `job_worker.py` separate
   admission from processing. SQLite persists job state and recovery data. The
   queue admits `text_booklet`, `media_transcription` (audio/video),
   `document_ingestion` (documents and decks), `question_generation` and
   `booklet_export`; SQLite triggers (migration `063`) enforce the same rule.
-- **Booklet editor and questions** — `booklet_editor.py` (editable section
+- **Booklet editor and questions**: `booklet_editor.py` (editable section
   model, export assembly), `question_gen.py` (request rules, prompt, strict
   source-grounded validation), `question_jobs.py` (durable processors),
   `db_editor.py` (owner-checked, versioned persistence) and
-  `web/routes/editor.py`.
-- **Booklet generation** — `booklet/`, `notes.py` and `notes_evidence.py`
+  `gamas/web/routes/editor.py`.
+- **Booklet generation**: `booklet/`, `notes.py` and `notes_evidence.py`
   provide planning, provider routing/fallback, synthesis, verification and
   repair. The worker calls this pipeline and hands validated content to
   renderers.
-- **Document extraction and rendering** — `doc_extract.py`, `document/`,
+- **Document extraction and rendering**: `doc_extract.py`, `document/`,
   `docx_export.py`, `notes_pdf.py`, `notes_typst.py`, `review_sheet_html.py`,
   `learning_html.py` and related modules. PDF/DOCX **output** is used by the
   worker. PDF/DOCX/PPTX **input** extraction is served through the `/api/v1/media/uploads`
   document/deck ingestion flow (scanned PDFs without selectable text are refused
   honestly without OCR).
-- **Providers and billing** — the `llm/` package, `llm_profiles.py`,
+- **Providers and billing**: the `llm/` package, `llm_profiles.py`,
   `llm_quota.py`, `payment_gateway.py`, `billing.py` and repositories implement
   provider routing, plan/payment flows and append-only credit/reward
   accounting. `llm/` is split by concern: `errors` (error hierarchy and
@@ -120,14 +118,14 @@ The worker does not run retention maintenance on its own. Schedule
   `budget`, `json_output`, `redaction`, `telemetry` and `state`. Provider
   differences live in `llm_profiles.ProviderCapabilityProfile`; `gamas.llm`
   re-exports the historic public and private names.
-- **Persistence and private files** — `db.py` and `db_*` repositories use
+- **Persistence and private files**: `db.py` and `db_*` repositories use
   versioned SQL migrations and SQLite WAL. `persistence/` is the thin db layer
   (driver error aliases, SQL dialect, async session API over `db_core`, and
   blocking helpers for the side-store files); nothing outside it and the
-  repositories imports the driver or touches raw connections — see
+  repositories imports the driver or touches raw connections; see
   [DB layer](docs/DB_LAYER.md). Database, uploads, payment receipts,
   job inputs and generated artifacts must remain outside public document roots.
-- **Frontend/PWA** — `web/` is the React/TypeScript/Vite browser client.
+- **Frontend/PWA**: `web/` is the React/TypeScript/Vite browser client.
   Public pages, authenticated study/library/review/account screens and
   role-gated admin/CMS screens use same-origin API paths. The service worker
   must not cache private API responses; TinyASR binaries/models are managed by

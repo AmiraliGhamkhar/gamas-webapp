@@ -16,14 +16,14 @@ Roles live in one column: `internal_users.role` (migration 051:
 | --- | --- | --- |
 | `user` | 0 | Every account by default. |
 | `admin` | 1 | A super admin changes the role through `POST /api/v1/admin/users/{id}/role`. |
-| `super_admin` | 2 | (a) the account's ownership key (`user_id`) is listed in `ADMIN_IDS` (web accounts use their negative synthetic id), or (b) a super admin attempts — and is refused; assignment is server-side only. |
+| `super_admin` | 2 | (a) the account's ownership key (`user_id`) is listed in `ADMIN_IDS` (web accounts use their negative synthetic id), or (b) a super admin attempts; and is refused; assignment is server-side only. |
 
 **Effective role** = `max(DB role, ADMIN_IDS membership → super_admin)`, so
 listing an id in `ADMIN_IDS` grants the strongest role and existing operators
 keep every permission they had before this feature existed.
 `gamas/web_rbac.py` computes it (`effective_role`), and every
 `/api/v1/admin/*` request runs `enforce_admin_role` **before** any handler —
-for unmatched paths too — so an unauthorized caller always gets
+for unmatched paths too; so an unauthorized caller always gets
 `403 {"error": "forbidden"}` and never a route-existence oracle.
 
 The session payload exposes `role` (and `admin: role != "user"`) so the UI can
@@ -32,7 +32,7 @@ is cosmetic.
 
 ## Capability map
 
-Legend: ✓ allowed, ✗ refused (`403`), — not applicable.
+Legend: ✓ allowed, ✗ refused (`403`),; not applicable.
 
 | Capability | user | admin | super_admin | Server enforcement |
 | --- | --- | --- | --- | --- |
@@ -61,12 +61,12 @@ All of these are server-side invariants, tested in `tests/test_web_admin.py`
 and `tests/test_blog_cms.py`:
 
 1. **No self-escalation path exists.** Only a super admin can change roles, and
-   nobody can assign `super_admin` — the caller is already one (or comes from
+   nobody can assign `super_admin`; the caller is already one (or comes from
    `ADMIN_IDS`). A super admin cannot demote themselves either.
 2. **The last super admin cannot be demoted** (`403
    last_super_admin`).
 3. **Roles outside the table cannot be written** (`400`), and unknown user ids
-   are `404` — no oracle, no phantom rows.
+   are `404`; no oracle, no phantom rows.
 4. **Cross-user manipulation** is impossible on authenticated routes: user id
    comes from the credential (`require_user_id`), never from the payload.
 5. **Credit grants** require `super_admin`; **manual payment review** requires
@@ -82,7 +82,7 @@ and `tests/test_blog_cms.py`:
 ## What the UI does with this
 
 `web/src/pages/admin/AdminLayout.tsx` renders the section list and gates
-entry with `RequireAuth adminOnly`; individual screens additionally:
+entry with `RequireAuth adminOnly`; individual screens also:
 
 - show the role selector only when `role === "super_admin"` (`AdminUsersPage`);
 - show the credit-grant form only for super admins (`AdminCreditsPage`);
@@ -90,7 +90,7 @@ entry with `RequireAuth adminOnly`; individual screens additionally:
 - show payment Approve/Deny to any admin (`AdminPaymentsPage`).
 
 If any of these guards were bypassed (crafted request, stolen CSRF token, a
-bug), the server would still answer `403` — the tests simulate exactly that.
+bug), the server would still answer `403`; the tests simulate exactly that.
 
 ## Audit trail
 

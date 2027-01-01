@@ -249,9 +249,9 @@ truncate or replace the approved baseline. A failed map unit uses its local
 source-preserving fallback when enabled; otherwise the booklet is withheld
 rather than silently delivering only the successful sections.
 
-The full generation workflow — including the source-coverage invariant that
+The full generation workflow; including the source-coverage invariant that
 guarantees the canonical source is processed completely, the Global Outline
-stage, the section contract, the repair loop and the failure behaviour — is
+stage, the section contract, the repair loop and the failure behaviour; is
 documented in **[BOOKLET_PIPELINE.md](BOOKLET_PIPELINE.md)**.
 
 | Outcome | Rule | Result |

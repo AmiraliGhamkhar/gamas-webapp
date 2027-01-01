@@ -11,7 +11,7 @@ inventory.
 
 Migrations apply in ascending filename order (`sorted(glob("*.sql"))`), so the
 order is deterministic and the same on every run. Two files share the `016`
-prefix — `016_office_library_kind.sql` and `016_subscription_enforcement.sql` —
+prefix; `016_office_library_kind.sql` and `016_subscription_enforcement.sql` —
 which already shipped with identical meaning when they were added; both are
 kept under their original names, never renamed, because ledger history and
 downstream workflows refer to those exact file names. The prefix sequence runs
@@ -36,7 +36,7 @@ tables are marked):
 - **Orders and referrals:** `plans`, `payments`, `referrals`,
   `referral_rewards`.
 - **Submissions and library:** `submissions`, `jobs` (durable transport-neutral
-  job queue with leases, heartbeats, retries, and idempotency keys — migration
+  job queue with leases, heartbeats, retries, and idempotency keys; migration
   `048`), `transcriptions`, `documents`,
   `library_items`, `library_file_blobs`, `submission_artifacts`,
   `submission_binary_artifacts`, `study_packs`, `study_assets`.
@@ -140,7 +140,7 @@ financial or user-owned rows are modified by the migration itself.
 
 ## 2. Study Packs (migration 037)
 
-- **`study_packs`** — one row per accepted submission or document, `pack_id`
+- **`study_packs`**; one row per accepted submission or document, `pack_id`
   primary key (never a title), `user_id`, `title`, `source_type`, and the
   `processing`/`ready`/`partial`/`failed` terminal state (`processing` while a
   job is active; direct repository-created rows default to `ready`). It also
@@ -148,13 +148,13 @@ financial or user-owned rows are modified by the migration itself.
   filename, error metadata, timestamps and soft deletion. Partial unique indexes
   on `(user_id, submission_id)` and `(user_id, document_id)` make job retries
   idempotent.
-- **`study_assets`** — `pack_id`, `user_id`, `kind` (including `transcript`,
+- **`study_assets`**; `pack_id`, `user_id`, `kind` (including `transcript`,
   `pdf`, `docx`, `review_html` and `quiz_html`), `storage_path`, `mime_type`,
   `byte_size`, and `source_kind`/`source_ref` identifying the existing byte/text
   owner. Reference-backed assets do not duplicate artifact, transcript,
   document-text or library-blob bytes; `original_source` is descriptive metadata
   rather than a second upload copy.
-- **`reward_points_ledger`** — `entry_id`, `user_id`, `delta`, `reason`, `ref_id`,
+- **`reward_points_ledger`**; `entry_id`, `user_id`, `delta`, `reason`, `ref_id`,
   `created_at`.
 
 ## 3. Review and Explore (migrations 038, 042, 044, and later)
@@ -170,7 +170,7 @@ financial or user-owned rows are modified by the migration itself.
 - `status TEXT NOT NULL DEFAULT 'approved'` (`pending`, `approved`, `rejected`)
 - `created_by INTEGER` (legacy ownership key for the admin; `NULL` for seeded questions)
 - `seed_key TEXT` (`NULL` for user-published questions; unique when present, so
-  re-seeding is idempotent — migration 042)
+  re-seeding is idempotent; migration 042)
 - `created_at TEXT NOT NULL`
 - Index: `idx_explore_questions_status_topic(status, topic, question_id)`
 
@@ -181,17 +181,17 @@ can show «منبع علمی» instead of unsourced trivia. All ten columns are 
 rows seeded before 044 and questions a user shared from Review keep working, and
 the feed labels them *awaiting verification* rather than pretending otherwise.
 
-- `source_type TEXT` — `textbook`, `fact_sheet`, `topic_page`, `reference`,
+- `source_type TEXT`; `textbook`, `fact_sheet`, `topic_page`, `reference`,
   `encyclopedia`
 - `source_title TEXT`, `source_author TEXT`, `source_institution TEXT`
-- `source_url TEXT` — must be `https` with no embedded credentials; the client
-  additionally re-validates it before opening
+- `source_url TEXT`; must be `https` with no embedded credentials; the client
+  also re-validates it before opening
 - `source_year TEXT`, `source_page_or_section TEXT`
-- `evidence_level TEXT` — `textbook` (Tier 1: textbooks/peer-reviewed/open
+- `evidence_level TEXT`; `textbook` (Tier 1: textbooks/peer-reviewed/open
   courseware), `institutional` (Tier 2: WHO, CDC, CIA, NASA, UNESCO,
   Encyclopaedia Iranica, NCBI), `educational` (Tier 3: reputable educational
   references such as MDN and Britannica)
-- `verified_at TEXT` — when the seeder last confirmed the citation
+- `verified_at TEXT`; when the seeder last confirmed the citation
 - `updated_at TEXT`
 
 The seeder backfills **only NULL/empty** columns of `seed_key` rows

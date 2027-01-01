@@ -2,7 +2,7 @@
 
 Goal: every database access goes through one thin, well-defined layer, so the
 application no longer scatters raw driver calls and a future backend (for
-example PostgreSQL) means replacing that layer and the repository SQL — not
+example PostgreSQL) means replacing that layer and the repository SQL; not
 editing callers. Behaviour today is unchanged: SQLite WAL, one serialized
 `BEGIN IMMEDIATE` writer, a query-only reporting connection.
 
@@ -11,7 +11,7 @@ editing callers. Behaviour today is unchanged: SQLite WAL, one serialized
 | Part | Module(s) | Responsibility |
 | --- | --- | --- |
 | Driver seam | `gamas/persistence/errors.py` | Backend-neutral names (`DatabaseError`, `OperationalError`, `IntegrityError`, `Row`) and `is_transient_lock()`. Aliases of the `sqlite3` classes today, so `except`/`isinstance` behave exactly as before. |
-| Dialect | `gamas/persistence/dialect.py` | `Dialect` protocol — placeholders, `begin_write()`, `upsert()`, `insert_returning()`, `now_utc()`, `json_extract()` — and its only implementation `SQLITE`. New engine-specific SQL is built here. |
+| Dialect | `gamas/persistence/dialect.py` | `Dialect` protocol; placeholders, `begin_write()`, `upsert()`, `insert_returning()`, `now_utc()`, `json_extract()`; and its only implementation `SQLITE`. New engine-specific SQL is built here. |
 | Connection & transactions (main DB) | `gamas/db_core.py` (`DatabaseCore`) | Writer + query-only WAL connections (`busy_timeout=5000`, `aiosqlite.Row` factory, `foreign_keys=ON`), migrations, permission hardening, and the single serialized writer `_transaction()` (asyncio lock → `BEGIN IMMEDIATE` with bounded lock retry → balance-cache flush → commit; rollback on any exception). |
 | Session API (main DB) | `gamas/persistence/session.py` | The sanctioned way for code outside repositories to touch the main DB: `read_rows`/`read_one` (query-only connection), `primary_rows`/`primary_one` (writer connection, read-your-writes) and **`transaction(db)`**, the one write path, yielding a `WriteSession` (`execute` → `ExecResult(rowcount, lastrowid)`, `rows`, `one`). Pure delegation to `DatabaseCore`; no new connection or lock. |
 | Side stores | `gamas/persistence/sync.py` | Blocking per-call connections (`open_sync_connection`, autocommit) and `write_transaction()` (`BEGIN IMMEDIATE`/commit/rollback) for the separate SQLite files: LLM quota ledger (`gamas/llm_quota.py`) and shared rate-limit windows (`gamas/web/limiters.py`). |
@@ -63,12 +63,12 @@ methods.
 
 ## Plan
 
-1. **PR 1 — core + driver isolation.** Add `gamas/persistence` (errors,
+1. **PR 1; core + driver isolation.** Add `gamas/persistence` (errors,
    dialect, sync, session). Move `job_worker`, `llm_quota`, `limiters` off
    `sqlite3`; `db_core._is_transient_sqlite_lock` delegates to
    `persistence.errors`. Add the boundary guard with the raw-access ratchet.
    No SQL text changes; no facade changes.
-2. **PR 2 — repositories.** Move the SQL from the ratchet modules into
+2. **PR 2; repositories.** Move the SQL from the ratchet modules into
    repository modules (same statements, same connection choice, same
    transaction boundaries, built on `persistence.session`) and empty the
    ratchet. The 54 new repository functions were *added* to the frozen SQL
@@ -84,7 +84,7 @@ methods.
    plain writer read (`WriteSession.rows`) instead of the lock-retrying
    `_rows`; the transaction already holds the write lock, so lock contention
    on those reads cannot occur.
-3. **PR 3 — dialect conformance.** `tests/test_dialect_conformance.py` is the
+3. **PR 3; dialect conformance.** `tests/test_dialect_conformance.py` is the
    suite every `Dialect` implementation must pass against a live database of
    its engine. It asserts behaviour, not SQL text: positional binds,
    upsert (update all / named columns / do nothing, identifier validation),

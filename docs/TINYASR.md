@@ -57,7 +57,7 @@ variant. Shared linear memory is only requested for the `mt` variants.
 
 For an `-mt` build the worker starts up to three helper workers on the shared
 memory (own stack + TLS, the documented six-slot control block). If any helper
-fails to start, the build still runs with a serial host parallel-for — correct,
+fails to start, the build still runs with a serial host parallel-for; correct,
 just single-threaded. A helper that dies mid-run makes the step fail loudly so
 the page can retry rather than silently returning wrong text.
 
