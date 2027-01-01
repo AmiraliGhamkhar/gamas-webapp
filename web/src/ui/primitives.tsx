@@ -1,7 +1,9 @@
 import {
   type ButtonHTMLAttributes,
+  type PointerEvent,
   type ReactNode,
 } from "react";
+import { motion, useMotionValue, useSpring, type HTMLMotionProps } from "motion/react";
 import { toFa } from "../lib/format";
 import { EcgRule } from "./Ecg";
 import { Icon, type IconName } from "./Icon";
@@ -203,29 +205,79 @@ const VARIANTS: Record<Variant, string> = {
     "border border-bad/30 bg-badSoft text-bad hover:border-bad/50 hover:bg-badSoft/80 disabled:text-faint",
 };
 
+const MAGNETIC_SPRING = { stiffness: 260, damping: 18, mass: 0.6 } as const;
+
 export function Button({
   children,
   variant = "secondary",
   icon,
   block = false,
+  strength = 0.28,
   className = "",
+  disabled,
+  onPointerMove,
+  onPointerLeave,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant;
   icon?: IconName;
   block?: boolean;
+  /** How strongly the button follows the pointer, 0 to 1. */
+  strength?: number;
 }) {
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const sx = useSpring(x, MAGNETIC_SPRING);
+  const sy = useSpring(y, MAGNETIC_SPRING);
+
+  function handleMove(e: PointerEvent<HTMLButtonElement>) {
+    onPointerMove?.(e);
+    if (
+      disabled ||
+      e.pointerType !== "mouse" ||
+      (typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    ) {
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    x.set((e.clientX - (rect.left + rect.width / 2)) * strength);
+    y.set((e.clientY - (rect.top + rect.height / 2)) * strength);
+  }
+
+  function handleLeave(e: PointerEvent<HTMLButtonElement>) {
+    onPointerLeave?.(e);
+    x.set(0);
+    y.set(0);
+  }
+
+  const motionRest = rest as Omit<
+    HTMLMotionProps<"button">,
+    "children" | "className" | "style" | "onPointerMove" | "onPointerLeave" | "disabled"
+  >;
+
   return (
-    <button
+    <motion.button
       type="button"
-      {...rest}
-      className={`pressable inline-flex min-h-[44px] items-center justify-center gap-2 rounded-field px-4 font-sans text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+      disabled={disabled}
+      {...motionRest}
+      onPointerMove={handleMove}
+      onPointerLeave={handleLeave}
+      style={{ x: sx, y: sy }}
+      whileTap={disabled ? undefined : { scale: 0.95 }}
+      className={`pressable inline-flex min-h-[44px] items-center justify-center rounded-full px-5 font-sans text-sm font-semibold transition-colors disabled:cursor-not-allowed ${
         VARIANTS[variant]
       } ${block ? "w-full" : ""} ${className}`}
     >
-      {icon && <Icon name={icon} size={16} />}
-      {children}
-    </button>
+      <motion.span
+        className="inline-flex items-center justify-center gap-2"
+        style={{ x: sx, y: sy }}
+      >
+        {icon && <Icon name={icon} size={16} />}
+        {children}
+      </motion.span>
+    </motion.button>
   );
 }
 

@@ -3,7 +3,7 @@ import { api } from "../../services/api";
 import { useAsync } from "../../lib/useAsync";
 import { toFa } from "../../lib/format";
 import { Chip, ScreenHeader, SectionTitle, Segmented, Stat } from "../../ui/primitives";
-import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { ErrorState, InlineNote, TableRowsSkeleton } from "../../ui/states";
 
 type Period = "7d" | "30d" | "all";
 
@@ -33,7 +33,7 @@ export function AdminReportsPage() {
         }
       />
 
-      {reports.loading && !data && <ListSkeleton rows={5} />}
+      {reports.loading && !data && <TableRowsSkeleton rows={5} />}
       {reports.error && !data && (
         <ErrorState message={reports.error} onRetry={reports.reload} />
       )}

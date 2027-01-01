@@ -5,41 +5,42 @@
 @layer base {
   :root {
     /* RGB channels keep Tailwind's opacity modifiers token-driven. */
-    color-scheme: light;
-    /* Warm paper palette (after tasteskill.dev): cream ground, white sheets,
-       brown-black ink, one burnt-orange accent, peach highlighter. */
-    --canvas: 248 244 238;
-    --panel: 255 255 255;
-    --panel-2: 243 238 231;
-    --panel-3: 234 223 211;
-    --fg: 26 14 8;
-    --muted: 92 74 64;
-    --faint: 107 90 80;
-    --accent: 184 64 12;
+    color-scheme: dark;
+    /* Obsidian & Tangerine palette:
+       #151515 canvas, #202020 panel, #292929 panel-2, #383838 border/panel-3,
+       #FF6B35 accent, #FFB38A peach highlight, #F7F5F2 text, #A6A6A6 muted. */
+    --canvas: 21 21 21;
+    --panel: 32 32 32;
+    --panel-2: 41 41 41;
+    --panel-3: 56 56 56;
+    --fg: 247 245 242;
+    --muted: 166 166 166;
+    --faint: 166 166 166;
+    --accent: 255 107 53;
     --accent-bright: 255 91 20;
-    --on-accent: 255 255 255;
-    --accent-soft: 255 236 224;
-    /* Single dominant accent drives primary CTAs, active nav & key highlights */
-    --primary: 184 64 12;
-    --on-primary: 255 255 255;
-    --primary-hover: 152 50 8;
-    --surface-dark: 26 14 8;
-    --on-surface-dark: 248 244 238;
-    --paper: 255 252 247;
-    --paper-2: 243 238 231;
-    --paper-ink: 26 14 8;
-    --paper-muted: 92 74 64;
-    --marker: 255 201 163;
-    --ok: 31 122 61;
-    --ok-soft: 226 242 231;
-    --ok-ink: 31 107 55;
-    --bad: 180 35 24;
-    --bad-soft: 253 234 230;
-    --bad-ink: 150 30 20;
-    --highlight: 255 255 255;
-    --shadow: 80 30 5;
-    --hairline: rgb(var(--fg) / 0.08);
-    --hairline-strong: rgb(var(--fg) / 0.14);
+    --on-accent: 21 21 21;
+    --accent-soft: 41 41 41;
+    /* Single dominant tangerine accent drives primary CTAs & active highlights */
+    --primary: 255 107 53;
+    --on-primary: 21 21 21;
+    --primary-hover: 255 179 138;
+    --surface-dark: 21 21 21;
+    --on-surface-dark: 247 245 242;
+    --paper: 32 32 32;
+    --paper-2: 41 41 41;
+    --paper-ink: 247 245 242;
+    --paper-muted: 166 166 166;
+    --marker: 255 179 138;
+    --ok: 52 211 153;
+    --ok-soft: 22 46 38;
+    --ok-ink: 110 231 183;
+    --bad: 248 113 113;
+    --bad-soft: 54 24 24;
+    --bad-ink: 252 165 165;
+    --highlight: 247 245 242;
+    --shadow: 0 0 0;
+    --hairline: rgb(56 56 56 / 0.9);
+    --hairline-strong: rgb(56 56 56 / 1);
 
     /* Semantic color tokens (Neutral surfaces + Single Terracotta Accent) */
     --color-bg: rgb(var(--canvas));
@@ -126,6 +127,59 @@
     --section-space: clamp(3rem, 6vw, 5.5rem);
     --section-space-tight: clamp(1.75rem, 3.5vw, 3rem);
   }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    /* Crisp White & Neutral Gray + Tangerine Light Mode:
+       #FFFFFF canvas, #F5F5F5 panel, #EAEAEA panel-2, #DCDCDC border/panel-3,
+       #FF6B35 accent, #151515 primary text, #5C5C5C muted text. */
+    --canvas: 255 255 255;
+    --panel: 245 245 245;
+    --panel-2: 234 234 234;
+    --panel-3: 220 220 220;
+    --fg: 21 21 21;
+    --muted: 92 92 92;
+    --faint: 115 115 115;
+    --accent: 255 107 53;
+    --accent-bright: 235 84 28;
+    --on-accent: 21 21 21;
+    --accent-soft: 255 240 234;
+    --primary: 255 107 53;
+    --on-primary: 21 21 21;
+    --primary-hover: 235 84 28;
+    --surface-dark: 21 21 21;
+    --on-surface-dark: 247 245 242;
+    --paper: 245 245 245;
+    --paper-2: 234 234 234;
+    --paper-ink: 21 21 21;
+    --paper-muted: 92 92 92;
+    --marker: 255 107 53;
+    --ok: 16 140 94;
+    --ok-soft: 230 247 240;
+    --ok-ink: 12 108 72;
+    --bad: 204 45 45;
+    --bad-soft: 253 236 236;
+    --bad-ink: 165 30 30;
+    --highlight: 255 255 255;
+    --shadow: 21 21 21;
+    --hairline: rgb(21 21 21 / 0.11);
+    --hairline-strong: rgb(21 21 21 / 0.20);
+    --glass-bg: rgb(255 255 255 / 0.82);
+    --glass-bg-chrome: rgb(255 255 255 / 0.88);
+    --glass-bg-elevated: rgb(245 245 245 / 0.92);
+    --glass-bg-fallback: rgb(255 255 255 / 0.98);
+    --glass-border: rgb(21 21 21 / 0.10);
+    --glass-border-outer: rgb(21 21 21 / 0.08);
+    --glass-specular-top: rgb(255 255 255 / 0.92);
+    --glass-specular-bottom: rgb(21 21 21 / 0.06);
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
 
   @media (min-width: 640px) {
     :root {

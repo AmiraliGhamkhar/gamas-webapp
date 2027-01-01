@@ -42,8 +42,10 @@ import {
   SectionTitle,
 } from "../../ui/primitives";
 import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { useToast } from "../../ui/ToastProvider";
 
 export function WalletPage() {
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const me = useAsync<MeResponse>(api.getMe, []);
   const plan = useAsync(api.getPlan, []);
@@ -118,6 +120,10 @@ export function WalletPage() {
             refId: p.gateway_ref_id,
             paymentId: p.payment_id,
           });
+          toast.success(
+            "پرداخت تأیید شد",
+            granted ? `${formatCredits(granted)} به کیف پول شما افزوده شد.` : "اعتبار بستهٔ خریداری‌شده به حساب شما افزوده شد.",
+          );
         } else if (p.status === "cancelled") {
           setCallbackBanner({
             tone: "neutral",
@@ -125,6 +131,7 @@ export function WalletPage() {
             body: "این سفارش بدون پرداخت نهایی بسته شد و مبلغی ثبت نگردید.",
             paymentId: p.payment_id,
           });
+          toast.info("پرداخت لغو شد", "این سفارش بدون پرداخت نهایی بسته شد.");
         } else if (p.status === "verification_failed" || p.status === "processing") {
           setCallbackBanner({
             tone: "brand",
@@ -132,6 +139,7 @@ export function WalletPage() {
             body: "تأیید نهایی از سمت درگاه هنوز کامل نشده است. می‌توانید با دکمهٔ «استعلام وضعیت» آن را بررسی کنید.",
             paymentId: p.payment_id,
           });
+          toast.warning("در انتظار تأیید درگاه", "تأیید نهایی از سمت درگاه هنوز کامل نشده است.");
         } else if (resultParam === "amount_mismatch") {
           setCallbackBanner({
             ...callbackFallbackBanner("amount_mismatch"),
@@ -144,6 +152,7 @@ export function WalletPage() {
             body: "تراکنش در درگاه بانکی ناموفق بود و اعتباری صادر نشد.",
             paymentId: p.payment_id,
           });
+          toast.error("پرداخت تأیید نشد", "تراکنش در درگاه بانکی ناموفق بود و اعتباری صادر نشد.");
         }
         me.reload();
         plan.reload();

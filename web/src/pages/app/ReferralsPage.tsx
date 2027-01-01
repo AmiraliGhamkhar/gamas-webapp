@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useToast } from "../../ui/ToastProvider";
 import { api } from "../../services/api";
 import { formatNumber, toFa } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
 import { copyText, shareLink } from "../../lib/share";
 import { Banner, Button, Group, Row, ScreenHeader, SectionTitle } from "../../ui/primitives";
-import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { ErrorState, ListSkeleton } from "../../ui/states";
 
 /**
  * Referral information. The stable code and its documented link format come
@@ -13,7 +13,7 @@ import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
  */
 export function ReferralsPage() {
   const refs = useAsync(api.getReferrals, []);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const toast = useToast();
 
   const code = refs.data?.referral_code ?? "";
   // Referral URLs are normal web routes; attribution is submitted during
@@ -22,9 +22,9 @@ export function ReferralsPage() {
     ? `${window.location.origin}/register?ref=${encodeURIComponent(code)}`
     : "";
 
-  const flash = (message: string) => {
-    setFeedback(message);
-    setTimeout(() => setFeedback(null), 2200);
+  const flash = (message: string, ok = true) => {
+    if (ok) toast.success("انجام شد", message);
+    else toast.error("انجام نشد", message);
   };
 
   return (
@@ -51,7 +51,7 @@ export function ReferralsPage() {
             </p>
           </Banner>
 
-          {feedback && <InlineNote>{feedback}</InlineNote>}
+
 
           <section className="space-y-2.5">
             <SectionTitle title="کد دعوت شما" />
@@ -70,7 +70,7 @@ export function ReferralsPage() {
                     icon="copy"
                     onClick={async () => {
                       const done = await copyText(code);
-                      flash(done ? "کد دعوت کپی شد." : "کپی انجام نشد؛ دوباره تلاش کنید.");
+                      flash(done ? "کد دعوت کپی شد." : "کپی انجام نشد؛ دوباره تلاش کنید.", done);
                     }}
                   >
                     کپی کد

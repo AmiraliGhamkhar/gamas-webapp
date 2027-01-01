@@ -17,7 +17,7 @@ import {
   ScreenHeader,
   SectionTitle,
 } from "../../ui/primitives";
-import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { AvatarRowSkeleton, ErrorState, InlineNote } from "../../ui/states";
 
 /**
  * Profile: identity, email verification (OTP), password change and session
@@ -109,7 +109,7 @@ export function ProfilePage() {
       {/* The identity itself comes from the session, so the page still renders
           when this secondary account read fails — but the failure is visible
           and retryable instead of silently hiding the banned flag. */}
-      {me.loading && !me.data && <ListSkeleton rows={1} />}
+      {me.loading && !me.data && <AvatarRowSkeleton />}
       {me.error && !me.data && (
         <ErrorState compact message={me.error} onRetry={me.reload} />
       )}

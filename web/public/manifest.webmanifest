@@ -10,8 +10,8 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "theme_color": "#F8F4EE",
-  "background_color": "#F8F4EE",
+  "theme_color": "#151515",
+  "background_color": "#151515",
   "categories": ["education", "books", "productivity"],
   "icons": [
     {

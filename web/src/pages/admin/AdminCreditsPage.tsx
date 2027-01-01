@@ -4,7 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { describeError, useAsync } from "../../lib/useAsync";
 import { formatCredits, formatNumber, toFa } from "../../lib/format";
 import { Button, ScreenHeader, SectionTitle } from "../../ui/primitives";
-import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { EmptyState, ErrorState, InlineNote, TableRowsSkeleton } from "../../ui/states";
 
 /**
  * Credit transactions across accounts (`GET /api/v1/admin/credit-events`) and
@@ -135,7 +135,7 @@ export function AdminCreditsPage() {
         </Button>
       </form>
 
-      {events.loading && !data && <ListSkeleton rows={5} />}
+      {events.loading && !data && <TableRowsSkeleton rows={5} />}
       {events.error && !data && (
         <ErrorState message={events.error} onRetry={events.reload} />
       )}

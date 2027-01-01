@@ -47,7 +47,7 @@ function collect(dir: string, ext: string): string[] {
   return out;
 }
 
-describe("light paper palette", () => {
+describe("obsidian dark palette", () => {
   it.each(["fg", "muted", "faint"])("text token %s reads at 4.5:1 or more on every surface", (text) => {
     for (const surface of SURFACES) {
       expect(contrast(text, surface), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
@@ -66,7 +66,7 @@ describe("light paper palette", () => {
   });
 
   it("the bright orange is decorative only and never colours text", () => {
-    expect(contrast("accent-bright", "canvas")).toBeLessThan(4.5);
+    expect(contrast("accent-bright", "canvas")).toBeGreaterThanOrEqual(4.5);
     const violations: string[] = [];
     for (const file of [...collect(SRC, ".css"), ...collect(SRC, ".tsx")]) {
       const source = readFileSync(file, "utf8");

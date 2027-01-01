@@ -1,0 +1,313 @@
+/* Gamas 404 Page — Sculptural 3D stage adapted to Obsidian/Light + Tangerine */
+
+.nf-shell {
+  position: relative;
+  width: 100%;
+  padding: clamp(1rem, 2.5vw, 2rem) clamp(1rem, 2.5vw, 2rem) clamp(2rem, 4vw, 3.5rem);
+  display: flex;
+  justify-content: center;
+}
+
+.nf-stage {
+  position: relative;
+  width: 100%;
+  max-width: 1240px;
+  min-height: clamp(540px, calc(100svh - 155px), 760px);
+  border-radius: 32px;
+  border: 1px solid rgb(var(--panel-3) / 0.85);
+  background-color: rgb(var(--panel));
+  background-image:
+    radial-gradient(56% 52% at 50% 44%, rgb(var(--accent) / 0.16) 0%, transparent 70%),
+    radial-gradient(40% 42% at 14% 78%, rgb(var(--accent) / 0.11) 0%, transparent 72%),
+    radial-gradient(38% 40% at 86% 24%, rgb(var(--fg) / 0.05) 0%, transparent 72%);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(2.75rem, 6vw, 4.5rem) clamp(1.25rem, 4vw, 3rem);
+  box-shadow: 0 32px 80px -40px rgb(0 0 0 / 0.72);
+}
+
+[data-theme="light"] .nf-stage {
+  background-color: rgb(var(--panel));
+  background-image:
+    radial-gradient(56% 52% at 50% 44%, rgb(var(--accent) / 0.14) 0%, transparent 70%),
+    radial-gradient(40% 42% at 14% 78%, rgb(var(--accent) / 0.09) 0%, transparent 72%),
+    radial-gradient(38% 40% at 86% 24%, rgb(var(--fg) / 0.04) 0%, transparent 72%);
+  box-shadow: 0 28px 68px -36px rgb(0 0 0 / 0.14);
+}
+
+/* Subtle top status tag */
+.nf-kicker {
+  position: absolute;
+  top: clamp(1.25rem, 2.5vw, 1.85rem);
+  left: clamp(1.25rem, 3vw, 2rem);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgb(var(--muted));
+  opacity: 0.85;
+  z-index: 3;
+}
+
+.nf-theme-slot {
+  position: absolute;
+  top: clamp(0.95rem, 2.2vw, 1.5rem);
+  right: clamp(1rem, 2.6vw, 1.75rem);
+  z-index: 4;
+}
+
+/* Centerpiece stack */
+.nf-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: clamp(1.4rem, 3vw, 2.2rem);
+  max-width: 780px;
+}
+
+/* 4 [Sphere] 4 sculptural lockup */
+.nf-lockup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  direction: ltr;
+  user-select: none;
+  line-height: 0.85;
+}
+
+.nf-digit {
+  font-family: var(--font-display);
+  font-size: clamp(7.25rem, 20vw, 17.5rem);
+  font-weight: 900;
+  line-height: 0.84;
+  color: rgb(var(--fg));
+  letter-spacing: -0.04em;
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 24px 48px rgb(0 0 0 / 0.34);
+}
+
+[data-theme="light"] .nf-digit {
+  text-shadow: 0 18px 38px rgb(0 0 0 / 0.1);
+}
+
+.nf-digit-left {
+  margin-right: clamp(-1.35rem, -3.2vw, -2.9rem);
+}
+
+.nf-digit-right {
+  margin-left: clamp(-1.35rem, -3.2vw, -2.9rem);
+}
+
+.nf-sphere-wrap {
+  position: relative;
+  z-index: 2;
+  width: clamp(7.8rem, 21vw, 18.2rem);
+  height: clamp(7.8rem, 21vw, 18.2rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: nf-float-main 10.5s ease-in-out infinite;
+}
+
+.nf-sphere-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 28px 42px rgb(0 0 0 / 0.45));
+  pointer-events: none;
+}
+
+[data-theme="light"] .nf-sphere-img {
+  filter: drop-shadow(0 24px 36px rgb(255 107 53 / 0.24));
+}
+
+/* Copy + CTA */
+.nf-copy {
+  margin: 0;
+  max-width: 34ch;
+  font-size: clamp(0.95rem, 1.3vw, 1.08rem);
+  line-height: 1.85;
+  color: rgb(var(--muted));
+}
+
+.nf-cta-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nf-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 48px;
+  padding: 0.78rem 2rem;
+  border-radius: 999px;
+  background: rgb(var(--accent));
+  color: rgb(var(--on-accent));
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow:
+    0 14px 36px -10px rgb(var(--accent) / 0.65),
+    0 0 0 1px rgb(var(--accent) / 0.4);
+  transition:
+    background-color 200ms ease,
+    box-shadow 200ms ease,
+    transform 200ms ease;
+}
+
+.nf-cta:hover {
+  background: rgb(var(--primary-hover));
+  box-shadow:
+    0 18px 42px -10px rgb(var(--accent) / 0.8),
+    0 0 0 1px rgb(var(--primary-hover) / 0.5);
+}
+
+.nf-cta:focus-visible {
+  outline: 2px solid rgb(var(--fg));
+  outline-offset: 3px;
+}
+
+/* Floating 3D satellites matching reference depth layering */
+.nf-sat {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+}
+
+.nf-sat img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Top-left matte curved arc */
+.nf-sat-arc {
+  top: clamp(10%, 14vh, 18%);
+  left: clamp(-22px, 1.5vw, 36px);
+  width: clamp(84px, 11vw, 152px);
+  z-index: 2;
+  animation: nf-float-arc 12s ease-in-out infinite;
+}
+
+.nf-sat-arc img {
+  filter: drop-shadow(0 18px 28px rgb(0 0 0 / 0.34));
+}
+
+/* Bottom-left matte beveled hexagonal prism */
+.nf-sat-prism {
+  bottom: clamp(-18px, 2vw, 24px);
+  left: clamp(3%, 6vw, 96px);
+  width: clamp(104px, 13.5vw, 186px);
+  z-index: 2;
+  animation: nf-float-prism 13.5s ease-in-out infinite;
+}
+
+.nf-sat-prism img {
+  filter: drop-shadow(0 24px 36px rgb(0 0 0 / 0.38));
+}
+
+[data-theme="light"] .nf-sat-prism img {
+  filter: drop-shadow(0 20px 30px rgb(0 0 0 / 0.14));
+}
+
+/* Bottom-right foreground out-of-focus depth torus */
+.nf-sat-torus {
+  bottom: clamp(-58px, -4vw, -28px);
+  right: clamp(-64px, -4.5vw, -30px);
+  width: clamp(170px, 22vw, 310px);
+  z-index: 3;
+  opacity: 0.92;
+  animation: nf-float-torus 15s ease-in-out infinite;
+}
+
+.nf-sat-torus img {
+  filter: blur(5.5px) drop-shadow(0 26px 40px rgb(0 0 0 / 0.42));
+}
+
+[data-theme="light"] .nf-sat-torus img {
+  filter: blur(5px) drop-shadow(0 20px 34px rgb(255 107 53 / 0.22));
+}
+
+@keyframes nf-float-main {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1deg);
+  }
+}
+
+@keyframes nf-float-arc {
+  0%, 100% {
+    transform: translateY(0px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(5px) rotate(0.5deg);
+  }
+}
+
+@keyframes nf-float-prism {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(-2deg);
+  }
+}
+
+@keyframes nf-float-torus {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) scale(1.012);
+  }
+}
+
+@media (max-width: 767px) {
+  .nf-stage {
+    min-height: clamp(500px, calc(100svh - 140px), 660px);
+    border-radius: 24px;
+    padding: 3.5rem 1.15rem 3.25rem;
+  }
+
+  .nf-sat-arc {
+    top: 10%;
+    left: -14px;
+    width: 76px;
+  }
+
+  .nf-sat-prism {
+    bottom: -14px;
+    left: 10px;
+    width: 92px;
+  }
+
+  .nf-sat-torus {
+    bottom: -44px;
+    right: -46px;
+    width: 152px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nf-sphere-wrap,
+  .nf-sat-arc,
+  .nf-sat-prism,
+  .nf-sat-torus {
+    animation: none;
+  }
+  .nf-cta {
+    transition: none;
+  }
+}

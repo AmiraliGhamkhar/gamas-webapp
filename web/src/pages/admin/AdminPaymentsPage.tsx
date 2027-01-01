@@ -3,7 +3,7 @@ import { api, type AdminPaymentItem } from "../../services/api";
 import { describeError, useAsync } from "../../lib/useAsync";
 import { formatCredits, formatDate, formatNumber, toFa } from "../../lib/format";
 import { Button, Chip, ScreenHeader, SectionTitle, Segmented } from "../../ui/primitives";
-import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { EmptyState, ErrorState, InlineNote, TableRowsSkeleton } from "../../ui/states";
 
 type StatusFilter = "" | "pending_review" | "approved" | "rejected";
 
@@ -196,7 +196,7 @@ export function AdminPaymentsPage() {
         </InlineNote>
       )}
 
-      {payments.loading && !data && <ListSkeleton rows={5} />}
+      {payments.loading && !data && <TableRowsSkeleton rows={5} />}
       {payments.error && !data && (
         <ErrorState message={payments.error} onRetry={payments.reload} />
       )}

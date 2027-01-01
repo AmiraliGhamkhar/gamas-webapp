@@ -4,7 +4,10 @@ import bookletWebp from "../assets/marketing/booklet-photo.webp";
 import micWebp from "../assets/marketing/mic-3d.webp";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { formatCredits, formatValidity, toFa } from "../lib/format";
+import {
+  InkOrbitPricing,
+  InkOrbitPricingSkeleton,
+} from "../components/ui/ink-orbit-pricing";
 import { api, type CreditTariffs, type PlanOption } from "../services/api";
 
 export function FeaturesPage() {
@@ -91,18 +94,8 @@ export function PricingPage() {
         همهٔ کارها در گاماس با «اعتبار» سنجیده می‌شوند. برای خرید آنلاین و شارژ
         فوری، وارد حساب خود شوید و به کیف پول بروید.
       </p>
-      {tariffs && (
-        <ul className="page-intro">
-          <li>ساخت هر کتابچه: {formatCredits(tariffs.booklet_credits)}</li>
-          <li>هر سؤال تولیدشده: {formatCredits(tariffs.question_credits)}</li>
-          <li>
-            خروجی گرفتن:{" "}
-            {tariffs.export_credits > 0 ? formatCredits(tariffs.export_credits) : "رایگان"}
-          </li>
-        </ul>
-      )}
       <div className="section-rule" />
-      {!plans && !error && <p role="status">در حال دریافت تعرفه‌ها…</p>}
+      {!plans && !error && <InkOrbitPricingSkeleton />}
       {error && (
         <div role="alert">
           <p>دریافت تعرفه‌ها ممکن نشد. اتصال خود را بررسی کنید.</p>
@@ -112,54 +105,9 @@ export function PricingPage() {
         </div>
       )}
       {plans && plans.length === 0 && <p>در حال حاضر بسته‌ای برای فروش فعال نیست.</p>}
-      {plans && plans.length > 0 && (() => {
-        const featuredCredits =
-          plans.length >= 3 ? Math.max(...plans.map((item) => item.credits)) : 0;
-        return (
-          <div className="pricing-grid">
-            {plans.map((plan) => {
-              const isFeatured = featuredCredits > 0 && plan.credits === featuredCredits;
-              const hasDiscount =
-                plan.original_price != null && plan.original_price > plan.price;
-              const discountPct = hasDiscount
-                ? Math.round(((plan.original_price! - plan.price) / plan.original_price!) * 100)
-                : 0;
-              return (
-                <article
-                  className={`pricing-card${isFeatured ? " is-featured" : ""}`}
-                  key={plan.code}
-                >
-                  <div className="pricing-card-head">
-                    <span className="article-category">
-                      {isFeatured ? "پیشنهادی برای ترم" : "بستهٔ مطالعاتی"}
-                    </span>
-                    {isFeatured ? (
-                      <span className="pricing-badge">بیشترین صرفه</span>
-                    ) : discountPct > 0 ? (
-                      <span className="pricing-badge is-discount nums">
-                        {toFa(discountPct)}٪ تخفیف
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="price-value nums">{formatCredits(plan.credits)}</div>
-                  {tariffs && tariffs.booklet_credits > 0 && (
-                    <p className="nums">
-                      معادل حدود {toFa(Math.floor(plan.credits / tariffs.booklet_credits))} کتابچهٔ کامل
-                    </p>
-                  )}
-                  <p>{formatValidity(plan.validity_days)}</p>
-                  <Link
-                    className={`site-button${isFeatured ? "" : " secondary"}`}
-                    to="/login"
-                  >
-                    انتخاب و خرید
-                  </Link>
-                </article>
-              );
-            })}
-          </div>
-        );
-      })()}
+      {plans && plans.length > 0 && (
+        <InkOrbitPricing plans={plans} tariffs={tariffs} />
+      )}
       <Link className="text-link" to="/faq">پرسش‌های متداول <span aria-hidden="true">←</span></Link>
     </div>
   );
@@ -204,11 +152,4 @@ export function FaqPage() {
   );
 }
 
-export function NotFoundPage() {
-  return (
-    <div className="site-container page-section">
-      <h1 className="page-heading">صفحه پیدا نشد</h1>
-      <Link className="site-button secondary" to="/">بازگشت به خانه</Link>
-    </div>
-  );
-}
+export { NotFoundPage } from "./NotFoundPage";
