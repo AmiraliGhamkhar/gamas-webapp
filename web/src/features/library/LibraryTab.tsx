@@ -200,6 +200,10 @@ function PackDetail({
   onOpenEditor?: (packId: number) => void;
 }) {
   const detail = useAsync(() => api.getPack(packId), [packId]);
+  // The poll effect below depends on the pieces of `detail` that actually
+  // change, not on the fresh wrapper object useAsync returns each render.
+  const detailData = detail.data;
+  const reloadDetail = detail.reload;
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -222,8 +226,8 @@ function PackDetail({
       return;
     }
     const signature = JSON.stringify([
-      pack?.status ?? "",
-      (detail.data?.assets ?? []).map((asset: StudyAsset) => [
+      detailData?.pack?.status ?? "",
+      (detailData?.assets ?? []).map((asset: StudyAsset) => [
         asset.asset_id,
         asset.byte_size,
       ]),
@@ -235,11 +239,10 @@ function PackDetail({
     const delay = Math.min(30000, Math.round(8000 * 1.5 ** pollMisses.current));
     const timer = setTimeout(() => {
       pollMisses.current += 1;
-      detail.reload();
+      reloadDetail();
     }, delay);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingStatus, detail.data, detail.reload]);
+  }, [pendingStatus, detailData, reloadDetail]);
 
   const assets = detail.data?.assets ?? [];
   const questionCount = detail.data?.question_count ?? 0;
@@ -455,6 +458,9 @@ export function LibraryTab({
   onOpenEditor?: (packId: number) => void;
 }) {
   const packs = useAsync(api.listPacks, []);
+  // The reload callback is stable; the polling effect depends on it directly
+  // instead of the fresh wrapper object useAsync returns each render.
+  const reloadPacks = packs.reload;
   const [openPackId, setOpenPackId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [order, setOrder] = useState<"newest" | "oldest">("newest");
@@ -504,10 +510,9 @@ export function LibraryTab({
   );
   useEffect(() => {
     if (!anyProcessing) return;
-    const timer = setInterval(() => packs.reload(), 5000);
+    const timer = setInterval(() => reloadPacks(), 5000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anyProcessing]);
+  }, [anyProcessing, reloadPacks]);
 
   const visible = useMemo(() => {
     const list = loaded;

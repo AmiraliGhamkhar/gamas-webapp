@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any, BinaryIO, TypeVar, cast
 
 from aiohttp.payload import AsyncIterablePayload
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 FILE_IO_CHUNK_BYTES = 256 * 1024
@@ -35,10 +38,11 @@ async def run_file_io(function: Callable[..., T], /, *args: Any, **kwargs: Any) 
     except asyncio.CancelledError:
         try:
             await operation
-        except Exception:
+        except Exception as exc:
             # Cancellation remains the public outcome; the owning operation
-            # handles its normal error path on the next call.
-            pass
+            # handles its normal error path on the next call. The failure is
+            # logged so filesystem errors stay diagnosable.
+            logger.debug("shielded file operation failed after cancellation: %s", exc)
         raise
 
 
@@ -56,13 +60,13 @@ async def run_file_io_resource(
     except asyncio.CancelledError:
         try:
             resource = await operation
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("file resource acquisition failed after cancellation: %s", exc)
         else:
             try:
                 await run_file_io(cleanup, resource)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("cancelled file resource cleanup failed: %s", exc)
         raise
 
 

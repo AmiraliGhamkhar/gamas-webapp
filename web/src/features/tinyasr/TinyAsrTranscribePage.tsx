@@ -146,8 +146,10 @@ export function TinyAsrTranscribePage() {
       setEdited(result.transcript.text);
       setRtf(result.rtf);
       setLive(false);
-    } catch {
-      // The hook surfaces mediaError/error; nothing else to do here.
+    } catch (error) {
+      // The hook surfaces mediaError/error to the user; this log keeps the
+      // failure diagnosable in the console as well.
+      console.warn("[gamas] tinyasr: transcription attempt failed.", error);
     } finally { startingRef.current = false; setStarting(false); }
   }, [source, ensureModel, tiny, lang, onTranscript, micOn]);
 

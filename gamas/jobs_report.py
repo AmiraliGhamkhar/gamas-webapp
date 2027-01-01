@@ -10,11 +10,14 @@ malformed rows: a broken metric must not break the dashboard.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .db_admin_views import daily_submission_rows
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["fetch_daily_job_report", "summarize_daily"]
 
@@ -79,7 +82,9 @@ def summarize_daily(
             if status in TERMINAL_STATUSES and duration > 0:
                 entry["durations"].append(duration)
                 entry["processing_hours"] += duration / 3600.0
-        except Exception:  # noqa: BLE001 - one bad row never kills the report
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            # One bad row never kills the report; the reason stays in the log.
+            logger.debug("daily report skipped malformed row: %s", exc)
             continue
 
     days_out = []

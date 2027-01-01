@@ -1,6 +1,13 @@
 /** One runtime per application tab. Disk persistence is independent of RAM. */
 import { createSession, type AsrSession } from "./session";
 
+/** Warn instead of silently swallowing teardown failures. */
+function logTeardownFailure(what: string): (error: unknown) => void {
+  return (error: unknown) => {
+    console.warn(`[gamas] tinyasr: ${what} failed.`, error);
+  };
+}
+
 export class TinyAsrRuntimeManager {
   private pending: Promise<AsrSession> | null = null;
   private users = 0;
@@ -28,21 +35,38 @@ export class TinyAsrRuntimeManager {
   }
 
   unload(): void {
-    void this.pending?.then(session => session.cancel()).catch(() => undefined);
+    void this.pending?.then(session => session.cancel()).catch(logTeardownFailure("cancel on pagehide"));
   }
 
   suspend(): void {
-    void this.pending?.then(session => { if (!this.users && session.isBusy()) session.cancel(); }).catch(() => undefined);
+    void this.pending?.then(session => { if (!this.users && session.isBusy()) session.cancel(); }).catch(logTeardownFailure("suspend"));
   }
 
   reset(): void {
     clearTimeout(this.timer);
     const previous = this.pending;
     this.pending = null;
-    void previous?.then(session => session.dispose()).catch(() => undefined);
+    void previous?.then(session => session.dispose()).catch(logTeardownFailure("dispose"));
   }
 }
 
 export const tinyAsrRuntime = new TinyAsrRuntimeManager();
+
 // A hidden/closed document must not hold a microphone/inference worker alive.
-if (typeof window !== "undefined") window.addEventListener("pagehide", () => tinyAsrRuntime.unload());
+// The guard installs at most once per document (re-imports/HMR join it) and
+// can be removed again with `disposeTinyAsrRuntimePagehide`.
+let pagehideHandler: (() => void) | null = null;
+
+export function installTinyAsrRuntimePagehide(): void {
+  if (typeof window === "undefined" || pagehideHandler) return;
+  pagehideHandler = () => tinyAsrRuntime.unload();
+  window.addEventListener("pagehide", pagehideHandler);
+}
+
+export function disposeTinyAsrRuntimePagehide(): void {
+  if (!pagehideHandler) return;
+  window.removeEventListener("pagehide", pagehideHandler);
+  pagehideHandler = null;
+}
+
+installTinyAsrRuntimePagehide();

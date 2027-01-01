@@ -64,7 +64,10 @@ export function useInstallPrompt(): InstallPrompt {
   const deferred = useRef<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
-    if (state === "installed") return undefined;
+    // An already-installed standalone app never shows the prompt; later
+    // `installed` transitions are handled by the event handlers themselves,
+    // so this subscription stays mount-only.
+    if (isStandaloneDisplay()) return undefined;
     const onBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
       deferred.current = event as BeforeInstallPromptEvent;
@@ -76,14 +79,13 @@ export function useInstallPrompt(): InstallPrompt {
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     window.addEventListener("appinstalled", onAppInstalled);
-    if (isIosLike() && !isStandaloneDisplay()) {
+    if (isIosLike()) {
       setState("ios");
     }
     return () => {
       window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
       window.removeEventListener("appinstalled", onAppInstalled);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const promptInstall = useCallback(async () => {

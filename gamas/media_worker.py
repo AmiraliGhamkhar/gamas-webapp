@@ -25,10 +25,13 @@ from .errors import GamasError
 
 import argparse
 import json
+import logging
 import math
 import sys
 from fractions import Fraction
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 PROG = "gamas media worker"
 
@@ -137,7 +140,14 @@ def adaptive_filters(paths: list[Path]) -> list[str]:
                     scanned_seconds += float(frame.samples) / max(1, frame.sample_rate or 1)
                     if len(levels) >= ADAPTIVE_MAX_FRAMES or scanned_seconds >= ADAPTIVE_MAX_SECONDS:
                         break
-        except Exception:  # noqa: BLE001 - an unscannable input keeps the full chain
+        except (av.error.FFmpegError, OSError, ValueError) as exc:
+            # An unscannable input keeps the full protective chain; the reason
+            # is logged so codec/IO failures stay diagnosable.
+            logger.debug(
+                "adaptive audio scan skipped unscannable input path=%s: %s",
+                path,
+                exc,
+            )
             continue
     chain = ["highpass=f=70:poles=2"]
     if len(levels) >= 8:
@@ -254,7 +264,9 @@ def _playable_filters(chain: tuple[str, ...] | list[str]) -> list[str]:
             continue
         try:
             av.filter.Filter(text.split("=", 1)[0])
-        except Exception:  # noqa: BLE001 - an unsupported stage is not fatal
+        except ValueError as exc:
+            # An unsupported stage is not fatal: degrade to less processing.
+            logger.debug("audio filter stage unavailable stage=%s: %s", text, exc)
             continue
         playable.append(text)
     return playable
@@ -284,7 +296,9 @@ def _graph_pull(graph, sink_pad) -> list:
             frames.append(sink_pad.pull())
         except (av.error.BlockingIOError, av.error.EOFError):
             break
-        except Exception:  # noqa: BLE001 - any other error ends this pull
+        except av.error.FFmpegError as exc:
+            # Any other decoder error ends this pull; keep the reason visible.
+            logger.debug("filter graph pull ended early: %s", exc)
             break
     return frames
 
@@ -299,7 +313,9 @@ def _through_filters(graph, source_pad, sink_pad, frame) -> list:
         return [frame]
     try:
         source_pad.push(frame)
-    except Exception:  # noqa: BLE001 - never lose audio to a filter defect
+    except av.error.FFmpegError as exc:
+        # Never lose audio to a filter defect: pass the frame through raw.
+        logger.debug("filter push failed; frame passed through unfiltered: %s", exc)
         return [frame]
     return _graph_pull(graph, sink_pad)
 
@@ -310,7 +326,8 @@ def _drain_filters(graph, source_pad, sink_pad) -> list:
         return []
     try:
         source_pad.push(None)
-    except Exception:  # noqa: BLE001
+    except av.error.FFmpegError as exc:
+        logger.debug("filter flush push failed; draining anyway: %s", exc)
         return _graph_pull(graph, sink_pad)
     return _graph_pull(graph, sink_pad)
 
@@ -360,8 +377,9 @@ def _transcode(
         stream.layout = resolved_layout
         try:
             stream.thread_type = "AUTO"
-        except Exception:
-            pass
+        except (AttributeError, ValueError) as exc:
+            # Older PyAV builds without threaded encoding: single-threaded is fine.
+            logger.debug("stream thread_type unsupported codec=%s: %s", codec, exc)
         if bit_rate is not None:
             stream.bit_rate = bit_rate
         if codec_options:
@@ -415,7 +433,12 @@ def _transcode(
                     sink_pad = graph.add("abuffersink")
                     graph.link_nodes(source_pad, *chain, sink_pad)
                     graph.configure()
-                except Exception:  # noqa: BLE001 - degrade to no filtering
+                except (av.error.FFmpegError, ValueError) as exc:
+                    # Degrade to no filtering rather than failing the job.
+                    logger.warning(
+                        "audio filter graph unavailable; continuing unfiltered: %s",
+                        exc,
+                    )
                     graph = None
             if graph is not None and not filters_applied:
                 filters_applied = list(played_filters)
@@ -430,8 +453,8 @@ def _transcode(
                 audio_stream = audio_streams[0]
                 try:
                     audio_stream.thread_type = "AUTO"
-                except Exception:
-                    pass
+                except (AttributeError, ValueError) as exc:
+                    logger.debug("decoder thread_type unsupported: %s", exc)
                 decoded_to_eof = False
                 try:
                     for frame in media.decode(audio_stream):
@@ -452,8 +475,8 @@ def _transcode(
                         # closing container (prevents PyAV frame-thread deadlock).
                         try:
                             audio_stream.codec_context.flush_buffers()
-                        except Exception:
-                            pass
+                        except av.error.FFmpegError as exc:
+                            logger.debug("decoder flush_buffers failed: %s", exc)
             for converted in resampler.resample(None):  # flush per-input state
                 for final in _through_filters(
                     graph, source_pad, sink_pad, converted

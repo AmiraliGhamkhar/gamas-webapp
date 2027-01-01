@@ -29,9 +29,6 @@ const NotFoundPage = lazy(() =>
 const MaintenancePage = lazy(() =>
   import("../pages/MaintenancePage").then((m) => ({ default: m.MaintenancePage })),
 );
-const CheckoutPage = lazy(() =>
-  import("../pages/CheckoutPage").then((m) => ({ default: m.CheckoutPage })),
-);
 const BlogIndex = lazy(() =>
   import("../pages/BlogPages").then((m) => ({ default: m.BlogIndex })),
 );
@@ -202,7 +199,8 @@ export function WebApp() {
               </Route>
 
               <Route path="/maintenance" element={<MaintenancePage />} />
-              <Route path="/checkout" element={<CheckoutPage />} />
+              {/* Checkout lives only in the authenticated wallet (/app/wallet);
+                  the old unguarded /checkout mock page was removed (BUG-01). */}
               <Route path="/dashboard" element={<Navigate to="/app" replace />} />
               <Route path="/dashboard/*" element={<Navigate to="/app" replace />} />
 

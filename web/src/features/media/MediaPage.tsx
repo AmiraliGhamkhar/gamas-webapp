@@ -187,17 +187,22 @@ export function MediaPage() {
     [setParams],
   );
 
-  // Coming back without a link must not invite a second upload of the same work.
+  // Coming back without a link must not invite a second upload of the same
+  // work. Runs only on first mount — later "new file" actions clear the job
+  // deliberately — so the current job id and the link writer are read through
+  // refs instead of becoming effect dependencies.
+  const resumeJobRef = useRef({ jobId, showJob });
   useEffect(() => {
-    if (jobId) return;
+    resumeJobRef.current = { jobId, showJob };
+  });
+  useEffect(() => {
+    if (resumeJobRef.current.jobId) return;
     const controller = new AbortController();
     void api.listJobs(controller.signal).then(({ jobs }) => {
       const active = jobs.find((j) => UPLOAD_JOB_TYPES.has(j.job_type) && !terminal(j));
-      if (active && !controller.signal.aborted && !locked.current) showJob(active.job_id);
+      if (active && !controller.signal.aborted && !locked.current) resumeJobRef.current.showJob(active.job_id);
     }).catch(() => { /* starting fresh is fine */ });
     return () => controller.abort();
-    // Only on first mount: later "new file" actions clear the job deliberately.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -451,6 +456,12 @@ function JobTracker({ jobId, onJob, onSettled }: {
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const locked = useRef(false);
+  // Latest-callback ref: the poller must not restart when the parent hands it
+  // a new `onSettled`.
+  const onSettledRef = useRef(onSettled);
+  useEffect(() => {
+    onSettledRef.current = onSettled;
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -478,7 +489,7 @@ function JobTracker({ jobId, onJob, onSettled }: {
           if (!controller.signal.aborted) setAssets(pack.assets);
         }
         if (controller.signal.aborted) return;
-        if (terminal(current)) onSettled();
+        if (terminal(current)) onSettledRef.current();
         else timer = setTimeout(poll, delay);
       } catch (failure) {
         if (controller.signal.aborted) return;
@@ -491,8 +502,8 @@ function JobTracker({ jobId, onJob, onSettled }: {
     }
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-    // `onSettled` only refreshes the balance; it must not restart polling.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `onSettled` is read through a ref: it only refreshes the balance, and
+    // depending on it would restart polling on every parent render.
   }, [jobId, refresh]);
 
   async function act(action: "cancel" | "retry") {

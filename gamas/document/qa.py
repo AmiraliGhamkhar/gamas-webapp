@@ -19,6 +19,7 @@ pipeline's own gate remains :mod:`gamas.artifact_validation`.
 from __future__ import annotations
 
 import io
+import logging
 import re
 import zipfile
 from dataclasses import dataclass, field
@@ -27,6 +28,8 @@ from pathlib import Path
 from .assets import validate_manifest
 from .layout import pdf_frame
 from .theme import THEME
+
+logger = logging.getLogger(__name__)
 
 #: Word's drawing namespace, used to count embedded pictures.
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -297,7 +300,9 @@ def _media_dimensions(docx_bytes: bytes) -> list[tuple[int, int]]:
             try:
                 with Image.open(io.BytesIO(archive.read(name))) as image:
                     dimensions.append(image.size)
-            except Exception:  # noqa: BLE001 - a vector/EMF has no raster size
+            except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                # A vector/EMF has no raster size; keep QA running but log why.
+                logger.debug("docx media size unreadable name=%s: %s", name, exc)
                 continue
     return dimensions
 

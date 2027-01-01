@@ -175,7 +175,7 @@ describe("service worker", () => {
 
   it("precaches the shell on install without forcing activation", async () => {
     env = makeSwEnv(async (req) =>
-      ["/", "/index.html", "/offline.html", "/manifest.webmanifest"].includes(
+      ["/", "/index.html", "/offline.html", "/manifest.webmanifest", "/theme-init.js"].includes(
         keyOf(req),
       )
         ? shellResponse()
@@ -188,7 +188,34 @@ describe("service worker", () => {
     expect(shell).toBeDefined();
     expect(env.cacheStores.get(shell!)!.store.has("/index.html")).toBe(true);
     expect(env.cacheStores.get(shell!)!.store.has("/offline.html")).toBe(true);
+    expect(env.cacheStores.get(shell!)!.store.has("/manifest.webmanifest")).toBe(true);
+    expect(env.cacheStores.get(shell!)!.store.has("/theme-init.js")).toBe(true);
     expect(env.self.skipWaiting).not.toHaveBeenCalled();
+  });
+
+  it("serves the precached theme bootstrap offline", async () => {
+    env = makeSwEnv(async (req) =>
+      keyOf(req) === "/theme-init.js"
+        ? new Response("/* theme-init */", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+          })
+        : new Response("nope", { status: 404 }),
+    );
+    const install = lifecycleEvent();
+    await env.run("install", install.event);
+    await install.settle();
+
+    // Offline: every network attempt fails; the precached shell entry answers.
+    env.fetch.mockImplementation(async () => {
+      throw new Error("offline");
+    });
+    const script = fetchEvent(fakeRequest(`${ORIGIN}/theme-init.js`));
+    await env.run("fetch", script.event);
+    expect(script.respondWithCalled()).toBe(true);
+    const res = await script.response();
+    expect(res?.status).toBe(200);
+    expect(await res?.text()).toBe("/* theme-init */");
   });
 
   it("deletes caches from older builds on activate and claims clients", async () => {
