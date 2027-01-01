@@ -4,7 +4,8 @@ import { describeError } from "../../lib/useAsync";
 import { api, saveBlob, type StudioTranscript, type StudyAsset, type TranscriptSegment } from "../../services/api";
 import { Icon } from "../../ui/Icon";
 import { Button, Segmented } from "../../ui/primitives";
-import { EmptyState, InlineNote } from "../../ui/states";
+import { EmptyState } from "../../ui/states";
+import { useToast } from "../../ui/ToastProvider";
 
 function serializeSegments(segments: TranscriptSegment[]): string {
   return segments
@@ -32,7 +33,7 @@ export function TranscriptTab({
   const [fullDraft, setFullDraft] = useState(transcript.text);
   const [editingFull, setEditingFull] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [activeSegId, setActiveSegId] = useState<string | null>(focusSegmentId ?? null);
@@ -72,16 +73,16 @@ export function TranscriptTab({
   const saveRawText = async (nextText: string) => {
     setSaving(true);
     setError(null);
-    setNotice(null);
     try {
       const updated = await api.saveTranscript(packId, nextText);
       onTranscriptUpdated(updated);
       setEditingId(null);
       setEditingFull(false);
-      setNotice("اصلاح متن کلاس ذخیره شد.");
-      setTimeout(() => setNotice(null), 2500);
+      toast.success("ذخیره شد", "اصلاح متن کلاس ذخیره شد.");
     } catch (err) {
-      setError(describeError(err) || "ذخیرهٔ اصلاح متن انجام نشد.");
+      const msg = describeError(err) || "ذخیرهٔ اصلاح متن انجام نشد.";
+      setError(msg);
+      toast.error("ذخیره انجام نشد", msg);
     } finally {
       setSaving(false);
     }
@@ -186,7 +187,7 @@ export function TranscriptTab({
         </div>
       )}
 
-      {notice && <InlineNote>{notice}</InlineNote>}
+
       {error && (
         <p className="text-xs text-bad" role="alert">
           {error}

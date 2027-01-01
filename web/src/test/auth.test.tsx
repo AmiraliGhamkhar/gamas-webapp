@@ -159,7 +159,7 @@ describe("web session authentication", () => {
     expect(form).toBeTruthy();
     await user.type(screen.getByLabelText("ایمیل"), "sara@example.com");
     await user.type(screen.getByLabelText("گذرواژه"), "correct-horse-1");
-    await user.click(screen.getByRole("button", { name: "ورود" }));
+    await user.click(screen.getByRole("button", { name: "ورود به حساب" }));
     // The destination was /app/wallet: its real plans endpoint renders there.
     expect(await screen.findByText("بسته‌های اعتبار")).toBeTruthy();
   });
@@ -171,7 +171,7 @@ describe("web session authentication", () => {
     await screen.findByRole("heading", { name: "ورود به گاماس" });
     await user.type(screen.getByLabelText("ایمیل"), "sara@example.com");
     await user.type(screen.getByLabelText("گذرواژه"), "wrong-password-9");
-    await user.click(screen.getByRole("button", { name: "ورود" }));
+    await user.click(screen.getByRole("button", { name: "ورود به حساب" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("ایمیل یا گذرواژه درست نیست.");
   });
@@ -295,7 +295,7 @@ describe("web session authentication", () => {
         return Response.json({ error: "session_expired" }, { status: 401 });
       }),
     );
-    await user.click(screen.getByRole("button", { name: "کیف پول" }));
+    await user.click(screen.getAllByRole("link", { name: "کیف پول" })[0]);
     expect(await screen.findByText(/نشست شما به پایان رسیده است/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "ورود به گاماس" })).toBeTruthy();
   });

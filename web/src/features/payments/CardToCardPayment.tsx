@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useToast } from "../../ui/ToastProvider";
 import { api } from "../../services/api";
 import type { CardTransferDetails, PaymentItem, ReceiptMetadata } from "../../services/contracts";
 import { formatMoney, formatNumber, formatSize, toFa } from "../../lib/format";
@@ -77,6 +78,7 @@ function CopyField({
   display: string;
   copyLabel: string;
 }) {
+  const toast = useToast();
   const [copied, setCopied] = useState<"ok" | "fail" | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -88,8 +90,10 @@ function CopyField({
       if (!navigator.clipboard?.writeText) throw new Error("clipboard");
       await navigator.clipboard.writeText(value);
       setCopied("ok");
+      toast.success("کپی شد", `${label} در کلیپ‌بورد ذخیره شد.`);
     } catch {
       setCopied("fail");
+      toast.error("کپی انجام نشد", `امکان کپی خودکار ${label} وجود نداشت.`);
     }
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(null), 2500);

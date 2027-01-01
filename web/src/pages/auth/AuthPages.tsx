@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from "react";
+import { AnimatedThemeToggler } from "../../components/ui/animated-theme-toggler";
+import { Magnetic } from "../../components/ui/magnetic-button";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { toFa } from "../../lib/format";
 import { useCountdown } from "../../lib/useCountdown";
 import { describeError } from "../../lib/useAsync";
-import { InteractiveStudyCanvas } from "../../ui/InteractiveStudyCanvas";
+import monogram from "../../assets/brand/monogram.svg";
+import authArtPanel from "../../assets/marketing/auth-art-panel.webp";
 
 /** Mirrors the backend's OTP_RESEND_COOLDOWN_SECONDS and OTP_TTL_SECONDS. */
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -26,7 +29,7 @@ function useLoginTarget(): { from: string; expired: boolean } {
   return { from, expired: Boolean(state.expired) };
 }
 
-/** Shared shell for the three identity screens (Stitch identity register). */
+/** Full-viewport split-screen shell for Login, Register, and Recovery. */
 function AuthShell({
   steps,
   activeStep,
@@ -34,40 +37,68 @@ function AuthShell({
   lead,
   children,
 }: {
-  steps: string[];
-  activeStep: number;
+  steps?: string[];
+  activeStep?: number;
   title: string;
   lead: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="site-container auth-wrap">
-      <InteractiveStudyCanvas />
-      <div className="auth-layout">
-        <aside className="auth-aside" aria-label="دربارهٔ گاماس">
-          <span className="auth-eyebrow">فضای کار مطالعهٔ فارسی</span>
-          <h2>درس را از فایل و صدا به جزوهٔ منبع‌دار تبدیل کنید</h2>
-          <ul className="auth-highlights">
-            <li>مرور و پرسش‌سازی متصل به صفحهٔ منبع</li>
-            <li>رونویسی محلی کلاس بدون خروج صدا از دستگاه</li>
-            <li>اعتبار بدون انقضا و مدیریت سادهٔ کتابخانه</li>
-          </ul>
-        </aside>
-        <div className="auth-form-col">
-          <div className="auth-steps" dir="rtl">
-            {steps.map((step, index) => (
-              <span key={step} className={index === activeStep ? "active" : ""}>
-                {step}
+    <div className="gamas-auth-page" dir="rtl">
+      <div className="gamas-auth-form-pane">
+        <div className="gamas-auth-inner">
+          <div className="gamas-auth-topbar">
+            <Link to="/" className="gamas-auth-brand" aria-label="بازگشت به خانهٔ گاماس">
+              <span className="gamas-auth-logo-tile">
+                <img src={monogram} alt="" width={24} height={24} />
               </span>
-            ))}
+              <span className="gamas-auth-brand-text">گاماس</span>
+            </Link>
+
+            <div className="flex items-center gap-2.5">
+              <AnimatedThemeToggler className="h-9 w-9" />
+              <Link to="/" className="gamas-auth-home-link">
+                <span>بازگشت به خانه</span>
+                <span aria-hidden="true">←</span>
+              </Link>
+            </div>
           </div>
-          <div className="glass-3d auth-card">
-            <h1>{title}</h1>
-            <p className="auth-lead">{lead}</p>
-            {children}
-          </div>
+
+          <header className="gamas-auth-header">
+            <h1 className="gamas-auth-title">{title}</h1>
+            <p className="gamas-auth-lead">{lead}</p>
+          </header>
+
+          {steps && steps.length > 0 && (
+            <div className="gamas-auth-steps" aria-label="مراحل بازیابی">
+              {steps.map((step, index) => (
+                <span
+                  key={step}
+                  className={index === activeStep ? "gamas-auth-step is-active" : "gamas-auth-step"}
+                >
+                  {step}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {children}
         </div>
       </div>
+
+      <aside className="gamas-auth-art-pane" aria-hidden="true">
+        <div className="gamas-auth-art-frame">
+          <img
+            src={authArtPanel}
+            alt=""
+            width={864}
+            height={1152}
+            loading="eager"
+            decoding="async"
+            className="gamas-auth-art-img"
+          />
+        </div>
+      </aside>
     </div>
   );
 }
@@ -77,6 +108,7 @@ function Field({
   label,
   type,
   value,
+  placeholder,
   onChange,
   autoComplete,
   required = true,
@@ -85,18 +117,23 @@ function Field({
   label: string;
   type: string;
   value: string;
+  placeholder?: string;
   onChange: (value: string) => void;
   autoComplete?: string;
   required?: boolean;
 }) {
+  const isLtr = type === "email" || autoComplete === "one-time-code";
   return (
-    <div className="auth-field">
-      <label htmlFor={id}>{label}</label>
+    <div className="gamas-auth-field">
+      <label htmlFor={id} className="gamas-auth-label">
+        {label}
+      </label>
       <input
         id={id}
         type={type}
-        dir={type === "email" || autoComplete === "one-time-code" ? "ltr" : undefined}
-        className={type === "email" || autoComplete === "one-time-code" ? "text-end" : undefined}
+        dir={isLtr ? "ltr" : undefined}
+        placeholder={placeholder}
+        className={isLtr ? "gamas-auth-input is-ltr" : "gamas-auth-input"}
         value={value}
         autoComplete={autoComplete}
         required={required}
@@ -135,26 +172,25 @@ export function LoginPage() {
 
   return (
     <AuthShell
-      steps={["ورود", "حساب کاربری"]}
-      activeStep={0}
       title="ورود به گاماس"
-      lead="با ایمیل و گذرواژهٔ حساب خود وارد شوید"
+      lead="وارد فضای کار مطالعهٔ گاماس شوید و به جزوه‌ها، مرورها و کتابخانهٔ خود دسترسی داشته باشید."
     >
       {showExpired && (
-        <p className="auth-note" role="status">
+        <p className="gamas-auth-note" role="status">
           نشست شما به پایان رسیده است؛ برای ادامه دوباره وارد شوید.
         </p>
       )}
       {error && (
-        <p className="auth-error" role="alert">
+        <p className="gamas-auth-error" role="alert">
           {error}
         </p>
       )}
-      <form onSubmit={submit} className="auth-actions" noValidate>
+      <form onSubmit={submit} className="gamas-auth-form" noValidate>
         <Field
           id="login-email"
           label="ایمیل"
           type="email"
+          placeholder="you@example.com"
           value={email}
           onChange={setEmail}
           autoComplete="email"
@@ -163,18 +199,25 @@ export function LoginPage() {
           id="login-password"
           label="گذرواژه"
           type="password"
+          placeholder="گذرواژهٔ حساب خود را وارد کنید"
           value={password}
           onChange={setPassword}
           autoComplete="current-password"
         />
-        <button className="site-button" type="submit" disabled={busy}>
-          {busy ? "در حال ورود…" : "ورود"}
-        </button>
+        <div className="gamas-auth-forgot-row">
+          <Link to="/recovery" className="gamas-auth-subtle-link">
+            گذرواژه را فراموش کرده‌اید؟
+          </Link>
+        </div>
+        <Magnetic strength={0.22} disabled={busy} className="w-full"><button className="gamas-auth-submit" type="submit" disabled={busy}>
+          {busy ? "در حال ورود…" : "ورود به حساب"}
+        </button></Magnetic>
       </form>
-      <p className="auth-alt">
-        حساب ندارید؟ <Link to="/register">ایجاد حساب</Link>
-        <br />
-        گذرواژه را فراموش کرده‌اید؟ <Link to="/recovery">بازیابی گذرواژه</Link>
+      <p className="gamas-auth-switch">
+        هنوز حساب کاربری ندارید؟{" "}
+        <Link to="/register" className="gamas-auth-accent-link">
+          ایجاد حساب
+        </Link>
       </p>
     </AuthShell>
   );
@@ -220,21 +263,20 @@ export function RegisterPage() {
 
   return (
     <AuthShell
-      steps={["ایجاد حساب", "حساب کاربری"]}
-      activeStep={0}
       title="ایجاد حساب گاماس"
-      lead="برای ساختن حساب، ایمیل و گذرواژه‌ای امن انتخاب کنید"
+      lead="حساب رایگان خود را بسازید و فایل‌ها و صدای کلاس را به جزوهٔ منبع‌دار تبدیل کنید."
     >
       {error && (
-        <p className="auth-error" role="alert">
+        <p className="gamas-auth-error" role="alert">
           {error}
         </p>
       )}
-      <form onSubmit={submit} className="auth-actions" noValidate>
+      <form onSubmit={submit} className="gamas-auth-form" noValidate>
         <Field
           id="register-email"
           label="ایمیل"
           type="email"
+          placeholder="you@example.com"
           value={email}
           onChange={setEmail}
           autoComplete="email"
@@ -243,6 +285,7 @@ export function RegisterPage() {
           id="register-name"
           label="نام نمایشی (اختیاری)"
           type="text"
+          placeholder="مثلاً علی رضایی"
           value={displayName}
           onChange={setDisplayName}
           autoComplete="name"
@@ -252,6 +295,7 @@ export function RegisterPage() {
           id="register-password"
           label="گذرواژه (حداقل ۸ نویسه)"
           type="password"
+          placeholder="یک گذرواژهٔ امن انتخاب کنید"
           value={password}
           onChange={setPassword}
           autoComplete="new-password"
@@ -260,16 +304,20 @@ export function RegisterPage() {
           id="register-confirm"
           label="تکرار گذرواژه"
           type="password"
+          placeholder="گذرواژه را دوباره وارد کنید"
           value={confirm}
           onChange={setConfirm}
           autoComplete="new-password"
         />
-        <button className="site-button" type="submit" disabled={busy}>
+        <Magnetic strength={0.22} disabled={busy} className="w-full"><button className="gamas-auth-submit" type="submit" disabled={busy}>
           {busy ? "در حال ایجاد حساب…" : "ایجاد حساب"}
-        </button>
+        </button></Magnetic>
       </form>
-      <p className="auth-alt">
-        قبلاً ثبت‌نام کرده‌اید؟ <Link to="/login">ورود</Link>
+      <p className="gamas-auth-switch">
+        قبلاً ثبت‌نام کرده‌اید؟{" "}
+        <Link to="/login" className="gamas-auth-accent-link">
+          ورود
+        </Link>
       </p>
     </AuthShell>
   );
@@ -352,106 +400,114 @@ export function RecoveryPage() {
       steps={["۱ · ایمیل", "۲ · کد تأیید", "۳ · گذرواژهٔ جدید"]}
       activeStep={step === "email" ? 0 : step === "code" ? 1 : 2}
       title="بازیابی حساب"
-      lead="ایمیل حساب خود را وارد کنید تا کد یک‌بارمصرف برایتان ارسال شود"
+      lead="ایمیل حساب خود را وارد کنید تا کد یک‌بارمصرف بازیابی برایتان ارسال شود."
     >
       {note && (
-        <p className="auth-note" role="status">
+        <p className="gamas-auth-note" role="status">
           {note}
         </p>
       )}
       {error && (
-        <p className="auth-error" role="alert">
+        <p className="gamas-auth-error" role="alert">
           {error}
         </p>
       )}
       {step === "email" && (
-        <form onSubmit={askCode} className="auth-actions" noValidate>
+        <form onSubmit={askCode} className="gamas-auth-form" noValidate>
           <Field
             id="recovery-email"
             label="ایمیل"
             type="email"
+            placeholder="you@example.com"
             value={email}
             onChange={setEmail}
             autoComplete="email"
           />
-          <button className="site-button" type="submit" disabled={busy}>
+          <Magnetic strength={0.22} disabled={busy} className="w-full"><button className="gamas-auth-submit" type="submit" disabled={busy}>
             {busy ? "در حال ارسال…" : "ارسال کد بازیابی"}
-          </button>
+          </button></Magnetic>
         </form>
       )}
       {step === "code" && (
-        <form onSubmit={confirmCode} className="auth-actions" noValidate>
+        <form onSubmit={confirmCode} className="gamas-auth-form" noValidate>
           <Field
             id="recovery-code"
             label="کد یک‌بارمصرف"
             type="text"
+            placeholder="123456"
             value={code}
             onChange={setCode}
             autoComplete="one-time-code"
           />
-          <p className="auth-lead" role="note">
+          <p className="gamas-auth-hint" role="note">
             کد تا {toFa(CODE_TTL_MINUTES)} دقیقه پس از ارسال معتبر است.
           </p>
-          <button className="site-button" type="submit" disabled={busy}>
+          <Magnetic strength={0.22} disabled={busy} className="w-full"><button className="gamas-auth-submit" type="submit" disabled={busy}>
             {busy ? "در حال بررسی…" : "تأیید کد"}
-          </button>
-          <button
-            className="site-button secondary"
-            type="button"
-            disabled={busy || resend.remaining > 0}
-            onClick={() => {
-              void sendCode();
-            }}
-          >
-            {resend.remaining > 0
-              ? `ارسال دوبارهٔ کد (${toFa(resend.remaining)} ثانیه)`
-              : "ارسال دوبارهٔ کد"}
-          </button>
-          <button
-            className="site-button secondary"
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setStep("email");
-              setNote(null);
-              setError(null);
-            }}
-          >
-            تغییر ایمیل
-          </button>
+          </button></Magnetic>
+          <div className="gamas-auth-secondary-row">
+            <button
+              className="gamas-auth-secondary-btn"
+              type="button"
+              disabled={busy || resend.remaining > 0}
+              onClick={() => {
+                void sendCode();
+              }}
+            >
+              {resend.remaining > 0
+                ? `ارسال دوبارهٔ کد (${toFa(resend.remaining)} ثانیه)`
+                : "ارسال دوبارهٔ کد"}
+            </button>
+            <button
+              className="gamas-auth-secondary-btn"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setStep("email");
+                setNote(null);
+                setError(null);
+              }}
+            >
+              تغییر ایمیل
+            </button>
+          </div>
         </form>
       )}
       {step === "password" && (
-        <form onSubmit={choosePassword} className="auth-actions" noValidate>
+        <form onSubmit={choosePassword} className="gamas-auth-form" noValidate>
           <Field
             id="recovery-password"
             label="گذرواژهٔ جدید (حداقل ۸ نویسه)"
             type="password"
+            placeholder="گذرواژهٔ جدید خود را وارد کنید"
             value={password}
             onChange={setPassword}
             autoComplete="new-password"
           />
-          <button className="site-button" type="submit" disabled={busy}>
+          <Magnetic strength={0.22} disabled={busy} className="w-full"><button className="gamas-auth-submit" type="submit" disabled={busy}>
             {busy ? "در حال ذخیره…" : "ثبت گذرواژهٔ جدید"}
-          </button>
+          </button></Magnetic>
         </form>
       )}
       {step === "done" && (
-        <div className="auth-actions">
-          <p className="auth-note" role="status">
+        <div className="gamas-auth-form">
+          <p className="gamas-auth-note" role="status">
             گذرواژهٔ شما تغییر کرد و همهٔ نشست‌های قبلی بسته شدند.
           </p>
-          <button
-            className="site-button"
+          <Magnetic strength={0.22} disabled={busy} className="w-full"><button
+            className="gamas-auth-submit"
             type="button"
             onClick={() => navigate("/login", { replace: true })}
           >
             رفتن به صفحهٔ ورود
-          </button>
+          </button></Magnetic>
         </div>
       )}
-      <p className="auth-alt">
-        به یاد آوردید؟ <Link to="/login">ورود</Link>
+      <p className="gamas-auth-switch">
+        گذرواژه را به یاد آوردید؟{" "}
+        <Link to="/login" className="gamas-auth-accent-link">
+          ورود
+        </Link>
       </p>
     </AuthShell>
   );

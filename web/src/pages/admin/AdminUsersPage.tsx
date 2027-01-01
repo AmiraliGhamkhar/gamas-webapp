@@ -4,7 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { describeError, useAsync } from "../../lib/useAsync";
 import { formatCredits, toFa } from "../../lib/format";
 import { Button, Chip, ScreenHeader, SectionTitle } from "../../ui/primitives";
-import { EmptyState, ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { EmptyState, ErrorState, InlineNote, TableRowsSkeleton } from "../../ui/states";
 
 const ROLE_LABEL: Record<UserRole, string> = {
   user: "کاربر",
@@ -96,7 +96,7 @@ export function AdminUsersPage() {
       {note && <InlineNote>{note}</InlineNote>}
       {error && <InlineNote>{error}</InlineNote>}
 
-      {users.loading && !users.data && <ListSkeleton rows={5} />}
+      {users.loading && !users.data && <TableRowsSkeleton rows={5} />}
       {users.error && !users.data && (
         <ErrorState message={users.error} onRetry={users.reload} />
       )}

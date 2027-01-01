@@ -2,11 +2,13 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "../auth/AuthContext";
 import { RequireAuth } from "../auth/RequireAuth";
+import { LoaderOne } from "../components/ui/loader";
 import { PublicLayout } from "../layouts/PublicLayout";
 import { HomePage } from "../pages/HomePage";
 import { PwaControls } from "../pwa/PwaControls";
 import { CommandPaletteProvider } from "../ui/CommandPaletteProvider";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { ToastProvider } from "../ui/ToastProvider";
 
 // Route-level code splitting: every screen behind the landing route loads
 // on demand, so first paint never pays for admin or TinyASR code. TinyASR's
@@ -23,6 +25,12 @@ const FaqPage = lazy(() =>
 );
 const NotFoundPage = lazy(() =>
   import("../pages/InformationPages").then((m) => ({ default: m.NotFoundPage })),
+);
+const MaintenancePage = lazy(() =>
+  import("../pages/MaintenancePage").then((m) => ({ default: m.MaintenancePage })),
+);
+const CheckoutPage = lazy(() =>
+  import("../pages/CheckoutPage").then((m) => ({ default: m.CheckoutPage })),
 );
 const BlogIndex = lazy(() =>
   import("../pages/BlogPages").then((m) => ({ default: m.BlogIndex })),
@@ -55,9 +63,6 @@ const BookletEditorPage = lazy(() =>
 const BookletStudioPage = lazy(() =>
   import("../pages/app/StudyPages").then((m) => ({ default: m.BookletStudioPage })),
 );
-const ReviewPage = lazy(() =>
-  import("../pages/app/StudyPages").then((m) => ({ default: m.ReviewPage })),
-);
 const ExplorePage = lazy(() =>
   import("../pages/app/StudyPages").then((m) => ({ default: m.ExplorePage })),
 );
@@ -86,10 +91,6 @@ const TinyAsrModelsPage = lazy(() =>
   import("../features/tinyasr/TinyAsrModelsPage").then((m) => ({
     default: m.TinyAsrModelsPage,
   })),
-);
-
-const MediaPage = lazy(() =>
-  import("../features/media/MediaPage").then((m) => ({ default: m.MediaPage })),
 );
 
 const AdminLayout = lazy(() =>
@@ -131,9 +132,15 @@ const AdminAuditPage = lazy(() =>
 
 function RouteFallback() {
   return (
-    <div className="route-loading" role="status" aria-label="در حال بارگذاری">
-      <span className="route-loading-dot" aria-hidden="true" />
-      در حال بارگذاری…
+    <div
+      className="gamas-route-loader"
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      aria-label="در حال بارگذاری"
+    >
+      <LoaderOne />
+      <span className="gamas-route-loader-label">در حال بارگذاری…</span>
     </div>
   );
 }
@@ -147,6 +154,7 @@ export function WebApp() {
   return (
     <ErrorBoundary scope="app">
       <AuthProvider>
+        <ToastProvider>
         <BrowserRouter>
           <CommandPaletteProvider>
             <ErrorBoundary scope="route">
@@ -179,12 +187,12 @@ export function WebApp() {
               >
                 <Route index element={<DashboardPage />} />
                 <Route path="library" element={<LibraryPage />} />
-                <Route path="review" element={<ReviewPage />} />
+                <Route path="review" element={<AiPage initialTab="review" />} />
                 <Route path="booklets/:packId" element={<BookletStudioPage />} />
                 <Route path="booklets/:packId/edit" element={<BookletEditorPage />} />
                 <Route path="explore" element={<ExplorePage />} />
-                <Route path="media" element={<MediaPage />} />
-                <Route path="tinyasr" element={<TinyAsrTranscribePage />} />
+                <Route path="media" element={<AiPage initialTab="media" />} />
+                <Route path="tinyasr" element={<AiPage initialTab="tinyasr" />} />
                 <Route path="tinyasr-models" element={<TinyAsrModelsPage />} />
                 <Route path="wallet" element={<WalletPage />} />
                 <Route path="rewards" element={<RewardsPage />} />
@@ -193,6 +201,8 @@ export function WebApp() {
                 <Route path="profile" element={<ProfilePage />} />
               </Route>
 
+              <Route path="/maintenance" element={<MaintenancePage />} />
+              <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/dashboard" element={<Navigate to="/app" replace />} />
               <Route path="/dashboard/*" element={<Navigate to="/app" replace />} />
 
@@ -226,6 +236,7 @@ export function WebApp() {
             <PwaControls />
           </CommandPaletteProvider>
         </BrowserRouter>
+        </ToastProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

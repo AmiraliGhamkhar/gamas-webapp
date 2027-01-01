@@ -4,6 +4,7 @@ import { describeError, useAsync } from "../../lib/useAsync";
 import { api, type BookletJob, type GenerateQuestionsRequest, type QuestionFields } from "../../services/api";
 import { Button } from "../../ui/primitives";
 import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { useToast } from "../../ui/ToastProvider";
 import { ExportHistory } from "./ExportHistory";
 import { GeneratorPanel } from "./GeneratorPanel";
 import { FlushRegistryContext, flushAll, newIdempotencyKey, useJobWatch, type FlushRegistry } from "./hooks";
@@ -27,13 +28,23 @@ export function BookletEditor({ packId }: { packId: number }) {
   const editor = useAsync(() => api.getBookletEditor(packId), [packId]);
   // A reload remounts every card so local drafts take the server's versions.
   const [generation, setGeneration] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useToast();
   const [actionError, setActionError] = useState<string | null>(null);
   const [exportsVersion, setExportsVersion] = useState(0);
   const [pendingSaves] = useState<FlushRegistry>(() => new Set());
   const reload = () => { editor.reload(); setGeneration((value) => value + 1); };
-  const questionJob = useJobWatch((job) => { setNotice(jobMessage(job)); reload(); });
-  const exportJob = useJobWatch((job) => { setNotice(jobMessage(job)); setExportsVersion((value) => value + 1); });
+  const questionJob = useJobWatch((job) => {
+    const msg = jobMessage(job);
+    if (job.status === "failed") toast.error("ساخت سؤال ناموفق بود", msg);
+    else toast.success("سؤال‌ها آماده شدند", msg);
+    reload();
+  });
+  const exportJob = useJobWatch((job) => {
+    const msg = jobMessage(job);
+    if (job.status === "failed") toast.error("ساخت خروجی ناموفق بود", msg);
+    else toast.success("خروجی آماده شد", msg);
+    setExportsVersion((value) => value + 1);
+  });
 
   const act = async (work: () => Promise<unknown>, refresh = true) => {
     setActionError(null);
@@ -43,7 +54,9 @@ export function BookletEditor({ packId }: { packId: number }) {
       await work();
       if (refresh) reload();
     } catch (error) {
-      setActionError(describeError(error));
+      const msg = describeError(error);
+      setActionError(msg);
+      toast.error("عملیات انجام نشد", msg);
     }
   };
 
@@ -57,7 +70,7 @@ export function BookletEditor({ packId }: { packId: number }) {
 
   const generate = (request: GenerateQuestionsRequest) => act(async () => {
     const admitted = await api.generateQuestions(packId, { ...request, idempotency_key: newIdempotencyKey("gen") });
-    setNotice("درخواست ساخت سؤال در صف قرار گرفت.");
+    toast.info("در صف پردازش", "درخواست ساخت سؤال در صف قرار گرفت.");
     questionJob.watch(admitted.job);
   }, false);
   const regenerate = (questionId: number) => act(async () => {
@@ -83,7 +96,8 @@ export function BookletEditor({ packId }: { packId: number }) {
       && !window.confirm("این بخش حذف شود؟ سؤال‌های آن نگه داشته می‌شوند و فقط از بخش جدا می‌شوند.")) return;
     void act(async () => {
       const result = await api.deleteSection(packId, sectionId, version);
-      if (result.detached_questions > 0) setNotice(`${result.detached_questions} سؤال از بخش حذف‌شده جدا و نگه داشته شد.`);
+      if (result.detached_questions > 0) toast.warning("بخش حذف شد", `${result.detached_questions} سؤال از بخش حذف‌شده جدا و نگه داشته شد.`);
+      else toast.success("بخش حذف شد", "تغییرات جزوه ذخیره شد.");
     });
   };
   const addSection = () => act(() => api.createSection(packId, {
@@ -92,7 +106,7 @@ export function BookletEditor({ packId }: { packId: number }) {
   const maxSections = data.limits.max_sections ?? 200;
   const exportBooklet = () => act(async () => {
     const admitted = await api.exportBooklet(packId, ["pdf", "docx"]);
-    setNotice("ساخت خروجی PDF و Word آغاز شد.");
+    toast.info("ساخت خروجی آغاز شد", "ساخت خروجی PDF و Word در حال انجام است.");
     exportJob.watch(admitted.job);
   }, false);
 
@@ -104,7 +118,7 @@ export function BookletEditor({ packId }: { packId: number }) {
         <h1 className="text-lg font-medium text-text">{data.pack.title}</h1>
         <p className="text-xs text-muted">تغییرات به‌طور خودکار ذخیره می‌شوند.</p>
       </header>
-      {notice && <InlineNote>{notice}</InlineNote>}
+
       {actionError && <p className="text-xs leading-6 text-bad" role="alert">{actionError}</p>}
 
       <section className="space-y-3" aria-label="بخش‌های جزوه">

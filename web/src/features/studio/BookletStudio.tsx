@@ -17,6 +17,7 @@ import { SectionEditor } from "../editor/SectionEditor";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Button, Segmented } from "../../ui/primitives";
 import { ErrorState, InlineNote, ListSkeleton } from "../../ui/states";
+import { useToast } from "../../ui/ToastProvider";
 import { AskTab } from "./AskTab";
 import { BookletReader } from "./BookletReader";
 import { HighlightsTab } from "./HighlightsTab";
@@ -62,7 +63,7 @@ export function BookletStudio({
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useToast();
   const [actionError, setActionError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const [exportsVersion, setExportsVersion] = useState(0);
@@ -76,11 +77,15 @@ export function BookletStudio({
   };
 
   const questionJob = useJobWatch((job) => {
-    setNotice(jobMessage(job));
+    const msg = jobMessage(job);
+    if (job.status === "failed") toast.error("ساخت سؤال ناموفق بود", msg);
+    else toast.success("سؤال‌ها آماده شدند", msg);
     reload();
   });
   const exportJob = useJobWatch((job) => {
-    setNotice(jobMessage(job));
+    const msg = jobMessage(job);
+    if (job.status === "failed") toast.error("ساخت خروجی ناموفق بود", msg);
+    else toast.success("خروجی آماده شد", msg);
     setExportsVersion((v) => v + 1);
   });
 
@@ -91,7 +96,9 @@ export function BookletStudio({
       await work();
       if (refresh) reload();
     } catch (error) {
-      setActionError(describeError(error));
+      const msg = describeError(error);
+      setActionError(msg);
+      toast.error("عملیات انجام نشد", msg);
     }
   };
 
@@ -116,10 +123,11 @@ export function BookletStudio({
       const res = await api.downloadStudioFile(packId, format, targetVariant);
       const fallback = `${targetVariant === "summary" ? "خلاصه_" : ""}${data.pack.title}.${format}`;
       saveBlob(res.blob, res.filename || fallback);
-      setNotice("فایل با موفقیت دانلود شد.");
-      setTimeout(() => setNotice(null), 2500);
+      toast.success("فایل دانلود شد", "نسخهٔ انتخاب‌شده روی دستگاه شما ذخیره شد.");
     } catch (err) {
-      setActionError(describeError(err) || "دانلود فایل انجام نشد.");
+      const msg = describeError(err) || "دانلود فایل انجام نشد.";
+      setActionError(msg);
+      toast.error("دانلود ناموفق بود", msg);
     } finally {
       setDownloading(null);
     }
@@ -133,8 +141,7 @@ export function BookletStudio({
         await navigator.share({ title: data.pack.title, text, url });
       } else if (typeof navigator !== "undefined" && navigator.clipboard) {
         await navigator.clipboard.writeText(text);
-        setNotice("لینک و عنوان جزوه برای اشتراک‌گذاری کپی شد.");
-        setTimeout(() => setNotice(null), 2500);
+        toast.success("کپی شد", "لینک و عنوان جزوه برای اشتراک‌گذاری کپی شد.");
       }
     } catch {
       /* user cancelled share */
@@ -147,7 +154,7 @@ export function BookletStudio({
         ...request,
         idempotency_key: newIdempotencyKey("gen"),
       });
-      setNotice("درخواست ساخت سؤال در صف قرار گرفت.");
+      toast.info("در صف پردازش", "درخواست ساخت سؤال در صف قرار گرفت.");
       questionJob.watch(admitted.job);
     }, false);
 
@@ -202,7 +209,8 @@ export function BookletStudio({
   const exportDurable = (targetVariant: BookletVariant) =>
     void act(async () => {
       const admitted = await api.exportBooklet(packId, ["pdf", "docx"], newIdempotencyKey("exp"), targetVariant);
-      setNotice(
+      toast.info(
+        "ساخت خروجی آغاز شد",
         targetVariant === "summary"
           ? "ساخت نسخهٔ بایگانی خلاصه (PDF و Word) آغاز شد."
           : "ساخت نسخهٔ بایگانی کامل (PDF و Word) آغاز شد.",
@@ -368,7 +376,7 @@ export function BookletStudio({
           </section>
         )}
 
-        {notice && <InlineNote>{notice}</InlineNote>}
+
         {actionError && (
           <p className="text-xs leading-6 text-bad" role="alert">
             {actionError}

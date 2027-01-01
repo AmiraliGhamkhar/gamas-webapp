@@ -3,7 +3,7 @@ import { api } from "../../services/api";
 import { useAsync } from "../../lib/useAsync";
 import { toFa } from "../../lib/format";
 import { Button, Chip, ScreenHeader, SectionTitle } from "../../ui/primitives";
-import { EmptyState, ErrorState, ListSkeleton } from "../../ui/states";
+import { EmptyState, ErrorState, TableRowsSkeleton } from "../../ui/states";
 
 const ACTION_TONE: Record<string, "neutral" | "brand" | "ok" | "bad"> = {
   role_change: "brand",
@@ -39,7 +39,7 @@ export function AdminAuditPage() {
         subtitle="اقدامات حساس؛ فقط‌خواندنی و قابل انتساب به نشست انجام‌دهنده"
       />
 
-      {audit.loading && !data && <ListSkeleton rows={6} />}
+      {audit.loading && !data && <TableRowsSkeleton rows={6} />}
       {audit.error && !data && (
         <ErrorState message={audit.error} onRetry={audit.reload} />
       )}

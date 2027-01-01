@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useToast } from "../../ui/ToastProvider";
 import { toFa } from "../../lib/format";
 import type { StudioHighlight } from "../../services/api";
 import { Icon } from "../../ui/Icon";
@@ -41,6 +42,7 @@ export function HighlightsTab({
   const storageKey = `gamas:mastered:${packId}`;
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const toast = useToast();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [mastered, setMastered] = useState<Record<string, boolean>>(() => {
     try {
@@ -66,6 +68,7 @@ export function HighlightsTab({
     try {
       await navigator.clipboard.writeText(`${item.title}: ${item.body}`);
       setCopiedId(item.id);
+      toast.success("کپی شد", `نکتهٔ «${item.title}» در کلیپ‌بورد کپی شد.`);
       setTimeout(() => setCopiedId(null), 1800);
     } catch {
       /* clipboard unavailable */

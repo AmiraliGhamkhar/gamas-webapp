@@ -9,7 +9,9 @@ import { formatDate, toFa } from "../lib/format";
 import { Markdown, safeUrl } from "../lib/markdown";
 import { useSeo } from "../lib/seo";
 import { blog, type Article, type BlogPage } from "../services/blog";
+import { Skeleton } from "../components/ui/skeleton";
 import type { BlogTaxonomy } from "../services/contracts";
+import { ArticleDetailSkeleton, CardGridSkeleton } from "../ui/states";
 
 const FALLBACK_COVERS = [
   { webp: blogStethoscopeWebp },
@@ -40,37 +42,25 @@ function CoverImage({
   title: string;
   fallback?: (typeof FALLBACK_COVERS)[number];
 }) {
+  const [loaded, setLoaded] = useState(false);
   const safe = url ? safeUrl(url) : null;
   const alt = `کاور ${title}`;
-  if (safe && !safe.startsWith("mailto:")) {
-    return (
-      <img
-        src={safe}
-        alt={alt}
-        loading="lazy"
-        decoding="async"
-        width={1200}
-        height={670}
-        className="mb-4 aspect-[16/9] w-full rounded-field border border-line object-cover"
-      />
-    );
-  }
+  const src = safe && !safe.startsWith("mailto:") ? safe : fallback.webp;
   return (
-    // WebP only: every browser the Vite build targets (Safari 14+, Chrome 87+,
-    // Firefox 78+, Edge 88+) decodes it, so a multi-megabyte PNG fallback
-    // would only add bundle weight. The PNG masters stay in src/assets for
-    // scripts/generate-brand-assets.mjs.
-    <picture className="mb-4 block aspect-[16/9] overflow-hidden rounded-field border border-line bg-surface2">
+    <div className="relative mb-4 aspect-[16/9] w-full overflow-hidden rounded-field border border-line bg-surface">
+      {!loaded && <Skeleton className="absolute inset-0 rounded-none" />}
       <img
-        src={fallback.webp}
+        src={src}
         alt={alt}
         loading="lazy"
         decoding="async"
         width={1200}
         height={670}
-        className="h-full w-full object-cover"
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
+        className={`h-full w-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
       />
-    </picture>
+    </div>
   );
 }
 
@@ -178,7 +168,7 @@ export function BlogIndex() {
           {activeFilter && <p className="text-xs text-muted">فیلتر فعال: {activeFilter}</p>}
         </div>
       )}
-      {!page && !error && <p role="status">در حال دریافت مقاله‌ها…</p>}
+      {!page && !error && <CardGridSkeleton cards={3} statusLabel="در حال دریافت مقاله‌ها…" />}
       {error && (
         <div role="alert">
           <p>دریافت مقاله‌ها ممکن نشد. اتصال خود را بررسی کنید.</p>
@@ -240,7 +230,7 @@ export function BlogArticle() {
   return (
     <div className="site-container page-section">
       <Link className="text-link" to="/blog"><span aria-hidden="true">→</span> بازگشت به مجله</Link>
-      {!article && !error && <p role="status">در حال دریافت مقاله…</p>}
+      {!article && !error && <ArticleDetailSkeleton statusLabel="در حال دریافت مقاله…" />}
       {error && (
         <div role="alert">
           <p>{error === "not_found" ? "این مقاله پیدا نشد." : "دریافت مقاله ممکن نشد."}</p>

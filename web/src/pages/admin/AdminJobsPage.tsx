@@ -3,7 +3,7 @@ import { api } from "../../services/api";
 import { useAsync } from "../../lib/useAsync";
 import { toFa } from "../../lib/format";
 import { Chip, ScreenHeader, SectionTitle, Segmented, Stat } from "../../ui/primitives";
-import { EmptyState, ErrorState, ListSkeleton } from "../../ui/states";
+import { EmptyState, ErrorState, TableRowsSkeleton } from "../../ui/states";
 
 type StatusFilter = "" | "queued" | "running" | "retry_wait" | "completed" | "failed" | "cancelled";
 
@@ -61,7 +61,7 @@ export function AdminJobsPage() {
         </div>
       )}
 
-      {jobs.loading && !data && <ListSkeleton rows={5} />}
+      {jobs.loading && !data && <TableRowsSkeleton rows={5} />}
       {jobs.error && !data && <ErrorState message={jobs.error} onRetry={jobs.reload} />}
       {data && data.jobs.length === 0 && (
         <EmptyState

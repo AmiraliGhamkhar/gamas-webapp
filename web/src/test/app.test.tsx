@@ -320,27 +320,22 @@ describe("Gamas workspace", () => {
     expect(await screen.findByRole("heading", { name: "AI" })).toBeTruthy();
   });
 
-  it("toggles the desktop sidebar between rail and expanded and remembers the choice", async () => {
+  it("exposes the sculpted top pill navigation and account menu without a desktop sidebar", async () => {
     installFetch();
     const user = userEvent.setup();
-    window.localStorage.removeItem("gamas:sidebar-collapsed");
     visit("/app");
     await screen.findByText("اعتبار گاماس");
 
-    const sidebar = screen.getByRole("complementary", { name: "ناوبری فضای کار" });
-    // jsdom's default width is below 1280px, so the first load starts collapsed.
-    expect(sidebar.classList.contains("is-collapsed")).toBe(true);
+    const topNav = screen.getByRole("navigation", { name: "ناوبری فضای کار" });
+    expect(within(topNav).getByRole("link", { name: "داشبورد" })).toBeTruthy();
+    expect(within(topNav).getByRole("link", { name: "استودیو AI" })).toBeTruthy();
+    expect(within(topNav).getByRole("link", { name: "کتابخانه" })).toBeTruthy();
+    expect(within(topNav).getByRole("link", { name: "اکسپلور" })).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: "باز کردن منو" }));
-    expect(sidebar.classList.contains("is-collapsed")).toBe(false);
-    expect(window.localStorage.getItem("gamas:sidebar-collapsed")).toBe("0");
-
-    await user.click(screen.getByRole("button", { name: "جمع کردن منو" }));
-    expect(sidebar.classList.contains("is-collapsed")).toBe(true);
-    expect(window.localStorage.getItem("gamas:sidebar-collapsed")).toBe("1");
-    // Labels stay reachable by name while the rail hides them visually.
-    expect(within(sidebar).getByRole("link", { name: "کیف پول" })).toBeTruthy();
-    window.localStorage.removeItem("gamas:sidebar-collapsed");
+    await user.click(screen.getByRole("button", { name: "حساب کاربری" }));
+    const popover = await screen.findByRole("region", { name: "حساب کاربری" });
+    expect(within(popover).getByRole("link", { name: "کیف پول و اعتبار" })).toBeTruthy();
+    expect(within(popover).getByRole("link", { name: "جوایز و امتیازها" })).toBeTruthy();
   });
 
   it("shows queued and completed booklet jobs on the dashboard", async () => {

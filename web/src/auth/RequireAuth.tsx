@@ -1,14 +1,21 @@
 import { Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth } from "./AuthContext";
-import { EcgLoader } from "../ui/Ecg";
+import { LoaderOne } from "../components/ui/loader";
 import { Button } from "../ui/primitives";
 
 /** Full-page restore state while `GET /api/v1/auth/session` is in flight. */
 export function AuthLoading() {
   return (
-    <div className="mx-auto w-full max-w-md px-6 py-16" aria-busy="true">
-      <EcgLoader label="در حال بازیابی نشست" />
+    <div
+      className="gamas-route-loader"
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      aria-label="در حال بازیابی نشست"
+    >
+      <LoaderOne />
+      <span className="gamas-route-loader-label">در حال بازیابی نشست…</span>
     </div>
   );
 }

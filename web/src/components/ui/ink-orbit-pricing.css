@@ -1,0 +1,508 @@
+/* Ink Orbit Pricing — adapted for Gamas Obsidian/Light + Tangerine tokens */
+
+.ip-section {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  border: 1px solid rgb(var(--panel-3) / 0.9);
+  background-color: rgb(var(--canvas));
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgb(var(--fg) / 0.04) 0px,
+    rgb(var(--fg) / 0.04) 1px,
+    transparent 1px,
+    transparent 12px
+  );
+  padding: clamp(1.5rem, 3.2vw, 2.75rem) clamp(1rem, 2.8vw, 2.25rem);
+}
+
+[data-theme="light"] .ip-section {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgb(var(--fg) / 0.055) 0px,
+    rgb(var(--fg) / 0.055) 1px,
+    transparent 1px,
+    transparent 12px
+  );
+}
+
+.ip-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.ip-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.9rem;
+}
+
+.ip-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--panel-3));
+  background: rgb(var(--panel));
+  color: rgb(var(--muted));
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.ip-eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgb(var(--accent));
+}
+
+/* Sliding pill toggle */
+.ip-toggle-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+}
+
+.ip-toggle {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--panel-3));
+  background: rgb(var(--panel));
+  width: min(100%, 420px);
+  box-shadow: inset 0 1px 0 rgb(var(--highlight) / 0.05);
+}
+
+.ip-pill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  right: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: rgb(var(--accent));
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ip-toggle[data-active="second"] .ip-pill {
+  transform: translateX(-100%);
+}
+
+[dir="ltr"] .ip-pill {
+  right: auto;
+  left: 4px;
+}
+
+[dir="ltr"] .ip-toggle[data-active="second"] .ip-pill {
+  transform: translateX(100%);
+}
+
+.ip-toggle-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 42px;
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgb(var(--muted));
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 200ms ease;
+  white-space: nowrap;
+}
+
+.ip-toggle-btn:hover {
+  color: rgb(var(--fg));
+}
+
+.ip-toggle-btn[aria-pressed="true"] {
+  color: rgb(var(--on-accent));
+}
+
+.ip-toggle-btn:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+.ip-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgb(var(--panel-2));
+  color: rgb(var(--fg));
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.ip-toggle-btn[aria-pressed="true"] .ip-toggle-chip {
+  background: rgb(var(--on-accent) / 0.16);
+  color: rgb(var(--on-accent));
+}
+
+/* Compact always-visible tariff summary bar */
+.ip-tariff-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem 1rem;
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  border: 1px dashed rgb(var(--panel-3));
+  background: rgb(var(--panel) / 0.88);
+  color: rgb(var(--muted));
+  font-size: 0.83rem;
+  list-style: none;
+  margin: 0;
+}
+
+.ip-tariff-strip li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ip-tariff-strip li + li::before {
+  content: "•";
+  color: rgb(var(--accent));
+  margin-inline-end: 0.35rem;
+}
+
+/* Cards grid */
+.ip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.35rem;
+  align-items: stretch;
+  padding: 8px 6px;
+}
+
+/* Base Ink Orbit card */
+.ip-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  padding: 1.65rem 1.45rem 1.45rem;
+  border-radius: 18px;
+  border: 1px solid rgb(var(--panel-3));
+  background: rgb(var(--panel));
+  color: rgb(var(--fg));
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+
+[data-theme="light"] .ip-card {
+  background: rgb(var(--canvas));
+  box-shadow: 0 10px 28px -22px rgb(var(--shadow) / 0.22);
+}
+
+.ip-card:hover {
+  transform: translateY(-3px);
+  border-color: rgb(var(--fg) / 0.26);
+}
+
+/* Featured card: keeps dark/light surface, highlighted with Tangerine border & corner brackets */
+.ip-card.is-featured {
+  border: 1.5px solid rgb(var(--accent));
+  background: rgb(var(--panel));
+  box-shadow:
+    0 20px 44px -26px rgb(var(--accent) / 0.38),
+    0 0 0 1px rgb(var(--accent) / 0.16);
+}
+
+[data-theme="light"] .ip-card.is-featured {
+  background: rgb(var(--canvas));
+  box-shadow:
+    0 20px 42px -24px rgb(var(--accent) / 0.28),
+    0 0 0 1px rgb(var(--accent) / 0.18);
+}
+
+.ip-card.is-featured:hover {
+  border-color: rgb(var(--accent));
+}
+
+/* Signature architectural corner brackets on featured card */
+.ip-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: rgb(var(--accent));
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ip-corner-tl {
+  top: -6px;
+  left: -6px;
+  border-top-width: 2.5px;
+  border-left-width: 2.5px;
+  border-top-left-radius: 6px;
+}
+
+.ip-corner-tr {
+  top: -6px;
+  right: -6px;
+  border-top-width: 2.5px;
+  border-right-width: 2.5px;
+  border-top-right-radius: 6px;
+}
+
+.ip-corner-bl {
+  bottom: -6px;
+  left: -6px;
+  border-bottom-width: 2.5px;
+  border-left-width: 2.5px;
+  border-bottom-left-radius: 6px;
+}
+
+.ip-corner-br {
+  bottom: -6px;
+  right: -6px;
+  border-bottom-width: 2.5px;
+  border-right-width: 2.5px;
+  border-bottom-right-radius: 6px;
+}
+
+.ip-card.is-featured:hover .ip-corner-tl {
+  transform: translate(-2px, -2px);
+}
+.ip-card.is-featured:hover .ip-corner-tr {
+  transform: translate(2px, -2px);
+}
+.ip-card.is-featured:hover .ip-corner-bl {
+  transform: translate(-2px, 2px);
+}
+.ip-card.is-featured:hover .ip-corner-br {
+  transform: translate(2px, 2px);
+}
+
+/* Card top row */
+.ip-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 28px;
+}
+
+.ip-card-kicker {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: rgb(var(--muted));
+}
+
+.ip-card.is-featured .ip-card-kicker {
+  color: rgb(var(--accent));
+}
+
+.ip-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.68rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgb(var(--panel-2));
+  color: rgb(var(--fg));
+  border: 1px solid rgb(var(--panel-3));
+}
+
+.ip-badge.is-accent {
+  background: rgb(var(--accent));
+  color: rgb(var(--on-accent));
+  border-color: rgb(var(--accent));
+}
+
+.ip-badge.is-discount {
+  background: rgb(var(--accent) / 0.14);
+  color: rgb(var(--accent));
+  border-color: rgb(var(--accent) / 0.35);
+}
+
+/* Value / credit headline */
+.ip-metric-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ip-metric {
+  font-family: var(--font-display);
+  font-size: clamp(1.85rem, 2.6vw, 2.45rem);
+  line-height: 1.15;
+  color: rgb(var(--fg));
+  font-variant-numeric: tabular-nums;
+}
+
+.ip-subtitle {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: rgb(var(--muted));
+}
+
+/* Architectural dashed hairline */
+.ip-divider {
+  width: 100%;
+  border: 0;
+  border-top: 1px dashed rgb(var(--panel-3));
+  margin: 0;
+}
+
+.ip-card.is-featured .ip-divider {
+  border-top-color: rgb(var(--accent) / 0.38);
+}
+
+/* Feature list */
+.ip-features {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  flex: 1 1 auto;
+}
+
+.ip-feature-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: rgb(var(--fg) / 0.9);
+}
+
+.ip-check {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(var(--panel-2));
+  color: rgb(var(--muted));
+}
+
+.ip-card.is-featured .ip-check {
+  background: rgb(var(--accent) / 0.16);
+  color: rgb(var(--accent));
+}
+
+/* CTA button inside card */
+.ip-cta-wrap {
+  margin-top: 0.35rem;
+  width: 100%;
+}
+
+.ip-cta-wrap > span {
+  display: block;
+  width: 100%;
+}
+
+.ip-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 46px;
+  padding: 0.7rem 1.2rem;
+  border-radius: 999px;
+  font-size: 0.93rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid rgb(var(--panel-3));
+  background: rgb(var(--panel-2));
+  color: rgb(var(--fg));
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease,
+    transform 200ms ease;
+}
+
+.ip-cta:hover {
+  border-color: rgb(var(--accent));
+  color: rgb(var(--accent));
+}
+
+.ip-card.is-featured .ip-cta {
+  background: rgb(var(--accent));
+  border-color: rgb(var(--accent));
+  color: rgb(var(--on-accent));
+}
+
+.ip-card.is-featured .ip-cta:hover {
+  background: rgb(var(--primary-hover));
+  border-color: rgb(var(--primary-hover));
+  color: rgb(var(--on-accent));
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .ip-pill,
+  .ip-card,
+  .ip-corner,
+  .ip-cta {
+    transition: none;
+  }
+  .ip-card:hover,
+  .ip-card.is-featured:hover .ip-corner-tl,
+  .ip-card.is-featured:hover .ip-corner-tr,
+  .ip-card.is-featured:hover .ip-corner-bl,
+  .ip-card.is-featured:hover .ip-corner-br {
+    transform: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .ip-section {
+    border-radius: 22px;
+    padding: 1.25rem 0.9rem;
+  }
+
+  .ip-tariff-strip {
+    border-radius: 16px;
+    justify-content: flex-start;
+    padding: 0.7rem 0.9rem;
+  }
+
+  .ip-tariff-strip li + li::before {
+    display: none;
+  }
+
+  .ip-toggle-btn {
+    font-size: 0.82rem;
+    padding: 0.45rem 0.6rem;
+  }
+}

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ToastProvider } from "../ui/ToastProvider";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BookletEditor } from "../features/editor/BookletEditor";
 import { draftKey, readDraft, writeDraft } from "../features/editor/drafts";
@@ -28,7 +29,7 @@ const editorData = (): BookletEditorResponse => ({
 const noExports: BookletExportsResponse = { exports: [], latest: null, keep: 5 };
 
 function mount() {
-  return render(<MemoryRouter><BookletEditor packId={9} /></MemoryRouter>);
+  return render(<MemoryRouter><ToastProvider><BookletEditor packId={9} /></ToastProvider></MemoryRouter>);
 }
 
 const savedSection = (version: number) => ({ section: { ...editorData().sections[0], version } });
